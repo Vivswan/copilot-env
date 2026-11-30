@@ -45,7 +45,7 @@ interface StubOptions {
   /** Models whose small ping answers 201 (a 2xx that is not the exact 200). */
   odd?: string[];
 
-  /** Candidates whose oracle completion answers 200 (the candidate itself served: one billed token). */
+  /** Candidates whose oracle completion answers 200 (the candidate itself served, one capped completion). */
   oracleServable?: string[];
 
   /** Candidates whose oracle completion fails outright (a network error). */
@@ -68,12 +68,23 @@ function catalogAnswer(opts: StubOptions, headers: Headers): Response {
   return Response.json({ data: ids.map((id) => ({ id })) });
 }
 
-/** POST /responses: 200 for a candidate that serves, else the 400 whose message carries the
- *  allowlist, or not. */
-function oracleAnswer(opts: StubOptions, model: string): Response {
-  opts.calls?.push(`oracle:${model}`);
-  if (opts.oracleThrows?.includes(model)) throw new TypeError("fetch failed");
-  if (opts.oracleServable?.includes(model)) return new Response("{}", { status: 200 });
+/** POST /responses: the wire's own floor on max_output_tokens first (endpoint_smoke.ts), then 200
+ *  for a candidate that serves, else the 400 whose message carries the allowlist, or not. */
+function oracleAnswer(
+  opts: StubOptions,
+  body: { model: string; max_output_tokens?: number },
+): Response {
+  opts.calls?.push(`oracle:${body.model}`);
+  if ((body.max_output_tokens ?? 0) < 16) {
+    return new Response(
+      JSON.stringify({
+        error: { message: "Invalid 'max_output_tokens': Expected a value >= 16." },
+      }),
+      { status: 400 },
+    );
+  }
+  if (opts.oracleThrows?.includes(body.model)) throw new TypeError("fetch failed");
+  if (opts.oracleServable?.includes(body.model)) return new Response("{}", { status: 200 });
   const message =
     opts.allowlist === undefined
       ? "The requested model is not supported."
@@ -109,9 +120,10 @@ function stubFetch(opts: StubOptions): ProbeFetch {
     if (url.endsWith("/models")) return Promise.resolve(catalogAnswer(opts, headers));
     const body = JSON.parse(String(init?.body)) as {
       model: string;
+      max_output_tokens?: number;
       messages?: { content: string }[];
     };
-    if (url.endsWith("/responses")) return Promise.resolve(oracleAnswer(opts, body.model));
+    if (url.endsWith("/responses")) return Promise.resolve(oracleAnswer(opts, body));
     return Promise.resolve(pingAnswer(opts, body));
   };
 }
@@ -355,7 +367,7 @@ test("answers got on the fs overlay are reused by the real run in the same proce
       "copilot-developer-cli": ["claude-haiku-4.5", "claude-sonnet-4.6", "claude-opus-4.1"],
       "copilot-developer-sandbox": ["claude-haiku-4.5"],
     },
-    // The first candidate turns out servable (a billed token); the second prints the allowlist.
+    // The first candidate turns out servable (one capped completion); the second prints the allowlist.
     oracleServable: ["claude-sonnet-4.6"],
     allowlist: ["claude-fable-5"],
     servable: ["claude-fable-5"],

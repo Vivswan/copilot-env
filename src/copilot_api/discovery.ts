@@ -14,7 +14,7 @@ import { createStderrLogger } from "../utils/logger.ts";
 import { caught } from "../utils/message.ts";
 import { isDue } from "../utils/time.ts";
 import { CODEX_IDENTITY_NAME } from "./config_registry.ts";
-import { PING_TIMEOUT_MS } from "./endpoint_smoke.ts";
+import { PING_TIMEOUT_MS, RESPONSES_MIN_OUTPUT_TOKENS } from "./endpoint_smoke.ts";
 import { CopilotEnvState, type ModelVerdict } from "./env_state.ts";
 import {
   directClientHeaders,
@@ -149,7 +149,7 @@ export async function discoverServableClaudeModels(
   try {
     const extras = await oracleExtras(wire, advertised, catalogs);
     for (const id of extras.served) {
-      // The oracle's own 1-token completion answered 200: servable under ours, window class unprobed.
+      // The oracle's own capped completion answered 200: servable under ours, window class unprobed.
       models.push({ id, is1m: false });
       unlisted.push(id);
     }
@@ -307,7 +307,7 @@ function siblingOnlyIds(
 }
 
 /** The allowlist the rejection printed; "servable" for a 2xx (the id turned out servable, and
- *  max_output_tokens caps the accident at one billed token); null for an unrecognized error
+ *  max_output_tokens caps the accident at the wire's floor); null for an unrecognized error
  *  shape. */
 async function oracleAllowlist(
   wire: DiscoveryWire,
@@ -320,7 +320,7 @@ async function oracleAllowlist(
       model: gatedId,
       input: "x",
       stream: false,
-      max_output_tokens: 1,
+      max_output_tokens: RESPONSES_MIN_OUTPUT_TOKENS,
     }),
     signal: AbortSignal.timeout(PING_TIMEOUT_MS),
   });

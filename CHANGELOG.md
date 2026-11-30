@@ -1,5 +1,14 @@
 # Changelog
 
+## [5.0.4](https://github.com/Vivswan/copilot-env/compare/v5.0.3...v5.0.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **cli:** paint help and hint text in a grey a dark terminal can show ([#562](https://github.com/Vivswan/copilot-env/issues/562)) ([6f01cd5](https://github.com/Vivswan/copilot-env/commit/6f01cd5115a2461a35940fad9cc07520613c7a30))
+* **models:** show which client identity lists each model in the Direct listing ([#580](https://github.com/Vivswan/copilot-env/issues/580)) ([f0f36e8](https://github.com/Vivswan/copilot-env/commit/f0f36e86034a30240823e3904371c8e6430bc443))
+* tell knip that bun provides undici, and drop the dead pgrep ignore ([#578](https://github.com/Vivswan/copilot-env/issues/578)) ([6b74c01](https://github.com/Vivswan/copilot-env/commit/6b74c0141f554f22cdc3ab78302853a457e8cce5))
+
 ## [5.0.3](https://github.com/Vivswan/copilot-env/compare/v5.0.2...v5.0.3) (2026-10-28)
 
 

@@ -48,6 +48,12 @@ interface StubOptions {
   /** Candidates whose oracle completion answers 200 (the candidate itself served: one billed token). */
   oracleServable?: string[];
 
+  /** Candidates whose oracle completion fails outright (a network error). */
+  oracleThrows?: string[];
+
+  /** Identities whose /models answers 200 with a body that is not the catalog envelope. */
+  malformed?: string[];
+
   /** Spy log, every request: "catalog:<identity>", "oracle:<id>", "ping:<id>", "probe1m:<id>". */
   calls?: string[];
 }
@@ -56,6 +62,7 @@ interface StubOptions {
 function catalogAnswer(opts: StubOptions, headers: Headers): Response {
   const identity = headers.get("Copilot-Integration-Id") ?? "none";
   opts.calls?.push(`catalog:${identity}`);
+  if (opts.malformed?.includes(identity)) return Response.json({ ok: true });
   const ids = opts.catalogs[identity];
   if (ids === undefined) return new Response("{}", { status: 403 });
   return Response.json({ data: ids.map((id) => ({ id })) });
@@ -65,6 +72,7 @@ function catalogAnswer(opts: StubOptions, headers: Headers): Response {
  *  allowlist, or not. */
 function oracleAnswer(opts: StubOptions, model: string): Response {
   opts.calls?.push(`oracle:${model}`);
+  if (opts.oracleThrows?.includes(model)) throw new TypeError("fetch failed");
   if (opts.oracleServable?.includes(model)) return new Response("{}", { status: 200 });
   const message =
     opts.allowlist === undefined
@@ -110,9 +118,10 @@ function stubFetch(opts: StubOptions): ProbeFetch {
 
 const UA = "codex_exec/0.152.0";
 
-/** The catalog GETs one discovery issues: its own identity first, then every other known one. */
+/** The catalog GETs one discovery issues: its own identity first, then every other candidate in
+ *  identityCandidates' probe order. */
 function catalogGets(own: string): string[] {
-  const others = ["none", "vscode-chat", "copilot-developer-cli", "copilot-developer-sandbox"];
+  const others = ["none", "copilot-developer-cli", "copilot-developer-sandbox", "vscode-chat"];
   return [own, ...others.filter((id) => id !== own)].map((id) => `catalog:${id}`);
 }
 
@@ -142,6 +151,13 @@ test("identical catalogs across identities: advertised only, zero oracle/ping tr
   });
   expect(result.models.map((m) => m.id)).toEqual(same);
   expect(calls).toEqual(catalogGets("none")); // no gated candidate -> no oracle, no pings
+  // Every known identity answered, the own one in its probe slot, so the listing can show each.
+  expect(result.identity).toBe("codex");
+  expect(result.catalogs).toEqual(
+    ["codex", "copilot-developer-cli", "copilot-developer-sandbox", "vscode-chat"].map(
+      (identity) => ({ identity, kind: "catalog", body: { data: same.map((id) => ({ id })) } }),
+    ),
+  );
 });
 
 test("full pipeline: oracle extras verified one by one, 1m probed, failures excluded", async () => {
@@ -217,12 +233,73 @@ test("sibling-identity catalog failures do not sink discovery", async () => {
     DEFAULT_COPILOT_API_BASE,
     {
       fetchImpl: stubFetch({
-        // Only the own identity's catalog answers; the rest 403 (absent from the map).
+        // Only the own identity's catalog answers; the cli one answers 200 with no catalog
+        // envelope, the rest 403 (absent from the map).
         catalogs: { "vscode-chat": ["claude-haiku-4.5"] },
+        malformed: ["copilot-developer-cli"],
       }),
     },
   );
   expect(result.models.map((m) => m.id)).toEqual(["claude-haiku-4.5"]);
+  // A failed sibling, a 2xx that is not the envelope included, is kept as unanswered (its cause
+  // narrated on stderr), so a listing can tell "lists nothing" from "never answered".
+  expect(result.catalogs.map((c) => [c.identity, c.kind])).toEqual([
+    ["codex", "unanswered"],
+    ["copilot-developer-cli", "unanswered"],
+    ["copilot-developer-sandbox", "unanswered"],
+    ["vscode-chat", "catalog"],
+  ]);
+});
+
+test("a sibling-only id the oracle itself served is a verified extra, kept once when a later allowlist names it too", async () => {
+  isolate();
+  const calls: string[] = [];
+  const result = await discoverServableClaudeModels("ghu_x", UA, null, DEFAULT_COPILOT_API_BASE, {
+    fetchImpl: stubFetch({
+      catalogs: {
+        none: ["claude-haiku-4.5"],
+        "copilot-developer-cli": [
+          "claude-haiku-4.5",
+          "claude-sonnet-5", // its own completion answers 200
+          "claude-opus-4.1", // prints the allowlist, which names claude-sonnet-5 again
+        ],
+        "copilot-developer-sandbox": ["claude-haiku-4.5"],
+        "vscode-chat": ["claude-haiku-4.5"],
+      },
+      oracleServable: ["claude-sonnet-5"],
+      allowlist: ["claude-sonnet-5", "claude-fable-5"],
+      servable: ["claude-fable-5"],
+      calls,
+    }),
+  });
+  expect(result.models).toEqual([
+    { id: "claude-haiku-4.5", is1m: false },
+    { id: "claude-sonnet-5", is1m: false },
+    { id: "claude-fable-5", is1m: false },
+  ]);
+  expect(result.unlisted).toEqual(["claude-sonnet-5", "claude-fable-5"]);
+  // The 200 itself is the proof for sonnet-5: no ping, and the allowlist naming it adds nothing.
+  expect(pings(calls)).toEqual(["ping:claude-fable-5", "probe1m:claude-fable-5"]);
+});
+
+test("an oracle ask that fails ends the asking but keeps what the earlier asks proved", async () => {
+  isolate();
+  const calls: string[] = [];
+  const result = await discoverServableClaudeModels("ghu_x", UA, null, DEFAULT_COPILOT_API_BASE, {
+    fetchImpl: stubFetch({
+      catalogs: {
+        none: ["claude-haiku-4.5"],
+        "copilot-developer-cli": ["claude-haiku-4.5", "claude-sonnet-5", "gpt-6-sol"],
+        "copilot-developer-sandbox": ["claude-haiku-4.5"],
+        "vscode-chat": ["claude-haiku-4.5"],
+      },
+      oracleServable: ["claude-sonnet-5"],
+      oracleThrows: ["gpt-6-sol"],
+      calls,
+    }),
+  });
+  expect(result.unlisted).toEqual(["claude-sonnet-5"]); // not lost to the failure after it
+  expect(billed(calls)).toEqual(["oracle:claude-sonnet-5", "oracle:gpt-6-sol"]);
 });
 
 test("verification verdicts are cached: a rerun pays zero pings until the TTL lapses", async () => {

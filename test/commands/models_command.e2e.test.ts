@@ -1,9 +1,19 @@
 import { afterEach } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { formatTokens, renderModelTable, runModels } from "../../src/commands/models.ts";
+import {
+  formatTokens,
+  type IdentityColumn,
+  identityLegend,
+  renderModelTable,
+  runModels,
+} from "../../src/commands/models.ts";
 import { acquireDaemonLockForLife, daemonLockPath } from "../../src/copilot_api/daemon_lock.ts";
-import { type ModelListEntry, parseModelList } from "../../src/copilot_api/models.ts";
+import {
+  type DirectModelRow,
+  type ModelListEntry,
+  parseModelList,
+} from "../../src/copilot_api/models.ts";
 import { releaseFileLock } from "../../src/utils/file_lock.ts";
 import { ScannableError } from "../../src/utils/message.ts";
 import { defaultHomeDir, envSnapshot, isolateProxyHome } from "../helpers/env.ts";
@@ -162,8 +172,8 @@ test("formatTokens humanizes limits", () => {
   expect(formatTokens(1500000)).toBe("1.5M");
 });
 
-test("renderModelTable groups by vendor, chat first, unknown vendor last", () => {
-  const entry = (over: Partial<ModelListEntry>): ModelListEntry => ({
+test("renderModelTable groups by vendor; within one the identity in force's rows first (chat before the rest), refused rows last; unknown vendor last; one slot per identity", () => {
+  const entry = (over: Partial<DirectModelRow>): DirectModelRow => ({
     id: "x",
     name: null,
     vendor: null,
@@ -171,38 +181,56 @@ test("renderModelTable groups by vendor, chat first, unknown vendor last", () =>
     contextWindow: null,
     maxOutput: null,
     preview: false,
+    identities: [],
     ...over,
   });
-  const table = renderModelTable(
-    [
-      entry({ id: "mystery-model" }),
-      entry({ id: "text-embedding-3-small", vendor: "OpenAI", type: "embeddings" }),
-      entry({
-        id: "gpt-5.5",
-        name: "GPT-5.5",
-        vendor: "OpenAI",
-        contextWindow: 128000,
-        preview: true,
-      }),
-      entry({ id: "claude-opus-4.8", vendor: "Anthropic", maxOutput: 32000 }),
+  const column: IdentityColumn = {
+    slots: [
+      { identity: "codex", answered: true },
+      { identity: "copilot-developer-cli", answered: false },
+      { identity: "vscode-chat", answered: true },
     ],
-    null,
-  );
-  // Strip ANSI styling (the local run may have color enabled) so the
-  // plain-text assertions hold everywhere. The escape byte is built with
-  // fromCharCode: a literal control character in a regex is a lint error.
-  const ansi = new RegExp(`${String.fromCharCode(27)}\\[\\d+m`, "g");
-  const lines = table.split("\n").map((l) => l.replace(ansi, ""));
+    inForce: "codex",
+  };
+  const models: DirectModelRow[] = [
+    entry({ id: "mystery-model", identities: [] }),
+    entry({
+      id: "text-embedding-3-small",
+      vendor: "OpenAI",
+      type: "embeddings",
+      identities: ["codex"],
+    }),
+    // Sorts before gpt-5.5 by id, yet a row the identity in force refuses lands after every row
+    // it serves, the embeddings one included.
+    entry({ id: "gpt-4.1", name: "GPT-4.1", vendor: "OpenAI", identities: ["vscode-chat"] }),
+    entry({
+      id: "gpt-5.5",
+      name: "GPT-5.5",
+      vendor: "OpenAI",
+      contextWindow: 128000,
+      preview: true,
+      identities: ["codex", "vscode-chat"],
+    }),
+    entry({ id: "claude-opus-4.8", vendor: "Anthropic", maxOutput: 32000, identities: ["codex"] }),
+  ];
+  const table = renderModelTable({ kind: "direct", models, column }, null, false);
+  const lines = table.split("\n");
   expect(lines[0]).toBe("   Anthropic");
-  expect(lines[1]).toContain("claude-opus-4.8");
-  expect(lines[1]).toContain("32k out");
+  expect(lines[1]).toMatch(/claude-opus-4\.8\s+c\?\.\s+32k out$/); // the cli slot is unknown, not absent
   expect(lines[2]).toBe("   OpenAI");
-  expect(lines[3]).toContain("gpt-5.5");
-  expect(lines[3]).toContain("128k context, preview");
-  expect(lines[4]).toContain("text-embedding-3-small");
-  expect(lines[4]).toContain("embeddings");
-  expect(lines[5]).toBe("   Other");
-  expect(lines[6]).toContain("mystery-model");
+  expect(lines[3]).toMatch(/gpt-5\.5\s+GPT-5\.5\s+c\?v\s+128k context, preview$/);
+  expect(lines[4]).toMatch(/text-embedding-3-small\s+c\?\.\s+embeddings$/);
+  expect(lines[5]).toMatch(/gpt-4\.1\s+GPT-4\.1\s+\.\?v$/);
+  expect(lines[6]).toBe("   Other");
+  expect(lines[7]).toMatch(/mystery-model\s+\.\?\.$/);
+  expect(identityLegend(column)).toBe(
+    "identities: c codex*  d copilot-developer-cli (? no catalog answer)  v vscode-chat  (* in force)",
+  );
+
+  // A proxy listing sees one catalog: no slot column, chat first, id order.
+  const proxied = renderModelTable({ kind: "proxy", models }, null, false).split("\n");
+  expect(proxied[3]).toMatch(/gpt-4\.1\s+GPT-4\.1$/);
+  expect(proxied[4]).toMatch(/gpt-5\.5\s+GPT-5\.5\s+128k context, preview$/);
 });
 
 // --- CLI wiring (offline: isolated home, no credential) -------------------------

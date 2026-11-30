@@ -94,7 +94,7 @@ test("every consumer's GET /models carries its own identity pair and the bearer,
   ).toEqual([pair(passthroughUA), pair(passthroughUA)]);
   new CopilotEnvConfig().delProfile(null, "host");
   // Discovery: the agents' exact Direct bytes for the wiring's own identity (the default sends no
-  // id header), then the same bytes under each sibling identity it consults.
+  // id header), then the same bytes under each sibling candidate in identityCandidates' order.
   expect(
     await pairsDuring("gho_x", () =>
       discoverServableClaudeModels("gho_x", ua, null, DEFAULT_COPILOT_API_BASE, { fetchImpl }),
@@ -102,9 +102,9 @@ test("every consumer's GET /models carries its own identity pair and the bearer,
   ).toEqual(
     [
       null,
-      VSCODE_CHAT_INTEGRATION_ID,
       COPILOT_CLI_INTEGRATION_ID,
       COPILOT_SANDBOX_INTEGRATION_ID,
+      VSCODE_CHAT_INTEGRATION_ID,
     ].map((id) => pair(directClientHeaders(ua, id))),
   );
   // The endpoint smoke: the Direct bytes under the baked id.

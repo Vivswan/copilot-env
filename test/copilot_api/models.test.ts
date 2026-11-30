@@ -5,7 +5,7 @@ import {
   cheapestAvailableModel,
   claudeCatalogRows,
   generateAliases,
-  mergeUnlistedModels,
+  mergeDiscoveredModels,
   newestClaudeModel,
   parseAvailableModels,
   parseCatalogModels,
@@ -575,8 +575,8 @@ test("claudeCatalogRows: every Claude model, deduped, most capable family first 
   expect(claudeCatalogRows([{ id: "gpt-4o", is1m: false }])).toEqual([]);
 });
 
-test("mergeUnlistedModels appends verified extras as tagged Anthropic rows, id-sorted", () => {
-  const merged = mergeUnlistedModels(
+test("mergeDiscoveredModels: every row carries the identities listing it (matched on the bare id), sibling-only ids join with the first sibling's labels, a verified extra always carries the own identity", () => {
+  const merged = mergeDiscoveredModels(
     [
       {
         id: "claude-haiku-4.5",
@@ -587,20 +587,90 @@ test("mergeUnlistedModels appends verified extras as tagged Anthropic rows, id-s
         maxOutput: 64_000,
         preview: false,
       },
+      {
+        id: "claude-opus-4.8[1m]",
+        name: "Claude Opus 4.8 (1M)",
+        vendor: "Anthropic",
+        type: "chat",
+        contextWindow: 1_000_000,
+        maxOutput: 64_000,
+        preview: false,
+      },
     ],
     {
+      identity: "codex",
       models: [
         { id: "claude-haiku-4.5", is1m: false },
+        { id: "claude-opus-4.8", is1m: true },
         { id: "claude-fable-5", is1m: true },
+        { id: "claude-sonnet-5", is1m: false },
       ],
-      unlisted: ["claude-fable-5"],
+      unlisted: ["claude-fable-5", "claude-sonnet-5"],
+      catalogs: [
+        // The own catalog: `entries` is its parse; it decides the own slot by bare id.
+        {
+          identity: "codex",
+          kind: "catalog",
+          body: { data: [{ id: "claude-haiku-4.5" }, { id: "claude-opus-4.8[1m]" }] },
+        },
+        // A sibling listing an own row, the bare id of an own `[1m]` row, a verified extra, the
+        // `[1m]` variant of a verified bare id, and a Google row ours never lists.
+        {
+          identity: "copilot-developer-cli",
+          kind: "catalog",
+          body: {
+            data: [
+              { id: "claude-haiku-4.5", name: "Claude Haiku 4.5", vendor: "Anthropic" },
+              { id: "claude-opus-4.8", name: "Claude Opus 4.8", vendor: "Anthropic" },
+              { id: "claude-fable-5", name: "Claude Fable 5", vendor: "Anthropic" },
+              { id: "claude-sonnet-5[1m]", name: "Claude Sonnet 5 (1M)", vendor: "Anthropic" },
+              {
+                id: "gemini-4-carbon",
+                name: "Gemini 4 Carbon",
+                vendor: "Google",
+                capabilities: { type: "chat", limits: { max_context_window_tokens: 1_000_000 } },
+              },
+            ],
+          },
+        },
+        // A sibling whose fetch failed: it lists nothing and adds no identity.
+        { identity: "copilot-developer-sandbox", kind: "unanswered" },
+        // A second sibling repeating the Google row under another label: the first listing wins.
+        {
+          identity: "vscode-chat",
+          kind: "catalog",
+          body: {
+            data: [{ id: "gemini-4-carbon", name: "Gemini 4 Carbon (vscode)", vendor: "Google" }],
+          },
+        },
+      ],
     },
   );
-  expect(merged.map((m) => m.id)).toEqual(["claude-fable-5", "claude-haiku-4.5"]);
+  expect(merged.map((m) => [m.id, m.identities, m.unlisted])).toEqual([
+    ["claude-fable-5", ["codex", "copilot-developer-cli"], true],
+    ["claude-haiku-4.5", ["codex", "copilot-developer-cli"], undefined],
+    // `x` and `x[1m]` are one model to inference, so an identity listing either lists both, and a
+    // verification of the bare id covers its `[1m]` variant.
+    ["claude-opus-4.8", ["codex", "copilot-developer-cli"], undefined],
+    ["claude-opus-4.8[1m]", ["codex", "copilot-developer-cli"], undefined],
+    ["claude-sonnet-5", ["codex", "copilot-developer-cli"], true],
+    ["claude-sonnet-5[1m]", ["codex", "copilot-developer-cli"], true],
+    ["gemini-4-carbon", ["copilot-developer-cli", "vscode-chat"], undefined],
+  ]);
   const fable = merged.find((m) => m.id === "claude-fable-5");
-  expect(fable?.unlisted).toBe(true);
-  expect(fable?.contextWindow).toBe(1_000_000); // the probed 1m verdict
-  expect(merged.find((m) => m.id === "claude-haiku-4.5")?.unlisted).toBeUndefined();
+  expect(fable?.name).toBe("Claude Fable 5"); // the sibling's label
+  expect(fable?.contextWindow).toBe(1_000_000); // the probed 1m verdict fills the window it left out
+  expect(merged.find((m) => m.id === "claude-sonnet-5")?.vendor).toBe("Anthropic"); // no catalog lists the bare id
+  expect(merged.find((m) => m.id === "gemini-4-carbon")).toEqual({
+    id: "gemini-4-carbon",
+    name: "Gemini 4 Carbon",
+    vendor: "Google",
+    type: "chat",
+    contextWindow: 1_000_000,
+    maxOutput: null,
+    preview: false,
+    identities: ["copilot-developer-cli", "vscode-chat"],
+  });
 });
 
 // --- the credential's pickable models and the cheapest pick ------------------------------

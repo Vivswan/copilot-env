@@ -3,7 +3,7 @@
 // the only machine-readable source is the allowlist its inference endpoints print when rejecting a
 // gated model. Fully derived, no hand-kept model ids:
 //   catalog   -> GET /models under the wiring's own identity
-//   trigger   -> GET /models under the OTHER identities; an id they list that ours does not is real-but-gated
+//   trigger   -> GET /models under the OTHER identities; an id they list that ours does not is the oracle's candidate
 //   oracle    -> POST /responses with it; parse `Available models: [...]` from the 400 body
 //   verify    -> a 1-token /v1/messages ping per extra under the EXACT headers the wiring bakes
 //   1m probe  -> a >200k-token prompt; Copilot bills per REQUEST, so it costs the same as the ping
@@ -14,16 +14,20 @@ import { createStderrLogger } from "../utils/logger.ts";
 import { caught } from "../utils/message.ts";
 import { isDue } from "../utils/time.ts";
 import { CODEX_IDENTITY_NAME } from "./config_registry.ts";
-import { PING_TIMEOUT_MS } from "./endpoint_smoke.ts";
+import { PING_TIMEOUT_MS, RESPONSES_MIN_OUTPUT_TOKENS } from "./endpoint_smoke.ts";
 import { CopilotEnvState, type ModelVerdict } from "./env_state.ts";
 import {
-  COPILOT_CLI_INTEGRATION_ID,
-  COPILOT_SANDBOX_INTEGRATION_ID,
   directClientHeaders,
+  INTEGRATION_ID_HEADER,
+  identityCandidates,
   type ProbeFetch,
-  VSCODE_CHAT_INTEGRATION_ID,
 } from "./integration_identity.ts";
-import { type CatalogModel, ONE_M_SUFFIX, parseCatalogModels } from "./models.ts";
+import {
+  type CatalogModel,
+  type IdentityCatalog,
+  ONE_M_SUFFIX,
+  parseCatalogModels,
+} from "./models.ts";
 import { fetchModelCatalog } from "./models_fetch.ts";
 
 /** Narration on stderr: a caller's stdout may be a listing. */
@@ -60,14 +64,6 @@ const ONE_M_PROBE_TOKENS = 230_000;
 /** How many gated candidates the oracle is asked before discovery gives up on an allowlist. */
 const ORACLE_ATTEMPTS = 3;
 
-/** null = the default identity (no Copilot-Integration-Id header). */
-const KNOWN_IDENTITY_IDS: readonly (string | null)[] = [
-  null,
-  VSCODE_CHAT_INTEGRATION_ID,
-  COPILOT_CLI_INTEGRATION_ID,
-  COPILOT_SANDBOX_INTEGRATION_ID,
-];
-
 interface DiscoveryOptions {
   /** Test seam for EVERY request this module makes. */
   fetchImpl?: ProbeFetch;
@@ -77,13 +73,19 @@ interface DiscoveryOptions {
 }
 
 interface DiscoveredClaudeModels {
+  /** The wiring's own identity name: its integration id, or CODEX_IDENTITY_NAME for the header-less set. */
+  identity: string;
+
   /** The raw /models body under the wiring's own identity (labels, windows). */
   catalogBody: unknown;
+
+  /** Each candidate identity's /models answer, in probe order; a pinned identity outside them leads. */
+  catalogs: IdentityCatalog[];
 
   /** Advertised catalog models plus the VERIFIED unadvertised extras. */
   models: CatalogModel[];
 
-  /** The verified-extra ids (subset of `models`) -- consumers may tag them. */
+  /** The ids verified servable under the own identity that its catalog does not list (a subset of `models`). */
   unlisted: string[];
 }
 
@@ -103,6 +105,9 @@ interface DiscoveryWire {
 
   /** The baked id; null = the default identity (no Copilot-Integration-Id header). */
   integrationId: string | null;
+
+  /** identityKey(integrationId): the name the catalogs and verdicts are keyed by. */
+  identity: string;
 
   /** The wiring's exact bytes plus the credential, for the POSTs (the GETs go through fetchModelCatalog, which adds the bearer). */
   headers: Record<string, string>;
@@ -130,20 +135,27 @@ export async function discoverServableClaudeModels(
     token,
     userAgent,
     integrationId,
+    identity: identityKey(integrationId),
     headers: { ...directClientHeaders(userAgent, integrationId), Authorization: `Bearer ${token}` },
     credential: await credentialDigest(`${apiBase}|${token}`),
   };
 
   const catalogBody = await catalogUnder(wire, integrationId);
   const advertised = parseCatalogModels(catalogBody);
+  const catalogs = await knownCatalogs(wire, catalogBody);
   const models = [...advertised];
   const unlisted: string[] = [];
 
   try {
-    const extras = await unadvertisedClaudeIds(wire, advertised);
+    const extras = await oracleExtras(wire, advertised, catalogs);
+    for (const id of extras.served) {
+      // A non-Claude candidate the oracle's own capped completion served: servable under ours, no wire of ours to probe further.
+      models.push({ id, is1m: false });
+      unlisted.push(id);
+    }
     const state = new CopilotEnvState();
     const now = opts.nowMs?.() ?? Date.now();
-    for (const id of extras) {
+    for (const id of extras.toVerify) {
       // `agent profile models` and the Desktop wiring share the persisted verdicts, so a DEFINITIVE one costs its
       // billed ping once per model+identity+credential per day for sequential runs; overlapping runs each
       // probe. An inconclusive probe caches nothing (probeExtra), so it pings again on the next invocation.
@@ -167,7 +179,7 @@ export async function discoverServableClaudeModels(
       ),
     );
   }
-  return { catalogBody, models, unlisted };
+  return { identity: wire.identity, catalogBody, catalogs, models, unlisted };
 }
 
 /** A short non-reversible digest of the host and token for the verdict-cache key (never the token). */
@@ -180,7 +192,8 @@ async function credentialDigest(hostAndToken: string): Promise<string> {
 
 /** The raw /models body under `integrationId` (the wiring's own, or another identity's for the
  *  trigger), fetched once per credential and identity in this process; a failure throws with the
- *  status (an unusable 2xx body or a network error rethrows its own error) and is not remembered. */
+ *  status (a 2xx that is not the catalog envelope, or a network error, throws its own) and is not
+ *  remembered. */
 async function catalogUnder(wire: DiscoveryWire, integrationId: string | null): Promise<unknown> {
   const key = `${wire.credential}|${identityKey(integrationId)}`;
   if (catalogs.has(key)) return catalogs.get(key);
@@ -192,6 +205,9 @@ async function catalogUnder(wire: DiscoveryWire, integrationId: string | null): 
   });
   switch (got.kind) {
     case "ok":
+      if (got.models === null) {
+        throw new Error(`GET ${wire.apiBase}/models returned no catalog envelope`);
+      }
       catalogs.set(key, got.body);
       return got.body;
     case "http":
@@ -201,53 +217,108 @@ async function catalogUnder(wire: DiscoveryWire, integrationId: string | null): 
   }
 }
 
-/** Empty when no gated trigger id exists or the oracle's error shape is not understood: never a guess. */
-async function unadvertisedClaudeIds(
+/** The oracle's answer for `candidate`, asked once per credential and identity in this process:
+ *  the allowlist, "servable", null for an error shape not understood (not kept), or "failed" when
+ *  the ask itself failed (narrated, not kept). */
+async function oracleAnswerFor(
   wire: DiscoveryWire,
-  advertised: CatalogModel[],
-): Promise<string[]> {
-  const ownIds = new Set(advertised.map((m) => m.id));
-  const candidates = await gatedTriggerIds(wire, ownIds);
-  for (const candidate of candidates.slice(0, ORACLE_ATTEMPTS)) {
-    const key = `${wire.credential}|${identityKey(wire.integrationId)}|${candidate}`;
-    let answer = oracled.get(key);
-    if (answer === undefined) {
-      const asked = await oracleAllowlist(wire, candidate);
-      if (asked === null) continue;
-      answer = asked;
-      oracled.set(key, answer);
-    }
-    if (answer === "servable") continue;
-    return answer.filter(
-      (id) => id.startsWith("claude-") && !id.endsWith(ONE_M_SUFFIX) && !ownIds.has(id),
-    );
+  candidate: string,
+): Promise<string[] | "servable" | null | "failed"> {
+  const key = `${wire.credential}|${wire.identity}|${candidate}`;
+  const known = oracled.get(key);
+  if (known !== undefined) return known;
+
+  let asked: string[] | "servable" | null;
+  try {
+    asked = await oracleAllowlist(wire, candidate);
+  } catch (e) {
+    logger.warn(caught(e, (message) => `  model discovery: the oracle ask failed (${message}).`));
+    return "failed";
   }
-  return [];
+  if (asked !== null) oracled.set(key, asked);
+  return asked;
 }
 
-/** The ids the OTHER identities' catalogs list that the wiring's own does not: real but gated under
- *  ours, so any one of them makes the oracle print its allowlist. First seen first, no duplicates. */
-async function gatedTriggerIds(
+/** What the oracle learned about the sibling-only candidates: `served`, the non-Claude candidates
+ *  whose own completion answered 200 (the 200 is their proof); `toVerify`, the Claude ids to ping on
+ *  their own wire: a served Claude candidate (its 200 was /responses, and the 1m probe is still
+ *  owed) and the ids the first allowlist names that ours does not list. An ask that fails ends the
+ *  asking and keeps what the earlier ones proved; an error shape not understood proves nothing. */
+async function oracleExtras(
   wire: DiscoveryWire,
-  ownIds: ReadonlySet<string>,
-): Promise<string[]> {
-  const candidates: string[] = [];
-  for (const id of KNOWN_IDENTITY_IDS) {
-    if (id === wire.integrationId) continue;
+  advertised: CatalogModel[],
+  catalogs: IdentityCatalog[],
+): Promise<{ served: string[]; toVerify: string[] }> {
+  const ownIds = new Set(advertised.map((m) => m.id));
+  const candidates = siblingOnlyIds(catalogs, wire.identity, ownIds);
+  const served: string[] = [];
+  const toVerify: string[] = [];
+  const noteClaude = (id: string): void => {
+    if (id.startsWith("claude-") && !toVerify.includes(id)) toVerify.push(id);
+  };
+  for (const candidate of candidates.slice(0, ORACLE_ATTEMPTS)) {
+    const answer = await oracleAnswerFor(wire, candidate);
+    if (answer === "failed") break;
+    if (answer === null) continue;
+    if (answer === "servable") {
+      if (candidate.startsWith("claude-")) noteClaude(candidate);
+      else served.push(candidate);
+      continue;
+    }
+    for (const id of answer) {
+      if (!id.endsWith(ONE_M_SUFFIX) && !ownIds.has(id)) noteClaude(id);
+    }
+    break;
+  }
+  return { served, toVerify };
+}
+
+/** Every candidate identity's /models answer, the own one (already fetched) in its probe slot and
+ *  a pinned identity outside the candidates leading. A sibling whose fetch fails is narrated and
+ *  kept as unanswered, so a listing can tell "lists nothing" from "never answered". */
+async function knownCatalogs(wire: DiscoveryWire, ownBody: unknown): Promise<IdentityCatalog[]> {
+  const candidateIds = identityCandidates(wire.userAgent).map(
+    (candidate) => candidate.headers[INTEGRATION_ID_HEADER] ?? null,
+  );
+  const ids = candidateIds.includes(wire.integrationId)
+    ? candidateIds
+    : [wire.integrationId, ...candidateIds];
+  const catalogs: IdentityCatalog[] = [];
+  for (const id of ids) {
+    const identity = identityKey(id);
+    if (id === wire.integrationId) {
+      catalogs.push({ identity, kind: "catalog", body: ownBody });
+      continue;
+    }
     try {
-      const body = await catalogUnder(wire, id);
-      for (const model of parseCatalogModels(body)) {
-        if (!ownIds.has(model.id) && !candidates.includes(model.id)) candidates.push(model.id);
-      }
-    } catch {
-      // One identity's catalog failing must not sink the others.
+      catalogs.push({ identity, kind: "catalog", body: await catalogUnder(wire, id) });
+    } catch (e) {
+      logger.warn(caught(e, (message) => `  the ${identity} catalog gave no answer (${message}).`));
+      catalogs.push({ identity, kind: "unanswered" });
+    }
+  }
+  return catalogs;
+}
+
+/** The ids the sibling catalogs list that the wiring's own does not: the oracle's candidates, any
+ *  one of which makes it print its allowlist. First seen first, no duplicates. */
+function siblingOnlyIds(
+  catalogs: IdentityCatalog[],
+  own: string,
+  ownIds: ReadonlySet<string>,
+): string[] {
+  const candidates: string[] = [];
+  for (const catalog of catalogs) {
+    if (catalog.identity === own || catalog.kind !== "catalog") continue;
+    for (const model of parseCatalogModels(catalog.body)) {
+      if (!ownIds.has(model.id) && !candidates.includes(model.id)) candidates.push(model.id);
     }
   }
   return candidates;
 }
 
 /** The allowlist the rejection printed; "servable" for a 2xx (the id turned out servable, and
- *  max_output_tokens caps the accident at one billed token); null for an unrecognized error
+ *  max_output_tokens caps the accident at the wire's floor); null for an unrecognized error
  *  shape. */
 async function oracleAllowlist(
   wire: DiscoveryWire,
@@ -260,7 +331,7 @@ async function oracleAllowlist(
       model: gatedId,
       input: "x",
       stream: false,
-      max_output_tokens: 1,
+      max_output_tokens: RESPONSES_MIN_OUTPUT_TOKENS,
     }),
     signal: AbortSignal.timeout(PING_TIMEOUT_MS),
   });

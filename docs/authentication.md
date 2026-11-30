@@ -61,6 +61,8 @@ Copilot reads the client from two things on every request: the `Copilot-Integrat
 - **Read back everywhere else:** every Direct re-render and every daemon start read the slot under the `identity` pin and `host` literal, with no request; a half still unknown is probed once and stored.
 - **Direct** bakes the header set into the agent configs (Codex `http_headers`, Claude `ANTHROPIC_CUSTOM_HEADERS`).
 - **Proxy** applies the same header set inside the daemon: a preload rewrites `User-Agent` and `Copilot-Integration-Id` on every fetch and WebSocket to the Copilot API hosts, deleting the id for `codex`, so the proxy serves the catalog Direct sees. The proxy's own `agent profile models --proxy` list is copilot-api's trimmed view of that catalog.
+- **Identity slots:** each identity's catalog differs (`codex` lists Fable and no Gemini; the id-sending ones list Gemini and no Fable), so `agent profile models --direct` reads every candidate's catalog and shows one slot per identity beside each row.
+- **Reading a slot:** the identity's letter means its catalog lists the model, `.` that it does not, `?` that its catalog gave no answer. A row without the in-force identity's letter is refused under it; `set identity <id>` switches.
 
 ```text
 $ agent profile identity

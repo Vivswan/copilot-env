@@ -45,8 +45,14 @@ interface StubOptions {
   /** Models whose small ping answers 201 (a 2xx that is not the exact 200). */
   odd?: string[];
 
-  /** Candidates whose oracle completion answers 200 (the candidate itself served: one billed token). */
+  /** Candidates whose oracle completion answers 200 (the candidate itself served, one capped completion). */
   oracleServable?: string[];
+
+  /** Candidates whose oracle completion fails outright (a network error). */
+  oracleThrows?: string[];
+
+  /** Identities whose /models answers 200 with a body that is not the catalog envelope. */
+  malformed?: string[];
 
   /** Spy log, every request: "catalog:<identity>", "oracle:<id>", "ping:<id>", "probe1m:<id>". */
   calls?: string[];
@@ -56,16 +62,29 @@ interface StubOptions {
 function catalogAnswer(opts: StubOptions, headers: Headers): Response {
   const identity = headers.get("Copilot-Integration-Id") ?? "none";
   opts.calls?.push(`catalog:${identity}`);
+  if (opts.malformed?.includes(identity)) return Response.json({ ok: true });
   const ids = opts.catalogs[identity];
   if (ids === undefined) return new Response("{}", { status: 403 });
   return Response.json({ data: ids.map((id) => ({ id })) });
 }
 
-/** POST /responses: 200 for a candidate that serves, else the 400 whose message carries the
- *  allowlist, or not. */
-function oracleAnswer(opts: StubOptions, model: string): Response {
-  opts.calls?.push(`oracle:${model}`);
-  if (opts.oracleServable?.includes(model)) return new Response("{}", { status: 200 });
+/** POST /responses: the wire's own floor on max_output_tokens first (endpoint_smoke.ts), then 200
+ *  for a candidate that serves, else the 400 whose message carries the allowlist, or not. */
+function oracleAnswer(
+  opts: StubOptions,
+  body: { model: string; max_output_tokens?: number },
+): Response {
+  opts.calls?.push(`oracle:${body.model}`);
+  if ((body.max_output_tokens ?? 0) < 16) {
+    return new Response(
+      JSON.stringify({
+        error: { message: "Invalid 'max_output_tokens': Expected a value >= 16." },
+      }),
+      { status: 400 },
+    );
+  }
+  if (opts.oracleThrows?.includes(body.model)) throw new TypeError("fetch failed");
+  if (opts.oracleServable?.includes(body.model)) return new Response("{}", { status: 200 });
   const message =
     opts.allowlist === undefined
       ? "The requested model is not supported."
@@ -101,18 +120,20 @@ function stubFetch(opts: StubOptions): ProbeFetch {
     if (url.endsWith("/models")) return Promise.resolve(catalogAnswer(opts, headers));
     const body = JSON.parse(String(init?.body)) as {
       model: string;
+      max_output_tokens?: number;
       messages?: { content: string }[];
     };
-    if (url.endsWith("/responses")) return Promise.resolve(oracleAnswer(opts, body.model));
+    if (url.endsWith("/responses")) return Promise.resolve(oracleAnswer(opts, body));
     return Promise.resolve(pingAnswer(opts, body));
   };
 }
 
 const UA = "codex_exec/0.152.0";
 
-/** The catalog GETs one discovery issues: its own identity first, then every other known one. */
+/** The catalog GETs one discovery issues: its own identity first, then every other candidate in
+ *  identityCandidates' probe order. */
 function catalogGets(own: string): string[] {
-  const others = ["none", "vscode-chat", "copilot-developer-cli", "copilot-developer-sandbox"];
+  const others = ["none", "copilot-developer-cli", "copilot-developer-sandbox", "vscode-chat"];
   return [own, ...others.filter((id) => id !== own)].map((id) => `catalog:${id}`);
 }
 
@@ -142,6 +163,13 @@ test("identical catalogs across identities: advertised only, zero oracle/ping tr
   });
   expect(result.models.map((m) => m.id)).toEqual(same);
   expect(calls).toEqual(catalogGets("none")); // no gated candidate -> no oracle, no pings
+  // Every known identity answered, the own one in its probe slot, so the listing can show each.
+  expect(result.identity).toBe("codex");
+  expect(result.catalogs).toEqual(
+    ["codex", "copilot-developer-cli", "copilot-developer-sandbox", "vscode-chat"].map(
+      (identity) => ({ identity, kind: "catalog", body: { data: same.map((id) => ({ id })) } }),
+    ),
+  );
 });
 
 test("full pipeline: oracle extras verified one by one, 1m probed, failures excluded", async () => {
@@ -217,12 +245,81 @@ test("sibling-identity catalog failures do not sink discovery", async () => {
     DEFAULT_COPILOT_API_BASE,
     {
       fetchImpl: stubFetch({
-        // Only the own identity's catalog answers; the rest 403 (absent from the map).
+        // Only the own identity's catalog answers; the cli one answers 200 with no catalog
+        // envelope, the rest 403 (absent from the map).
         catalogs: { "vscode-chat": ["claude-haiku-4.5"] },
+        malformed: ["copilot-developer-cli"],
       }),
     },
   );
   expect(result.models.map((m) => m.id)).toEqual(["claude-haiku-4.5"]);
+  // A failed sibling, a 2xx that is not the envelope included, is kept as unanswered (its cause
+  // narrated on stderr), so a listing can tell "lists nothing" from "never answered".
+  expect(result.catalogs.map((c) => [c.identity, c.kind])).toEqual([
+    ["codex", "unanswered"],
+    ["copilot-developer-cli", "unanswered"],
+    ["copilot-developer-sandbox", "unanswered"],
+    ["vscode-chat", "catalog"],
+  ]);
+});
+
+test("a sibling-only Claude id the oracle served is verified on its own wire once, even when a later allowlist names it too", async () => {
+  isolate();
+  const calls: string[] = [];
+  const result = await discoverServableClaudeModels("ghu_x", UA, null, DEFAULT_COPILOT_API_BASE, {
+    fetchImpl: stubFetch({
+      catalogs: {
+        none: ["claude-haiku-4.5"],
+        "copilot-developer-cli": [
+          "claude-haiku-4.5",
+          "claude-sonnet-5", // its own /responses completion answers 200
+          "claude-opus-4.1", // prints the allowlist, which names claude-sonnet-5 again
+        ],
+        "copilot-developer-sandbox": ["claude-haiku-4.5"],
+        "vscode-chat": ["claude-haiku-4.5"],
+      },
+      oracleServable: ["claude-sonnet-5"],
+      allowlist: ["claude-sonnet-5", "claude-fable-5"],
+      servable: ["claude-sonnet-5", "claude-fable-5"],
+      oneM: ["claude-sonnet-5"],
+      calls,
+    }),
+  });
+  // The /responses 200 is Codex's wire; Claude's is /v1/messages, so the ping and the 1m probe
+  // still run (the 1m verdict is what Desktop writes), once, whatever else names the id.
+  expect(result.models).toEqual([
+    { id: "claude-haiku-4.5", is1m: false },
+    { id: "claude-sonnet-5", is1m: true },
+    { id: "claude-fable-5", is1m: false },
+  ]);
+  expect(result.unlisted).toEqual(["claude-sonnet-5", "claude-fable-5"]);
+  expect(pings(calls)).toEqual([
+    "ping:claude-sonnet-5",
+    "probe1m:claude-sonnet-5",
+    "ping:claude-fable-5",
+    "probe1m:claude-fable-5",
+  ]);
+});
+
+test("an oracle ask that fails ends the asking but keeps what the earlier asks proved", async () => {
+  isolate();
+  const calls: string[] = [];
+  const result = await discoverServableClaudeModels("ghu_x", UA, null, DEFAULT_COPILOT_API_BASE, {
+    fetchImpl: stubFetch({
+      catalogs: {
+        none: ["claude-haiku-4.5"],
+        "copilot-developer-cli": ["claude-haiku-4.5", "gpt-5.6-sol", "gpt-6-sol"],
+        "copilot-developer-sandbox": ["claude-haiku-4.5"],
+        "vscode-chat": ["claude-haiku-4.5"],
+      },
+      oracleServable: ["gpt-5.6-sol"],
+      oracleThrows: ["gpt-6-sol"],
+      calls,
+    }),
+  });
+  // A non-Claude candidate has no wire of ours to probe: the 200 itself is its proof.
+  expect(result.unlisted).toEqual(["gpt-5.6-sol"]); // not lost to the failure after it
+  expect(billed(calls)).toEqual(["oracle:gpt-5.6-sol", "oracle:gpt-6-sol"]);
 });
 
 test("verification verdicts are cached: a rerun pays zero pings until the TTL lapses", async () => {
@@ -278,7 +375,7 @@ test("answers got on the fs overlay are reused by the real run in the same proce
       "copilot-developer-cli": ["claude-haiku-4.5", "claude-sonnet-4.6", "claude-opus-4.1"],
       "copilot-developer-sandbox": ["claude-haiku-4.5"],
     },
-    // The first candidate turns out servable (a billed token); the second prints the allowlist.
+    // The first candidate turns out servable (one capped completion); the second prints the allowlist.
     oracleServable: ["claude-sonnet-4.6"],
     allowlist: ["claude-fable-5"],
     servable: ["claude-fable-5"],
@@ -298,15 +395,17 @@ test("answers got on the fs overlay are reused by the real run in the same proce
     ...catalogGets("none"),
     "oracle:claude-sonnet-4.6",
     "oracle:claude-opus-4.1",
+    "ping:claude-sonnet-4.6", // served on /responses, still verified on its own wire: denied there
     "ping:claude-fable-5",
     "probe1m:claude-fable-5",
   ]);
   expect(new CopilotEnvState().read().claudeModelVerdicts).toEqual({});
 
-  // The real run: no request, and the store now holds the verdict.
+  // The real run: no request, and the store now holds both verdicts (keyed by model, id order).
   expect(await asked(t0 + 1000)).toEqual([]);
   expect(Object.values(new CopilotEnvState().read().claudeModelVerdicts)).toEqual([
     { servable: true, is1m: true, atMs: t0 },
+    { servable: false, is1m: false, atMs: t0 },
   ]);
 
   // A fresh process fetches the catalogs and asks the oracle again, and reads the verdict from the
@@ -464,8 +563,16 @@ test("the no-header identity's answers never stand in for an identity pinned `de
     });
     return calls;
   };
-  expect(await asked(null)).toEqual([...catalogGets("none"), "oracle:claude-sonnet-4.6"]);
+  expect(await asked(null)).toEqual([
+    ...catalogGets("none"),
+    "oracle:claude-sonnet-4.6",
+    "ping:claude-sonnet-4.6",
+  ]);
   // The pinned identity's own catalog is new; the other four were fetched above for the same
-  // credential, so only the oracle (keyed per identity) asks again.
-  expect(await asked("default")).toEqual(["catalog:default", "oracle:claude-sonnet-4.6"]);
+  // credential, so only the oracle and the ping (both keyed per identity) ask again.
+  expect(await asked("default")).toEqual([
+    "catalog:default",
+    "oracle:claude-sonnet-4.6",
+    "ping:claude-sonnet-4.6",
+  ]);
 });

@@ -15,7 +15,7 @@ export const RESPONSES_ENDPOINT = "/responses";
 const ONE_M_TOKENS = 1_000_000;
 
 /** `id` without the display-only `[1m]` suffix: what a client addresses either way. */
-export function bareId(id: string): string {
+function bareId(id: string): string {
   return id.endsWith(ONE_M_SUFFIX) ? id.slice(0, -ONE_M_SUFFIX.length) : id;
 }
 
@@ -430,12 +430,10 @@ export interface ModelListEntry {
   /** Upstream `preview`; absent parses as false, so a merge keeps any true. */
   preview: boolean;
 
-  /** Not advertised by the own identity's catalog but VERIFIED servable under it (discovery.ts).
-   *  parseModelList never sets it. */
+  /** Not in the own catalog but VERIFIED servable under its identity (discovery.ts); parseModelList never sets it. */
   unlisted?: boolean;
 
-  /** The identities whose catalog lists the model (the own one too for an `unlisted` row), in probe
-   *  order. Absent on a proxy listing, which sees one catalog. parseModelList never sets it. */
+  /** Identities whose catalog lists it (the own one too when `unlisted`), in probe order; absent on a proxy listing. */
   identities?: string[];
 }
 

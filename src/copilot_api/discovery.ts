@@ -79,10 +79,7 @@ interface DiscoveredClaudeModels {
   /** The raw /models body under the wiring's own identity (labels, windows). */
   catalogBody: unknown;
 
-  /** Every candidate identity's /models answer (identityCandidates, in its probe order), the own
-   *  one included and a pinned identity outside the candidates leading. An id a sibling lists and
-   *  the own catalog does not is refused under the wiring's identity unless the oracle proves it
-   *  served (then it is in `unlisted`). */
+  /** Each candidate identity's /models answer, in probe order; a pinned identity outside them leads. */
   catalogs: IdentityCatalog[];
 
   /** Advertised catalog models plus the VERIFIED unadvertised extras. */

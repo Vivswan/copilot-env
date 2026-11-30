@@ -32,10 +32,14 @@ const IDENTITY_LETTERS: Record<string, string> = {
   [COPILOT_SANDBOX_INTEGRATION_ID]: "s",
   [VSCODE_CHAT_INTEGRATION_ID]: "v",
 };
+
+/** The slot letter of a pinned identity outside IDENTITY_LETTERS. */
 const PINNED_LETTER = "p";
 
-/** A slot whose identity does not serve the row, and one whose catalog never answered (unknown, not absent). */
+/** A slot whose identity's catalog does not list the row. */
 const ABSENT_SLOT = ".";
+
+/** A slot whose identity's catalog never answered: unknown, not absent. */
 const UNANSWERED_SLOT = "?";
 
 interface ModelsArgs {
@@ -48,6 +52,8 @@ interface ModelsArgs {
 export interface IdentityColumn {
   /** `answered` is false when that identity's catalog gave no answer (narrated at the fetch). */
   slots: { identity: string; answered: boolean }[];
+
+  /** The identity the wiring bakes: a row without its letter is refused there. */
   inForce: string;
 }
 

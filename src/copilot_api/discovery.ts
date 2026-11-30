@@ -149,7 +149,7 @@ export async function discoverServableClaudeModels(
   try {
     const extras = await oracleExtras(wire, advertised, catalogs);
     for (const id of extras.served) {
-      // The oracle's own capped completion answered 200: servable under ours, window class unprobed.
+      // A non-Claude candidate the oracle's own capped completion served: servable under ours, no wire of ours to probe further.
       models.push({ id, is1m: false });
       unlisted.push(id);
     }
@@ -217,10 +217,33 @@ async function catalogUnder(wire: DiscoveryWire, integrationId: string | null): 
   }
 }
 
-/** What the oracle proved about the sibling-only candidates: `served`, the ones whose own
- *  completion answered 200; `toVerify`, the Claude ids the first allowlist names that neither ours
- *  lists nor `served` holds. An ask that fails ends the asking and keeps what the earlier ones
- *  proved; an error shape not understood proves nothing. */
+/** The oracle's answer for `candidate`, asked once per credential and identity in this process:
+ *  the allowlist, "servable", null for an error shape not understood (not kept), or "failed" when
+ *  the ask itself failed (narrated, not kept). */
+async function oracleAnswerFor(
+  wire: DiscoveryWire,
+  candidate: string,
+): Promise<string[] | "servable" | null | "failed"> {
+  const key = `${wire.credential}|${wire.identity}|${candidate}`;
+  const known = oracled.get(key);
+  if (known !== undefined) return known;
+
+  let asked: string[] | "servable" | null;
+  try {
+    asked = await oracleAllowlist(wire, candidate);
+  } catch (e) {
+    logger.warn(caught(e, (message) => `  model discovery: the oracle ask failed (${message}).`));
+    return "failed";
+  }
+  if (asked !== null) oracled.set(key, asked);
+  return asked;
+}
+
+/** What the oracle learned about the sibling-only candidates: `served`, the non-Claude candidates
+ *  whose own completion answered 200 (the 200 is their proof); `toVerify`, the Claude ids to ping on
+ *  their own wire: a served Claude candidate (its 200 was /responses, and the 1m probe is still
+ *  owed) and the ids the first allowlist names that ours does not list. An ask that fails ends the
+ *  asking and keeps what the earlier ones proved; an error shape not understood proves nothing. */
 async function oracleExtras(
   wire: DiscoveryWire,
   advertised: CatalogModel[],
@@ -229,37 +252,25 @@ async function oracleExtras(
   const ownIds = new Set(advertised.map((m) => m.id));
   const candidates = siblingOnlyIds(catalogs, wire.identity, ownIds);
   const served: string[] = [];
+  const toVerify: string[] = [];
+  const noteClaude = (id: string): void => {
+    if (id.startsWith("claude-") && !toVerify.includes(id)) toVerify.push(id);
+  };
   for (const candidate of candidates.slice(0, ORACLE_ATTEMPTS)) {
-    const key = `${wire.credential}|${wire.identity}|${candidate}`;
-    let answer = oracled.get(key);
-    if (answer === undefined) {
-      let asked: string[] | "servable" | null;
-      try {
-        asked = await oracleAllowlist(wire, candidate);
-      } catch (e) {
-        logger.warn(
-          caught(e, (message) => `  model discovery: the oracle ask failed (${message}).`),
-        );
-        break;
-      }
-      if (asked === null) continue;
-      answer = asked;
-      oracled.set(key, answer);
-    }
+    const answer = await oracleAnswerFor(wire, candidate);
+    if (answer === "failed") break;
+    if (answer === null) continue;
     if (answer === "servable") {
-      served.push(candidate);
+      if (candidate.startsWith("claude-")) noteClaude(candidate);
+      else served.push(candidate);
       continue;
     }
-    const toVerify = answer.filter(
-      (id) =>
-        id.startsWith("claude-") &&
-        !id.endsWith(ONE_M_SUFFIX) &&
-        !ownIds.has(id) &&
-        !served.includes(id),
-    );
-    return { served, toVerify };
+    for (const id of answer) {
+      if (!id.endsWith(ONE_M_SUFFIX) && !ownIds.has(id)) noteClaude(id);
+    }
+    break;
   }
-  return { served, toVerify: [] };
+  return { served, toVerify };
 }
 
 /** Every candidate identity's /models answer, the own one (already fetched) in its probe slot and

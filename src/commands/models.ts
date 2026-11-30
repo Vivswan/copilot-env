@@ -26,12 +26,12 @@ import { rethrown } from "../utils/message.ts";
 import { formatTable, type TableRow, terminalWidth } from "../utils/table.ts";
 
 /** The slot letter of each known identity; a pinned identity outside the table shows PINNED_LETTER. */
-const IDENTITY_LETTERS: Record<string, string> = {
-  [CODEX_IDENTITY_NAME]: "c",
-  [COPILOT_CLI_INTEGRATION_ID]: "d",
-  [COPILOT_SANDBOX_INTEGRATION_ID]: "s",
-  [VSCODE_CHAT_INTEGRATION_ID]: "v",
-};
+const IDENTITY_LETTERS = new Map([
+  [CODEX_IDENTITY_NAME, "c"],
+  [COPILOT_CLI_INTEGRATION_ID, "d"],
+  [COPILOT_SANDBOX_INTEGRATION_ID, "s"],
+  [VSCODE_CHAT_INTEGRATION_ID, "v"],
+]);
 
 /** The slot letter of a pinned identity outside IDENTITY_LETTERS. */
 const PINNED_LETTER = "p";
@@ -84,7 +84,7 @@ function entryDetail(entry: ModelListEntry): string {
 }
 
 function identityLetter(identity: string): string {
-  return IDENTITY_LETTERS[identity] ?? PINNED_LETTER;
+  return IDENTITY_LETTERS.get(identity) ?? PINNED_LETTER;
 }
 
 /** One character per slot: the identity's letter when its catalog lists the row, else "." or "?". */

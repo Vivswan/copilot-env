@@ -28,9 +28,7 @@ const WIRE_PATHS: Record<DirectWire, string> = {
 /** One ping's budget, shared with discovery.ts. */
 export const PING_TIMEOUT_MS = 20_000;
 
-/** The floor /responses puts on max_output_tokens ("Expected a value >= 16", verified live
- *  2026-09-15); /v1/messages accepts max_tokens 1. Copilot bills per REQUEST, so the cap costs
- *  nothing extra. */
+/** The floor /responses puts on max_output_tokens ("Expected a value >= 16", verified live 2026-09-15); /v1/messages takes max_tokens 1. */
 export const RESPONSES_MIN_OUTPUT_TOKENS = 16;
 
 /** One agent's endpoint smoke: its wire plus its own "can I drive this model" picks. A pick that
@@ -170,7 +168,7 @@ export function directSmoke(
   };
 }
 
-/** The smallest request each wire accepts (RESPONSES_MIN_OUTPUT_TOKENS). */
+/** The smallest request each wire accepts; Copilot bills per REQUEST, so the caps cost nothing extra. */
 function pingBody(wire: DirectWire, model: string): Record<string, unknown> {
   return wire === "messages"
     ? { model: model, max_tokens: 1, messages: [{ role: "user", content: "x" }] }

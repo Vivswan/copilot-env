@@ -263,7 +263,7 @@ test("sibling-identity catalog failures do not sink discovery", async () => {
   ]);
 });
 
-test("a sibling-only id the oracle itself served is a verified extra, kept once when a later allowlist names it too", async () => {
+test("a sibling-only Claude id the oracle served is verified on its own wire once, even when a later allowlist names it too", async () => {
   isolate();
   const calls: string[] = [];
   const result = await discoverServableClaudeModels("ghu_x", UA, null, DEFAULT_COPILOT_API_BASE, {
@@ -272,7 +272,7 @@ test("a sibling-only id the oracle itself served is a verified extra, kept once 
         none: ["claude-haiku-4.5"],
         "copilot-developer-cli": [
           "claude-haiku-4.5",
-          "claude-sonnet-5", // its own completion answers 200
+          "claude-sonnet-5", // its own /responses completion answers 200
           "claude-opus-4.1", // prints the allowlist, which names claude-sonnet-5 again
         ],
         "copilot-developer-sandbox": ["claude-haiku-4.5"],
@@ -280,18 +280,25 @@ test("a sibling-only id the oracle itself served is a verified extra, kept once 
       },
       oracleServable: ["claude-sonnet-5"],
       allowlist: ["claude-sonnet-5", "claude-fable-5"],
-      servable: ["claude-fable-5"],
+      servable: ["claude-sonnet-5", "claude-fable-5"],
+      oneM: ["claude-sonnet-5"],
       calls,
     }),
   });
+  // The /responses 200 is Codex's wire; Claude's is /v1/messages, so the ping and the 1m probe
+  // still run (the 1m verdict is what Desktop writes), once, whatever else names the id.
   expect(result.models).toEqual([
     { id: "claude-haiku-4.5", is1m: false },
-    { id: "claude-sonnet-5", is1m: false },
+    { id: "claude-sonnet-5", is1m: true },
     { id: "claude-fable-5", is1m: false },
   ]);
   expect(result.unlisted).toEqual(["claude-sonnet-5", "claude-fable-5"]);
-  // The 200 itself is the proof for sonnet-5: no ping, and the allowlist naming it adds nothing.
-  expect(pings(calls)).toEqual(["ping:claude-fable-5", "probe1m:claude-fable-5"]);
+  expect(pings(calls)).toEqual([
+    "ping:claude-sonnet-5",
+    "probe1m:claude-sonnet-5",
+    "ping:claude-fable-5",
+    "probe1m:claude-fable-5",
+  ]);
 });
 
 test("an oracle ask that fails ends the asking but keeps what the earlier asks proved", async () => {
@@ -301,17 +308,18 @@ test("an oracle ask that fails ends the asking but keeps what the earlier asks p
     fetchImpl: stubFetch({
       catalogs: {
         none: ["claude-haiku-4.5"],
-        "copilot-developer-cli": ["claude-haiku-4.5", "claude-sonnet-5", "gpt-6-sol"],
+        "copilot-developer-cli": ["claude-haiku-4.5", "gpt-5.6-sol", "gpt-6-sol"],
         "copilot-developer-sandbox": ["claude-haiku-4.5"],
         "vscode-chat": ["claude-haiku-4.5"],
       },
-      oracleServable: ["claude-sonnet-5"],
+      oracleServable: ["gpt-5.6-sol"],
       oracleThrows: ["gpt-6-sol"],
       calls,
     }),
   });
-  expect(result.unlisted).toEqual(["claude-sonnet-5"]); // not lost to the failure after it
-  expect(billed(calls)).toEqual(["oracle:claude-sonnet-5", "oracle:gpt-6-sol"]);
+  // A non-Claude candidate has no wire of ours to probe: the 200 itself is its proof.
+  expect(result.unlisted).toEqual(["gpt-5.6-sol"]); // not lost to the failure after it
+  expect(billed(calls)).toEqual(["oracle:gpt-5.6-sol", "oracle:gpt-6-sol"]);
 });
 
 test("verification verdicts are cached: a rerun pays zero pings until the TTL lapses", async () => {
@@ -387,15 +395,17 @@ test("answers got on the fs overlay are reused by the real run in the same proce
     ...catalogGets("none"),
     "oracle:claude-sonnet-4.6",
     "oracle:claude-opus-4.1",
+    "ping:claude-sonnet-4.6", // served on /responses, still verified on its own wire: denied there
     "ping:claude-fable-5",
     "probe1m:claude-fable-5",
   ]);
   expect(new CopilotEnvState().read().claudeModelVerdicts).toEqual({});
 
-  // The real run: no request, and the store now holds the verdict.
+  // The real run: no request, and the store now holds both verdicts (keyed by model, id order).
   expect(await asked(t0 + 1000)).toEqual([]);
   expect(Object.values(new CopilotEnvState().read().claudeModelVerdicts)).toEqual([
     { servable: true, is1m: true, atMs: t0 },
+    { servable: false, is1m: false, atMs: t0 },
   ]);
 
   // A fresh process fetches the catalogs and asks the oracle again, and reads the verdict from the
@@ -553,8 +563,16 @@ test("the no-header identity's answers never stand in for an identity pinned `de
     });
     return calls;
   };
-  expect(await asked(null)).toEqual([...catalogGets("none"), "oracle:claude-sonnet-4.6"]);
+  expect(await asked(null)).toEqual([
+    ...catalogGets("none"),
+    "oracle:claude-sonnet-4.6",
+    "ping:claude-sonnet-4.6",
+  ]);
   // The pinned identity's own catalog is new; the other four were fetched above for the same
-  // credential, so only the oracle (keyed per identity) asks again.
-  expect(await asked("default")).toEqual(["catalog:default", "oracle:claude-sonnet-4.6"]);
+  // credential, so only the oracle and the ping (both keyed per identity) ask again.
+  expect(await asked("default")).toEqual([
+    "catalog:default",
+    "oracle:claude-sonnet-4.6",
+    "ping:claude-sonnet-4.6",
+  ]);
 });

@@ -11,6 +11,7 @@ import {
 import { join } from "node:path";
 import { runWithPreload } from "../helpers/daemon.ts";
 import { ROOT, resolvePackageDir } from "../helpers/run.ts";
+import { parseModule, visit } from "../helpers/syntax.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
 // The shim patches `node:fs` at import, so any import would show it; the subprocess proves it
@@ -86,10 +87,21 @@ test("the installed proxy's logger still matches the shim's assumptions", () => 
     (name) => name.startsWith("server-") && name.endsWith(".js"),
   );
   expect(serverBundle).toBeDefined();
-  const source = readFileSync(join(distDir, serverBundle as string), "utf8");
-  expect(source).toContain('path.join(PATHS.APP_DIR, "logs")');
-  expect(source).toContain('fs.createWriteStream(filePath, { flags: "a" })');
+  const bundlePath = join(distDir, serverBundle as string);
+  const parsed = parseModule(bundlePath);
+  expect(parsed.source).toContain('path.join(PATHS.APP_DIR, "logs")');
   // The patch mutates the node:fs DEFAULT export, which a namespace/named import would
-  // bypass (ESM bindings are captured at init) -- so the import shape matters too.
-  expect(source).toMatch(/import fs[,\s][^\n]*from "node:fs"/);
+  // bypass (ESM bindings are captured at init) -- so the import shape matters too. The
+  // bundler names the default binding (`fs`, `fs$1`, ...), so it is read from the tree.
+  const fsDefaults: string[] = [];
+  visit(parsed.program, {
+    ImportDeclaration(node) {
+      if (node.source.value !== "node:fs") return;
+      for (const specifier of node.specifiers) {
+        if (specifier.type === "ImportDefaultSpecifier") fsDefaults.push(specifier.local.name);
+      }
+    },
+  });
+  expect(fsDefaults).toHaveLength(1);
+  expect(parsed.source).toContain(`${fsDefaults[0]}.createWriteStream(filePath, { flags: "a" })`);
 });

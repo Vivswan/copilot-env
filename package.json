@@ -28,8 +28,8 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.9.0",
-    "@copilotkit/aimock": "1.48.0",
-    "@jeffreycao/copilot-api": "^2.9.15",
+    "@copilotkit/aimock": "1.48.1",
+    "@jeffreycao/copilot-api": "^2.9.22",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@modelcontextprotocol/server": "^2.4.0",
@@ -54,12 +54,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.4.5",
     "@xterm/headless": "^6.0.0",
     "get-port": "7.2.0",
-    "knip": "6.46.1",
+    "knip": "6.48.0",
     "mitata": "1.0.34",
-    "oxc-parser": "0.159.0",
+    "oxc-parser": "0.160.0",
     "tree-kill": "1.2.2",
     "typescript": "7.0.2"
   }

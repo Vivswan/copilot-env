@@ -102,3 +102,16 @@ test("walkAntigravitySessions reports each conversation's transcript with its ca
   expect(walked.every((f) => f.resumable)).toBe(true);
   expect(walked[0]?.size).toBe(statSync(fresh).size);
 });
+
+test("a step whose prompt (input plus cache reads) passes the long-context cut is booked in the long-context tier too", async () => {
+  const brain = join(tempDir("antigravity-sessions-"), "brain");
+  writeBrainTranscript(brain, "conv-a", [
+    plannerLine("2026-06-01T10:00:00Z", "gpt-6-astra", 1, usage(200_000, 50, 100_000)),
+    plannerLine("2026-06-01T10:01:00Z", "gpt-6-astra", 3, usage(10, 20)),
+  ]);
+  const report = await readAntigravitySessions([brain], undefined, "UTC", parseEveryCandidate);
+  const long = { input: 200_000, output: 50, cacheRead: 100_000, cacheCreation: 0, events: 1 };
+  expect(report.longContext.byModel.get("gpt-6-astra")).toEqual(long);
+  expect(report.longContext.perDay.get("2026-06-01")?.get("gpt-6-astra")).toEqual(long);
+  expect(report.byModel.get("gpt-6-astra")?.events).toBe(2);
+});

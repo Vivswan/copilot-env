@@ -31,7 +31,7 @@ import {
   type Reconcile,
   type WalkedFile,
 } from "./contribution.ts";
-import { canonicalModelNames } from "./pricing.ts";
+import { canonicalModelNames, LONG_CONTEXT_PROMPT_TOKENS } from "./pricing.ts";
 import { scanLines } from "./scan.ts";
 import {
   inWindow,
@@ -129,7 +129,14 @@ function foldAntigravity(
       const model = canonical(rawModel);
       const buckets: TokenBuckets = { input, output, cacheRead, cacheCreation: 0 };
       // The day is the user's local one; a step with no parseable clock still counts in the totals.
-      record(report, tsMs === null ? null : dayKey(tsMs), model, { ...buckets, events: 1 });
+      // The prompt is the input plus the cache reads, as the Codex reader books it.
+      record(
+        report,
+        tsMs === null ? null : dayKey(tsMs),
+        model,
+        { ...buckets, events: 1 },
+        { longContext: input + cacheRead > LONG_CONTEXT_PROMPT_TOKENS },
+      );
       onCounted?.({ id: idHash, tsMs, model, buckets });
     }
   }

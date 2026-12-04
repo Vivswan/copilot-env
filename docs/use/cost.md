@@ -6,12 +6,17 @@ order: 5
 
 # Cost reporting
 
-`agent cost` prices the proxy's usage DBs plus the Codex and Claude session logs. Two public price sources and nothing else: no price is built in. A fetched copy is served for 24 hours, then fetched again; when that fetch fails, the copy prices the run whatever its age.
+`agent cost` prices the proxy's usage DBs plus the Codex and Claude session logs, at two public price sources and nothing else: no price is built in.
 
-- **OpenRouter's model list** ([`cost.pricing-url`](../reference/configuration.md#cost)): the base rate for every model.
-- **GitHub's published Copilot rate card** ([`cost.github-pricing-url`](../reference/configuration.md#cost), the data file behind the docs' models-and-pricing page): its rate wins for every model it names, and a Codex request on a model whose card has a long-context tier (the OpenAI and xAI rows) with a prompt over 272K tokens is priced at that tier. The report's footer names the models whose price the card changed and the day it was read.
+```text
+OpenRouter's model list        cost.pricing-url          the base rate for every model
+GitHub's Copilot rate card     cost.github-pricing-url   wins for every model it names
+```
 
-Each source is read on its own, and the footer says what priced the run. Where both price, the card's rate wins for every model it names. A card that does not parse whole counts as a failed fetch.
+- **The rate card** is the data file behind the docs' models-and-pricing page. A Codex request on a model whose card has a long-context tier (the OpenAI and xAI rows) with a prompt over 272K tokens is priced at that tier.
+- **The footer** names the models whose price the card changed, the day it was read, and what priced the run.
+- **Each source is read on its own;** a card that does not parse whole counts as a failed fetch. The keys are the [`cost.*` group](../reference/configuration.md#cost).
+- **A fetched copy** is served for 24 hours, then fetched again; when that fetch fails, the copy prices the run whatever its age.
 
 | Today's fetch of a source | Prices from that source                                              |
 | ------------------------- | -------------------------------------------------------------------- |
@@ -27,14 +32,14 @@ Re-parsing every log on each run is slow, so the readers keep a usage index.
 - **What it never stores:** message text or any other session content.
 - **Pre-index, not a cache:** every run folds the report fresh from the files that exist right now, so a deleted session drops out of the next report.
 - **Where:** `<copilot-api home>/usage-index/index.sqlite`, by default `~/.local/share/copilot-env/usage-index/index.sqlite`.
-- **Also there:** the fetched copies of the public OpenRouter price list (`pricing-*.json`) and GitHub's rate card (`rate-card-*.json`), each served for 24 hours after its fetch so the runs in between skip the network. `agent uninstall` removes all of it.
+- **Also there:** the fetched copies of the OpenRouter price list (`pricing-*.json`) and GitHub's rate card (`rate-card-*.json`). `agent uninstall` removes all of it.
 - **Verify it:** `agent cost --no-index` parses every file from scratch.
 
 ## The window and the day columns
 
-`--days N` takes a whole number as local calendar days (`1` = today, `7` = today and the six days before) and a decimal as an exact span of 24-hour days (`0.5` = the last 12 hours).
-
-Active days are the local calendar days with at least one request in the table's sources; Avg/day divides each total by their count, and Median/day takes each column's median across them, so the columns need not sum.
+- **`--days N`:** a whole number is local calendar days (`1` = today, `7` = today and the six days before); a decimal is an exact span of 24-hour days (`0.5` = the last 12 hours).
+- **Active days** are the local calendar days with at least one request in the table's sources.
+- **Avg/day** divides each total by their count; **Median/day** takes each column's median across them, so the columns need not sum.
 
 ## Credits
 

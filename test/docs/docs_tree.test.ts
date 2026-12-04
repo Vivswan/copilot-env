@@ -10,7 +10,10 @@ import { expect, tempDir, test } from "../helpers/testing.ts";
 const DOCS = join(PROJECT_ROOT, "docs");
 
 /** The widest a table cell may be, in characters; longer content is bullets under the table. */
-const CELL_CAP = 200;
+const CELL_CAP = 120;
+
+/** The longest a paragraph or list item may run, in words; longer content is split or shown. */
+const UNIT_CAP = 60;
 
 function pagesUnder(dir: string): string[] {
   const out: string[] = [];
@@ -145,6 +148,68 @@ function wideCells(tree: Tree, cap: number): string[] {
   return wide;
 }
 
+/** What one line does to the running prose unit: ends it, skips it, or adds to it. */
+type LineKind = "blank" | "structural" | "item" | "prose";
+
+function lineKind(line: string): LineKind {
+  if (line.trim() === "") return "blank";
+  if (line.startsWith("|") || /^#{1,6}\s/.test(line) || line.startsWith("<!--"))
+    return "structural";
+  if (/^\s*([-*]|\d+\.)\s/.test(line)) return "item";
+  return "prose";
+}
+
+/** The page's lines outside front matter and fences, each with its 1-based number. */
+function bodyLines(page: Page): { line: number; text: string }[] {
+  const out: { line: number; text: string }[] = [];
+  let inFence = false;
+  let inFrontMatter = page.lines[0] === "---";
+  page.lines.forEach((text, i) => {
+    if (inFrontMatter) {
+      if (i > 0 && text === "---") inFrontMatter = false;
+      return;
+    }
+    if (/^(```|~~~)/.test(text)) {
+      inFence = !inFence;
+      out.push({ line: i + 1, text: "" }); // a fence ends a unit like a blank line
+      return;
+    }
+    if (!inFence) out.push({ line: i + 1, text });
+  });
+  return out;
+}
+
+/** The prose units of one page: runs of prose lines, a list item starting its own. */
+function proseUnits(page: Page): { line: number; words: number }[] {
+  const units: { line: number; words: number }[] = [];
+  let open: { line: number; words: number } | null = null;
+  for (const { line, text } of bodyLines(page)) {
+    const kind = lineKind(text);
+    if (kind !== "prose") open = null;
+    if (kind === "blank" || kind === "structural") continue;
+    const words = (text.match(/[A-Za-z0-9]+/g) ?? []).length;
+    if (open === null) {
+      open = { line, words };
+      units.push(open);
+    } else {
+      open.words += words;
+    }
+  }
+  return units;
+}
+
+/** Every paragraph or list item over the cap. */
+function longUnits(tree: Tree, cap: number): string[] {
+  const long: string[] = [];
+  for (const page of tree.pages.values()) {
+    for (const unit of proseUnits(page)) {
+      if (unit.words > cap)
+        long.push(`${relative(tree.root, page.path)}:${unit.line}: ${unit.words} words`);
+    }
+  }
+  return long;
+}
+
 const TREE = readTree(PROJECT_ROOT, DOCS, [join(PROJECT_ROOT, "README.md")]);
 
 test("every docs page is linked from the index", () => {
@@ -159,9 +224,13 @@ test(`no table cell is wider than ${CELL_CAP} characters`, () => {
   expect(wideCells(TREE, CELL_CAP)).toEqual([]);
 });
 
-// Negative control: a tree that breaks each rule once, through the same functions the three
+test(`no paragraph or list item runs over ${UNIT_CAP} words`, () => {
+  expect(longUnits(TREE, UNIT_CAP)).toEqual([]);
+});
+
+// Negative control: a tree that breaks each rule once, through the same functions the four
 // checks above run, so a green run means the checks can see.
-test("the three checks each fail on a tree that breaks their rule", () => {
+test("the four checks each fail on a tree that breaks their rule", () => {
   const root = tempDir("docs-tree-");
   const docs = join(root, "docs");
   mkdirSync(join(docs, "use"), { recursive: true });
@@ -178,6 +247,8 @@ test("the three checks each fail on a tree that breaks their rule", () => {
       `| \`--x\` | ${"x".repeat(CELL_CAP + 1)} |`,
       "",
       "## Color",
+      "",
+      `${"word ".repeat(UNIT_CAP + 1).trim()}`,
     ].join("\n"),
   );
   writeFileSync(join(docs, "use", "health.md"), "# Health\n");
@@ -185,4 +256,5 @@ test("the three checks each fail on a tree that breaks their rule", () => {
   expect(unlinkedPages(tree)).toEqual(["docs/use/health.md"]);
   expect(brokenLinks(tree)).toEqual(["docs/use/commands.md:3 -> #colour (no such heading)"]);
   expect(wideCells(tree, CELL_CAP)).toEqual([`docs/use/commands.md:7: ${CELL_CAP + 1} characters`]);
+  expect(longUnits(tree, UNIT_CAP)).toEqual([`docs/use/commands.md:11: ${UNIT_CAP + 1} words`]);
 });

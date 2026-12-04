@@ -21,27 +21,49 @@ agent profile work get proxy.small-model           # what that profile's daemon 
 
 ## Scope and precedence
 
-Every key has one scope:
+Every key has one scope, and every read resolves the same way: the first layer that holds a value wins.
 
-| Scope             | Meaning                                                                                                                              | Where it is stored                                           | Command                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------- |
-| `profile`         | The value follows the credential. `default` is a profile like any other.                                                             | The profile's section only, never the global map             | `agent profile [<name>] set\|get\|unset`                                          |
-| `profile-default` | The shared default every profile follows; a named profile may override it. The default profile never carries an override of its own. | The global map, or a named profile's section when overridden | `agent config` for the shared default; `agent profile <name> set` for an override |
-| `global`          | How this machine runs; a profile never carries it.                                                                                   | The global map only                                          | `agent config set\|get\|unset`                                                    |
+```text
+the value of a key, for one run
+|-- the run passed a flag or env var for it?    yes -> that value           (every scope)
+|-- the profile's section holds it?             yes -> that value           (profile keys; a named profile's override)
+|-- the global map holds it?                    yes -> that value           (the shared default; global keys)
+`-- none of them                                     the built-in default
+```
 
-Every read resolves one way: **explicit flag or env (per invocation) > the profile's own value > the global value > the built-in default**, each layer only where the key's scope admits it (a `global` key never resolves from a profile's section).
+- **`profile`:** the value follows the credential, and `default` is a profile like any other. `agent profile [<name>] set|get|unset`.
+- **`profile-default`:** the shared default every profile follows. `agent config` sets it; `agent profile <name> set` overrides it for one named profile. The default profile never carries an override of its own.
+- **`global`:** how this machine runs; a profile never carries it. `agent config set|get|unset`.
 
-Both faces take `set <key> <value>` or `set <key>=<value>`, split at the first `=`, so a URL value keeps its `?a=b`.
+The two faces:
 
-The two faces write the same store. With no name, `agent profile set|unset|get <proxy.*|probe.*>` is an alias of `agent config set|unset|get`: the same store bytes, the same output. A machine key under `agent profile set`, or a profile key under `agent config set`, is refused with the other face's verb.
+- **One store.** With no name, `agent profile set|unset|get <proxy.*|probe.*>` is an alias of `agent config set|unset|get`: the same store bytes, the same output.
+- **Refused:** a machine key under `agent profile set`, or a profile key under `agent config set`, names the other face's verb.
+- **Both** take `set <key> <value>` or `set <key>=<value>`, split at the first `=`, so a URL value keeps its `?a=b`.
 
-A keyless `get` lists one view. `agent config get` prints `SHARED DEFAULTS` (the `profile-default` groups as every profile inherits them) and `GLOBAL` (the `global` keys); `agent config --help` prints the same. `agent profile [<name>] get` prints `PROFILE <name>`: its `profile` keys, then the `profile-default` groups with the value this profile resolves to.
+What a keyless `get` prints:
 
-A starred row is stored. Under `PROFILE` a `profile-default` row names where its value came from: `(shared default)`, `(overrides the shared default <v>)`, or `(overrides the built-in default <v>)` when no shared default is set; an unstarred row is the built-in default. `get <key>` prints the value alone on stdout and its origin on stderr.
+| Keys                         | `agent config get`, `agent config --help`               | `agent profile [<name>] get`                          |
+| ---------------------------- | ------------------------------------------------------- | ----------------------------------------------------- |
+| the `profile` keys           | not printed                                             | under `PROFILE <name>`, first                         |
+| the `profile-default` groups | under `SHARED DEFAULTS`, as every profile inherits them | under `PROFILE <name>`, as this profile resolves them |
+| the `global` keys            | under `GLOBAL`                                          | not printed                                           |
 
-The key names below are also the stored JSON keys in `~/.local/share/copilot-env/state.json`, under `global` and `profiles.<name>`, beside the state keys the commands write into the same maps (a profile's credential slot, the Codex catalog throttle).
+- **A starred row** is stored; an unstarred row is the built-in default.
+- **Under `PROFILE`,** a `profile-default` row names its origin: `(shared default)`, `(overrides the shared default <v>)`, or `(overrides the built-in default <v>)` when no shared default is set.
+- **`get <key>`** prints the value alone on stdout and its origin on stderr.
 
-Which a key is, is a per-key fact: `set` and `unset` refuse a state key by name, naming the command that owns it. The file's third map, `ownership`, is the wiring commands' ledger of the files they wrote.
+Where the keys live on disk, `~/.local/share/copilot-env/state.json`:
+
+```text
+state.json
+|-- global             the global keys and the shared defaults, under the names below
+|-- profiles.<name>    the profile keys, a named profile's overrides, and the state keys
+|                      the commands write (the credential slot, the Codex catalog throttle)
+`-- ownership          the wiring commands' ledger of the files they wrote
+```
+
+A state key is refused by `set` and `unset` by name, naming the command that owns it.
 
 ## profile
 
@@ -85,10 +107,11 @@ Which a key is, is a per-key fact: `set` and `unset` refuse a state key by name,
 | `proxy.responses.websocket`          | `profile-default` | `true`       | Responses API over WebSocket   |
 | `proxy.small-model`                  | `profile-default` | `gpt-5-mini` | The proxy's small/fast model   |
 
-**The `proxy.*` keys** are projected into the proxy's own `config.json` at `agent start`, resolved for the daemon's profile, so changing one needs that daemon restarted. That file sits in the daemon's profile home, `~/.local/share/copilot-env/profiles/<name>/config.json`, with `default` as the default profile's name.
-
-- One exception: the MCP `web_search` tool reads `proxy.message-websearch-model` fresh on every call ([web search](../agents/claude.md#web-search-for-claude-code)).
-- The three model keys at their default follow the daemon's catalog: when it does not list `gpt-5-mini`, `agent start` lands the cheapest model it does list (Copilot's `lightweight` tier first, the first listed on a tie; a Responses model for the two search keys) and says so. A stored value lands as stored, listed or not.
+- **When a change applies:** at `agent start`. The keys are projected into the proxy's own `config.json`, resolved for the daemon's profile, so changing one needs that daemon restarted.
+- **Where:** the daemon's profile home, `~/.local/share/copilot-env/profiles/<name>/config.json`, with `default` as the default profile's name.
+- **One exception:** the MCP `web_search` tool reads `proxy.message-websearch-model` fresh on every call ([web search](../agents/claude.md#web-search-for-claude-code)).
+- **The three model keys at their default** follow the daemon's catalog. When it does not list `gpt-5-mini`, `agent start` lands the cheapest model it does list and says so: Copilot's `lightweight` tier first, the first listed on a tie, a Responses model for the two search keys.
+- **A stored value** lands as stored, listed or not.
 
 ## codex
 
@@ -114,18 +137,20 @@ Which a key is, is a per-key fact: `set` and `unset` refuse a state key by name,
 
 ## probe
 
-| Key                  | Scope             | Default                                                                                                 | Effect                      |
-| -------------------- | ----------------- | ------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `probe.claude-model` | `profile-default` | unset tries the claude CLI's `haiku` alias, then the newest claude model in the catalog                 | Direct probe's claude model |
-| `probe.codex-model`  | `profile-default` | unset prefers a reduced GPT tier (`mini`, `nano`) from the catalog, else its first codex-servable model | Direct probe's codex model  |
+| Key                  | Scope             | Default               | Effect                      |
+| -------------------- | ----------------- | --------------------- | --------------------------- |
+| `probe.claude-model` | `profile-default` | unset: the rule below | Direct probe's claude model |
+| `probe.codex-model`  | `profile-default` | unset: the rule below | Direct probe's codex model  |
 
-The Direct probe behind `auto` (`agent profile add` with neither `--direct` nor `--proxy`; a re-render of a recorded mode never probes) runs each CLI's read-only smoke prompt against a throwaway Direct config. A set value is the model that prompt runs, sent as-is: no alias, no catalog check.
+The Direct probe behind `auto` runs each CLI's read-only smoke prompt against a throwaway Direct config. It runs on `agent profile add` with neither `--direct` nor `--proxy`; a re-render of a recorded mode never probes.
 
 ```bash
 agent config set probe.claude-model claude-sonnet-5
 ```
 
-Unset, the claude smoke runs `--model haiku` (the CLI resolves its own alias, so it sends no reasoning-effort field a Copilot model may lack) and, should Copilot reject that model, the newest claude model in the catalog once; any other failure stops with its reason.
+- **A set value** is the model that prompt runs, sent as-is: no alias, no catalog check.
+- **Claude, unset:** the smoke runs `--model haiku`. The CLI resolves its own alias, so it sends no reasoning-effort field a Copilot model may lack. Should Copilot reject that model, the newest claude model in the catalog is tried once; any other failure stops with its reason.
+- **Codex, unset:** a reduced GPT tier (`mini`, `nano`) from the catalog, else its first codex-servable model.
 
 ## shell
 
@@ -157,11 +182,25 @@ What `agent cost` reads and stores is under [cost reporting](../use/cost.md).
 
 ## Environment overrides
 
-copilot-env loads local defaults from root `.env` when running its TypeScript entry points. Already-set shell variables win over that file, and env vars win over stored `agent config` values.
+An env var wins over a stored `agent config` value. copilot-env also loads local defaults from root `.env` when running its TypeScript entry points; already-set shell variables win over that file.
 
-- `COPILOT_API_IDLE_TIMEOUT=<seconds>`: the managed-lifecycle idle window for this invocation. Beats the `daemon.idle-timeout` config key.
-- `COPILOT_API_VERSION=<version|tag>`: pin the proxy to a release, bypassing the cooldown and float bounds at install. `agent start` still refuses a proxy below the version floor, and the `daemon.version` config key is the persistent equivalent.
-- `COPILOT_API_MIN_RELEASE_AGE=<seconds>`: the cooldown window (`0` = no cooldown). Beats the `daemon.release-cooldown` config key.
-- `COPILOT_CREDITS_TARGET=<credits>`: the monthly credits `agent credits` paces against. Beats the `cost.credits-target` config key; `agent credits --target` beats both for one run.
+| Variable                                | Overrides                 | Effect                                                                         |
+| --------------------------------------- | ------------------------- | ------------------------------------------------------------------------------ |
+| `COPILOT_API_IDLE_TIMEOUT=<seconds>`    | `daemon.idle-timeout`     | the managed-lifecycle idle window for this invocation                          |
+| `COPILOT_API_VERSION=<version\|tag>`    | `daemon.version`          | pin the proxy to a release, bypassing the cooldown and float bounds at install |
+| `COPILOT_API_MIN_RELEASE_AGE=<seconds>` | `daemon.release-cooldown` | the cooldown window; `0` = no cooldown                                         |
+| `COPILOT_CREDITS_TARGET=<credits>`      | `cost.credits-target`     | the monthly credits `agent credits` paces against                              |
 
-Without a pin, the proxy float reads npm publish times, picks the newest version at least the cooldown window old, and clamps it to the bounds in `copilot-env.config`. The window is the env var, else `daemon.release-cooldown`, else the 7-day default that tracks `minimumReleaseAge` under `[install]` in `bunfig.toml`.
+- **`COPILOT_API_VERSION`:** `agent start` still refuses a proxy below the version floor.
+- **`agent credits --target`** beats both the variable and the key for one run.
+
+Without a pin, the proxy float picks its own version:
+
+```text
+npm publish times -> the newest version at least the cooldown window old -> clamped to the bounds in copilot-env.config
+
+the cooldown window
+|-- COPILOT_API_MIN_RELEASE_AGE is set?     yes -> that many seconds
+|-- daemon.release-cooldown is stored?      yes -> that many seconds
+`-- neither                                      7 days (tracks minimumReleaseAge under [install] in bunfig.toml)
+```

@@ -6,7 +6,10 @@ order: 3
 
 # The proxy daemon
 
-By default you manage the proxy yourself with `agent start` / `agent stop` ([commands](commands.md#every-profile-the-store-and-copilot-env-itself)). Its keys are the [`daemon.*` group](../reference/configuration.md#daemon); the settings it projects into its own `config.json` are the [`proxy.*` group](../reference/configuration.md#proxy).
+By default you manage the proxy yourself with `agent start` / `agent stop` ([commands](commands.md#every-profile-the-store-and-copilot-env-itself)).
+
+- **Its keys:** the [`daemon.*` group](../reference/configuration.md#daemon).
+- **The settings it projects into its own `config.json`:** the [`proxy.*` group](../reference/configuration.md#proxy).
 
 ## Managed proxy lifecycle (auto-start)
 

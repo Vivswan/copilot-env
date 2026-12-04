@@ -52,8 +52,10 @@ export function seedProxyProfiles(scratch: ScratchHome): void {
   }
 }
 
+/** The home as spelled, and as JSON spells it (doubled backslashes on Windows, where the ownership
+ *  ledger stores the agy settings path), both folded. */
 function foldHome(home: string, text: string): string {
-  return text.replaceAll(home, "<HOME>");
+  return text.replaceAll(home, "<HOME>").replaceAll(JSON.stringify(home).slice(1, -1), "<HOME>");
 }
 
 /** The daemon keys a wiring mints (`auth.apiKeys`, `adminApiKey`: 32 random bytes as hex) are

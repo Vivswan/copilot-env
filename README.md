@@ -15,7 +15,7 @@ TypeScript port of the original Python `copilot-api` helper. Runs on Linux, macO
 - **Named profiles**: `agent profile` bundles one credential and one mode into every agent, so several sessions run at once.
 - **Typed preferences**: `agent config` gets and sets every knob under one precedence rule everywhere.
 - **Web search on Direct**: Claude Code's builtin WebSearch is replaced by copilot-env's MCP `web_search` tool.
-- **Cost reporting**: estimated spend from the proxy usage DBs plus the Codex and Claude session logs.
+- **Cost reporting**: estimated spend from the proxy usage DBs plus the Codex, Claude, and Antigravity session logs.
 - **Controlled floating**: the proxy floats to the newest cooldown-aged release; every other dependency is pinned via `bun.lock`.
 
 ## Requirements

@@ -100,8 +100,8 @@ function registerCostCommand(program: Command): void {
     .helpGroup("Daemon:")
     .summary("Estimate token spend from proxy and agent logs")
     .description(
-      "Estimate your token spend from the proxy's usage databases and the Codex and Claude " +
-        "session logs, at OpenRouter rates with GitHub's Copilot rate card over them. " +
+      "Estimate your token spend from the proxy's usage databases and the Codex, Claude, and " +
+        "Antigravity session logs, at OpenRouter rates with GitHub's Copilot rate card over them. " +
         "A request both the proxy and a log recorded counts once.",
     )
     .option("--days <days>", "Only the last N days; 0.5 = the last 12 hours.")

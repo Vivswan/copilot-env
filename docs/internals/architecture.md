@@ -381,6 +381,7 @@ graph TD
   autoupdate --> copilot_api
   autoupdate --> install
   autoupdate --> utils
+  usage --> antigravity
   usage --> claude
   usage --> codex
   usage --> copilot_api

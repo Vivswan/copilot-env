@@ -6,7 +6,7 @@ order: 5
 
 # Cost reporting
 
-`agent cost` prices the proxy's usage DBs plus the Codex and Claude session logs, at two public price sources and nothing else: no price is built in.
+`agent cost` prices the proxy's usage DBs plus the Codex, Claude, and Antigravity session logs (agy's `transcript.jsonl` under each conversation of its brain), at two public price sources and nothing else: no price is built in.
 
 ```text
 OpenRouter's model list        cost.pricing-url          the base rate for every model

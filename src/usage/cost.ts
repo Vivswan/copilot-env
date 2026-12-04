@@ -9,6 +9,10 @@ import {
   scannable,
 } from "../utils/message.ts";
 import { type Align, printTable } from "../utils/table.ts";
+import {
+  discoverAntigravitySessionRoots,
+  readAntigravitySessions,
+} from "./antigravity_sessions.ts";
 import { discoverClaudeSessionRoots, readClaudeSessions } from "./claude_sessions.ts";
 import { discoverCodexSessionRoots, readCodexSessions } from "./codex_sessions.ts";
 import {
@@ -63,18 +67,19 @@ const SOURCE_LINES = [
   "proxy DBs: proxied traffic",
   "Codex session logs: Codex's full traffic, Direct included",
   "Claude transcripts: Claude's full traffic, Direct included",
+  "Antigravity transcripts: agy's traffic, all of it proxied",
 ];
 
 const UNREAD_CARD = "GitHub's rate card could not be fetched today";
 const UNREAD_LIST = "OpenRouter's price list could not be fetched today";
 const UNREAD_BOTH = "neither GitHub's rate card nor OpenRouter's price list could be fetched today";
 
-/** The footer's note on the three sources, for stdout: the combined table pairs a proxied
+/** The footer's note on the four sources, for stdout: the combined table pairs a proxied
  *  request's two records; the per-source tables are each whole. */
 function sourcesNote(perSource: boolean): ScannableMessage {
   if (perSource) {
     return scannable({
-      headline: "Three sources, one table each.",
+      headline: "Four sources, one table each.",
       evidence: [
         ...SOURCE_LINES,
         "summed tables: proxied traffic counted twice",
@@ -83,7 +88,7 @@ function sourcesNote(perSource: boolean): ScannableMessage {
     });
   }
   return scannable({
-    headline: "Three sources, merged into one table.",
+    headline: "Four sources, merged into one table.",
     evidence: [
       ...SOURCE_LINES,
       "a request in both the proxy and a client log (same model, token counts, and time): counted once",
@@ -173,20 +178,22 @@ const EMPTY_REPORT: ReadonlyUsageReport = usageReport();
 export interface SessionRootDiscovery {
   codex(): string[];
   claude(): string[];
+  antigravity(): string[];
 }
 
 const DEFAULT_SESSION_ROOTS: SessionRootDiscovery = {
   codex: () => discoverCodexSessionRoots(),
   claude: () => discoverClaudeSessionRoots(),
+  antigravity: () => discoverAntigravitySessionRoots(),
 };
 
 /** Tests inject a fetch and their own session roots, because the default discovery sweeps the real
- *  Codex and Claude homes. */
+ *  Codex, Claude, and Antigravity homes. */
 export interface CostDeps {
   /** Serves both price sources; unset, the global fetch. */
   fetchImpl?: ProbeFetch;
 
-  /** Unset sweeps the real Codex and Claude homes. */
+  /** Unset sweeps the real Codex, Claude, and Antigravity homes. */
   sessionRoots?: SessionRootDiscovery;
 
   /** The clock every `runtime.timing` figure is read from, in ms. */
@@ -349,7 +356,8 @@ interface CostInputs {
   proxy: ProxySource;
   codexByProvider: Map<string, UsageReport>;
   codexRoots: number;
-  claude: ClaudeSource;
+  claude: TranscriptSource;
+  antigravity: TranscriptSource;
   logs: SessionLogs;
   sources: PriceSources;
   sinceMs: number | undefined;
@@ -402,25 +410,25 @@ function printCostJson(inputs: CostInputs, perDay: boolean): void {
       }),
     ),
   };
-  const claude = inputs.claude.report;
-  const claudeSessions = {
-    roots: inputs.claude.roots,
-    ...buildSourceJson(claude, estimateCost(claude, pricing), pricing, { perDay }),
-  };
+  const transcripts = (source: TranscriptSource): Record<string, unknown> => ({
+    roots: source.roots,
+    ...buildSourceJson(source.report, estimateCost(source.report, pricing), pricing, { perDay }),
+  });
   const payload = buildCostJson({
     proxy: inputs.proxy,
     sources: inputs.sources,
     sinceMs: inputs.sinceMs,
     perDay,
     codexSessions,
-    claudeSessions,
+    claudeSessions: transcripts(inputs.claude),
+    antigravitySessions: transcripts(inputs.antigravity),
     measured: inputs.measured,
   });
   console.log(JSON.stringify(payload, null, 2));
 }
 
 function printCostText(inputs: CostInputs, args: CostArgs, window: DaysWindow | undefined): void {
-  const { proxy, codexByProvider, claude } = inputs;
+  const { proxy, codexByProvider, claude, antigravity } = inputs;
   const { pricing, rateCard } = inputs.sources;
   const reportOpts: ReportOpts = {
     pricing,
@@ -429,10 +437,11 @@ function printCostText(inputs: CostInputs, args: CostArgs, window: DaysWindow | 
     perDay: Boolean(args.perDay),
     roots: inputs.codexRoots,
   };
+  const transcripts = { claude, antigravity };
   if (args.sources) {
-    printSeparateReports(proxy, codexByProvider, claude, reportOpts);
+    printSeparateReports(proxy, codexByProvider, transcripts, reportOpts);
   } else {
-    printCombinedView(proxy, codexByProvider, claude, reportOpts, inputs.logs.clients);
+    printCombinedView(proxy, codexByProvider, transcripts, reportOpts, inputs.logs.clients);
   }
 
   const unmapped = pricing instanceof PriceList ? pricing.card.unmapped : [];
@@ -444,7 +453,10 @@ function printCostText(inputs: CostInputs, args: CostArgs, window: DaysWindow | 
     );
     console.log("");
   }
-  printBilledCheck([proxy.report, ...codexByProvider.values(), claude.report], pricing);
+  printBilledCheck(
+    [proxy.report, ...codexByProvider.values(), claude.report, antigravity.report],
+    pricing,
+  );
   printWrapped(sourcesNote(Boolean(args.sources)));
   printWrapped(disclaimer(inputs.sources));
   console.log("");
@@ -465,11 +477,13 @@ async function reportCost(
   const proxyReport = foldUsageRequests(proxyRequests);
 
   // Discovered before the index opens, so nothing but the reads sits between open and close.
-  const sessionRoots = roots.codex();
-  const claudeRoots = roots.claude();
+  const sessionRoots: SessionRoots = {
+    codex: roots.codex(),
+    claude: roots.claude(),
+    antigravity: roots.antigravity(),
+  };
   const logs = await readSessionLogs(
     sessionRoots,
-    claudeRoots,
     sinceMs,
     args.noIndex === true,
     now,
@@ -477,9 +491,14 @@ async function reportCost(
     // source whole, so their runs collect nothing.
     !args.json && !args.sources && proxyRequests.length > 0,
   );
-  const { codexByProvider, claudeReport } = logs;
+  const { codexByProvider, claudeReport, antigravityReport } = logs;
 
-  if (dbPaths.length === 0 && codexByProvider.size === 0 && claudeReport.byModel.size === 0) {
+  if (
+    dbPaths.length === 0 &&
+    codexByProvider.size === 0 &&
+    claudeReport.byModel.size === 0 &&
+    antigravityReport.byModel.size === 0
+  ) {
     consola.warn(
       scannable({
         headline: "no usage to report yet.",
@@ -487,6 +506,7 @@ async function reportCost(
           "no copilot-api usage databases",
           "no Codex session logs",
           "no Claude transcripts",
+          "no Antigravity transcripts",
         ],
         lead: "Then:",
         actions: [
@@ -518,8 +538,9 @@ async function reportCost(
       dbCount: dbPaths.length,
     },
     codexByProvider,
-    codexRoots: sessionRoots.length,
-    claude: { report: claudeReport, roots: claudeRoots.length },
+    codexRoots: sessionRoots.codex.length,
+    claude: { report: claudeReport, roots: sessionRoots.claude.length },
+    antigravity: { report: antigravityReport, roots: sessionRoots.antigravity.length },
     logs,
     sources,
     sinceMs,
@@ -532,6 +553,13 @@ async function reportCost(
   printCostText(inputs, args, window);
 }
 
+/** The roots each reader walks, discovered together before the index opens. */
+interface SessionRoots {
+  codex: string[];
+  claude: string[];
+  antigravity: string[];
+}
+
 interface SessionLogs {
   /** One report per `model_provider`; Codex's built-in provider is `default`. */
   codexByProvider: Map<string, UsageReport>;
@@ -539,22 +567,24 @@ interface SessionLogs {
   /** One report; a Claude transcript names no provider. */
   claudeReport: UsageReport;
 
-  /** Every request the two folds counted, for the proxy overlap pass; empty when not collected. */
+  /** One report; agy's transcripts name the proxy's model ids. */
+  antigravityReport: UsageReport;
+
+  /** Every request the folds counted, for the proxy overlap pass; empty when not collected. */
   clients: readonly ClientRequest[];
 
   /** False under --no-index and when the index could not be opened. */
   indexed: boolean;
 
-  /** Both reads' timing and reconcile counters, summed. */
+  /** Every read's timing and reconcile counters, summed. */
   meter: ReconcileMeter;
 }
 
-/** Both readers run even when a source has no roots: the reconcile is what deletes the rows of a
+/** Every reader runs even when a source has no roots: the reconcile is what deletes the rows of a
  *  session root that no longer exists, and only that source's walk (an empty one included) reaches
  *  it. */
 async function readSessionLogs(
-  codexRoots: string[],
-  claudeRoots: string[],
+  roots: SessionRoots,
   sinceMs: number | undefined,
   noIndex: boolean,
   now: () => number,
@@ -565,14 +595,18 @@ async function readSessionLogs(
     const meter = new ReconcileMeter(index?.reconcile ?? parseEveryCandidate, now);
     const clients = collectClients ? new ClientRequests() : null;
     const codexByProvider = await meter.read((reconcile) =>
-      readCodexSessions(codexRoots, sinceMs, undefined, reconcile, clients?.onCounted),
+      readCodexSessions(roots.codex, sinceMs, undefined, reconcile, clients?.onCounted),
     );
     const claudeReport = await meter.read((reconcile) =>
-      readClaudeSessions(claudeRoots, sinceMs, undefined, reconcile, clients?.onCounted),
+      readClaudeSessions(roots.claude, sinceMs, undefined, reconcile, clients?.onCounted),
+    );
+    const antigravityReport = await meter.read((reconcile) =>
+      readAntigravitySessions(roots.antigravity, sinceMs, undefined, reconcile, clients?.onCounted),
     );
     return {
       codexByProvider,
       claudeReport,
+      antigravityReport,
       clients: clients?.all() ?? [],
       indexed: index !== null,
       meter,
@@ -661,9 +695,16 @@ interface ProxySource {
   dbCount: number;
 }
 
-interface ClaudeSource {
+/** A transcript-reading source (Claude, Antigravity): its report and the roots walked. */
+interface TranscriptSource {
   report: ReadonlyUsageReport;
   roots: number;
+}
+
+/** The two transcript sources every view renders after the proxy and Codex sections. */
+interface TranscriptSources {
+  claude: TranscriptSource;
+  antigravity: TranscriptSource;
 }
 
 interface SectionTitles {
@@ -691,7 +732,7 @@ function printSourceSection(
 function printSeparateReports(
   proxy: ProxySource,
   codexByProvider: ReadonlyMap<string, ReadonlyUsageReport>,
-  claude: ClaudeSource,
+  transcripts: TranscriptSources,
   opts: ReportOpts,
 ): void {
   if (proxy.dbCount > 0) {
@@ -714,11 +755,19 @@ function printSeparateReports(
     });
   }
 
+  const { claude, antigravity } = transcripts;
   if (claude.roots > 0) {
     printSourceSection(claude.report, estimateCost(claude.report, opts.pricing), opts, {
       title: "Claude sessions by model",
       sourceLabel: `${claude.roots} root${claude.roots === 1 ? "" : "s"}`,
       perDayTitle: "Per-day breakdown (claude)",
+    });
+  }
+  if (antigravity.roots > 0) {
+    printSourceSection(antigravity.report, estimateCost(antigravity.report, opts.pricing), opts, {
+      title: "Antigravity sessions by model",
+      sourceLabel: `${antigravity.roots} root${antigravity.roots === 1 ? "" : "s"}`,
+      perDayTitle: "Per-day breakdown (antigravity)",
     });
   }
 }
@@ -729,15 +778,17 @@ function printSeparateReports(
 function printCombinedView(
   proxy: ProxySource,
   codexByProvider: ReadonlyMap<string, ReadonlyUsageReport>,
-  claude: ClaudeSource,
+  transcripts: TranscriptSources,
   opts: ReportOpts,
   clients: readonly ClientRequest[],
 ): void {
+  const { claude, antigravity } = transcripts;
   const { kept, paired } = dropRequestsLoggedByClients(proxy.requests, clients);
   const merged = mergeUsageReports([
     foldUsageRequests(kept),
     ...codexByProvider.values(),
     claude.report,
+    antigravity.report,
   ]);
   const estimate = estimateCost(merged, opts.pricing);
   const parts: string[] = [];
@@ -749,6 +800,9 @@ function printCombinedView(
   }
   if (claude.roots > 0) {
     parts.push(`${claude.roots} claude projects root${claude.roots === 1 ? "" : "s"}`);
+  }
+  if (antigravity.roots > 0) {
+    parts.push(`${antigravity.roots} antigravity brain root${antigravity.roots === 1 ? "" : "s"}`);
   }
   printCostReport(merged, estimate, opts, {
     title: "Usage by model",
@@ -1211,10 +1265,11 @@ interface CostJsonParts {
   perDay: boolean;
   codexSessions: { roots: number; providers: Record<string, Record<string, unknown>> };
   claudeSessions: Record<string, unknown>;
+  antigravitySessions: Record<string, unknown>;
   measured: MeasuredRun;
 }
 
-/** The top-level keys are the proxy report; `codexSessions`/`claudeSessions` sit beside them, and
+/** The top-level keys are the proxy report; the per-agent `*Sessions` blocks sit beside them, and
  *  `runtime` is the one key that describes the run rather than the usage. */
 function buildCostJson(parts: CostJsonParts): Record<string, unknown> {
   const { proxy, sources, perDay } = parts;
@@ -1226,14 +1281,16 @@ function buildCostJson(parts: CostJsonParts): Record<string, unknown> {
     ...buildSourceJson(proxy.report, proxy.estimate, sources.pricing, { perDay }),
     codexSessions: parts.codexSessions,
     claudeSessions: parts.claudeSessions,
+    antigravitySessions: parts.antigravitySessions,
     note:
       "approximate numbers gathered from local logs and keyed by canonical model spellings " +
       `(dashed/dated claude ids fold into the dotted form), ${pricingClause(
         sources,
         "priced at public OpenRouter rates, GitHub's own where the two differ (actual billing may differ)",
       )}; ` +
-      "top-level keys cover proxied traffic only, while codexSessions/claudeSessions cover each agent's FULL traffic " +
-      "(proxy and Direct), so they overlap the proxy keys when an agent is proxy-wired -- never sum them",
+      "top-level keys cover proxied traffic only, while codexSessions/claudeSessions/antigravitySessions cover " +
+      "each agent's FULL traffic (proxy and Direct), so they overlap the proxy keys when an agent is proxy-wired " +
+      "-- never sum them",
     runtime: completeRuntime(parts.measured, sources.rateCard),
   };
 }

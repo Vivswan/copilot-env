@@ -1,5 +1,5 @@
-// Fixture lines spelled exactly the way the Codex and Claude CLIs write them, and the proxy's DB
-// the way the daemon writes it.
+// Fixture lines spelled exactly the way the Codex, Claude, and Antigravity CLIs write them, and the
+// proxy's DB the way the daemon writes it.
 
 import { Database } from "bun:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -100,6 +100,45 @@ export function writeTranscript(dir: string, name: string, lines: string[]): str
   const path = join(dir, name);
   writeFileSync(path, `${lines.join("\n")}\n`);
   return path;
+}
+
+// ---------- Antigravity ----------
+
+/** One planner-response step of agy's transcript.jsonl; input EXCLUDES the cache reads. `step`
+ *  undefined leaves the step index out (a shape agy does not write). */
+export function plannerLine(
+  createdAt: string,
+  model: string,
+  step: number | undefined,
+  usage: Record<string, unknown>,
+): string {
+  return JSON.stringify({
+    ...(step === undefined ? {} : { step_index: step }),
+    source: "MODEL",
+    type: "PLANNER_RESPONSE",
+    status: "DONE",
+    created_at: createdAt,
+    model,
+    ...usage,
+    content: "ok",
+  });
+}
+
+export function antigravityUsage(
+  input: number,
+  output: number,
+  cacheRead = 0,
+): Record<string, unknown> {
+  return { input_tokens: input, cache_read_tokens: cacheRead, output_tokens: output };
+}
+
+/** The conversation's transcript where agy writes it, under `brain/<conversation>`. */
+export function writeBrainTranscript(brain: string, conversation: string, lines: string[]): string {
+  return writeTranscript(
+    join(brain, conversation, ".system_generated", "logs"),
+    "transcript.jsonl",
+    lines,
+  );
 }
 
 // ---------- Proxy ----------

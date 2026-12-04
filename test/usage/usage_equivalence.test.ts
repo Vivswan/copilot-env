@@ -7,6 +7,7 @@ import { afterEach } from "bun:test";
 import { appendFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ProbeFetch } from "../../src/copilot_api/integration_identity.ts";
+import { readAntigravitySessions } from "../../src/usage/antigravity_sessions.ts";
 import { readClaudeSessions } from "../../src/usage/claude_sessions.ts";
 import { readCodexSessions } from "../../src/usage/codex_sessions.ts";
 import {
@@ -29,7 +30,11 @@ import {
   writeRollout,
   writeTranscript,
 } from "../helpers/session_fixtures.ts";
-import { CLAUDE_SCENARIOS, CODEX_SCENARIOS } from "../helpers/session_scenarios.ts";
+import {
+  ANTIGRAVITY_SCENARIOS,
+  CLAUDE_SCENARIOS,
+  CODEX_SCENARIOS,
+} from "../helpers/session_scenarios.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { storedIndexPaths } from "../helpers/usage_index.ts";
 
@@ -121,6 +126,18 @@ for (const scenario of CLAUDE_SCENARIOS) {
     scenario.check(
       await assertThreeWaysAgree(dir, (reconcile) =>
         readClaudeSessions(roots, sinceMs, timeZone, reconcile),
+      ),
+    );
+  });
+}
+
+for (const scenario of ANTIGRAVITY_SCENARIOS) {
+  test(`antigravity fixture reads the same three ways: ${scenario.name}`, async () => {
+    const dir = trackedDir();
+    const { roots, sinceMs, timeZone } = scenario.build(dir);
+    scenario.check(
+      await assertThreeWaysAgree(dir, (reconcile) =>
+        readAntigravitySessions(roots, sinceMs, timeZone, reconcile),
       ),
     );
   });
@@ -268,7 +285,11 @@ async function costJson(
       { json: true, perDay: true, pricingUrl: PRICE_URL, ...args },
       {
         fetchImpl: pricedFetch,
-        sessionRoots: { codex: () => roots.codex, claude: () => roots.claude },
+        sessionRoots: {
+          codex: () => roots.codex,
+          claude: () => roots.claude,
+          antigravity: () => [],
+        },
       },
     ),
   );

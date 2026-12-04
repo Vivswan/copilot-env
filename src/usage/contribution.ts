@@ -1,5 +1,5 @@
 // The index stores contributions, never results: per file, exactly the facts a fresh fold needs to
-// reproduce the cross-file dedup (Codex fork prefixes, Claude streaming repeats) and nothing a
+// reproduce the cross-file dedup (Codex fork prefixes, Claude streaming repeats, Antigravity step copies) and nothing a
 // session's owner might delete for privacy: no text, no raw ids (every id is hashed), no paths
 // inside the contribution itself. Nothing here pulls in SQLite, the scanner, or a reader.
 //
@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { consola } from "consola";
 import { caught } from "../utils/message.ts";
 
-export type UsageSource = "codex" | "claude";
+export type UsageSource = "codex" | "claude" | "antigravity";
 
 /** Every stored contribution with another version is parsed whole again. */
 export const CONTRIBUTION_VERSION = 3;
@@ -97,13 +97,33 @@ export interface ClaudeContribution {
   occurrences: ClaudeOccurrence[];
 }
 
-type Contribution = CodexContribution | ClaudeContribution;
+// ---------- Antigravity ----------
+
+/** One planner-response step. `idHash` is `dedupKey("<conversation>:<step_index>")`, so a step
+ *  present twice (a transcript copied between brains) counts once; agy logs no cache writes. */
+export type AntigravityOccurrence = [
+  idHash: string,
+  tsMs: number | null,
+  rawModel: string,
+  input: number,
+  output: number,
+  cacheRead: number,
+];
+
+export interface AntigravityContribution {
+  v: typeof CONTRIBUTION_VERSION;
+  occurrences: AntigravityOccurrence[];
+}
+
+type Contribution = CodexContribution | ClaudeContribution | AntigravityContribution;
 
 /** The contribution type each source produces, so a reconcile call cannot pair
- *  a source with the other source's parsers. */
+ *  a source with another source's parsers. */
 export type ContributionOf<S extends UsageSource> = S extends "codex"
   ? CodexContribution
-  : ClaudeContribution;
+  : S extends "claude"
+    ? ClaudeContribution
+    : AntigravityContribution;
 
 // ---------- scanning ----------
 
@@ -151,7 +171,8 @@ export type ScanLines = (
 /**
  * Every walked path is reported, candidate or not, so the index can drop rows for files that no
  * longer exist. The reader hands candidates over in FOLD order: Codex ascending by basename (the
- * filename embeds the start time, so a fork's parent precedes the fork), Claude ascending by path.
+ * filename embeds the start time, so a fork's parent precedes the fork), Claude and Antigravity
+ * ascending by path.
  * A live rollout and its same-basename `.zst` are two copies of one session, never both candidates.
  */
 export interface WalkedFile {

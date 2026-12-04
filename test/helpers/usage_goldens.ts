@@ -381,6 +381,10 @@ export function describeMismatch(actual: unknown, expected: unknown): string | n
 /** The current implementation's run metadata, which the old one never emitted; parseCostPayload drops the key. */
 const RUNTIME_KEY = "runtime";
 
+/** The Antigravity block, a source the old cli never read; its own reader tests pin it, and the
+ *  golden trees hold no agy transcript, so parseCostPayload drops the key too. */
+const ANTIGRAVITY_KEY = "antigravitySessions";
+
 /** The payload's prose, a public key of `agent cost --json` whose wording may differ between the implementations. */
 export const NOTE_KEY = "note";
 
@@ -401,6 +405,7 @@ export function parseCostPayload(stdout: string, what: string): Record<string, u
   }
   const payload = parsed as Record<string, unknown>;
   delete payload[RUNTIME_KEY];
+  delete payload[ANTIGRAVITY_KEY];
   if (typeof payload[NOTE_KEY] !== "string") {
     throw new Error(`${what} printed a JSON payload without a string ${JSON.stringify(NOTE_KEY)}`);
   }

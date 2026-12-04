@@ -80,8 +80,7 @@ const AGY_INSTALL_SH = "https://antigravity.google/cli/install.sh";
 /** The Windows twin, the same shape. */
 const AGY_INSTALL_PS1 = "https://antigravity.google/cli/install.ps1";
 
-/** The profile files `agy install` appends its PATH line to: each of these that exists, whatever
- *  SHELL says, and none it would have to create (agy 1.5.24, observed 2026-12-04). */
+/** Where `agy install` appends its PATH line: each of these that exists, none created (agy 1.5.24). */
 const AGY_PROFILE_FILES = [
   [".bashrc"],
   [".bash_profile"],
@@ -161,10 +160,10 @@ type VendorReleases =
 /** How one vendor installs its CLI. `pin` is what `--cooldown` resolved: the channel, a release
  *  version, or null for the vendor's latest. */
 interface Vendor {
+  /** What `--cooldown` can pin for this vendor (VendorReleases). */
   releases: VendorReleases;
 
-  /** The npm package an older install came from, named when such a copy shadows the new one;
-   *  null for a CLI npm never carried. */
+  /** The npm package an older install came from, named when it shadows the new one; null if npm never carried it. */
   npmPackage: string | null;
 
   /** The vendor's documented one-liner for a POSIX shell. */

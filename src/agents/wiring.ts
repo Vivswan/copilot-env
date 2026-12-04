@@ -17,11 +17,16 @@ import { resolveAgentCli } from "./cli_install.ts";
 /** Overrides for tests and callers that already resolved the homes/port; the defaults are the
  *  effective ones (effectiveCodexHome, resolveClaudeHome, copilotApiResolvePort). */
 interface AgentWiringOptions {
+  /** The Codex home whose config.toml is read; absent = effectiveCodexHome(). */
   codexHome?: string;
+
+  /** The Claude home whose settings.json is read; absent = resolveClaudeHome(). */
   claudeHome?: string;
+
+  /** The proxy port a loopback base URL must name; absent = copilotApiResolvePort(). */
   expectedPort?: number;
 
-  /** Whether an agy is on PATH (a proxy user under every mode); the default looks it up. */
+  /** Whether an agy is on PATH (a proxy user under every mode); absent = looked up. */
   antigravityInstalled?: boolean;
 }
 

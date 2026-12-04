@@ -369,8 +369,7 @@ export type AntigravityFacts = AntigravityWiringStatus & {
   /** The one settings file, whatever the profile. */
   settingsPath: string;
 
-  /** The gateway URL the env renders (the profile's resolved port), or null while no proxy key
-   *  is minted. */
+  /** The gateway URL the env renders (the profile's resolved port); null while no key is minted. */
   gatewayUrl: string | null;
 
   /** The model ids the env carries; empty with no stored or configured list. */

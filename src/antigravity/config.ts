@@ -40,19 +40,30 @@ import { antigravitySettingsPath } from "./paths.ts";
 // Narration goes to stderr; stdout is the `--check` report's (printKeyValue).
 const logger = createStderrLogger();
 
-/** agy's settings key that selects its backend; `gateway` is the enterprise gateway mode. */
+/** agy's settings key that selects its backend. */
 const MODEL_PROVIDER_KEY = "modelProvider";
+
+/** The MODEL_PROVIDER_KEY value of agy's enterprise gateway mode, the one that takes a base URL. */
 const GATEWAY_PROVIDER = "gateway";
 
-// The gateway mode's environment, as agy 1.5.24 reads it (observed 2026-12-04): the base URL
-// gets `/v1/chat/completions` appended, the key rides as `Authorization: Bearer`, and the models
-// are the whole picker. The two tiers are agy's knobs for its cheaper internal calls; none reached
-// the proxy in a print-mode session, so what uses them is an assumption, not an observation.
+// The gateway mode's environment, as agy 1.5.24 reads it (observed 2026-12-04).
+
+/** The base URL; agy appends `/v1/chat/completions` to it whatever it carries. */
 export const GATEWAY_URL_ENV = "AGY_LLM_GATEWAY_URL";
+
+/** Sent as `Authorization: Bearer`, which the proxy's key gate reads. */
 export const GATEWAY_API_KEY_ENV = "AGY_LLM_GATEWAY_API_KEY";
+
+/** `openai` or `genai`; the proxy serves the former. */
 export const GATEWAY_WIRE_PROTOCOL_ENV = "AGY_LLM_GATEWAY_WIRE_PROTOCOL";
+
+/** The whole picker, comma-separated: agy never asks the endpoint for models. */
 export const GATEWAY_MODELS_ENV = "AGY_LLM_GATEWAY_MODELS";
+
+/** A tier knob agy's internal calls presumably read: an assumption, none reached the proxy in print mode. */
 export const GATEWAY_TIER_FLASH_ENV = "AGY_LLM_GATEWAY_TIER_FLASH";
+
+/** The lighter tier knob, under the same assumption as GATEWAY_TIER_FLASH_ENV. */
 export const GATEWAY_TIER_FLASH_LITE_ENV = "AGY_LLM_GATEWAY_TIER_FLASH_LITE";
 
 /** The wire the proxy serves at `/v1/chat/completions`; agy's other value, `genai`, it does not. */
@@ -92,9 +103,9 @@ export const ANTIGRAVITY_RELAXED_FLAG = "--dangerously-skip-permissions";
 
 /**
  * The file half of the wiring, three-way like Claude's: `proxy` when modelProvider is the gateway,
- * `none` when it is absent or empty, `other` for any other provider (agy's own API-key mode
- * included) or a file that cannot be read or parsed. The environment half is judged separately
- * (managedAntigravityEnv), since the file carries no port.
+ * `none` when it is absent or empty, `other` for any other provider (`custom`, agy's own API-key
+ * mode included) or a file that cannot be read (`read-error`) or parsed (`malformed`). The
+ * environment half is judged separately (antigravityGatewayEnv), since the file carries no port.
  */
 export type AntigravityWiringStatus =
   | { providerMode: "proxy"; wired: true; settingsExists: true; otherReason: null }
@@ -103,7 +114,6 @@ export type AntigravityWiringStatus =
       providerMode: "other";
       wired: false;
       settingsExists: true;
-      /** Another provider (agy's own API-key mode included), or a file that cannot be read or parsed. */
       otherReason: "custom" | "malformed" | "read-error";
       provider: string | null;
     };

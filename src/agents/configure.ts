@@ -230,26 +230,29 @@ interface ManagedAgentAdapter {
   removeProfile(name: ProfileName, options?: RemoveProfileOptions): void;
 }
 
+// The Direct probe behind "auto" (detectDirect): can `ghToken` use Direct from this machine? The
+// scratch config bakes `direct` (identity and host) so the smoke call sends the same request the
+// real wiring would; without it a PAT that needs `copilot-developer-cli` fails the probe. It
+// authenticates with `credential`: the resolver command for the default profile, a named profile's
+// token baked (ProbeSubject). `ghToken` feeds the Copilot smoke (src/copilot_api/endpoint_smoke.ts)
+// that picks the probe's model and, with no CLI on the machine, pings the wire itself; null
+// (nothing stored) is the proxy verdict. The identity selection (resolveDirectWiring) sits on the
+// adapter because this module must not import the per-agent probe machinery.
 interface DirectCapableArm {
+  /** One of the two ids the `static-key` scope and the Direct verdict know. */
   readonly id: DirectCapableAgentId;
+
+  /** The discriminant: this arm carries the probe and the identity selection. */
   readonly directCapable: true;
 
-  /** Live Direct probe behind "auto": can `ghToken` use Direct from this machine? The scratch
-   *  config bakes `direct` (identity and host) so the smoke call sends the same request the real
-   *  wiring would; without it a PAT that needs `copilot-developer-cli` fails the probe. It
-   *  authenticates with `credential`: the resolver command for the default profile, a named
-   *  profile's token baked (ProbeSubject). `ghToken` feeds the Copilot smoke
-   *  (src/copilot_api/endpoint_smoke.ts) that picks the probe's model and, with no CLI on the
-   *  machine, pings the wire itself; null (nothing stored) is the proxy verdict. */
+  /** The live Direct probe (the block above); true means Direct, false the proxy. */
   detectDirect(
     direct: DirectWiring,
     ghToken: string | null,
     credential: CredentialWiring,
   ): Promise<boolean>;
 
-  /** The DEFAULT credential's Direct client identity (config pin, else probe) and host
-   *  (`host` literal, else probe). On the adapter because this module must not import the
-   *  per-agent probe machinery. */
+  /** The DEFAULT credential's Direct client identity (config pin, else probe) and host. */
   resolveDirectWiring(ghToken: string | null): Promise<DirectWiring>;
 }
 

@@ -10,8 +10,7 @@ import type { Profile } from "../copilot_api/profile.ts";
 import * as fs from "../utils/fs_facade.ts";
 import { parseJsonRecord } from "../utils/json.ts";
 
-/** The `supported_endpoints` marker of the route agy's OpenAI wire posts to; some Copilot ids
- *  serve `/responses` alone and answer this route with `unsupported_api_for_model`. */
+/** The route agy's OpenAI wire posts to; ids serving `/responses` alone 400 on it. */
 const CHAT_COMPLETIONS_ENDPOINT = "/chat/completions";
 
 /** The `antigravity.models` value that means "the catalog decides". */

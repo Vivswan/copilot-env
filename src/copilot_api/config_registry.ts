@@ -386,8 +386,7 @@ function modelListIds(value: string): string[] {
     .filter((id) => id !== "");
 }
 
-/** `auto`, or a comma-separated list holding at least one id, normalized to the trimmed ids
- *  joined. On the schema, not the CLI coercer, so a settings-bundle import is held to it too. */
+/** `auto`, or a comma list holding at least one id, normalized on the schema so a bundle import is held to it. */
 const MODEL_LIST_DOMAIN: ConfigDomain<string> = domain(
   v.pipe(
     v.string(),

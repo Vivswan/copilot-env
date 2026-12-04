@@ -10,6 +10,7 @@ import { codexAdapter } from "../codex/config.ts";
 import { Credential } from "../copilot_api/credential.ts";
 import { directOverlay, storeProbedPair } from "../copilot_api/direct_pair.ts";
 import { CopilotEnvState, type ProfileMode } from "../copilot_api/env_state.ts";
+import type { IdentityAndHost } from "../copilot_api/integration_identity.ts";
 import { bold } from "../utils/ansi.ts";
 import { createStderrLogger } from "../utils/logger.ts";
 import { caught, type Message, ScannableError } from "../utils/message.ts";
@@ -189,7 +190,12 @@ async function landDefaultAgent(
     const resolved =
       landing.chosen.get(adapter.id) ?? (await resolveDefaultMode(adapter, mode, landing.ghToken));
     landing.chosen.set(adapter.id, resolved);
-    await writeDefaultAgent(adapter, resolved, landing.ghToken);
+    // A proxy-only agent's catalog is fetched under the pair this landing chose, which the
+    // Direct-capable agents (landed first) put in `chosen` and the commit stores only afterwards.
+    const pair = adapter.directCapable
+      ? undefined
+      : (landedDirectPair(landing.chosen, landing.adapters) ?? undefined);
+    await writeDefaultAgent(adapter, resolved, landing.ghToken, undefined, pair);
     return resolved.mode;
   }
   const landed = await runAgentConfig(
@@ -218,7 +224,10 @@ export async function configureDefaultAgents(
     claude: "none",
     antigravity: "none",
   };
-  const named = adapters.filter((adapter) => request[adapter.id] !== null);
+  // Direct-capable agents land first: a proxy-only agent's write reads the pair they chose.
+  const named = adapters
+    .filter((adapter) => request[adapter.id] !== null)
+    .sort((a, b) => Number(b.directCapable) - Number(a.directCapable));
   const bothNamed = named.length === adapters.length;
   const bothAuto = bothNamed && named.every((adapter) => request[adapter.id] === "auto");
   const ghToken = request.ghToken === undefined ? new Credential().resolve() : request.ghToken;
@@ -289,13 +298,17 @@ function commitDefaultWiring(
     return;
   }
   state.recordDefaultMode(decided);
-  if (decided !== "direct") return;
-  // The Direct-capable agents landed the same probe; either one's wiring names the pair.
-  const landed = chosen.get(judged[0]?.id ?? "codex");
-  if (landed === undefined || landed.mode !== "direct" || landed.direct === null) return;
-  storeProbedPair(
-    null,
-    { integrationId: landed.direct.directIntegrationId, apiBase: landed.direct.directBaseUrl },
-    directOverlay(null),
-  );
+  const pair = landedDirectPair(chosen, adapters);
+  if (pair !== null) storeProbedPair(null, pair, directOverlay(null));
+}
+
+/** The pair a landing's Direct-capable agents chose, or null when they landed proxy (or have not
+ *  resolved yet). They land the same probe, so either one's wiring names it. */
+function landedDirectPair(
+  chosen: ReadonlyMap<ManagedAgentId, ManagedMode>,
+  adapters: readonly AgentAdapter[],
+): IdentityAndHost | null {
+  const landed = chosen.get(directCapable(adapters)[0]?.id ?? "codex");
+  if (landed === undefined || landed.mode !== "direct" || landed.direct === null) return null;
+  return { integrationId: landed.direct.directIntegrationId, apiBase: landed.direct.directBaseUrl };
 }

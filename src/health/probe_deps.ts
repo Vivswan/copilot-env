@@ -70,8 +70,16 @@ export interface ProbeDeps {
 }
 
 /** agy's live prompt runs only through a wired profile's gateway environment; unwired, the row
- *  fails by name instead of letting agy answer through its own sign-in and pass for the proxy. */
-function antigravityLiveProbe(profile: Profile): Promise<LiveProbeFacts> {
+ *  fails by name instead of letting agy answer through its own sign-in and pass for the proxy. An
+ *  absent agy is looked up first: it skips as not-installed, as every CLI row does, wired or not. */
+export function antigravityLiveProbe(
+  profile: Profile,
+  find: (command: string) => CommandLook = findCommand,
+): Promise<LiveProbeFacts> {
+  const found = find("agy");
+  if (classifyAgentCli("agy", found).kind === "absent") {
+    return Promise.resolve({ kind: "skipped", reason: "not-installed" });
+  }
   const env = antigravityGatewayEnv(profile);
   if (env === null) {
     return Promise.resolve({
@@ -80,7 +88,7 @@ function antigravityLiveProbe(profile: Profile): Promise<LiveProbeFacts> {
       detail: "agy is not wired to the proxy: no recorded mode or no minted daemon key",
     });
   }
-  return runLiveCli(antigravityLiveLaunch(env));
+  return runLiveCli(antigravityLiveLaunch(env), () => found);
 }
 
 /** Probe the URL: any HTTP response (even an error status) means "reachable". */

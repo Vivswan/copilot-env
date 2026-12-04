@@ -5,6 +5,7 @@
 import { CopilotApiConfig } from "../copilot_api/config.ts";
 import { Credential } from "../copilot_api/credential.ts";
 import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
+import type { IdentityAndHost } from "../copilot_api/integration_identity.ts";
 import { wiringPortFor } from "../copilot_api/port.ts";
 import {
   agentAuthCommand,
@@ -174,6 +175,10 @@ interface AgentProfileWriteOptions {
 
   /** Absent = refresh: a landing and a sync fetch, the launcher passes `reuse`. */
   modelList?: ModelListPolicy;
+
+  /** The Direct pair this landing chose, for a catalog fetched before the pair is committed (the
+   *  default's landing stores it after every write); absent, the stored pair or a probe. */
+  catalogPair?: IdentityAndHost;
 }
 
 /** DefaultAgentRequest is indexed by this union (configure_defaults.ts), so a new agent is a
@@ -297,8 +302,14 @@ export async function writeDefaultAgent(
   chosen: ManagedMode,
   ghToken: string | null,
   modelList?: ModelListPolicy,
+  catalogPair?: IdentityAndHost,
 ): Promise<void> {
-  const options: AgentProfileWriteOptions = { quiet: false, directToken: ghToken, modelList };
+  const options: AgentProfileWriteOptions = {
+    quiet: false,
+    directToken: ghToken,
+    modelList,
+    catalogPair,
+  };
   if (!adapter.directCapable) {
     logger.log(configuringLine(adapter.label, "proxy"));
     await adapter.configureProfile(null, proxyOnlyWrite(null), options);

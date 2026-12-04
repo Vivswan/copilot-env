@@ -42,7 +42,7 @@ import {
 } from "../../src/health/facts.ts";
 import { codexLiveLaunch } from "../../src/health/live_launch.ts";
 import { gatherFacts } from "../../src/health/probe.ts";
-import { type ProbeDeps, runLiveCli } from "../../src/health/probe_deps.ts";
+import { antigravityLiveProbe, type ProbeDeps, runLiveCli } from "../../src/health/probe_deps.ts";
 import { renderReport } from "../../src/health/report.ts";
 import type { CheckId, CheckResult, CheckStatus, HealthScope } from "../../src/health/types.ts";
 import type { CommandLook } from "../../src/utils/command.ts";
@@ -1356,6 +1356,27 @@ test("runLiveCli: a CLI absent from PATH skips as not-installed", async () => {
     kind: "skipped",
     reason: "not-installed",
   });
+});
+
+test("antigravityLiveProbe: an absent agy skips as not-installed before the wiring is judged; present and unwired, the row fails by name", async () => {
+  const restoreEnv = envSnapshot();
+  const dir = isolateProxyHome("health-agy-live-");
+  try {
+    expect(await antigravityLiveProbe(null, () => ({ kind: "absent" }))).toEqual({
+      kind: "skipped",
+      reason: "not-installed",
+    });
+    expect(
+      await antigravityLiveProbe(null, () => ({ kind: "found", path: "/usr/bin/agy" })),
+    ).toEqual({
+      kind: "failed",
+      cli: "agy",
+      detail: "agy is not wired to the proxy: no recorded mode or no minted daemon key",
+    });
+  } finally {
+    restoreEnv();
+    removeDir(dir);
+  }
 });
 
 // On Windows an npm install leaves a `codex.cmd` shim, which a direct spawn turns into a bare EINVAL.

@@ -21,6 +21,7 @@ import { liveLookupsDisabled } from "../codex/user_agent.ts";
 import { CopilotApiConfig } from "../copilot_api/config.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { CopilotEnvState } from "../copilot_api/env_state.ts";
+import type { IdentityAndHost } from "../copilot_api/integration_identity.ts";
 import {
   copilotApiResolvePort,
   parseLoopbackProxyUrl,
@@ -263,11 +264,12 @@ async function refreshModelsBestEffort(
   profile: Profile,
   directToken: string | null | undefined,
   modelList: ModelListPolicy,
+  pair: IdentityAndHost | undefined,
 ): Promise<void> {
   if (liveLookupsDisabled()) return;
   if (modelList === "reuse" && readAntigravityModels(profile) !== null) return;
   try {
-    await refreshAntigravityModels(profile, directToken);
+    await refreshAntigravityModels(profile, directToken, pair);
   } catch (e) {
     logger.warn(
       caught(
@@ -315,7 +317,12 @@ export function antigravityAdapter(): AgentAdapter {
     check: checkAntigravityConfig,
     async configureProfile(profile, _write, options) {
       configureAntigravityConfig(antigravitySettingsPath(), profile);
-      await refreshModelsBestEffort(profile, options.directToken, options.modelList ?? "refresh");
+      await refreshModelsBestEffort(
+        profile,
+        options.directToken,
+        options.modelList ?? "refresh",
+        options.catalogPair,
+      );
     },
     // Nothing is a profile's own: the file is shared and the environment is derived at each read.
     removeProfile(_name, _options?: RemoveProfileOptions) {},

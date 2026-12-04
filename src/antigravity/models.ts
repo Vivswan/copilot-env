@@ -4,6 +4,7 @@
 import { dirname, join } from "node:path";
 import { fetchRawModels } from "../copilot_api/catalog.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
+import type { IdentityAndHost } from "../copilot_api/integration_identity.ts";
 import { parseAvailableModels, parseModelList } from "../copilot_api/models.ts";
 import { CopilotApiPaths } from "../copilot_api/paths.ts";
 import type { Profile } from "../copilot_api/profile.ts";
@@ -51,15 +52,18 @@ export function antigravityModelList(profile: Profile): string[] | null {
     .filter((id) => id !== "");
 }
 
-/** Fetches the catalog under the slot's credential and stored identity, stores the chat-completions
- *  ids, and returns them. A failed fetch throws; the caller decides whether the wiring survives it. */
+/** Fetches the catalog under the slot's credential and `pair` (the identity a landing chose but
+ *  has not committed yet), else the stored identity; stores the chat-completions ids and returns
+ *  them. A failed fetch throws; the caller decides whether the wiring survives it. */
 export async function refreshAntigravityModels(
   profile: Profile,
   directToken?: string | null,
+  pair?: IdentityAndHost,
 ): Promise<string[]> {
   const body = await fetchRawModels("direct", {
     profile,
     directToken: directToken ?? undefined,
+    pair,
   });
   const models = chatCompletionModels(body);
   const path = antigravityModelsPath(profile);

@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { PROJECT_ROOT } from "../../src/utils/root.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
+/** The root every page is read from; the index sits directly under it. */
 const DOCS = join(PROJECT_ROOT, "docs");
 
 /** The widest a table cell may be, in characters; longer content is bullets under the table. */

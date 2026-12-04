@@ -4,6 +4,7 @@
 //   webSearchDeny  -> settings.json files whose `permissions.deny` WE gave the `WebSearch` entry (src/claude/config.ts)
 //   claudeDesktop  -> Claude Desktop config-library entries WE created or adopted (src/claude/desktop.ts)
 //   codexCatalog   -> Codex config.toml files WE wrote the `model_catalog_json` reference into (src/codex/config.ts)
+//   antigravityGateway -> agy settings files WE set `modelProvider = "gateway"` in (src/antigravity/config.ts)
 // Ordering doctrine for every kind, so a crash or a bad read lands on the safe side of a claim:
 //   record AFTER the write                      -> a crash leaves the entry we wrote UNCLAIMED, never a false claim
 //   release AFTER the take-back                 -> a crash leaves a claim on an entry already gone; a take-back
@@ -25,6 +26,7 @@ const LEDGER_KEYS = {
   webSearchDeny: "webSearchDenyPaths",
   claudeDesktop: "claudeDesktopPaths",
   codexCatalog: "codexCatalogConfigPaths",
+  antigravityGateway: "antigravityGatewayPaths",
 } as const;
 
 type OwnedArtifactKind = keyof typeof LEDGER_KEYS;
@@ -49,6 +51,7 @@ const LEDGER_SCHEMA = v.object({
   webSearchDenyPaths: v.fallback(v.pipe(v.unknown(), v.transform(ownedPathList)), []),
   claudeDesktopPaths: v.fallback(v.pipe(v.unknown(), v.transform(ownedPathList)), []),
   codexCatalogConfigPaths: v.fallback(v.pipe(v.unknown(), v.transform(ownedPathList)), []),
+  antigravityGatewayPaths: v.fallback(v.pipe(v.unknown(), v.transform(ownedPathList)), []),
 });
 
 /** The store's `ownership` map (external contract: never rename). */

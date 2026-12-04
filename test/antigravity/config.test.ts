@@ -33,6 +33,7 @@ import {
 import { CopilotApiConfig } from "../../src/copilot_api/config.ts";
 import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
 import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
+import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
 import { readTextResult } from "../../src/utils/fs_facade.ts";
 import { envSnapshot } from "../helpers/env.ts";
 import { writeRunState } from "../helpers/fixtures.ts";
@@ -65,7 +66,7 @@ function readJson(path: string): Record<string, unknown> {
   return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
 }
 
-test("inspectAntigravityWiring is three-way: the gateway key is ours, an absent or empty key is none, any other provider or an unreadable file is other", () => {
+test("inspectAntigravityWiring is three-way: gateway mode is proxy, an absent or empty key is none, any other provider or an unreadable file is other", () => {
   const { settings } = isolate();
   const inspect = () => inspectAntigravityWiring(readTextResult(settings));
   expect(inspect()).toEqual({
@@ -105,6 +106,8 @@ test("configureAntigravityConfig sets the one key, keeps agy's own keys, mints t
   writeSettings(settings, '{"model": "Gemini 4 Carbon", "modelProvider": "gemini"}\n');
   configureAntigravityConfig(settings, null);
   expect(readJson(settings)).toEqual({ model: "Gemini 4 Carbon", modelProvider: "gateway" });
+  // The write is claimed, so the uninstall can tell our key from agy's own gateway mode.
+  expect(new OwnershipLedger().owns("antigravityGateway", settings)).toBe(true);
   const key = CopilotApiConfig.forProfile(null).apiKey();
   expect(key).toMatch(/^[0-9a-f]{64}$/);
 
@@ -127,19 +130,39 @@ test("configureAntigravityConfig sets the one key, keeps agy's own keys, mints t
   }
 });
 
-test("removeAntigravityWiring strips the key from a wired file, removes a file holding nothing else, and leaves a foreign file alone", () => {
+test("removeAntigravityWiring strips only a key copilot-env set: a claimed file loses the key (or goes when empty) and the claim, a gateway file the user wrote stays", () => {
   const { settings } = isolate();
-  writeSettings(settings, '{"modelProvider": "gateway", "model": "Gemini 4 Carbon"}\n');
+  writeRunState({ port: 4242 });
+  const ledger = new OwnershipLedger();
+  // The user's own gateway mode: `gateway` is agy's value too, so the wiring adopts nothing and the
+  // uninstall leaves the file as it found it.
+  writeSettings(settings, '{"modelProvider": "gateway", "model": "corp-chat"}\n');
+  configureAntigravityConfig(settings, null);
+  expect(ledger.owns("antigravityGateway", settings)).toBe(false);
+  removeAntigravityWiring(settings);
+  expect(readJson(settings)).toEqual({ modelProvider: "gateway", model: "corp-chat" });
+
+  // Ours: set by a wiring, so stripped, the file kept for the keys that remain.
+  writeSettings(settings, '{"model": "Gemini 4 Carbon"}\n');
+  configureAntigravityConfig(settings, null);
   removeAntigravityWiring(settings);
   expect(readJson(settings)).toEqual({ model: "Gemini 4 Carbon" });
+  expect(ledger.owns("antigravityGateway", settings)).toBe(false);
 
-  writeSettings(settings, '{"modelProvider": "gateway"}\n');
+  // Ours, and nothing else in the file: the file goes with the key.
+  writeSettings(settings, "{}\n");
+  configureAntigravityConfig(settings, null);
   removeAntigravityWiring(settings);
   expect(existsSync(settings)).toBe(false);
 
+  // Ours once, then the user switched agy to another provider: nothing to strip, and the claim
+  // is released so the file is theirs again.
+  writeSettings(settings, "{}\n");
+  configureAntigravityConfig(settings, null);
   writeSettings(settings, '{"modelProvider": "gemini"}\n');
   removeAntigravityWiring(settings);
   expect(readJson(settings)).toEqual({ modelProvider: "gemini" });
+  expect(ledger.owns("antigravityGateway", settings)).toBe(false);
 });
 
 test("the gateway env is the six variables once the slot has a mode and a minted key; before that the shell's loopback URL is cleared and anything else left alone", () => {

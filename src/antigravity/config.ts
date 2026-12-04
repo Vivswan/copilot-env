@@ -23,6 +23,7 @@ import { CopilotApiConfig } from "../copilot_api/config.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { CopilotEnvState } from "../copilot_api/env_state.ts";
 import type { IdentityAndHost } from "../copilot_api/integration_identity.ts";
+import { OwnershipLedger } from "../copilot_api/ownership.ts";
 import {
   copilotApiResolvePort,
   parseLoopbackProxyUrl,
@@ -171,7 +172,9 @@ function saveSettings(settingsPath: string, doc: Record<string, unknown>, detail
 /**
  * The settings write: the one managed key set, every other key kept, and the profile's daemon key
  * minted here when absent so the environment the same wiring renders has a value to carry. The
- * port is peeked for the narration and reserved before the write (reservePlannedPort).
+ * port is peeked for the narration and reserved before the write (reservePlannedPort). `gateway`
+ * is agy's own value too, so a file already carrying it is the user's: nothing is written and no
+ * claim is made; the claim is recorded after the write that set it (OwnershipLedger's doctrine).
  */
 export function configureAntigravityConfig(settingsPath: string, profile: Profile): void {
   const doc = loadJsonObject(settingsPath);
@@ -181,20 +184,26 @@ export function configureAntigravityConfig(settingsPath: string, profile: Profil
   if (doc[MODEL_PROVIDER_KEY] === GATEWAY_PROVIDER) return;
   doc[MODEL_PROVIDER_KEY] = GATEWAY_PROVIDER;
   saveSettings(settingsPath, doc, `Antigravity config, gateway mode via port ${plannedPort}`);
+  new OwnershipLedger().record("antigravityGateway", settingsPath);
 }
 
-/** The strip `agent uninstall` runs: the managed key out, the file gone when nothing else is in
- *  it. A file that is not ours (another provider, malformed, unreadable) is left alone. */
+/** The strip `agent uninstall` runs: the key out of a file WE set it in, the file gone when nothing
+ *  else is in it, and the claim released after. A file we never claimed (the user's own gateway
+ *  mode, another provider, malformed, unreadable) is left alone. */
 export function removeAntigravityWiring(settingsPath: string = antigravitySettingsPath()): void {
-  if (!inspectAntigravityWiring(fs.readTextResult(settingsPath)).wired) return;
-  const doc = loadJsonObject(settingsPath);
-  delete doc[MODEL_PROVIDER_KEY];
-  if (Object.keys(doc).length > 0) {
-    saveSettings(settingsPath, doc);
-    return;
+  const ledger = new OwnershipLedger();
+  if (!ledger.owns("antigravityGateway", settingsPath)) return;
+  if (inspectAntigravityWiring(fs.readTextResult(settingsPath)).wired) {
+    const doc = loadJsonObject(settingsPath);
+    delete doc[MODEL_PROVIDER_KEY];
+    if (Object.keys(doc).length > 0) {
+      saveSettings(settingsPath, doc);
+    } else {
+      fs.assertNotDirectory(settingsPath);
+      fs.rm(settingsPath, { force: true });
+    }
   }
-  fs.assertNotDirectory(settingsPath);
-  fs.rm(settingsPath, { force: true });
+  ledger.release("antigravityGateway", settingsPath);
 }
 
 /** The values a WIRED profile's agy needs, or null: wired means the slot records a mode and the

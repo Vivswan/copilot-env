@@ -84,11 +84,18 @@ describe("mode matrix: codex x claude x profile home", () => {
       for (const profilePresent of [false, true]) {
         const bothDirect = codex === "direct" && claude === "direct";
         test(`codex=${codex} claude=${claude} profileHome=${profilePresent}`, () => {
-          const opts = { codexHome: makeCodexHome(codex), claudeHome: makeClaudeHome(claude) };
+          const homes = { codexHome: makeCodexHome(codex), claudeHome: makeClaudeHome(claude) };
           if (profilePresent) addProfileHome();
+          // The availability is pinned, never the machine's PATH: an agy on it is a proxy user.
+          const opts = { ...homes, antigravityInstalled: false };
           expect(readAgentModes(opts)).toEqual({ codex, claude });
           expect(defaultSetupNeedsProxy(opts)).toBe(!bothDirect);
           expect(proxyUnusedEverywhere(opts)).toBe(bothDirect && !profilePresent);
+          // Antigravity reaches Copilot through the proxy under every mode, so an installed agy
+          // keeps the proxy needed and the float running whatever the pair's wiring says.
+          const withAgy = { ...homes, antigravityInstalled: true };
+          expect(defaultSetupNeedsProxy(withAgy)).toBe(true);
+          expect(proxyUnusedEverywhere(withAgy)).toBe(false);
         });
       }
     }
@@ -201,7 +208,7 @@ describe("Claude's base URL against its helper: the route decides, not the mode 
         apiKeyHelper: c.helper === "direct" ? directHelperCommand() : proxyHelperCommand(),
         ...(c.baseUrl === undefined ? {} : { baseUrl: c.baseUrl }),
       });
-      const opts = { codexHome, claudeHome };
+      const opts = { codexHome, claudeHome, antigravityInstalled: false };
       expect(readAgentModes(opts)).toEqual({ codex: c.codex, claude: c.claudeMode });
       expect(defaultSetupNeedsProxy(opts)).toBe(c.needsProxy);
       expect(proxyUnusedEverywhere(opts)).toBe(c.unused);
@@ -244,6 +251,7 @@ describe("a config that cannot be read as ours reads 'other', never unconfigured
       const opts = {
         codexHome: c.codex === "direct" ? makeCodexHome("direct") : breakCodex(c.codex),
         claudeHome: c.claude === "direct" ? makeClaudeHome("direct") : breakClaude(c.claude),
+        antigravityInstalled: false,
       };
       expect(readAgentModes(opts)).toEqual({
         codex: c.codex === "direct" ? "direct" : "other",
@@ -275,8 +283,8 @@ describe("default home resolution", () => {
       process.env.CLAUDE_CONFIG_DIR = claudeHome;
 
       expect(readAgentModes()).toEqual({ codex: "direct", claude: "direct" });
-      expect(defaultSetupNeedsProxy()).toBe(false);
-      expect(proxyUnusedEverywhere()).toBe(true);
+      expect(defaultSetupNeedsProxy({ antigravityInstalled: false })).toBe(false);
+      expect(proxyUnusedEverywhere({ antigravityInstalled: false })).toBe(true);
     },
   );
 });

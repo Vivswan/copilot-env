@@ -14,6 +14,7 @@ export const HEALTH_SCOPES = [
   "auth",
   "codex",
   "claude",
+  "antigravity",
 ] as const;
 
 export type HealthScope = (typeof HEALTH_SCOPES)[number];
@@ -31,14 +32,17 @@ export const BOOTSTRAP_SCOPES: readonly HealthScope[] = ["full", "proxy"];
 /** The account-wide setup rows: shell, launchers, the CLI census, the host farm, autoupdate. */
 export const SETUP_SCOPES: readonly HealthScope[] = ["full", "setup"];
 
-/** The GitHub credential backs both agents' Direct: a section of its own, not a per-agent one. */
+/** The GitHub credential backs every agent's Direct: a section of its own, not a per-agent one. */
 export const AUTH_SCOPES: readonly HealthScope[] = ["full", "auth", "setup"];
 
-/** An agent's wiring row renders under `setup` too, so that scope shows both agents at once. */
+/** An agent's wiring row renders under `setup` too, so that scope shows every agent at once. */
 export const CODEX_SCOPES: readonly HealthScope[] = ["full", "setup", "codex"];
 
 /** As CODEX_SCOPES, for Claude's wiring row. */
 export const CLAUDE_SCOPES: readonly HealthScope[] = ["full", "setup", "claude"];
+
+/** As CODEX_SCOPES, for Antigravity's wiring row. */
+export const ANTIGRAVITY_SCOPES: readonly HealthScope[] = ["full", "setup", "antigravity"];
 
 /** `--live` end-to-end prompts run only in the agent-focused scopes (never setup). */
 export const CODEX_LIVE_SCOPES: readonly HealthScope[] = ["full", "codex"];
@@ -46,8 +50,19 @@ export const CODEX_LIVE_SCOPES: readonly HealthScope[] = ["full", "codex"];
 /** As CODEX_LIVE_SCOPES, for Claude: a live prompt never runs under `setup`. */
 export const CLAUDE_LIVE_SCOPES: readonly HealthScope[] = ["full", "claude"];
 
+/** As CODEX_LIVE_SCOPES, for Antigravity. */
+export const ANTIGRAVITY_LIVE_SCOPES: readonly HealthScope[] = ["full", "antigravity"];
+
 /** Section a check renders under (fixed render order lives in report.ts). */
-export type CheckGroup = "bootstrap" | "proxy" | "runtime" | "setup" | "auth" | "codex" | "claude";
+export type CheckGroup =
+  | "bootstrap"
+  | "proxy"
+  | "runtime"
+  | "setup"
+  | "auth"
+  | "codex"
+  | "claude"
+  | "antigravity";
 
 /** One row of CHECK_DESCRIPTORS. The ids and labels are external contracts, so never rename them:
  *  `--json` consumers key on the ids, and the labels are the report's row headers.
@@ -93,7 +108,7 @@ const CHECK_DESCRIPTORS = {
     scopes: RUNTIME_SCOPES,
   },
   "setup.shell": { label: "Shell integration", group: "setup", scopes: SETUP_SCOPES },
-  "setup.launchers": { label: "Launchers (cl/co/cx)", group: "setup", scopes: SETUP_SCOPES },
+  "setup.launchers": { label: "Launchers (cl/co/cx/ag)", group: "setup", scopes: SETUP_SCOPES },
   "setup.auth": { label: "Authentication", group: "auth", scopes: AUTH_SCOPES },
   "setup.codex": { label: "Codex wiring", group: "codex", scopes: CODEX_SCOPES },
   "setup.codex-host": { label: "Per-host CODEX_HOME", group: "codex", scopes: SETUP_SCOPES },
@@ -103,11 +118,21 @@ const CHECK_DESCRIPTORS = {
     group: "claude",
     scopes: CLAUDE_SCOPES,
   },
+  "setup.antigravity": {
+    label: "Antigravity wiring",
+    group: "antigravity",
+    scopes: ANTIGRAVITY_SCOPES,
+  },
   "setup.autoupdate": { label: "Autoupdate", group: "setup", scopes: SETUP_SCOPES },
   // The live rows keep the full agent scope set; their FACTS are gathered only under --live in
   // the *_LIVE_SCOPES, which is what gates them.
   "codex.live": { label: "Codex live prompt", group: "codex", scopes: CODEX_SCOPES },
   "claude.live": { label: "Claude live prompt", group: "claude", scopes: CLAUDE_SCOPES },
+  "antigravity.live": {
+    label: "Antigravity live prompt",
+    group: "antigravity",
+    scopes: ANTIGRAVITY_SCOPES,
+  },
 } as const satisfies Record<string, CheckDescriptor>;
 
 type RegisteredCheckId = keyof typeof CHECK_DESCRIPTORS;

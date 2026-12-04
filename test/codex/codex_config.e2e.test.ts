@@ -36,7 +36,7 @@ import { captureChannels, captureChannelsSync } from "../helpers/output.ts";
 import { expect, removeDir, test } from "../helpers/testing.ts";
 
 /** A recorded Direct default whose slot holds its pair, so a single-agent write is a re-render
- *  (zero probes, no credential needed); with no pair it would land both agents and ask to log in. */
+ *  (zero probes, no credential needed); with no pair it would land every agent and ask to log in. */
 function directDefault(): void {
   const state = new CopilotEnvState();
   state.recordDefaultMode("direct");

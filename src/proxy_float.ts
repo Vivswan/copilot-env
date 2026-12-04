@@ -1147,7 +1147,11 @@ export async function proxyFloatVerifyStatus(
 /** An env pin is per-invocation intent and forces the normal path; a stored `daemon.version` pin
  *  does NOT, since the config only matters once an agent is wired to the proxy again.
  *  src/health/probe.ts reports a skipped float instead of a stale one. */
-export function proxyFloatSkips(codexHome?: string, claudeHome?: string): boolean {
+export function proxyFloatSkips(
+  codexHome?: string,
+  claudeHome?: string,
+  antigravityInstalled?: boolean,
+): boolean {
   const envPinned = Boolean(process.env[PROXY_VERSION_ENV]?.trim());
-  return !envPinned && proxyUnusedEverywhere({ codexHome, claudeHome });
+  return !envPinned && proxyUnusedEverywhere({ codexHome, claudeHome, antigravityInstalled });
 }

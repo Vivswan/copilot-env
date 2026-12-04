@@ -1,5 +1,6 @@
 // Idempotent: a second run finds nothing and exits 0.
 import { consola } from "consola";
+import { removeAntigravityWiring } from "../antigravity/config.ts";
 import { claudeProfileArtifacts, removeClaudeDefaultWiring } from "../claude/config.ts";
 import {
   type ClaudeDesktopOwnedArtifacts,
@@ -256,6 +257,11 @@ function uninstallSteps(ctx: UninstallContext): UninstallStep[] {
     // foreign-edited config, ownership being the proof. The MCP registration is the deny's
     // web-search replacement, so it goes only once no owned deny remains.
     () => removeClaudeWiring(ctx),
+    // 4c. Antigravity's settings key; its environment is derived and dies with the shell block.
+    () => {
+      removeAntigravityWiring();
+      return () => consola.info("Removed the copilot-env Antigravity wiring.");
+    },
     // 4b. Claude Desktop's config library: owned entries only.
     () => {
       try {

@@ -12,7 +12,7 @@ export type AgentProviderMode = (typeof AGENT_PROVIDER_MODES)[number];
 /** The two modes copilot-env actively manages (writes). */
 export type ManagedAgentMode = Extract<AgentProviderMode, "direct" | "proxy">;
 
-/** What `--check` says a managed mode is, the same words for both agents. */
+/** What `--check` says a managed mode is, the same words for every agent. */
 export const MANAGED_MODE_DETAIL: Record<ManagedAgentMode, string> = {
   direct: "GitHub Copilot Direct",
   proxy: "local copilot-api proxy",

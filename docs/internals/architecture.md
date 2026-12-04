@@ -71,7 +71,7 @@ flowchart TD
   user[["GET https://api.github.com/copilot_internal/user"]]
   config["src/copilot_api/env_config.ts<br>CopilotEnvConfig"]
   state["src/copilot_api/env_state.ts<br>CopilotEnvState StoredDirectPair"]
-  wire["src/agents/profile_wiring.ts<br>wireBothAgents() DirectResolution resolveDirectWiring()"]
+  wire["src/agents/profile_wiring.ts<br>wireManagedAgents() DirectResolution resolveDirectWiring()"]
   probe["src/codex/config.ts<br>directWiringFor()"]
   select["src/copilot_api/integration_identity.ts<br>selectDirectIdentityAndHost() IdentityAndHost probeIntegrationIdentity()"]
   pair["src/copilot_api/direct_pair.ts<br>directOverlay() renderDirectPair() landDirectPair()"]
@@ -115,10 +115,12 @@ flowchart LR
   credfile[("~/.local/share/copilot-env/state.json (profiles.<name>: the credential slot)")]
   prefs[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)")]
   slot["src/copilot_api/env_state.ts<br>ProfileSlot ProfileMode partialSlotGap() assertProfileSlot()"]
-  wire["src/agents/profile_wiring.ts<br>bothAgents() wireBothAgents()"]
-  adapter["src/agents/configure.ts<br>AgentAdapter"]
+  wire["src/agents/profile_wiring.ts<br>managedAgents() wireManagedAgents()"]
+  adapter["src/agents/configure.ts<br>AgentAdapter directCapable() proxyOnlyWrite()"]
   claude["src/claude/config.ts<br>claudeAdapter() configureClaudeConfig()"]
   codex["src/codex/config.ts<br>codexAdapter() configureCodexConfig()"]
+  antigravity["src/antigravity/config.ts<br>antigravityAdapter() configureAntigravityConfig() managedAntigravityEnv()"]
+  agyfile[("~/.gemini/antigravity-cli/settings.json<br>one file for every profile")]
   claudefile[("~/.claude/settings-{name}.json<br>settings.json for the default")]
   desktop[("Claude Desktop's files: {Claude-3p data dir}/configLibrary/{uuid}.json and _meta.json, claude_desktop_config.json, developer_settings.json<br>plus the claim in state.json (the ownership map)")]
   codexfile[("~/.codex/{name}.config.toml and ~/.codex/config.toml<br>config.toml alone for the default")]
@@ -128,16 +130,18 @@ flowchart LR
   wire -->|"configureProfile on every adapter, even after one throws"| adapter
   adapter --> claude
   adapter --> codex
+  adapter -->|"proxyOnlyWrite(): the daemon's key, whatever the mode"| antigravity
+  antigravity -->|"writes modelProvider = gateway; the URL, key, and model list are environment"| agyfile
   claude -->|"writes env.ANTHROPIC_BASE_URL and the credential carrier"| claudefile
   claude -->|"reconciles the entry it owns: reads _meta.json and the ownership map of state.json, then writes the entry, its row, the claim, and the app files"| desktop
   codex -->|"writes model_provider, and the model_providers table: copilot-env-{name}, copilot-env for the default"| codexfile
 ```
 
 - **No fallback** ([authentication: profiles](../wire/profiles.md) owns the rule): `Credential.resolveWithReason()` names the profile in its reason, and a launch on a partial slot reports `partialSlotGap()` instead of guessing.
-- **The default is a profile too,** under the reserved `default` key. Its `mode` is the one mode both agents share.
-- **`commitDefaultWiring()`** in `src/agents/configure_defaults.ts` records it (and the probed pair) after BOTH agents' writes succeeded, so a failed write leaves the previous record.
-- **A single-agent command re-renders the default** and never moves its record: with a pair stored it renders that pair; with no record, or a Direct record whose pair a credential write took, it lands both agents as `agent profile add` would.
-- **The record has two writers:** the landing after both agents wrote, and `add` with no credential yet, which records the mode alone.
+- **The default is a profile too,** under the reserved `default` key. Its `mode` is the one mode the Direct-capable agents share; Antigravity is proxy-only and never decides it (`directCapable()` in `src/agents/configure.ts` picks the adapters the verdict consults).
+- **`commitDefaultWiring()`** in `src/agents/configure_defaults.ts` records it (and the probed pair) after EVERY agent's write succeeded, so a failed write leaves the previous record.
+- **A single-agent command re-renders the default** and never moves its record: with a pair stored it renders that pair; with no record, or a Direct record whose pair a credential write took, it lands every agent as `agent profile add` would.
+- **The record has two writers:** the landing after every agent wrote, and `add` with no credential yet, which records the mode alone.
 
 Demonstrated by: [test/copilot_api/profiles.e2e.test.ts](../../test/copilot_api/profiles.e2e.test.ts), [test/codex/codex_profile_wiring.e2e.test.ts](../../test/codex/codex_profile_wiring.e2e.test.ts).
 
@@ -262,14 +266,14 @@ flowchart LR
   cli["src/cli.ts"]
   launch["src/commands/launch.ts<br>parseLaunchAction() prepareLaunch() writeProfileSettings() runLaunch() LaunchPlan"]
   token["src/commands/proxy_token.ts<br>resolveProxyToken() launchProxy()"]
-  wire["src/agents/profile_wiring.ts<br>wireBothAgents()"]
+  wire["src/agents/profile_wiring.ts<br>wireManagedAgents()"]
   daemonproc[["agent start, a child, when the proxy is down"]]
   configs[("~/.codex/config.toml with ~/.codex/{name}.config.toml, and ~/.claude/settings-{name}.json<br>a default repair rewrites config.toml and settings.json through the agent commands instead")]
   catalog[("~/.local/share/copilot-env/codex-model-catalog.json")]
-  agentcli[["the agent CLI: claude, codex, or copilot, a child with inherited stdio"]]
+  agentcli[["the agent CLI: claude, codex, copilot, or agy, a child with inherited stdio"]]
   rcfile -->|"the copilot-env block sources it"| rc
-  prefs -->|"reads codex-home, codex-host, launchers, and the recorded mode: managedCodexHome() in src/codex/host.ts, managedClaudeBaseUrl() in src/claude/config.ts"| env
-  env -->|"the only output the agent function evals: CODEX_HOME, ANTHROPIC_BASE_URL, the cl co cx functions"| rc
+  prefs -->|"reads codex-home, codex-host, launchers, and the recorded mode: managedCodexHome() in src/codex/host.ts, managedClaudeBaseUrl() in src/claude/config.ts, managedAntigravityEnv() in src/antigravity/config.ts"| env
+  env -->|"the only output the agent function evals: CODEX_HOME, ANTHROPIC_BASE_URL, the AGY_LLM_GATEWAY variables, the cl co cx ag functions"| rc
   rc -->|"cl runs agent profile launch claude with the arguments"| bin
   bin --> cli
   cli --> launch
@@ -309,6 +313,7 @@ graph TD
   cli["src/cli.ts"]
   commands["src/commands/"]
   agents["src/agents/"]
+  antigravity["src/antigravity/"]
   claude["src/claude/"]
   codex["src/codex/"]
   copilot_api["src/copilot_api/"]
@@ -325,6 +330,7 @@ graph TD
   cli --> commands
   cli --> utils
   commands --> agents
+  commands --> antigravity
   commands --> autoupdate
   commands --> claude
   commands --> codex
@@ -337,11 +343,16 @@ graph TD
   commands --> shell
   commands --> usage
   commands --> utils
+  agents --> antigravity
   agents --> claude
   agents --> codex
   agents --> copilot_api
   agents --> install
   agents --> utils
+  antigravity --> agents
+  antigravity --> codex
+  antigravity --> copilot_api
+  antigravity --> utils
   claude --> agents
   claude --> codex
   claude --> copilot_api
@@ -356,6 +367,7 @@ graph TD
   proxy_float --> copilot_api
   proxy_float --> utils
   health --> agents
+  health --> antigravity
   health --> autoupdate
   health --> claude
   health --> codex

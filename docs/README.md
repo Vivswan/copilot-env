@@ -16,13 +16,14 @@ docs/
 |   `-- profiles.md      one credential + one mode, both agents, own daemon
 |-- use/          the day-to-day commands
 |   |-- commands.md      the command tree, one table per group, --dry-run, width, color
-|   |-- launchers.md     shell integration, cl / co / cx, the relaxed variants
+|   |-- launchers.md     shell integration, cl / co / cx / ag, the relaxed variants
 |   |-- proxy.md         agent start / stop, the managed lifecycle
 |   |-- health.md        agent health, --live
 |   `-- cost.md          agent cost, the price sources, the usage index, agent credits
 |-- agents/       what each agent gets beyond the wiring
 |   |-- codex.md         the model catalog, per-host CODEX_HOME
-|   `-- claude.md        web search on Direct, Claude Desktop
+|   |-- claude.md        web search on Direct, Claude Desktop
+|   `-- antigravity.md   agy through the proxy: the gateway environment, the model list
 |-- reference/
 |   |-- configuration.md every agent config key: scope, default, effect; env overrides
 |   `-- files.md         every file written outside copilot-env's homes, per home
@@ -46,7 +47,7 @@ docs/
 | Look up a command and its flags                                               | [Commands](use/commands.md)                                                              |
 | See what the shell integration sets up                                        | [Shell integration](use/launchers.md#shell-integration)                                  |
 | Check a real launch end-to-end with `agent health --live`                     | [Health checks](use/health.md)                                                           |
-| Get the `cl` / `co` / `cx` launchers, or their permissive variants            | [Launchers](use/launchers.md#launchers)                                                  |
+| Get the `cl` / `co` / `cx` / `ag` launchers, or their permissive variants     | [Launchers](use/launchers.md#launchers)                                                  |
 | Let the proxy start on demand and stop when idle                              | [The proxy daemon: managed lifecycle](use/proxy.md#managed-proxy-lifecycle-auto-start)   |
 | Give Claude Code web search on Direct, or register the MCP server elsewhere   | [Claude: web search](agents/claude.md#web-search-for-claude-code)                        |
 | See what I spent, and what the usage index stores                             | [Cost reporting](use/cost.md)                                                            |
@@ -55,6 +56,7 @@ docs/
 | Give Codex Copilot's real context windows                                     | [Codex: model catalog](agents/codex.md#codex-model-catalog)                              |
 | Keep one `CODEX_HOME` per host                                                | [Codex: per-host CODEX_HOME](agents/codex.md#per-host-codex_home)                        |
 | Wire Claude Desktop, or see which files it touches                            | [Claude: Claude Desktop](agents/claude.md#claude-desktop)                                |
+| Run Antigravity (`agy`) through the proxy, or pick the models it lists        | [Antigravity](agents/antigravity.md)                                                     |
 | Pin the proxy version or the cooldown with an env var                         | [Configuration: environment overrides](reference/configuration.md#environment-overrides) |
 | Store the GitHub Copilot credential, or switch how it is obtained             | [Credential: providers](wire/credential.md#providers)                                    |
 | Use a personal access token with the proxy                                    | [Credential: PAT passthrough](wire/credential.md#pat-passthrough)                        |

@@ -3,6 +3,8 @@
 // checks. No I/O, like checks.ts, whose evaluateAll registers these alongside
 // the environment and runtime checks.
 import { basename, dirname } from "node:path";
+import type { ManagedAgentId } from "../agents/configure.ts";
+import { antigravitySyncCommand } from "../antigravity/config.ts";
 import { type ClaudeDesktopStatus, renderClaudeDesktopStatus } from "../claude/desktop_status.ts";
 import { codexHostDriftFrom, codexHostDriftLine } from "../codex/host.ts";
 import type { CodexOtherReason } from "../codex/inspect.ts";
@@ -12,6 +14,7 @@ import { isDirectBaseUrl } from "../copilot_api/integration_identity.ts";
 import { agentAuthCommand, agentStartCommand, type Profile } from "../copilot_api/profile.ts";
 import { assertNever } from "../utils/assert.ts";
 import type {
+  AntigravityFacts,
   BakedCredentialFreshness,
   ClaudeFacts,
   CodexDirectAuthFacts,
@@ -350,7 +353,7 @@ export function checkCodex(f: CodexFacts, profile: Profile): CheckResult {
     const profileConfigPath = codexProfileConfigPath(f.home, profile);
     fileLines.push(`${basename(profileConfigPath)}: ${profileConfigPath}`);
   }
-  // A named profile's whole wiring (both agents, one mode) is rewritten by ONE command, so every
+  // A named profile's whole wiring (every agent, one mode) is rewritten by ONE command, so every
   // named repair points there instead of `agent profile sync --codex ...`.
   const directFix = profile === null ? "agent init --direct" : profileAddFix(profile);
   const proxyFix = profile === null ? "agent init --proxy" : profileAddFix(profile);
@@ -631,14 +634,75 @@ export function checkClaudeDesktop(f: ClaudeDesktopStatus): CheckResult {
     : { ...base, status: "warn", detail, fix };
 }
 
-/** Shared by Codex and Claude: only the ids/labels/group/scopes/fix differ. */
+/** Keyed off the reason the classifier minted, never re-derived from the file here. */
+function antigravityOtherLine(f: AntigravityFacts & { providerMode: "other" }): string {
+  switch (f.otherReason) {
+    case "custom":
+      return `modelProvider is ${f.provider ?? "not a string"}, not gateway`;
+    case "malformed":
+      return "settings.json is present but not valid JSON";
+    case "read-error":
+      return "settings.json exists but could not be read";
+    default:
+      return assertNever(f.otherReason);
+  }
+}
+
+/** Wired: the env half must exist (a minted key) and carry a model list, else the re-render. */
+function antigravityWiredOutcome(
+  f: AntigravityFacts,
+  lines: string[],
+  rewire: string,
+): CheckOutcome {
+  const detail = [
+    ...lines,
+    `AGY_LLM_GATEWAY_URL -> ${f.gatewayUrl ?? "(no proxy key minted yet)"}`,
+    `models: ${f.models.length === 0 ? "(none stored yet)" : f.models.join(", ")}`,
+  ].join("\n");
+  if (f.gatewayUrl !== null && f.models.length > 0) return { status: "ok", detail };
+  return { status: "warn", detail, fix: rewire };
+}
+
+/** Antigravity's wiring row: the shared file's one key, and the env the profile renders. A missing
+ *  key or a URL off the resolved port is a re-render away; a foreign provider is the user's. */
+export function checkAntigravity(f: AntigravityFacts, profile: Profile): CheckResult {
+  const base = {
+    ...meta("setup.antigravity"),
+    profile,
+    value: {
+      settingsFile: f.settingsPath,
+      settingsExists: f.settingsExists,
+      providerMode: f.providerMode,
+      otherReason: f.otherReason,
+      gatewayUrl: f.gatewayUrl,
+      models: f.models,
+    },
+  };
+  const rewire = profile === null ? antigravitySyncCommand(null) : profileAddFix(profile);
+  const lines = [`provider: ${f.providerMode}`, `settings.json: ${f.settingsPath}`];
+  if (f.providerMode === "other") {
+    const detail = [...lines, antigravityOtherLine(f)].join("\n");
+    return { ...base, status: "warn", detail, fix: rewire };
+  }
+  if (f.providerMode === "none") {
+    return {
+      ...base,
+      status: "warn",
+      detail: [...lines, "agy is not wired to the proxy"].join("\n"),
+      fix: profile === null ? "agent init" : profileAddFix(profile),
+    };
+  }
+  return { ...base, ...antigravityWiredOutcome(f, lines, rewire) };
+}
+
+/** Shared by the three agents: only the ids/labels/group/scopes/fix differ. */
 export function checkAgentLive(
-  agent: "codex" | "claude",
+  agent: ManagedAgentId,
   f: LiveProbeFacts,
   profile: Profile,
 ): CheckResult {
   const base = {
-    ...meta(agent === "codex" ? "codex.live" : "claude.live"),
+    ...meta(`${agent}.live`),
     profile,
     value: { kind: f.kind },
   };

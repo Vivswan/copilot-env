@@ -36,7 +36,7 @@ export function resolveClaudeDesktopTargets(): DesktopTargetResolution {
   const targets: DesktopTarget[] = [];
   try {
     // Every promise comes from copilot-env's own state: the default slot's recorded mode (the one
-    // mode both agents share, written by the default wiring commands; null until the first write)
+    // mode every agent shares, written by the default wiring commands; null until the first write)
     // and each complete named slot. settings.json is an output, never read for this.
     const storeFile = new CopilotApiPaths().stateStoreFile;
     if (!profileStoreWellFormed(storeFile)) {
@@ -196,7 +196,7 @@ async function reportClaudeDesktopReady(resolution: DesktopTargetResolution): Pr
 /** Resilient like `agent sync`. The default resolves its credential here for the
  *  catalog fetch; a named profile's wire resolves its own. A Direct slot holding no pair is left
  *  as it is and named: the reconcile writes the Desktop entry alone, and the pair is landed only
- *  together with both agents' files (the repair command). */
+ *  together with every agent's files (the repair command). */
 async function syncTarget({ profile, mode }: DesktopTarget): Promise<void> {
   try {
     const rendered = mode === "direct" ? renderDirectWiring(profile) : null;
@@ -207,7 +207,7 @@ async function syncTarget({ profile, mode }: DesktopTarget): Promise<void> {
           headline: `${profileLabel(profile)}'s Direct pair is not stored.`,
           evidence: ["Desktop entry left unchanged"],
           lead: "Fix:",
-          actions: [[repair, "lands the pair together with both agents' files and the entry"]],
+          actions: [[repair, "lands the pair together with every agent's files and the entry"]],
         }),
       );
       return;

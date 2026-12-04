@@ -36,6 +36,33 @@ interface HealthReport {
   }[];
 }
 
+/** The agy exports ride beside Claude's: the same port, the profile daemon's own minted key, and
+ *  the small model as the whole picker while no catalog list is stored (live lookups are off). */
+function gateway(p: unknown, key: string, sh: (name: string, value: string) => string): string {
+  return [
+    sh("ANTHROPIC_BASE_URL", `http://127.0.0.1:${p}`),
+    sh("AGY_LLM_GATEWAY_URL", `http://127.0.0.1:${p}`),
+    sh("AGY_LLM_GATEWAY_API_KEY", key),
+    sh("AGY_LLM_GATEWAY_WIRE_PROTOCOL", "openai"),
+    sh("AGY_LLM_GATEWAY_MODELS", "gpt-5-mini"),
+    sh("AGY_LLM_GATEWAY_TIER_FLASH", "gpt-5-mini"),
+    sh("AGY_LLM_GATEWAY_TIER_FLASH_LITE", "gpt-5-mini"),
+  ].join("");
+}
+
+const posix = (name: string, value: string): string => `export ${name}='${value}'\n`;
+const pwsh = (name: string, value: string): string => `$env:${name} = '${value}'\n`;
+
+/** The daemon key a profile's wiring minted into its own config.json (`auth.apiKeys[0]`). */
+function mintedKey(scratch: ScratchHome, profile: string): string {
+  const config = JSON.parse(
+    readFileSync(join(scratch.home, "profiles", profile, "config.json"), "utf8"),
+  ) as { auth?: { apiKeys?: string[] } };
+  const key = config.auth?.apiKeys?.[0];
+  if (key === undefined) throw new Error(`${profile} has no minted daemon key`);
+  return key;
+}
+
 test("each runtime verb reaches its command on the named profile: env on the port its health reports, the daemon verbs' down verdicts, the eval contracts' empty stdout, and the unknown-name refusal", () => {
   const scratch = scratchHome();
   seedProxyProfiles(scratch);
@@ -49,15 +76,16 @@ test("each runtime verb reaches its command on the named profile: env on the por
   expect(portCheck).toMatchObject({ status: "fail", fix: "agent profile work start" });
   const port = portCheck?.value?.port;
   expect(port).not.toBe(PORT);
+  const workKey = mintedKey(scratch, "work");
   const env = observe(["profile", "work", "env"], scratch);
   expect(env.exitCode).toBe(0);
-  expect(env.stdout).toBe(`export ANTHROPIC_BASE_URL='http://127.0.0.1:${port}'\n`);
+  expect(env.stdout).toBe(gateway(port, workKey, posix));
   const powershell = observe(["profile", "work", "env", "--format", "powershell"], scratch);
   expect(powershell.exitCode).toBe(0);
-  expect(powershell.stdout).toBe(`$env:ANTHROPIC_BASE_URL = 'http://127.0.0.1:${port}'\n`);
+  expect(powershell.stdout).toBe(gateway(port, workKey, pwsh));
   expect(observe(["profile", "env"], scratch)).toMatchObject({
     exitCode: 0,
-    stdout: `export ANTHROPIC_BASE_URL='http://127.0.0.1:${PORT}'\n`,
+    stdout: gateway(PORT, mintedKey(scratch, "default"), posix),
   });
   // The auth scope narrowed to work is its one credential check, passing on the stored token.
   const auth = observe(["profile", "work", "health", "--scope", "auth", "--json"], scratch);

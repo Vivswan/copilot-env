@@ -67,7 +67,7 @@ const WORK = parseProfileName("work");
 const WORK_TOKEN = "ghp_worktoken";
 
 /** A named profile lands in two commands now: `add` records the mode, `auth` lands the credential
- *  and wires both agents. */
+ *  and wires every agent. */
 async function addWork(mode: "direct" | "proxy", token: string): Promise<void> {
   await addProfile(WORK, { mode, noAuth: true });
   await runAuth({ set: token, profile: "work" });
@@ -146,7 +146,7 @@ test("a dry run that fails partway prints the plan landed before the failure, th
   expect(existsSync(path)).toBe(false);
 });
 
-test("`agent init --direct --dry-run` prints each changed key old -> new for both agents and the store, and writes nothing", async () => {
+test("`agent init --direct --dry-run` prints each changed key old -> new for every agent and the store, and writes nothing", async () => {
   const { codexHome, claudeHome } = scratch();
   storeCredential();
   const configPath = writeCodexConfigToml(codexHome, {
@@ -241,7 +241,7 @@ test("a named `auth --provider copilot --dry-run` names the wiring it cannot pla
     runAuth({ provider: "copilot", profile: "work", dryRun: true }),
   );
   expect(stdout).toContain('profiles.work.authProvider  (absent) -> "copilot"');
-  expect(stderr).toContain("Would wire both agents for the landed token");
+  expect(stderr).toContain("Would wire every agent for the landed token");
   expect(new CopilotEnvState().readCredential(WORK).kind).toBe("none");
 });
 

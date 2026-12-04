@@ -31,6 +31,8 @@ const NOT_KEYS = new Set([
   "claude.mcp",
   "claude.live",
   "codex.live",
+  "antigravity.live",
+  "antigravity.google",
   "proxy.package",
   "proxy.resolved",
 ]);

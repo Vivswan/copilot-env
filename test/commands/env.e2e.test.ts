@@ -1,6 +1,7 @@
 import { afterEach } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { GATEWAY_ENV_NAMES } from "../../src/antigravity/config.ts";
 import { directHelperCommand, proxyHelperCommand } from "../../src/claude/config.ts";
 import { codexHostDriftLine, getHostLocalCodexHome } from "../../src/codex/host.ts";
 import { runEnv } from "../../src/commands/env.ts";
@@ -55,9 +56,10 @@ function isolate(): string {
   dir = tempDir("copilot-env-cmd-");
   process.env.HOME = dir;
   process.env.COPILOT_API_HOME = join(dir, "gw"); // empty state -> no host CODEX_HOME
-  // `agent profile env` emits or clears these exports based on their CURRENT values, so both must start unset.
+  // `agent profile env` emits or clears these exports based on their CURRENT values, so all must start unset.
   delete process.env.CODEX_HOME;
   delete process.env.ANTHROPIC_BASE_URL;
+  for (const name of GATEWAY_ENV_NAMES) delete process.env[name];
   const claudeHome = join(dir, ".claude");
   mkdirSync(claudeHome, { recursive: true });
   process.env.CLAUDE_CONFIG_DIR = claudeHome;
@@ -91,6 +93,7 @@ function childBaseEnv(): Record<string, string | undefined> {
     CLAUDE_CONFIG_DIR: claudeHome,
     CODEX_HOME: undefined,
     ANTHROPIC_BASE_URL: undefined,
+    ...Object.fromEntries(GATEWAY_ENV_NAMES.map((name) => [name, undefined])),
   };
 }
 
@@ -348,17 +351,21 @@ test("env emits the launcher functions only when the launchers config key is on,
     'cl() { agent profile launch claude -- "$@"; }',
     'co() { agent profile launch copilot -- "$@"; }',
     'cx() { agent profile launch codex -- "$@"; }',
+    'ag() { agent profile launch agy -- "$@"; }',
     'clx() { agent profile launch claude --relaxed -- "$@"; }',
     'cox() { agent profile launch copilot --relaxed -- "$@"; }',
     'cxx() { agent profile launch codex --relaxed -- "$@"; }',
+    'agx() { agent profile launch agy --relaxed -- "$@"; }',
   ]);
   expect(envLines(undefined, "powershell")).toEqual([
     "function global:cl { agent profile launch claude '--' @args }",
     "function global:co { agent profile launch copilot '--' @args }",
     "function global:cx { agent profile launch codex '--' @args }",
+    "function global:ag { agent profile launch agy '--' @args }",
     "function global:clx { agent profile launch claude --relaxed '--' @args }",
     "function global:cox { agent profile launch copilot --relaxed '--' @args }",
     "function global:cxx { agent profile launch codex --relaxed '--' @args }",
+    "function global:agx { agent profile launch agy --relaxed '--' @args }",
   ]);
   new CopilotEnvConfig().set({ "shell.launchers": false });
   expect(envLines()).toEqual([]); // stored false stays off, same as unset

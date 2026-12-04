@@ -4,7 +4,7 @@
 // default profile, null. The verbs are reserved words for a NEW profile (src/copilot_api/profile.ts),
 // so `agent profile <word>` routes by the word alone. This module validates the flags and asks the
 // questions; the bodies write.
-import type { Command } from "commander";
+import { type Command, Option } from "commander";
 import type { ManagedAgentId } from "../agents/configure.ts";
 import { parseModeFlags } from "../agents/provider_mode.ts";
 import { configKeyDef } from "../copilot_api/config_registry.ts";
@@ -155,11 +155,27 @@ function addArgs(opts: Opts): AddArgs {
   };
 }
 
+/** The per-agent flags are registered as a conflicting set (agentOptions), so at most one is set. */
 function agentFlag(opts: Opts): ManagedAgentId | null {
-  if (opts.claude && opts.codex) throw new Error("--claude and --codex are mutually exclusive");
   if (opts.claude) return "claude";
   if (opts.codex) return "codex";
+  if (opts.antigravity) return "antigravity";
   return null;
+}
+
+/** One flag per agent on `cmd`, each conflicting with the other two: Commander refuses a pair at
+ *  parse time, so agentFlag never sees one. */
+function withAgentOptions(cmd: Command, help: Record<ManagedAgentId, string>): Command {
+  const flags: Record<ManagedAgentId, string> = {
+    claude: "--claude",
+    codex: "--codex",
+    antigravity: "--antigravity",
+  };
+  const ids = Object.keys(flags) as ManagedAgentId[];
+  for (const id of ids) {
+    cmd.addOption(new Option(flags[id], help[id]).conflicts(ids.filter((other) => other !== id)));
+  }
+  return cmd;
 }
 
 /** Every profile verb's help group: `agent profile --help`, and `profile [<name>] <verb>` rows in `agent --help`. */
@@ -176,8 +192,8 @@ interface ProfileVerbContext {
 function registerAddVerb({ rawProfile, minted, verb }: ProfileVerbContext): void {
   verb(
     "add",
-    "Create or re-wire the profile, both agents",
-    "Create or re-wire this profile: one mode for both Codex and Claude, plus the sign-in step " +
+    "Create or re-wire the profile, every agent",
+    "Create or re-wire this profile: one mode for Codex and Claude, Antigravity on the proxy beside them, plus the sign-in step " +
       "if needed (a mode change asks first). A fresh named profile needs --direct, --proxy, or --auto; " +
       "with no flag a named profile keeps its recorded mode and the default profile probes.",
   )
@@ -202,7 +218,7 @@ function registerDelVerb({ rawProfile, verb }: ProfileVerbContext): void {
   verb(
     "del",
     "Delete the named profile everywhere",
-    "Delete the named profile everywhere: its daemon, credential, both agents' wiring, and " +
+    "Delete the named profile everywhere: its daemon, credential, every agent's wiring, and " +
       "daemon home. Asks first; the default profile cannot be deleted.",
   )
     .option("--yes", "Delete without asking.")
@@ -216,7 +232,7 @@ function registerDelVerb({ rawProfile, verb }: ProfileVerbContext): void {
         );
       }
       await confirmOrRefuse(
-        `Delete profile '${rawProfile}' everywhere (its daemon, credential, both agents' ` +
+        `Delete profile '${rawProfile}' everywhere (its daemon, credential, every agent's ` +
           "wiring, and daemon home)?",
         opts,
         "delete the profile",
@@ -241,7 +257,7 @@ function registerAuthVerb({ rawProfile, verb }: ProfileVerbContext): void {
     verb(
       "auth",
       "Sign in, or manage its Copilot credential",
-      "Sign this profile in to GitHub Copilot, or manage its credential; both agents use it. " +
+      "Sign this profile in to GitHub Copilot, or manage its credential; every agent use it. " +
         "Default profile: `agent auth`.",
     ),
   ).action((opts: Opts, cmd: Command) => {
@@ -325,14 +341,19 @@ function registerIdentityVerb({ rawProfile, verb }: ProfileVerbContext): void {
 }
 
 function registerSyncVerb({ rawProfile, minted, verb }: ProfileVerbContext): void {
-  verb(
-    "sync",
-    "Rewrite its Codex and Claude config files",
-    "Rewrite this profile's Codex and Claude files from its recorded mode, both agents or one. " +
-      "Every profile: `agent sync`.",
+  withAgentOptions(
+    verb(
+      "sync",
+      "Rewrite the agents' wiring files",
+      "Rewrite this profile's Codex, Claude, and Antigravity files from its recorded mode, every agent or one. " +
+        "Every profile: `agent sync`.",
+    ),
+    {
+      claude: "Re-render Claude Code alone.",
+      codex: "Re-render Codex alone.",
+      antigravity: "Re-render Antigravity (agy) alone: its settings key and model list.",
+    },
   )
-    .option("--claude", "Re-render Claude Code alone.")
-    .option("--codex", "Re-render Codex alone.")
     .option("--dry-run", DRY_RUN_HELP)
     .action((opts: Opts, cmd: Command) => {
       refuseStrayWords(cmd, "sync", rawProfile);
@@ -342,18 +363,22 @@ function registerSyncVerb({ rawProfile, minted, verb }: ProfileVerbContext): voi
 }
 
 function registerCheckVerb({ rawProfile, minted, verb }: ProfileVerbContext): void {
-  verb(
-    "check",
-    "Report its recorded mode by exit code",
-    "Report this profile's recorded mode by exit code: 0 Direct, 2 proxy, 1 none or partial.",
-  )
-    .option("--claude", "Claude Code's settings file: 0 Direct, 2 proxy or none, 1 other.")
-    .option("--codex", "Codex's config: 0 Direct, 2 proxy or none, 1 other.")
-    .action((opts: Opts, cmd: Command) => {
-      refuseStrayWords(cmd, "check", rawProfile);
-      const agent = agentFlag(opts);
-      return checkProfile(minted(), agent);
-    });
+  withAgentOptions(
+    verb(
+      "check",
+      "Report its recorded mode by exit code",
+      "Report this profile's recorded mode by exit code: 0 Direct, 2 proxy, 1 none or partial.",
+    ),
+    {
+      claude: "Claude Code's settings file: 0 Direct, 2 proxy or none, 1 other.",
+      codex: "Codex's config: 0 Direct, 2 proxy or none, 1 other.",
+      antigravity: "Antigravity's settings file: 2 proxy or none, 1 other.",
+    },
+  ).action((opts: Opts, cmd: Command) => {
+    refuseStrayWords(cmd, "check", rawProfile);
+    const agent = agentFlag(opts);
+    return checkProfile(minted(), agent);
+  });
 }
 
 /** The name from the word position is passed on as the string the owning function takes, so both
@@ -491,11 +516,14 @@ export function registerInitCommand(program: Command): void {
     .summary("Set up Codex and Claude for the default profile")
     .description(
       "Set up Codex and Claude for the default profile: sign in if needed, probe whether Direct " +
-        "or the local proxy works, and wire both agents (a mode change asks first). " +
+        "or the local proxy works, and wire every agent (a mode change asks first). " +
         "Any profile: `agent profile [<name>] add`.",
     )
-    .option("--direct", "Wire both agents to GitHub Copilot Direct; no probe.")
-    .option("--proxy", "Wire both agents to the local proxy; no probe.")
+    .option(
+      "--direct",
+      "Wire Codex and Claude to GitHub Copilot Direct (agy rides the proxy); no probe.",
+    )
+    .option("--proxy", "Wire every agent to the local proxy; no probe.")
     .option("--auto", AUTO_HELP)
     .option("--yes", "Switch a recorded mode without asking.")
     .option("--no-auth", "Skip the sign-in; with no credential pass --direct or --proxy.")
@@ -557,7 +585,7 @@ export function registerAuthCommand(program: Command): void {
       .helpGroup("Settings:")
       .summary("Manage the default profile's Copilot credential")
       .description(
-        "Sign the default profile in to GitHub Copilot, or manage its credential; both agents " +
+        "Sign the default profile in to GitHub Copilot, or manage its credential; every agent " +
           "use it. Named profile: `agent profile <name> auth`.",
       ),
   ).action((opts: Opts) => runAuth(authArgs(opts)));

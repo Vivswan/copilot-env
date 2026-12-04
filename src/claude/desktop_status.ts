@@ -216,12 +216,12 @@ function entryVerdict(
   // What a rewire of this target bakes: renderDirectWiring, the same overlay-over-the-slot every
   // re-render takes. A Direct slot holding no pair is stale by construction: nothing in the entry
   // may vouch for itself, and the reconcile never lands the pair (the repair command does, together
-  // with both agents' files).
+  // with every agent's files).
   const rendered = target.mode === "direct" ? renderDirectWiring(target.profile) : null;
   if (target.mode === "direct" && rendered === null) {
     return stale(
       "the slot holds no Direct pair (a credential landed since the last wiring); the repair " +
-        "lands it together with both agents' files",
+        "lands it together with every agent's files",
     );
   }
   const expectedBase =

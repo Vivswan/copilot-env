@@ -5,8 +5,15 @@
 // (probe_deps.ts).
 import { join } from "node:path";
 import { claudeDesktopStatus } from "../agents/claude_desktop.ts";
-import { AGENT_CLIS } from "../agents/cli_install.ts";
+import { AGENT_CLIS, classifyAgentCli } from "../agents/cli_install.ts";
 import { defaultSetupNeedsProxy } from "../agents/wiring.ts";
+import {
+  antigravityGatewayEnv,
+  GATEWAY_MODELS_ENV,
+  GATEWAY_URL_ENV,
+  inspectAntigravityWiring,
+} from "../antigravity/config.ts";
+import { antigravitySettingsPath } from "../antigravity/paths.ts";
 import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
 import {
   bakedClaudeToken,
@@ -79,6 +86,8 @@ import {
 } from "./facts.ts";
 import { defaultProbeDeps, type ProbeDeps } from "./probe_deps.ts";
 import {
+  ANTIGRAVITY_LIVE_SCOPES,
+  ANTIGRAVITY_SCOPES,
   AUTH_SCOPES,
   BOOTSTRAP_SCOPES,
   CLAUDE_LIVE_SCOPES,
@@ -270,7 +279,7 @@ async function interrogateDaemon(
   const pidTracked = pidClass === "yes";
   // The identity probe (an extra local request) runs only in the full/proxy scopes, never the
   // fast `runtime` probe scope, and only when something is reachable AND this target's setup
-  // routes through the port: with both agents direct, nothing we manage talks to whatever
+  // routes through the port: with every agent direct, nothing we manage talks to whatever
   // answers, so its identity is never grounds for a misroute warning.
   const identityConfirmed =
     BOOTSTRAP_SCOPES.includes(scope) && reachable && proxyExpected
@@ -293,13 +302,14 @@ async function gatherDefaultTarget(
   scope: HealthScope,
   deps: ProbeDeps,
 ): Promise<DefaultRuntimeTarget> {
-  // When nothing in the default setup routes to the local daemon (both agents direct AND
+  // When nothing in the default setup routes to the local daemon (every agent direct AND
   // Claude's base URL not aimed at it), a down proxy must not read as a runtime failure.
   const { state, common } = snapshotTarget(null, deps, (targetPort) =>
     defaultSetupNeedsProxy({
       codexHome: deps.codexHome(),
       claudeHome: deps.claudeHome(),
       expectedPort: targetPort,
+      antigravityInstalled: agyInstalled(deps),
     }),
   );
   return {
@@ -326,6 +336,11 @@ function namedProbeSkipReason(
   return null;
 }
 
+/** The CLI census's own look, so a test's seam decides whether an agy is installed. */
+function agyInstalled(deps: ProbeDeps): boolean {
+  return classifyAgentCli("agy", deps.commandLook("agy")).kind !== "absent";
+}
+
 /**
  * `proxyExpected` derives from the slot's recorded mode, or, with no slot but a home, is assumed
  * (a homed daemon may be running, and a daemon past its start records its port in run state).
@@ -340,7 +355,11 @@ async function gatherNamedTarget(
 ): Promise<NamedRuntimeTarget> {
   const slot = profileSlotFacts(name);
   const homeExists = profileHomeExists(name);
-  const proxyExpected = slot.mode === "proxy" || (homeExists && !slot.exists);
+  // A Direct profile's daemon is expected too once agy is installed: agy rides it under either mode.
+  const proxyExpected =
+    slot.mode === "proxy" ||
+    (slot.mode === "direct" && agyInstalled(deps)) ||
+    (homeExists && !slot.exists);
   const { state, common } = snapshotTarget(name, deps, () => proxyExpected);
   const skipWhy = namedProbeSkipReason(proxyExpected, homeExists, common.portPersisted);
   return {
@@ -558,7 +577,11 @@ function proxyFacts(run: ProbeRun, standalone: boolean): ProxyFacts {
   // proxy-check failure rather than crashing the whole report. The exemption uses the
   // float's OWN skip predicate (not the runtime checks' looser both-direct read) so health
   // and the float can never disagree about whether the bounds are enforced.
-  const floatSkips = proxyFloatSkips(run.deps.codexHome(), run.deps.claudeHome());
+  const floatSkips = proxyFloatSkips(
+    run.deps.codexHome(),
+    run.deps.claudeHome(),
+    agyInstalled(run.deps),
+  );
   const common = { version, cooldownSeconds, floatSkips, resolved, standalone };
   try {
     const bounds = proxyVersionBoundsStatus(version, readProjectConfig());
@@ -633,6 +656,49 @@ async function gatherClaude(run: ProbeRun, facts: HealthFacts): Promise<void> {
   // The Desktop library spans the default AND every profile, so it is judged once, on the
   // whole-environment run only.
   if (profile === null) facts.claudeDesktop = claudeDesktopStatus();
+}
+
+/** The shared settings file three-way, plus the env the profile would get. No request, no write. */
+function gatherAntigravity(run: ProbeRun, facts: HealthFacts): void {
+  const settingsPath = antigravitySettingsPath();
+  const wiring = inspectAntigravityWiring(fs.readTextResult(settingsPath));
+  const env = antigravityGatewayEnv(run.profile);
+  facts.antigravity = {
+    ...wiring,
+    settingsPath,
+    gatewayUrl: env?.[GATEWAY_URL_ENV] ?? null,
+    models: env?.[GATEWAY_MODELS_ENV]?.split(",").filter((id) => id !== "") ?? [],
+  };
+}
+
+/** `--live` runs each agent's smoke prompt against its CONFIGURED home (a named profile's narrowing
+ *  routes it through that profile's wiring), only in the agent-focused scopes and only when asked
+ *  for (a slow live model call). */
+function liveJobs(run: ProbeRun, scope: HealthScope, facts: HealthFacts): Promise<void>[] {
+  const { deps, profile } = run;
+  const jobs: Promise<void>[] = [];
+  if (CODEX_LIVE_SCOPES.includes(scope)) {
+    jobs.push(
+      (async () => {
+        facts.codexLive = await deps.codexLive(deps.codexHome(), profile);
+      })(),
+    );
+  }
+  if (CLAUDE_LIVE_SCOPES.includes(scope)) {
+    jobs.push(
+      (async () => {
+        facts.claudeLive = await deps.claudeLive(deps.claudeHome(), profile);
+      })(),
+    );
+  }
+  if (ANTIGRAVITY_LIVE_SCOPES.includes(scope)) {
+    jobs.push(
+      (async () => {
+        facts.antigravityLive = await deps.antigravityLive(profile);
+      })(),
+    );
+  }
+  return jobs;
 }
 
 async function gatherAuth(run: ProbeRun, facts: HealthFacts): Promise<void> {
@@ -728,31 +794,15 @@ export async function gatherFacts(
 ): Promise<HealthFacts> {
   const run = new ProbeRun(opts.profile ?? null, { ...defaultProbeDeps(), ...overrides });
   const profile = run.profile;
-  const deps = run.deps;
   const facts: HealthFacts = { profile };
   const jobs: Promise<void>[] = [];
   if (RUNTIME_SCOPES.includes(scope)) jobs.push(gatherRuntime(run, scope, facts));
   if (profile === null && BOOTSTRAP_SCOPES.includes(scope)) jobs.push(gatherBootstrap(run, facts));
   if (CODEX_SCOPES.includes(scope)) jobs.push(gatherCodex(run, facts));
   if (CLAUDE_SCOPES.includes(scope)) jobs.push(gatherClaude(run, facts));
+  if (ANTIGRAVITY_SCOPES.includes(scope)) gatherAntigravity(run, facts);
   if (AUTH_SCOPES.includes(scope)) jobs.push(gatherAuth(run, facts));
-  // `--live` runs each agent's smoke prompt against its CONFIGURED home (a named profile's narrowing
-  // routes it through that profile's wiring), only in the agent-focused scopes and only when
-  // asked for (a slow live model call).
-  if (opts.live && CODEX_LIVE_SCOPES.includes(scope)) {
-    jobs.push(
-      (async () => {
-        facts.codexLive = await deps.codexLive(deps.codexHome(), profile);
-      })(),
-    );
-  }
-  if (opts.live && CLAUDE_LIVE_SCOPES.includes(scope)) {
-    jobs.push(
-      (async () => {
-        facts.claudeLive = await deps.claudeLive(deps.claudeHome(), profile);
-      })(),
-    );
-  }
+  if (opts.live) jobs.push(...liveJobs(run, scope, facts));
   if (profile === null && SETUP_SCOPES.includes(scope)) jobs.push(gatherSetup(run, facts));
   await Promise.all(jobs);
   return facts;

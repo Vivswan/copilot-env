@@ -1381,7 +1381,7 @@ const UNPROVEN_PID_ROWS: UnprovenPidRow[] = [
   {
     // A tracked pid would also read ok here, so the unknown decides nothing; the detail and value
     // still carry the failed look.
-    name: "unproven scan, both agents direct",
+    name: "unproven scan, every agent direct",
     overrides: { pidTracked: false, pidScanUnproven: true, proxyExpected: false },
     status: "ok",
     detail: ["could not be verified"],

@@ -193,7 +193,7 @@ test("start --dry-run refuses a recorded proxy below the version floor with the 
       [
         `${PROXY_PACKAGE_NAME} 0\\.0\\.1 is below the required \\S+ floor\\.`,
         "  a likely failed proxy float \\(offline\\?\\)",
-        "  or both agents wired Direct, the float skipped",
+        "  or every agent wired Direct, the float skipped",
         "Pick one:",
         "  agent start                    re-run online to float the proxy",
         "  COPILOT_API_VERSION=<version>  set a known-good release",

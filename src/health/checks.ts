@@ -22,6 +22,7 @@ import { formatDuration, SECONDS_PER_DAY } from "../utils/time.ts";
 import { filterByScope } from "./aggregate.ts";
 import {
   checkAgentLive,
+  checkAntigravity,
   checkClaude,
   checkClaudeDesktop,
   checkCodex,
@@ -455,13 +456,13 @@ export function checkRuntimeOrphan(f: RuntimeTarget, p: DaemonProbeFacts): Check
         value: { orphan: false },
       };
     case "unrouted":
-      // Something answers, but both agents are direct, so no proxy is required: the both-direct
+      // Something answers, but every agent is direct, so no proxy is required: the both-direct
       // gate, not the facts, is why this is not an orphan warning. Identity is never probed for
       // such a target, so nothing here proves who owns the port either.
       return {
         ...base,
         status: "ok",
-        detail: `a process is on port ${f.port}, but both agents are direct (no proxy required)`,
+        detail: `a process is on port ${f.port}, but every agent is direct (no proxy required)`,
         value: { orphan: false },
       };
     case "tracked":
@@ -515,6 +516,7 @@ function profileAgreementDetail(f: NamedRuntimeTarget): string {
     );
   }
   if (f.slot.mode === "proxy") return "store slot (proxy) and daemon home agree";
+  if (f.homeExists && f.proxyExpected) return "store slot (direct); the daemon home serves agy";
   if (f.homeExists) return "store slot (direct); the leftover daemon home is unused";
   return "store slot (direct); no daemon home needed";
 }
@@ -891,6 +893,10 @@ function agentChecks(facts: HealthFacts): CheckResult[] {
   if (facts.claude) out.push(checkClaude(facts.claude, runProfile));
   if (facts.claudeDesktop) out.push(checkClaudeDesktop(facts.claudeDesktop));
   if (facts.claudeLive) out.push(checkAgentLive("claude", facts.claudeLive, runProfile));
+  if (facts.antigravity) out.push(checkAntigravity(facts.antigravity, runProfile));
+  if (facts.antigravityLive) {
+    out.push(checkAgentLive("antigravity", facts.antigravityLive, runProfile));
+  }
   return out;
 }
 

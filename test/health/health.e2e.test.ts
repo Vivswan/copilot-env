@@ -281,7 +281,7 @@ const PROXY_PACKAGE_ROWS: ProxyPackageRow[] = [
   // could not move the version anyway). The phrasing is human copy; only the stable "not
   // enforced" token is pinned, and the floatSkips stamp mirrors the runtime checks' bothDirect.
   {
-    name: "below the floor, both agents direct",
+    name: "below the floor, every agent direct",
     facts: {
       version: "1.0.0",
       bounds: { ok: false, reason: "belowFloor", version: "1.0.0", floor: "1.10.0" },
@@ -293,7 +293,7 @@ const PROXY_PACKAGE_ROWS: ProxyPackageRow[] = [
     value: { floatSkips: true },
   },
   {
-    name: "above the ceiling, both agents direct",
+    name: "above the ceiling, every agent direct",
     facts: {
       version: "2.0.0",
       bounds: { ok: false, reason: "aboveCeiling", version: "2.0.0", ceiling: "1.99.0" },
@@ -304,13 +304,13 @@ const PROXY_PACKAGE_ROWS: ProxyPackageRow[] = [
   },
   {
     // A missing package is a broken CHECKOUT in any mode: a reinstall fixes it, float or no float.
-    name: "missing, both agents direct",
+    name: "missing, every agent direct",
     facts: { ...PROXY_MISSING, floatSkips: true },
     status: "fail",
     fix: "bun install --frozen-lockfile",
   },
   {
-    name: "in bounds, both agents direct",
+    name: "in bounds, every agent direct",
     facts: { floatSkips: true },
     status: "ok",
     detailNot: "not enforced",
@@ -318,7 +318,7 @@ const PROXY_PACKAGE_ROWS: ProxyPackageRow[] = [
   },
   {
     // An unreadable copilot-env.config fails in any mode: the early return fires before the exemption.
-    name: "unreadable config, both agents direct",
+    name: "unreadable config, every agent direct",
     facts: { bounds: null, configError: "bad config", floatSkips: true },
     status: "fail",
     detail: "copilot-env.config",
@@ -326,7 +326,7 @@ const PROXY_PACKAGE_ROWS: ProxyPackageRow[] = [
   // A compiled binary ships no node_modules; the float resolves the proxy at `agent start`,
   // so "missing" is the normal pre-start state of a binary install, not a broken one.
   {
-    name: "missing, compiled install, both agents direct",
+    name: "missing, compiled install, every agent direct",
     facts: { ...PROXY_MISSING, floatSkips: true, standalone: true },
     status: "ok",
     detail: "not required",
@@ -533,8 +533,8 @@ test("runtime port + pid verdicts over the probe states of a default target", ()
   }
 });
 
-test("runtime: a foreign listener on the port is not a problem when both agents are direct", () => {
-  // The driving bug: both agents Direct plus an unrelated service on the default port made health
+test("runtime: a foreign listener on the port is not a problem when every agent is direct", () => {
+  // The driving bug: every agent Direct plus an unrelated service on the default port made health
   // warn about a port nothing routes to.
   const listener = defaultTarget({
     proxyExpected: false,
@@ -553,13 +553,13 @@ test("runtime: a foreign listener on the port is not a problem when both agents 
   expect(identity.detail).toContain("no agent routes");
   const orphan = runOrphan(listener);
   expect(orphan.status).toBe("ok");
-  expect(orphan.detail).toContain("both agents are direct");
+  expect(orphan.detail).toContain("every agent is direct");
   const pid = runPid(listener);
   expect(pid.status).toBe("ok");
   expect((pid.value as Record<string, unknown>).bothDirect).toBe(true);
   // Identity is never probed for a both-direct target, so even a tracked-and-alive pid may not claim the port.
   const trackedListener = defaultTarget({ proxyExpected: false, identityConfirmed: null });
-  expect(runOrphan(trackedListener).detail).toContain("both agents are direct");
+  expect(runOrphan(trackedListener).detail).toContain("every agent is direct");
   const results = evaluateAll("full", { runtimes: [listener] });
   expect(worstStatus(results)).toBe("ok");
   expect(exitCodeFor(results)).toBe(0);
@@ -709,7 +709,7 @@ test("runtime watchdog: off, disabled, and active states are all ok with informa
   expect(fresh.value?.remainingMs).toBeNull();
 });
 
-test("runtime watchdog: both agents direct collapses to one line, no stale countdown", () => {
+test("runtime watchdog: every agent direct collapses to one line, no stale countdown", () => {
   // A daemon nothing routes to may still carry marks from an earlier run; its countdown is noise.
   const stale = checkRuntimeWatchdog(
     defaultTarget({
@@ -1044,6 +1044,9 @@ test("gatherFacts derives proxy.floatSkips from the float's own predicate", asyn
       reach: async () => false,
       codexHome: () => codexHome,
       claudeHome: () => claudeHome,
+      // No agy on this machine's PATH as far as the probe can see: an installed one is a proxy
+      // user under every mode and would keep the float running.
+      commandLook: () => ({ kind: "absent" as const }),
     };
     const direct = await gatherFacts("proxy", {}, overrides);
     expect(direct.proxy?.floatSkips).toBe(true);

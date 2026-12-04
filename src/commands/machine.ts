@@ -173,13 +173,13 @@ function registerShellCommand(program: Command): void {
     .summary("Wire your shell; --clis also installs the CLIs")
     .description(
       "Wire copilot-env into your shell: one block in your rc file or PowerShell $PROFILE " +
-        "defines `agent` and, with `shell.launchers` on, cl / co / cx. " +
+        "defines `agent` and, with `shell.launchers` on, cl / co / cx / ag. " +
         "--clis also installs or updates the agent CLIs through their vendors' installers and turns the launchers on.",
     )
     .option(
       "--clis",
       "Also install or update the claude, codex, copilot, and agy CLIs through their vendors' installers, " +
-        "and turn the cl / co / cx launchers on (shell.launchers).",
+        "and turn the cl / co / cx / ag launchers on (shell.launchers).",
     )
     .option(
       "--cooldown [days]",

@@ -615,7 +615,7 @@ async function acceptedIdentity(
   deps: IdentityProbeDeps,
 ): Promise<IntegrationIdentity> {
   // Every candidate request is memoized per (token, host, header set), so the probe sites in one
-  // process (both agents at init, start narration + launch, catalog fetches) share one network round.
+  // process (every agent at init, start narration + launch, catalog fetches) share one network round.
   const probe = await probeIntegrationIdentity(token, candidates, deps);
   if (probe.identity !== null) return probe.identity;
   if (!probe.conclusive) {

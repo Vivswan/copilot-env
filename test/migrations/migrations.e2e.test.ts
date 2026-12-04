@@ -932,7 +932,7 @@ test("4.0.9 identity: a stored `codex` pin is dropped and said so; any other val
 
 test("4.0.9 static-key: a stored boolean becomes the scope it meant, said once; a scope or nothing stays quiet", () => {
   // The key became a scope; a boolean left in the settings section fails the domain and reads as
-  // `none`, so an install that baked both agents would silently stop baking at its next wiring.
+  // `none`, so an install that baked every agent would silently stop baking at its next wiring.
   const home = isolateProxyHome("copilot-mig-static-key-");
   dir = home;
   const prefs = join(home, "state.json");

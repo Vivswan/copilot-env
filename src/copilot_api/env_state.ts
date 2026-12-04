@@ -128,7 +128,7 @@ function writeCredentialFields(raw: Record<string, unknown>, patch: RawCredentia
 // A profile is ONE credential slot plus ONE wiring mode, applied to BOTH agents; the default is a profile
 // too, under the reserved `default` key.
 //   a named profile  -> never falls back to the default credential; `mode` is the truth its agent artifacts derive from
-//   the default      -> `mode` is the one mode both agents share, written by the wiring commands (a single-agent write
+//   the default      -> `mode` is the one mode every agent shares, written by the wiring commands (a single-agent write
 //                       that would differ is refused); the slot is the truth and the agent files are its outputs
 
 /** Mirrors ManagedAgentMode; declared here so the store layer stays dependency-light. */
@@ -644,8 +644,8 @@ export class CopilotEnvState {
     });
   }
 
-  /** The mode both agents share. Its writers: commitDefaultWiring (src/agents/configure_defaults.ts)
-   *  after both agents' writes of a landing (`agent init`, an import naming both agents, the first
+  /** The mode every agent shares. Its writers: commitDefaultWiring (src/agents/configure_defaults.ts)
+   *  after every agent's writes of a landing (`agent init`, an import naming every agent, the first
    *  write on a fresh default) succeeded, and the default's `add` with no credential to land with,
    *  which records the mode alone for the landing that follows the credential; a single-agent
    *  command re-renders it and never moves it. The default Desktop entry's promise

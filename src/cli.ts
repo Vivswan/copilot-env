@@ -37,7 +37,7 @@ const program = new Command();
 
 program
   .name("agent")
-  .description("Manage the local proxy and wire Codex + Claude.")
+  .description("Manage the local proxy and wire Codex, Claude, and Antigravity.")
   .version(packageVersion(), "--version", "Print the version and exit.")
   .helpOption("--help", "Show this help.")
   // Options are read up to the command word and the rest handed on, so a flag `agent profile` and

@@ -119,14 +119,15 @@ function addHealthOptions(cmd: Command): Command {
         ["full", "everything"],
         ["runtime", "is the proxy ready"],
         ["proxy", "bootstrap, proxy, runtime"],
-        ["setup", "shell, CLIs, Codex, Claude"],
+        ["setup", "shell, CLIs, Codex, Claude, Antigravity"],
         ["auth", "the GitHub credential"],
         ["codex", "Codex wiring"],
         ["claude", "Claude wiring"],
+        ["antigravity", "Antigravity wiring"],
       ]),
     )
     .option("--json", "Print the report as JSON.")
-    .option("--live", "Also run a live prompt (full, codex, claude scopes).");
+    .option("--live", "Also run a live prompt (full, codex, claude, antigravity scopes).");
 }
 
 function healthFlags(opts: Opts): { scope: string; json: boolean; live: boolean } {
@@ -177,13 +178,13 @@ function registerLaunchVerb({ rawProfile, verb }: ProfileOpsContext): void {
   const profile = rawProfile ?? undefined;
   verb(
     "launch",
-    "Run an agent CLI (claude | codex | copilot)",
-    "Run an agent CLI under this profile's wiring, as the cl / co / cx launchers do. " +
+    "Run an agent CLI (claude|codex|copilot|agy)",
+    "Run an agent CLI under this profile's wiring, as the cl / co / cx / ag launchers do. " +
       "Put the CLI's own arguments after --.",
   )
-    .argument("<cli>", "claude | codex | copilot (copilot: default profile only).")
+    .argument("<cli>", "claude | codex | copilot | agy (copilot: default profile only).")
     .argument("[args...]", "Arguments for the CLI, passed on as-is.")
-    .option("--relaxed", "Add the CLI's most-relaxed flag (clx / cox / cxx).")
+    .option("--relaxed", "Add the CLI's most-relaxed flag (clx / cox / cxx / agx).")
     .option("--dry-run", DRY_RUN_HELP)
     .action((cli: string, args: string[], opts: Opts) =>
       runLaunch(

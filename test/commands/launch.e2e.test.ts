@@ -99,7 +99,7 @@ test("parseLaunchAction: each flag shape parses to its action or is rejected nam
   const rows: Array<{ flags: LaunchFlags } & ({ action: LaunchAction } | { throws: string })> = [
     {
       flags: { cli: "cursor", args: [] },
-      throws: "unknown agent CLI 'cursor' (expected claude | codex | copilot)",
+      throws: "unknown agent CLI 'cursor' (expected claude | codex | copilot | agy)",
     },
     {
       flags: { cli: "claude", args: ["--profile", "work", "--resume"] },
@@ -179,10 +179,10 @@ function seedDirectProfile(): void {
 
 // A named profile by slot state: a partial slot hard-fails with the repair line rather than
 // falling back to the default credential; a complete Direct slot never touches the proxy, its
-// hook re-renders both agents from the slot (the writes are the plan), Claude gets the profile's
+// hook re-renders every agent from the slot (the writes are the plan), Claude gets the profile's
 // settings file with the shell's base URL scrubbed unconditionally, and Codex is pinned to the
 // home the sync resolved.
-test("--profile: a partial slot hard-fails naming its gap; a Direct slot syncs both agents and launches without the proxy", async () => {
+test("--profile: a partial slot hard-fails naming its gap; a Direct slot syncs every agent and launches without the proxy", async () => {
   const homes = scratchState();
   await expect(
     prepareLaunch({ kind: "codex", profile: WORK, relaxed: false, args: [] }),

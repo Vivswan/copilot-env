@@ -33,6 +33,7 @@ const DESKTOP_EFFORT_DEFAULT: DesktopEffortLevel = "high";
  *  meaning is its registry entry's `describe`; an absent or ill-typed stored field reads back as
  *  `undefined`, which the resolution treats as "apply the next layer". */
 export interface ConfigValueTypes {
+  "antigravity.models": string;
   "claude.desktop": boolean;
   "claude.desktop-effort": DesktopEffortLevel;
   "claude.wire-mcp": boolean;
@@ -97,6 +98,7 @@ export const CONFIG_GROUPS = [
   "proxy",
   "codex",
   "claude",
+  "antigravity",
   "probe",
   "shell",
   "update",
@@ -376,6 +378,30 @@ function nonEmptyDomain(type: string): ConfigDomain<string> {
 /** Any non-empty id: the catalog, not the registry, judges a model. */
 const MODEL_ID_DOMAIN = nonEmptyDomain("model id");
 
+/** The ids a model-list value names, trimmed and emptied of blanks; `auto` names none. */
+function modelListIds(value: string): string[] {
+  return value
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id !== "");
+}
+
+/** `auto`, or a comma-separated list holding at least one id, normalized to the trimmed ids
+ *  joined. On the schema, not the CLI coercer, so a settings-bundle import is held to it too. */
+const MODEL_LIST_DOMAIN: ConfigDomain<string> = domain(
+  v.pipe(
+    v.string(),
+    v.trim(),
+    v.check(
+      (value) => value === "auto" || modelListIds(value).length > 0,
+      "expected auto or a comma-separated list of model ids",
+    ),
+    v.transform((value) => (value === "auto" ? value : modelListIds(value).join(","))),
+  ),
+  (raw) => raw,
+  "auto|model ids",
+);
+
 /** A version or a dist-tag, resolved by the proxy float; nothing is judged here. */
 const PROXY_VERSION_DOMAIN = nonEmptyDomain("version|tag");
 
@@ -556,6 +582,16 @@ const DESKTOP_HINT =
 
 /** ALPHABETICAL by key: `--help`'s order within a group, pinned by a test, so a new key goes in place. */
 const CONFIG_REGISTRY_LITERAL = [
+  {
+    key: "antigravity.models",
+    scope: "profile-default",
+    describe: "agy's model list; auto=catalog",
+    ...MODEL_LIST_DOMAIN,
+    defaultValue: "auto",
+    applyHint:
+      "Applies at the next `agent profile sync --antigravity`/`agent init` wiring and to the shell on the " +
+      "next `agent` command, whose wrapper re-evals `agent profile env`.",
+  },
   {
     key: "claude.desktop",
     scope: "global",
@@ -841,7 +877,7 @@ const CONFIG_REGISTRY_LITERAL = [
   {
     key: "shell.launchers",
     scope: "global",
-    describe: "Shell launchers cl / co / cx",
+    describe: "Shell launchers cl / co / cx / ag",
     ...BOOL_DOMAIN,
     defaultValue: false,
     applyHint:

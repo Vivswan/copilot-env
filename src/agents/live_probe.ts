@@ -80,7 +80,7 @@ export interface ProbeDescriptor {
 }
 
 /** Stripped from the probe child: a stray export cannot steer the test off the throwaway config. */
-const PROVIDER_ENV_PREFIXES = ["OPENAI_", "ANTHROPIC_", "CODEX_", "CLAUDE_"];
+const PROVIDER_ENV_PREFIXES = ["OPENAI_", "ANTHROPIC_", "CODEX_", "CLAUDE_", "AGY_"];
 
 /** The Codex start: a read-only sandboxed `exec`, trusted outside any git repo. */
 export const CODEX_PROBE: ProbeDescriptor = {

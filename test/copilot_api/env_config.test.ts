@@ -653,6 +653,7 @@ const ABS_CODEX_HOME = resolve("/srv/codex");
 
 // One valid `set` string per registry key; typed over ConfigKey, so a key without an entry here is a compile error.
 const ROUND_TRIP_RAW: Record<ConfigKey, string> = {
+  "antigravity.models": "claude-haiku-5-5,gpt-5.2",
   "claude.desktop": "false",
   "claude.desktop-effort": "medium",
   "claude.wire-mcp": "false",
@@ -1149,6 +1150,7 @@ const PROFILE_DEFAULT_GROUPS = [
 
 /** Each profile-default group's PROFILE heading names what reads the value for the profile. */
 const HEADING_NOTE: Record<string, string> = {
+  antigravity: "this profile's agy environment",
   probe: "this profile's Direct probe",
   proxy: "this profile's daemon",
 };

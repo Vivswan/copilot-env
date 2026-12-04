@@ -56,6 +56,13 @@ function foldHome(home: string, text: string): string {
   return text.replaceAll(home, "<HOME>");
 }
 
+/** The daemon keys a wiring mints (`auth.apiKeys`, `adminApiKey`: 32 random bytes as hex) are
+ *  random by design, so TWIN homes agree on everything but their value; a same-home before/after
+ *  snapshot (treeContents) stays byte-exact. */
+function foldMintedKeys(text: string): string {
+  return text.replace(/\b[0-9a-f]{64}\b/g, "<MINTED-KEY>");
+}
+
 /** Every file under `home` by relative path with its content, the home folded, so two homes
  *  compare equal when the same files were written with the same content. */
 export function treeContents(home: string): Map<string, string> {
@@ -88,8 +95,8 @@ export function expectIdentical(
   expect(foldHome(b.scratch.home, seenB.stderr), label).toBe(
     foldHome(a.scratch.home, seenA.stderr),
   );
-  expect([...treeContents(b.scratch.home).entries()], label).toEqual([
-    ...treeContents(a.scratch.home).entries(),
-  ]);
+  const folded = (home: string): [string, string][] =>
+    [...treeContents(home).entries()].map(([path, text]) => [path, foldMintedKeys(text)]);
+  expect(folded(b.scratch.home), label).toEqual(folded(a.scratch.home));
   return seenA;
 }

@@ -92,16 +92,16 @@ async function applyShell(action: ShellAction, deps?: CliInstallDeps): Promise<v
     return;
   }
   if (action.clis !== null) await installAgentClis(action.clis, deps);
-  // Before the wiring, so the same run defines cl / co / cx; --no-prereqs installs nothing and
+  // Before the wiring, so the same run defines cl / co / cx / ag; --no-prereqs installs nothing and
   // turns nothing on.
   if (action.clis?.mode === "install") enableLaunchers();
   runShellIntegration({ kind: "wire", allHosts: action.allHosts });
   consola.info(
     new CopilotEnvConfig().launchersEnabled()
-      ? "Launchers: enabled (the shell.launchers config key) - cl / co / cx (+ clx / cox / cxx) load via `agent profile env`."
+      ? "Launchers: enabled (the shell.launchers config key) - cl / co / cx / ag (+ clx / cox / cxx / agx) load via `agent profile env`."
       : `Launchers: disabled (the shell.launchers config key) - \`${configSetCommand(
           "shell.launchers",
           "true",
-        )}\` defines cl / co / cx.`,
+        )}\` defines cl / co / cx / ag.`,
   );
 }

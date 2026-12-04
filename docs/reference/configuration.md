@@ -135,6 +135,14 @@ A state key is refused by `set` and `unset` by name, naming the command that own
 
 `claude.wire-mcp` is the opt-out for [web search](../agents/claude.md#web-search-for-claude-code); `claude.desktop` and `claude.desktop-effort` are [Claude Desktop](../agents/claude.md#claude-desktop).
 
+## antigravity
+
+| Key                  | Scope             | Default | Effect                         |
+| -------------------- | ----------------- | ------- | ------------------------------ |
+| `antigravity.models` | `profile-default` | `auto`  | agy's model list; auto=catalog |
+
+What agy gets, and where the environment comes from, is the [Antigravity page](../agents/antigravity.md).
+
 ## probe
 
 | Key                  | Scope             | Default               | Effect                      |
@@ -154,9 +162,9 @@ agent config set probe.claude-model claude-sonnet-5
 
 ## shell
 
-| Key               | Scope    | Default | Effect                       |
-| ----------------- | -------- | ------- | ---------------------------- |
-| `shell.launchers` | `global` | `false` | Shell launchers cl / co / cx |
+| Key               | Scope    | Default | Effect                            |
+| ----------------- | -------- | ------- | --------------------------------- |
+| `shell.launchers` | `global` | `false` | Shell launchers cl / co / cx / ag |
 
 The functions are described under [launchers](../use/launchers.md#launchers). `agent shell --clis` sets the key to `true` ([installing the CLIs](../install/clis.md)).
 

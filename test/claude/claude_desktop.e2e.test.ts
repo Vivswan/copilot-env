@@ -2229,7 +2229,7 @@ test("the inspector judges against the static-key preference, never the key's va
   });
 });
 
-// The pair is landed only together with both agents' files; the reconcile writes the Desktop entry
+// The pair is landed only together with every agent's files; the reconcile writes the Desktop entry
 // alone, so a Direct default whose slot holds no pair is named, not landed.
 test("the Desktop reconcile never lands a Direct default's missing pair: it names the repair and writes no entry", async () => {
   const { library } = isolateWithDesktop();
@@ -2244,7 +2244,7 @@ test("the Desktop reconcile never lands a Direct default's missing pair: it name
       "default's Direct pair is not stored.",
       "  Desktop entry left unchanged",
       "Fix:",
-      "  agent profile sync --claude  lands the pair together with both agents' files and the entry",
+      "  agent profile sync --claude  lands the pair together with every agent's files and the entry",
     ].join("\n"),
   );
   expect(new CopilotEnvState().readProfileDirectPair(null)).toEqual({});
@@ -2262,7 +2262,7 @@ test("the Desktop reconcile never lands a Direct default's missing pair: it name
       "profile 'work''s Direct pair is not stored.",
       "  Desktop entry left unchanged",
       "Fix:",
-      "  agent sync  lands the pair together with both agents' files and the entry",
+      "  agent sync  lands the pair together with every agent's files and the entry",
     ].join("\n"),
   );
   expect(readdirSync(library)).toEqual(["_meta.json"]);

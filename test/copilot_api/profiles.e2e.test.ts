@@ -4,7 +4,7 @@ import { afterEach, beforeEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import type { AgentAdapter } from "../../src/agents/configure.ts";
+import type { AgentAdapter, DirectCapableAdapter } from "../../src/agents/configure.ts";
 import {
   claudeAdapter,
   configureClaudeConfig,
@@ -68,7 +68,7 @@ async function launcherHook(): Promise<void> {
 }
 
 /** A named profile lands in two commands: `add` records the mode, `auth` lands the credential and
- *  wires both agents. */
+ *  wires every agent. */
 async function addWork(mode: "direct" | "proxy", token: string): Promise<void> {
   await addProfile(WORK, { mode, noAuth: true });
   await runAuth({ set: token, profile: "work" });
@@ -532,7 +532,7 @@ test("agent sync refreshes wiring from the STORE mode and never touches model_pr
   expect(doc.model_provider).toBeUndefined(); // still untouched
   const providers = doc.model_providers as Record<string, Record<string, unknown>>;
   expect(providers[codexProviderId(FAST)]?.base_url).toBe(`http://127.0.0.1:${port}/v1`);
-  // The Claude side was (re)written too -- one sync covers both agents.
+  // The Claude side was (re)written too -- one sync covers every agent.
   expect(existsSync(settingsPathFor(claudeHome, FAST))).toBe(true);
 });
 
@@ -594,7 +594,7 @@ test("renderProfileTable aligns columns under a header and flags incomplete slot
   ]);
 });
 
-test("profile <name> add then auth wires both agents; del removes everything", async () => {
+test("profile <name> add then auth wires every agent; del removes everything", async () => {
   tmpProxyHome();
   const claudeHome = tmpClaudeHome();
   const codexHome = tmpCodexHome();
@@ -760,7 +760,7 @@ test("stop/record-event against a never-existing profile fabricate NOTHING", asy
   expect(profileHomeNames()).toEqual([]);
 });
 
-/** The Direct pair both agents bake for the work profile. */
+/** The Direct pair every agent bake for the work profile. */
 interface BakedDirectPair {
   /** Claude's ANTHROPIC_CUSTOM_HEADERS. */
   claude: string;
@@ -859,7 +859,7 @@ test("a direct profile probes ONCE and bakes the accepted identity into BOTH age
   expect(baked().claudeHost).toBe(DEFAULT_COPILOT_API_BASE);
 });
 
-test("a named `add --auto` lands the pair its probe accepted: the slot and both agents' files hold it, not the pair stored before", async () => {
+test("a named `add --auto` lands the pair its probe accepted: the slot and every agent's files hold it, not the pair stored before", async () => {
   tmpProxyHome();
   const claudeHome = tmpClaudeHome();
   const codexHome = tmpCodexHome();
@@ -876,7 +876,7 @@ test("a named `add --auto` lands the pair its probe accepted: the slot and both 
   // selection and both writes are the real adapters'. The landing must render what the probe
   // selected, never the pair the slot held before it.
   accepted = "copilot-developer-sandbox";
-  const direct = (adapter: AgentAdapter): AgentAdapter => ({
+  const direct = (adapter: DirectCapableAdapter): AgentAdapter => ({
     ...adapter,
     detectDirect: () => Promise.resolve(true),
   });
@@ -1055,7 +1055,7 @@ test("claude-desktop false: profile add wires no Desktop entry and --sync remove
   new CopilotEnvConfig().set({ "claude.desktop": false });
   await captureAllWrites(() => launcherHook());
   expect(entryNames()).toEqual([]);
-  // --sync (both agents) is a reconcile point too: idempotent on the swept library.
+  // --sync (every agent) is a reconcile point too: idempotent on the swept library.
   await syncNamedProfiles();
   expect(entryNames()).toEqual([]);
 

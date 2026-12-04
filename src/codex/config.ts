@@ -3,8 +3,8 @@
 // with `static-key` covering Codex the value rides as a static `http_headers.Authorization` and
 // no `auth` table is written.
 import {
-  type AgentAdapter,
   type CredentialWiring,
+  type DirectCapableAdapter,
   type DirectWiring,
   directNeedsCredentialError,
   directWiring,
@@ -452,7 +452,7 @@ async function applyCodexConfig(
  *    `land`, a named profile -> the landing: a credential landing, an import, or a re-render that
  *                               finds the slot empty
  *    the default profile     -> never lands here; commitDefaultWiring (configure_defaults.ts)
- *                               stores its pair once both agents' files are written */
+ *                               stores its pair once every agent's files are written */
 export async function directWiringFor(
   profile: Profile,
   token: string | null | undefined,
@@ -671,10 +671,11 @@ export function detectCodexDirect(
   );
 }
 
-export function codexAdapter(): AgentAdapter {
+export function codexAdapter(): DirectCapableAdapter {
   return {
     id: "codex",
     label: "Codex",
+    directCapable: true,
     check: checkCodexConfig,
     detectDirect: detectCodexDirect,
     resolveDirectWiring: (ghToken) => directWiringFor(null, ghToken, "probe"),

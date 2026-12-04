@@ -9,8 +9,8 @@
 // takes it out (applyManagedCredential).
 import * as path from "node:path";
 import {
-  type AgentAdapter,
   type CredentialWiring,
+  type DirectCapableAdapter,
   type DirectWiring,
   type ManagedWrite,
   reservePlannedPort,
@@ -56,10 +56,11 @@ import {
 } from "../copilot_api/profile.ts";
 import { colorEnabled, paintFor } from "../utils/ansi.ts";
 import { assertNever } from "../utils/assert.ts";
-import { isEnoentOrNotdir, WIN } from "../utils/fs.ts";
+import { WIN } from "../utils/fs.ts";
 import type { TextReadResult } from "../utils/fs_facade.ts";
 import * as fs from "../utils/fs_facade.ts";
 import { isRecord, parseJsonRecord, readStringField } from "../utils/json.ts";
+import { loadJsonObject } from "../utils/json_file.ts";
 import { createStderrLogger } from "../utils/logger.ts";
 import { printKeyValue, rethrown, ScannableError, scannable } from "../utils/message.ts";
 import { escapeRegExp } from "../utils/regexp.ts";
@@ -343,27 +344,6 @@ export function inspectClaudeWiring(
 
 // --- config writes ----------------------------------------------------------
 
-/**
- * Absence agrees with fs.readTextResult's "absent" (ENOENT or ENOTDIR), so a caller that classified
- * the read as none can never throw here. A malformed file throws: settings we could not read are
- * never overwritten. Read through the facade, so a dry run's planned content answers.
- */
-function loadSettings(settingsPath: string): Record<string, unknown> {
-  let text: string;
-  try {
-    text = fs.readText(settingsPath);
-  } catch (e) {
-    if (isEnoentOrNotdir(e)) return {};
-    throw e;
-  }
-  if (text.trim() === "") return {};
-  const doc = parseJsonRecord(text);
-  if (doc === null) {
-    throw new Error(`${settingsPath} is not valid JSON; refusing to overwrite it`);
-  }
-  return doc;
-}
-
 function settingsText(doc: Record<string, unknown>): string {
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
@@ -595,7 +575,7 @@ export function syncDefaultWebSearch(claudeHome = resolveClaudeHome()): void {
   // strips nothing), so a default with no recorded mode takes the strip arm like proxy: a deny we
   // wrote before the record was cleared is still ours to take back.
   const mode = new CopilotEnvState().readProfileSlot(null).mode ?? "proxy";
-  const doc = loadSettings(settingsPath);
+  const doc = loadJsonObject(settingsPath);
   const before = JSON.stringify(doc);
   const pair = prepareWebSearchPair(doc, mode, settingsPath);
   pair.before();
@@ -629,7 +609,7 @@ export function configureClaudeConfig(claudeHome: string, request: ClaudeWriteRe
   }
 
   const settingsPath = settingsPathFor(claudeHome, profile);
-  const doc = loadSettings(settingsPath);
+  const doc = loadJsonObject(settingsPath);
   // A named profile never takes over a pre-existing settings-<name>.json wired to something we do
   // not manage; the default settings.json keeps its contract that an explicit write reclaims even a
   // custom config.
@@ -776,7 +756,7 @@ export function removeClaudeDefaultWiring(claudeHome: string): ClaudeDefaultWiri
   const wiring = inspectClaudeWiring(fs.readTextResult(settingsPath), 0);
   const parseable = wiring.otherReason !== "malformed" && wiring.otherReason !== "read-error";
   if (wiring.wired) {
-    const doc = loadSettings(settingsPath);
+    const doc = loadJsonObject(settingsPath);
     delete doc.apiKeyHelper;
     const env = isRecord(doc.env) ? doc.env : {};
     delete env[BASE_URL_ENV];
@@ -790,7 +770,7 @@ export function removeClaudeDefaultWiring(claudeHome: string): ClaudeDefaultWiri
   } else if (parseable) {
     // An untouched doc is not rewritten, but the commit still releases a stale marker. An
     // unwritable file keeps its ownership record: never released while the entry may still stand.
-    const doc = loadSettings(settingsPath);
+    const doc = loadJsonObject(settingsPath);
     const before = JSON.stringify(doc);
     const strip = stripManagedWebSearchDeny(doc, settingsPath);
     let saved = true;
@@ -854,10 +834,11 @@ export function detectClaudeDirect(
   );
 }
 
-export function claudeAdapter(): AgentAdapter {
+export function claudeAdapter(): DirectCapableAdapter {
   return {
     id: "claude",
     label: "Claude",
+    directCapable: true,
     check: checkClaudeConfig,
     detectDirect: detectClaudeDirect,
     // The skeleton passes the token it already resolved so gh-cli is not spawned twice.

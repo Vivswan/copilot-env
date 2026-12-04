@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { consola } from "consola";
 import { reconcileClaudeDesktopWiring } from "../agents/claude_desktop.ts";
 import { runClaude, runCodex } from "../agents/configure_defaults.ts";
-import { wireBothAgents } from "../agents/profile_wiring.ts";
+import { wireManagedAgents } from "../agents/profile_wiring.ts";
 import { AUTOUPDATE_FILENAME, autoupdateDir } from "../autoupdate/state.ts";
 import {
   directHelperCommand,
@@ -394,7 +394,7 @@ export function scopeStaticKeyBoolean(): void {
   }
 }
 
-/** Per profile section; left alone, a stored boolean reads as `none` and both agents lose the baked key untold. */
+/** Per profile section; left alone, a stored boolean reads as `none` and every agent lose the baked key untold. */
 export const v409StaticKeyScope: Migration = {
   version: "4.0.9",
   description: "turn the static-key boolean into its scope (`true` -> `all`, `false` -> unset)",
@@ -1211,7 +1211,7 @@ async function rerender(profile: Profile): Promise<void> {
     await runCodex(configure);
     await reconcileClaudeDesktopWiring();
   } else {
-    await wireBothAgents(profile, slot.mode, true, "stored");
+    await wireManagedAgents(profile, slot.mode, true, "stored");
   }
   consola.info(`  re-rendered ${profileLabel(profile)}'s agent files`);
 }

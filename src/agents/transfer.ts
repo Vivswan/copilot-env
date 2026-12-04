@@ -54,7 +54,7 @@ import { underInternalRoot } from "../utils/report_write.ts";
 import { quotePosix, quotePowerShell } from "../utils/shell_quote.ts";
 import { reconcileClaudeDesktopWiring } from "./claude_desktop.ts";
 import { configureDefaultAgents } from "./configure_defaults.ts";
-import { bothAgents, directPairIncomplete, wireBothAgents } from "./profile_wiring.ts";
+import { directPairIncomplete, managedAgents, wireManagedAgents } from "./profile_wiring.ts";
 import {
   AGENT_PROVIDER_MODES,
   type AgentProviderMode,
@@ -147,7 +147,7 @@ export function buildExportBundle(options: { withCredentials?: boolean } = {}): 
       ghUser: state.ghUser,
     },
     profiles,
-    // The default slot's recorded mode, the truth for both agents (the agent files are outputs);
+    // The default slot's recorded mode, the truth for every agent (the agent files are outputs);
     // an unrecorded mode exports as "none", which imports as "leave alone".
     modes: { codex: defaultMode, claude: defaultMode },
   };
@@ -272,7 +272,7 @@ const PROFILE_SLOTS = v.pipe(
 /** One wording for both entries and their object: valibot blames a missing entry on the object. */
 const MODE_MESSAGE = `must be one of ${AGENT_PROVIDER_MODES.join("|")}`;
 
-/** The default's one mode for both agents: two managed modes are refused before any write. */
+/** The default's one mode for every agent: two managed modes are refused before any write. */
 const MODES = v.pipe(
   jsonObject,
   v.strictObject(
@@ -284,7 +284,7 @@ const MODES = v.pipe(
   ),
   v.check(
     ({ codex, claude }) => {
-      // The default is a profile: one mode for both agents. Two managed modes cannot land, so a
+      // The default is a profile: one mode for every agent. Two managed modes cannot land, so a
       // bundle carrying them is refused before any store or file is written (the single-agent
       // writes would refuse the second anyway, after the first landed).
       const managed = [codex, claude].filter((m) => m === "direct" || m === "proxy");
@@ -292,7 +292,7 @@ const MODES = v.pipe(
     },
     (issue) =>
       `names ${issue.input.codex} for Codex and ${issue.input.claude} for Claude; the default ` +
-      "profile is one mode for both agents",
+      "profile is one mode for every agent",
   ),
 );
 
@@ -436,7 +436,7 @@ export interface ImportOutcome {
   /** Both agents' modes after the default re-derivation; null when neither agent was written. */
   modes: { codex: AgentProviderMode; claude: AgentProviderMode } | null;
 
-  /** Named profiles fully restored (credential + mode + both agents wired). */
+  /** Named profiles fully restored (credential + mode + every agent wired). */
   wiredProfiles: ProfileName[];
 
   /** Human-readable reasons for slots/wiring intentionally left alone. */
@@ -601,7 +601,7 @@ function planDefaultModes(
   const named = modes.codex ?? modes.claude;
   const oneNamed = named !== null && (modes.codex === null) !== (modes.claude === null);
   /** A landing overrides a skip line for the OTHER agent (an unmanaged or gated mode there): the
-   *  write sets the mode both agents share, so the line says what lands instead. A plain `none`
+   *  write sets the mode every agent shares, so the line says what lands instead. A plain `none`
    *  for that agent is no event and gets no line. */
   const landBoth = (mode: ManagedAgentMode, why: string): void => {
     const other = modes.codex === null ? "codex" : "claude";
@@ -623,10 +623,10 @@ function planDefaultModes(
   } else if (scope.defaultWiring && oneNamed && recorded === null) {
     landBoth(
       named,
-      `the default profile has no recorded mode, so the bundle's ${named} wiring lands for both agents`,
+      `the default profile has no recorded mode, so the bundle's ${named} wiring lands for every agent`,
     );
   } else if (oneNamed && named === "direct" && pairUnstored) {
-    landBoth("direct", "the default's Direct pair is not stored, so both agents are rebaked");
+    landBoth("direct", "the default's Direct pair is not stored, so every agent is rebaked");
   }
   const skipped = [wiringSkips.codex, wiringSkips.claude].filter(
     (line): line is Message => line !== null,
@@ -717,7 +717,9 @@ async function reauthProfile(
     state.setCredential(name, landing.credential);
     const landed = state.readProfileSlot(name);
     if (landed.kind === "complete" && landed.mode === "direct") {
-      await wireBothAgents(name, "direct", false, "probe", landing.resolvedToken);
+      await wireManagedAgents(name, "direct", false, "probe", {
+        credentialToken: landing.resolvedToken,
+      });
       outcome.wiredProfiles.push(name);
     }
   } catch (e) {
@@ -752,12 +754,12 @@ async function importProfiles(plan: ImportPlan, outcome: ImportOutcome): Promise
       // A new credential probes (its stored pair went with the old one); a kept credential renders
       // the slot's pair, or probes through the gap when none was stored.
       state.commitProfile(name, { credential, mode: slot.mode });
-      await wireBothAgents(
+      await wireManagedAgents(
         name,
         slot.mode,
         false,
         landing.action === "write" ? "probe" : "stored",
-        landing.resolvedToken,
+        { credentialToken: landing.resolvedToken },
       );
       outcome.wiredProfiles.push(name);
     } catch (e) {
@@ -774,7 +776,7 @@ function keptCredential(state: CopilotEnvState, name: ProfileName): ProvisionedC
 }
 
 /** Stores first, then everything else is RE-DERIVED through the same machinery `agent init`
- *  (configureDefaultAgents) and `agent profile` (wireBothAgents) use. Every wiring path takes the
+ *  (configureDefaultAgents) and `agent profile` (wireManagedAgents) use. Every wiring path takes the
  *  plan's already-resolved credential except the Claude Desktop syncs:
  *
  *    a named profile's Desktop sync -> claudeAdapter.configureProfile passes no directToken
@@ -799,11 +801,14 @@ export async function applyImportPlan(
       {
         codex: plan.modes.codex,
         claude: plan.modes.claude,
+        // Antigravity follows the pair: it takes the proxy under either mode and the bundle
+        // carries no mode of its own for it.
+        antigravity: plan.modes.codex ?? plan.modes.claude,
         // null = wire credential-free (only proxy modes survive the gate
         // without a resolvable slot).
         ghToken: plan.defaultSlot.action === "skip" ? null : plan.defaultSlot.resolvedToken,
       },
-      bothAgents(),
+      managedAgents(),
     );
     outcome.modes = { codex, claude };
     outcome.failures.push(...failures);

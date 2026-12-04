@@ -175,7 +175,7 @@ test("uninstall: a REFUSED stop aborts before anything is deleted", async () => 
   }
 }, 30_000);
 
-/** The default and the work profile wired into both agents beside the user's own config lines,
+/** The default and the work profile wired into every agent beside the user's own config lines,
  *  and a second Codex home, a farm home under the redirected HOME (from when it was the effective
  *  one), carrying BOTH default and profile wiring: the sweep enumerates and cleans it too.
  *  Returns that second home. */

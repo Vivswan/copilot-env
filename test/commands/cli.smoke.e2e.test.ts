@@ -385,7 +385,7 @@ test("launch --help documents the contract; bad invocations are boundary rejecti
   const unknown = runCli(["profile", "launch", "cursor"], { env: isolatedEnv() });
   expect(unknown.exitCode).toBe(1);
   expect(unknown.stderr).toContain(
-    "unknown agent CLI 'cursor' (expected claude | codex | copilot)",
+    "unknown agent CLI 'cursor' (expected claude | codex | copilot | agy)",
   );
 
   const copilotProfile = runCli(["profile", "work", "launch", "copilot"], {
@@ -447,7 +447,7 @@ test("profile add reconciles the Desktop library after its write; --check report
   expect(after.stdout).toMatch(/Claude Desktop: "copilot-env" \(proxy\) wired at /);
 }, 60_000);
 
-test("init configures both agents, probes with no flag exactly as with --auto, and rejects a mode-flag pair", () => {
+test("init configures every agent, probes with no flag exactly as with --auto, and rejects a mode-flag pair", () => {
   const help = helpScreen("init", "--help");
   expect(help.exitCode).toBe(0);
   expect(help.output).toContain("--direct");

@@ -1,4 +1,4 @@
-// The Direct User-Agent both agents send (`codex_exec/<version>`), and the version chain behind it.
+// The Direct User-Agent every agent send (`codex_exec/<version>`), and the version chain behind it.
 // A leaf: config.ts and catalog.ts both need the header, so it lives below both of them.
 import { spawnSync } from "node:child_process";
 import { resolveAgentCli } from "../agents/cli_install.ts";

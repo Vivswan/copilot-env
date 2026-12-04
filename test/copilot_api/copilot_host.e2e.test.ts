@@ -144,7 +144,7 @@ test("agent config: copilot-host takes `auto` or an https origin and refuses any
   expect(new CopilotEnvConfig().copilotHost(null)).toBeNull();
 });
 
-test("a Direct wiring bakes the copilot-host into both agents' base URLs; detection keys on our markers, not the host", async () => {
+test("a Direct wiring bakes the copilot-host into Codex's and Claude's base URLs; detection keys on our markers, not the host", async () => {
   const homes = isolateAgentHomes("copilot-host-wiring-");
   const seen: { host: string; id: string | null }[] = [];
   stubHosts(403, seen);
@@ -211,7 +211,7 @@ test("a Direct wiring bakes the copilot-host into both agents' base URLs; detect
   seen.length = 0;
   stubHosts(200, seen);
   const landing = await configureDefaultAgents(
-    { codex: "direct", claude: "direct", ghToken: "ghu_x" },
+    { codex: "direct", claude: "direct", antigravity: "direct", ghToken: "ghu_x" },
     [codexAdapter(), claudeAdapter()],
   );
   expect(landing.failures).toEqual([]);

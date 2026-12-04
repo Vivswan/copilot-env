@@ -8,6 +8,7 @@
 // The launcher functions ride here rather than in an rc block, so enabling `shell.launchers` takes effect
 // on the next `agent` command, whose wrapper evals this output; redefining a function is
 // idempotent. Disabling emits nothing, so functions a shell already defined live until it exits.
+import { GATEWAY_ENV_NAMES, managedAntigravityEnv } from "../antigravity/config.ts";
 import { BASE_URL_ENV, managedClaudeBaseUrl } from "../claude/config.ts";
 import { managedCodexHome } from "../codex/host.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
@@ -27,9 +28,11 @@ const LAUNCHER_FUNCTIONS = [
   ["cl", "claude", false],
   ["co", "copilot", false],
   ["cx", "codex", false],
+  ["ag", "agy", false],
   ["clx", "claude", true],
   ["cox", "copilot", true],
   ["cxx", "codex", true],
+  ["agx", "agy", true],
 ] as const;
 
 /**
@@ -83,9 +86,11 @@ export function runEnv(args: EnvArgs): void {
   const profile: Profile = parseProfileFlag(args.profile);
   if (profile !== null) assertKnownProfile(profile);
 
+  const antigravity = managedAntigravityEnv(profile);
   const directives = [
     ...directivesFor("CODEX_HOME", managedCodexHome()),
     ...directivesFor(BASE_URL_ENV, managedClaudeBaseUrl(profile)),
+    ...GATEWAY_ENV_NAMES.flatMap((name) => directivesFor(name, antigravity[name])),
   ];
   for (const directive of directives) console.log(directiveLine(directive, isPowershell));
 

@@ -13,6 +13,7 @@ const GROUP_ORDER: CheckGroup[] = [
   "bootstrap",
   "codex",
   "claude",
+  "antigravity",
   "proxy",
   "runtime",
 ];
@@ -22,6 +23,7 @@ const GROUP_LABEL: Record<CheckGroup, string> = {
   bootstrap: "Bootstrap",
   codex: "Codex",
   claude: "Claude",
+  antigravity: "Antigravity",
   proxy: "Proxy",
   runtime: "Runtime",
 };

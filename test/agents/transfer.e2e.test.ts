@@ -633,10 +633,10 @@ for (const row of REDACTED_LANDINGS) {
 
 test("the import's credential gate is direct-only: proxy wires without one", async () => {
   const machine = isolate();
-  // The default is one mode for both agents: a bundle naming two is refused before any write.
+  // The default is one mode for every agent: a bundle naming two is refused before any write.
   expect(() =>
     parseSettingsBundle(rawBundle({ modes: { codex: "direct", claude: "proxy" } })),
-  ).toThrow(/one mode for both agents/);
+  ).toThrow(/one mode for every agent/);
 
   const proxy = parseSettingsBundle(
     rawBundle({
@@ -667,9 +667,9 @@ test("the import's credential gate is direct-only: proxy wires without one", asy
   expect(readFileSync(codexConfig, "utf8")).toBe(proxyBytes);
 });
 
-// The default is one mode for both agents, decided at PLAN time so the preview names every file
-// the apply touches and the outcome reports both agents.
-test("planImport decides the default's modes for both agents: record-less single mode lands both, mode-less credential rebakes Direct, skipped or unmanaged never", async () => {
+// The default is one mode for every agent, decided at PLAN time so the preview names every file
+// the apply touches and the outcome reports every agent.
+test("planImport decides the default's modes for every agent: record-less single mode lands both, mode-less credential rebakes Direct, skipped or unmanaged never", async () => {
   const machine = isolate();
   const credential = { githubToken: "ghp_new", authProvider: "gh-token" };
   const plan = (modes: Record<string, string>) =>
@@ -695,7 +695,7 @@ test("planImport decides the default's modes for both agents: record-less single
   expect(overridden.modes).toEqual({ codex: "proxy", claude: "proxy" });
   expect(overridden.skipped).toEqual([
     "Codex wiring: the default profile has no recorded mode, so the bundle's proxy wiring " +
-      "lands for both agents (one mode for both)",
+      "lands for every agent (one mode for both)",
   ]);
   // A recorded Direct default: a bundle recording no default wiring rebakes both for the new
   // credential; a bundle whose Codex wiring is unmanaged (`other`, left untouched) does not.
@@ -717,7 +717,7 @@ test("planImport decides the default's modes for both agents: record-less single
 
 // "Nothing hidden": the credential landing takes the default's pair, so even a bundle naming one
 // agent lands both; the plan says so, names the other agent's file, and the outcome reports both.
-test("a Direct default whose pair will not be stored at apply time rebakes both agents even when the bundle names one: the preview names Claude's file", async () => {
+test("a Direct default whose pair will not be stored at apply time rebakes every agent even when the bundle names one: the preview names Claude's file", async () => {
   const machine = isolate();
   const state = new CopilotEnvState();
   state.recordDefaultMode("direct");
@@ -737,7 +737,7 @@ test("a Direct default whose pair will not be stored at apply time rebakes both 
   expect(plan.modes).toEqual({ codex: "direct", claude: "direct" });
   expect(await previewLines(plan)).toContain(settingsPathFor(machine.claudeHome));
   expect(plan.skipped).toEqual([
-    "Claude wiring: the default's Direct pair is not stored, so both agents are rebaked (one " +
+    "Claude wiring: the default's Direct pair is not stored, so every agent is rebaked (one " +
       "mode for both)",
   ]);
   const outcome = await applyImportPlan(plan);
@@ -775,7 +775,7 @@ test("a Direct default whose pair will not be stored at apply time rebakes both 
   // The landing rule counts a half as present when it is stored OR pinned, judged from the same
   // snapshot the pair came from: the plan reads the BUNDLE's config (empty profile sections), not
   // the local pin and literal the apply is about to replace. The pair dropped again, so the plan
-  // and the apply must both say "both agents".
+  // and the apply must both say "every agent".
   state.setCredential(null, { kind: "stored", provider: "gh-token", token: "ghp_rotated_twice" });
   new CopilotEnvConfig().setProfile(null, {
     identity: "copilot-developer-cli",
@@ -1195,7 +1195,7 @@ test("import confirms only for actual overwrites: stores with content, or wiring
   // Non-empty stores, non-TTY (a test run): the guard fires before the prompt.
   await expect(runSettings({ importFrom: file })).rejects.toThrow(/--force/);
 
-  // Fresh machine, EMPTY stores -- but the bundle creates both agents' configs, so wiring alone
+  // Fresh machine, EMPTY stores -- but the bundle creates every agent's configs, so wiring alone
   // still demands the confirmation. The list is the apply's own change set, and the wiring's
   // narration waited for the real run: nothing precedes the header.
   const machine2 = isolate();

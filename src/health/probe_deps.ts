@@ -21,7 +21,12 @@ import { shellTargetFiles } from "../shell/integration.ts";
 import { assertNever } from "../utils/assert.ts";
 import { type CommandLook, childEnv, findCommand } from "../utils/command.ts";
 import type { CodexDirectAuthFacts, LiveProbeFacts } from "./facts.ts";
-import { claudeLiveLaunch, codexLiveLaunch, type LiveLaunch } from "./live_launch.ts";
+import {
+  antigravityLiveLaunch,
+  claudeLiveLaunch,
+  codexLiveLaunch,
+  type LiveLaunch,
+} from "./live_launch.ts";
 
 export interface ProbeDeps {
   reach(url: string, timeoutMs: number): Promise<boolean>;
@@ -57,6 +62,9 @@ export interface ProbeDeps {
   codexLive(home: string, profile: Profile): Promise<LiveProbeFacts>;
 
   claudeLive(home: string, profile: Profile): Promise<LiveProbeFacts>;
+
+  /** `--live` against the proxy as `ag` would start agy; `profile` selects the named daemon. */
+  antigravityLive(profile: Profile): Promise<LiveProbeFacts>;
 }
 
 /** Probe the URL: any HTTP response (even an error status) means "reachable". */
@@ -217,5 +225,6 @@ export function defaultProbeDeps(): ProbeDeps {
     ghActiveLogin: ghActiveLoginProbe,
     codexLive: (home, profile) => runLiveCli(codexLiveLaunch(home, profile)),
     claudeLive: (home, profile) => runLiveCli(claudeLiveLaunch(home, profile)),
+    antigravityLive: (profile) => runLiveCli(antigravityLiveLaunch(profile)),
   };
 }

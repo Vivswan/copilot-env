@@ -80,6 +80,7 @@ agent profile set static-key all     # both agents and Claude Desktop
 | `all`            | `env.ANTHROPIC_AUTH_TOKEN`; no `apiKeyHelper` | `http_headers.Authorization = "Bearer ..."`; no `auth` | `inferenceCredentialKind = "static"` + `inferenceGatewayApiKey`; no helper |
 
 - **Claude Desktop** follows Claude's scope (`claude` or `all`).
+- **Antigravity is outside the scope:** agy carries the daemon's key in its environment under every setting ([Antigravity](../agents/antigravity.md)).
 - **Direct** bakes the GitHub credential (`gh-cli` is resolved once, at write time); **proxy** bakes the daemon's own API key.
 - **The value does not follow a credential change.** A named profile's `agent profile <name> auth` rewires both agents itself, so its baked value is fresh at once.
 - **The default's `agent auth`** only stores the credential: re-run `agent init` after it, which notes that the agents in scope keep their baked value until that rewire.

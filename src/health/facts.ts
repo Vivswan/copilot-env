@@ -1,6 +1,8 @@
 // The fact shapes of `agent health`: the vocabulary between the I/O gatherer (probe.ts) and the
 // pure evaluators (checks.ts). Data only; the two functions here are pure projections, so a
 // hand-built fixture is as valid as a gathered one.
+
+import type { AntigravityWiringStatus } from "../antigravity/config.ts";
 import type { AutoupdateData } from "../autoupdate/state.ts";
 import type { ClaudeWiringStatus } from "../claude/config.ts";
 import type { ClaudeDesktopStatus } from "../claude/desktop_status.ts";
@@ -55,7 +57,7 @@ export interface ProfileSlotFacts {
  *  so it is its own state, never an "orphan": the two checks cannot double-warn. */
 export type PortState =
   | { kind: "down" }
-  /** Something answers, but no agent routes to the port (both agents direct); its occupant is
+  /** Something answers, but no agent routes to the port (every agent direct); its occupant is
    *  not ours to judge. */
   | { kind: "unrouted" }
   | { kind: "tracked" }
@@ -124,7 +126,7 @@ type DaemonProbe = { kind: "skipped"; why: string } | DaemonProbed;
  *  (proxyStatus's rule), with copilotApiFallbackPort's non-reserving fallback when none is
  *  recorded. Health never reserves a port or creates a file.
  *
- *  The default target's `proxyExpected` is defaultSetupNeedsProxy: false only when both agents
+ *  The default target's `proxyExpected` is defaultSetupNeedsProxy: false only when every agent
  *  are wired direct AND Claude's base URL is not the local proxy. A NAMED target's daemon is
  *  probed, and earns rows, only on a persisted port: an unpersisted candidate is a guess no daemon
  *  or wiring has spoken for, so probing it could only misattribute whatever answers. */
@@ -360,6 +362,21 @@ export type ClaudeFacts = ClaudeWiringStatus & {
   bakedCredential?: BakedCredentialFreshness;
 };
 
+/** Antigravity's wiring: the shared settings file's verdict plus what the profile's environment
+ *  would carry. The file holds no port, so the URL half is judged from the rendered env against
+ *  the resolved port, as Claude's base URL is judged against its file. */
+export type AntigravityFacts = AntigravityWiringStatus & {
+  /** The one settings file, whatever the profile. */
+  settingsPath: string;
+
+  /** The gateway URL the env renders (the profile's resolved port), or null while no proxy key
+   *  is minted. */
+  gatewayUrl: string | null;
+
+  /** The model ids the env carries; empty with no stored or configured list. */
+  models: string[];
+};
+
 export interface CodexHostFacts {
   /** The per-host CODEX_HOME farm needs POSIX symlinks (Linux/macOS, not Windows). */
   supported: boolean;
@@ -425,11 +442,17 @@ export interface HealthFacts {
   /** CLAUDE_SCOPES, whole-environment runs only: the Desktop library spans every profile. */
   claudeDesktop?: ClaudeDesktopStatus;
 
+  /** ANTIGRAVITY_SCOPES: the shared settings file plus the profile's gateway environment. */
+  antigravity?: AntigravityFacts;
+
   /** CODEX_LIVE_SCOPES, under `--live` only: a real model call through the configured home. */
   codexLive?: LiveProbeFacts;
 
   /** CLAUDE_LIVE_SCOPES, under `--live` only: a real model call through the configured home. */
   claudeLive?: LiveProbeFacts;
+
+  /** ANTIGRAVITY_LIVE_SCOPES, under `--live` only: a real model call through the proxy. */
+  antigravityLive?: LiveProbeFacts;
 
   /** SETUP_SCOPES, whole-environment runs only; the persisted state plus the live cooldown. */
   autoupdate?: AutoupdateStatus;

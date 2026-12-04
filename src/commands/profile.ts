@@ -12,8 +12,13 @@ import {
   probedVerdict,
   type RemoveProfileOptions,
 } from "../agents/configure.ts";
-import { configureDefaultAgents, runClaude, runCodex } from "../agents/configure_defaults.ts";
-import { bothAgents, wireBothAgents, wireProfileAgents } from "../agents/profile_wiring.ts";
+import {
+  configureDefaultAgents,
+  runAntigravity,
+  runClaude,
+  runCodex,
+} from "../agents/configure_defaults.ts";
+import { managedAgents, wireManagedAgents, wireProfileAgents } from "../agents/profile_wiring.ts";
 import {
   type AgentProviderMode,
   MANAGED_MODE_DETAIL,
@@ -21,6 +26,13 @@ import {
   providerModeExitCode,
   type RequestedMode,
 } from "../agents/provider_mode.ts";
+import { antigravityInstalled } from "../agents/wiring.ts";
+import {
+  antigravityGatewayEnv,
+  GATEWAY_URL_ENV,
+  inspectAntigravityWiring,
+} from "../antigravity/config.ts";
+import { antigravitySettingsPath } from "../antigravity/paths.ts";
 import { inspectClaudeWiring } from "../claude/config.ts";
 import { renderClaudeDesktopStatus } from "../claude/desktop_status.ts";
 import { resolveClaudeHome, settingsPathFor } from "../claude/paths.ts";
@@ -172,11 +184,12 @@ function modeLabel(mode: AgentProviderMode): string {
 }
 
 function printGuidance(
-  codex: AgentProviderMode,
-  claude: AgentProviderMode,
+  landed: Record<ManagedAgentId, AgentProviderMode>,
   usedToken = false,
   failedAgents: readonly ManagedAgentId[] = [],
 ): void {
+  const { codex, claude, antigravity } = landed;
+  // Antigravity rides the proxy under either mode, so it never decides the setup's shape here.
   const bothDirect = codex === "direct" && claude === "direct";
   const anyProxy = codex === "proxy" || claude === "proxy";
 
@@ -186,8 +199,9 @@ function printGuidance(
       ? "unchanged (this run's write failed; see the warning above)"
       : modeLabel(mode);
   const lines: string[] = [
-    `Codex   →  ${label("codex", codex)}`,
-    `Claude  →  ${label("claude", claude)}`,
+    `Codex        →  ${label("codex", codex)}`,
+    `Claude       →  ${label("claude", claude)}`,
+    `Antigravity  →  ${label("antigravity", antigravity)} (agy reaches Copilot through the proxy alone)`,
   ];
 
   // Backticked commands render as highlighted inline code inside the box, so no space-padded
@@ -209,13 +223,14 @@ function printGuidance(
     ]);
   } else if (bothDirect) {
     const tail = usedToken ? " (using your GitHub token - no `gh` CLI needed)." : ".";
-    lines.push("", `Both agents use GitHub Copilot Direct - no local proxy needed${tail}`);
+    lines.push("", `Codex and Claude use GitHub Copilot Direct - no local proxy for them${tail}`);
     section("Run the agents", [
       "Just use `claude` and `codex` - no `agent start` / `agent stop`",
+      "`ag` starts the proxy for `agy` on demand (or `agent start` first, then `agy`)",
       `\`${configSetCommand(
         "shell.launchers",
         "true",
-      )}\` - optional \`cl\` / \`co\` / \`cx\` shortcuts`,
+      )}\` - optional \`cl\` / \`co\` / \`cx\` / \`ag\` shortcuts`,
     ]);
     section("Good to know", [
       "`agent cost` reports proxy usage only - Direct usage won't appear",
@@ -234,8 +249,8 @@ function printGuidance(
 
   section("Profiles (optional)", [
     "Run several sessions at once - direct, proxy, or another account.",
-    "A profile = one credential + one mode, wired into BOTH agents:",
-    "`agent profile <name> add --direct|--proxy` → `cl --profile <name>` / `cx --profile <name>`",
+    "A profile = one credential + one mode, wired into EVERY agent:",
+    "`agent profile <name> add --direct|--proxy` → `cl --profile <name>` / `cx --profile <name>` / `ag --profile <name>`",
     "`agent profile` lists them; `agent profile <name> del` removes one.",
   ]);
 
@@ -251,7 +266,7 @@ function printGuidance(
 }
 
 /** The credential step `add` runs on a profile that has none: `auth`'s flow for `acquisition`,
- *  which then wires both agents. `noAuth` leaves it to `auth` and says so; a script with a bare
+ *  which then wires every agent. `noAuth` leaves it to `auth` and says so; a script with a bare
  *  acquisition is refused BEFORE the mode lands, dry run or not, so nothing is half done. A dry
  *  run names the step when it would have to ask, and otherwise runs it on the caller's overlay:
  *  an explicit --gh-user pin is checked read-only and refused exactly as the real run refuses it. A
@@ -312,13 +327,13 @@ type AcquireNamedCredential = (
 
 /** `agent profile [<name>] add` and `agent init`: the mode for BOTH agents, then the credential
  *  step when the profile has none (a profile without a credential records its mode alone; the
- *  credential landing wires both agents). `--auto` on a named profile runs the two in the other
+ *  credential landing wires every agent). `--auto` on a named profile runs the two in the other
  *  order, since the probe needs the credential. `adapters` is the landing's pair and `acquire` the
  *  sign-in (the test seams). */
 export async function addProfile(
   profile: Profile,
   args: AddArgs,
-  adapters: readonly AgentAdapter[] = bothAgents(),
+  adapters: readonly AgentAdapter[] = managedAgents(),
   acquire: AcquireNamedCredential = (name, acquisition) =>
     acquireCredential(acquisition, name, { rerun: `agent profile ${name} add --auto` }),
 ): Promise<void> {
@@ -350,7 +365,7 @@ export async function addProfile(
   await step();
 }
 
-/** Before the default's credential step: a flagged mode is recorded, so both agents wait for the
+/** Before the default's credential step: a flagged mode is recorded, so every agent waits for the
  *  credential; a probing default has nothing to record until the step lands one, so --no-auth is
  *  refused. */
 function recordFlaggedDefault(flagged: ManagedAgentMode | null, args: AddArgs): void {
@@ -360,7 +375,7 @@ function recordFlaggedDefault(flagged: ManagedAgentMode | null, args: AddArgs): 
   }
   new CopilotEnvState().recordDefaultMode(flagged);
   if (args.dryRun) return;
-  logger.success(`the default profile records ${flagged}; both agents wait for its credential.`);
+  logger.success(`the default profile records ${flagged}; every agent waits for its credential.`);
 }
 
 /** `agent init`: the default's landing. `flagged` null (no flag, or --auto) probes EVERY run and
@@ -384,6 +399,7 @@ async function addDefault(
       {
         codex: mode,
         claude: mode,
+        antigravity: mode,
         onVerdict: (recorded, verdict) => followProbe(null, recorded, verdict, args),
       },
       adapters,
@@ -409,7 +425,7 @@ async function addDefault(
         // the step's narration beside it.
         logger.log(
           scannable({
-            headline: "  Would probe Direct vs the proxy, then wire both agents.",
+            headline: "  Would probe Direct vs the proxy, then wire every agent.",
             evidence: [
               "  the probe runs as the landed credential",
               "  no verdict planned: the probe reads the store, not the plan",
@@ -427,8 +443,12 @@ async function addDefault(
   }
   const outcome = await whole();
   if (outcome === null) return;
-  const { codex, claude, failedAgents } = outcome;
-  printGuidance(codex, claude, new CopilotEnvState().read().githubToken !== null, failedAgents);
+  const { codex, claude, antigravity, failedAgents } = outcome;
+  printGuidance(
+    { codex, claude, antigravity },
+    new CopilotEnvState().read().githubToken !== null,
+    failedAgents,
+  );
 }
 
 /** A credential that resolves now, with its token. */
@@ -449,7 +469,7 @@ function resolveProvisioned(credential: StoredCredential): ResolvedProvisioned |
 /** `agent profile <name> add [--direct|--proxy]`: the flag's mode, or the recorded one with no
  *  flag (a fresh name needs a flag, or --auto). The credential is `auth`'s: with none, or one
  *  that no longer resolves, the mode lands alone and the wiring waits for the credential landing,
- *  which wires both agents itself. */
+ *  which wires every agent itself. */
 async function addNamed(
   name: ProfileName,
   requested: ManagedAgentMode | "unflagged",
@@ -473,7 +493,7 @@ async function addNamed(
       logger.success(
         `${profileLabel(name)} records ${mode}${
           switched === null ? "" : ` (${switched})`
-        }; both agents wait for its credential.`,
+        }; every agent waits for its credential.`,
       );
     };
   }
@@ -502,7 +522,7 @@ async function credentialForProbe(
 }
 
 /** `agent profile <name> add --auto`: the profile's own credential first, then the Direct-vs-proxy
- *  probe under it, then the verdict landed and both agents wired. A slot a flagged `add` created
+ *  probe under it, then the verdict landed and every agent wired. A slot a flagged `add` created
  *  records the sign-in at once, as `agent auth` would, so a probe that then throws costs no second
  *  login; a fresh name has no slot to record into, and its credential lands with the verdict in
  *  one commit. A recorded mode the verdict differs from asks first (followProbe). Without a
@@ -535,7 +555,7 @@ async function addNamedProbed(
       acquire,
       acquisition,
     );
-    // The probe runs as THIS profile: its own pair, selected ONCE and shared by both agents' probes
+    // The probe runs as THIS profile: its own pair, selected ONCE and shared by every agent's probes
     // and the landing (the pair the probe validated is the pair that lands), and its token baked
     // into the throwaway config the agent CLI runs against (a fresh name has no slot a resolver
     // command could read).
@@ -544,7 +564,7 @@ async function addNamedProbed(
       resolveDirect: () => (selection ??= directWiringFor(name, token, "probe")),
       credential: { kind: "static", token },
     });
-    const verdict = probedVerdict(chosen);
+    const verdict = probedVerdict(chosen, adapters);
     const mode =
       slot.mode === null || slot.mode === verdict
         ? verdict
@@ -566,13 +586,14 @@ function switchedFrom(previous: ProfileMode | null, mode: ProfileMode): string |
 
 /** Switching away from proxy strands the profile's daemon: nothing will route to it anymore (a dry
  *  run takes the same path and sends no signal: stopTrackedProxy). Runs at the mode decision,
- *  whether or not a credential lets the wiring follow. */
+ *  whether or not a credential lets the wiring follow. With an agy installed the daemon still
+ *  serves it under Direct, so it stays. */
 async function stopIfLeavingProxy(
   name: ProfileName,
   previous: ProfileMode | null,
   mode: ProfileMode,
 ): Promise<void> {
-  if (previous !== "proxy" || mode !== "direct") return;
+  if (previous !== "proxy" || mode !== "direct" || antigravityInstalled()) return;
   const { signalled } = await stopTrackedProxy(0, name);
   if (signalled) logger.log(`  Stopped ${profileLabel(name)}'s proxy daemon (now direct).`);
 }
@@ -580,7 +601,7 @@ async function stopIfLeavingProxy(
 /** The wiring of a named profile whose credential resolves: one atomic commit of the whole slot
  *  BEFORE the writes, so the store never holds a half profile; a wiring failure leaves a
  *  complete-but-unwired slot that a re-add or `agent sync` re-derives. `validated` is the Direct
- *  pair a probe already selected and passed: it is stored and rendered as it is, so both agents
+ *  pair a probe already selected and passed: it is stored and rendered as it is, so every agent
  *  bake what was validated; null (a flagged add) selects at the landing. */
 async function landNamed(
   name: ProfileName,
@@ -590,7 +611,7 @@ async function landNamed(
   adapters: readonly AgentAdapter[],
   validated: DirectWiring | null = null,
 ): Promise<Narration> {
-  logger.log(configuringLine(profileLabel(name), mode, " (both agents)"));
+  logger.log(configuringLine(profileLabel(name), mode, " (every agent)"));
   new CopilotEnvState().commitProfile(name, { credential, mode });
   if (validated !== null) {
     storeProbedPair(
@@ -648,7 +669,7 @@ export async function deleteProfileEverywhere(
         `(\`${agentStopCommand(name)}\`) before deleting`,
     );
   }
-  for (const agent of bothAgents()) agent.removeProfile(name, options);
+  for (const agent of managedAgents()) agent.removeProfile(name, options);
   new CopilotEnvState().deleteProfile(name);
   new CopilotEnvConfig().deleteProfile(name);
   try {
@@ -697,14 +718,19 @@ function daemonCell(daemon: ProxyStatus | null): string {
 export async function showProfile(profile: Profile): Promise<void> {
   if (profile !== null) assertKnownProfile(profile);
   const slot = new CopilotEnvState().readProfileSlot(profile);
-  const daemon = slot.mode === "proxy" ? await proxyStatus(profile) : null;
+  const daemon = daemonExpected(slot.mode) ? await proxyStatus(profile) : null;
   printWrapped(profileLabel(profile));
   printKeyValue("  mode", slot.mode ?? "incomplete");
   printKeyValue("  provider", credentialProvider(slot.credential) ?? "no credential");
   printKeyValue("  daemon", daemonCell(daemon));
 }
 
-/** `daemon` is null for a direct profile, which has none. */
+/** A profile's daemon is expected on proxy, and under Direct too once an agy rides it. */
+function daemonExpected(mode: ProfileMode | null): boolean {
+  return mode === "proxy" || (mode === "direct" && antigravityInstalled());
+}
+
+/** `daemon` is null for a profile that expects none (daemonExpected). */
 interface ProfileListRow {
   name: string;
   provider: string | null;
@@ -748,7 +774,7 @@ export async function listProfiles(): Promise<void> {
     const rows: ProfileListRow[] = await Promise.all(
       profiles.map(async (profile): Promise<ProfileListRow> => {
         const slot = state.readProfileSlot(profile);
-        const daemon = slot.mode === "proxy" ? await proxyStatus(profile) : null;
+        const daemon = daemonExpected(slot.mode) ? await proxyStatus(profile) : null;
         return {
           name: profile ?? DEFAULT_PROFILE_NAME,
           provider: credentialProvider(slot.credential),
@@ -770,7 +796,7 @@ export async function listProfiles(): Promise<void> {
 // --- sync --------------------------------------------------------------------------------------
 
 function agentsNamed(agent: ManagedAgentId | null): AgentAdapter[] {
-  return bothAgents().filter((adapter) => agent === null || adapter.id === agent);
+  return managedAgents().filter((adapter) => agent === null || adapter.id === agent);
 }
 
 /** The default's re-render, each agent through its own writer (configure_defaults.ts): the
@@ -778,10 +804,12 @@ function agentsNamed(agent: ManagedAgentId | null): AgentAdapter[] {
 async function syncDefault(agent: ManagedAgentId | null): Promise<void> {
   const configure = { kind: "configure", mode: "auto" } as const;
   await ensureAuthenticated();
-  if (agent !== "codex") await runClaude(configure);
-  if (agent !== "claude") await runCodex(configure);
+  const wanted = (id: ManagedAgentId): boolean => agent === null || agent === id;
+  if (wanted("claude")) await runClaude(configure);
+  if (wanted("codex")) await runCodex(configure);
+  if (wanted("antigravity")) await runAntigravity(configure);
   // The default's Desktop entry rode on the write itself; the reconcile covers the named profiles.
-  if (agent !== "codex") await reconcileClaudeDesktopWiring();
+  if (wanted("claude")) await reconcileClaudeDesktopWiring();
 }
 
 async function syncNamed(name: ProfileName, agents: readonly AgentAdapter[]): Promise<void> {
@@ -825,7 +853,7 @@ export async function syncNamedProfiles(): Promise<{ synced: number; failed: num
     const slot = state.readProfileSlot(name);
     if (slot.kind !== "complete") continue;
     try {
-      await wireBothAgents(name, slot.mode, true, "stored");
+      await wireManagedAgents(name, slot.mode, true, "stored");
       synced++;
     } catch (e) {
       failed++;
@@ -895,7 +923,7 @@ function checkSlot(profile: Profile): void {
           scannable({
             headline: "the default profile has no complete wiring yet.",
             lead: "Fix:",
-            actions: [["agent init", "wire both agents"]],
+            actions: [["agent init", "wire every agent"]],
           }),
         );
       } else {
@@ -931,23 +959,44 @@ function modeDetail(mode: "direct" | "proxy" | "other" | "none"): string {
  *  contract, as for the default's per-agent check. */
 function checkNamedAgent(name: ProfileName, agent: ManagedAgentId): void {
   const port = Number(copilotApiResolvePort(name));
-  if (agent === "claude") {
-    const path = settingsPathFor(resolveClaudeHome(), name);
-    const status = inspectClaudeWiring(fs.readTextResult(path), port, name);
-    printKeyValue("Claude provider mode", modeDetail(status.providerMode));
-    printKeyValue(`settings-${name}.json`, path);
-    process.exitCode = providerModeExitCode(status.providerMode);
-    return;
+  switch (agent) {
+    case "claude": {
+      const path = settingsPathFor(resolveClaudeHome(), name);
+      const status = inspectClaudeWiring(fs.readTextResult(path), port, name);
+      printKeyValue("Claude provider mode", modeDetail(status.providerMode));
+      printKeyValue(`settings-${name}.json`, path);
+      process.exitCode = providerModeExitCode(status.providerMode);
+      return;
+    }
+    case "codex": {
+      const home = effectiveCodexHome();
+      const profileToml = codexProfileConfigPath(home, name);
+      const status = inspectCodexWiring(
+        fs.readTextResult(codexConfigPath(home)),
+        null,
+        port,
+        false,
+        { profile: name, profileToml: fs.readTextResult(profileToml) },
+      );
+      printKeyValue("Codex provider mode", modeDetail(status.providerMode));
+      printKeyValue(`${name}.config.toml`, profileToml);
+      process.exitCode = providerModeExitCode(status.providerMode);
+      return;
+    }
+    case "antigravity": {
+      // One file for every profile; what is the profile's own is the environment `ag` composes.
+      const path = antigravitySettingsPath();
+      const status = inspectAntigravityWiring(fs.readTextResult(path));
+      printKeyValue("Antigravity provider mode", modeDetail(status.providerMode));
+      printKeyValue("settings.json", path);
+      const env = antigravityGatewayEnv(name);
+      printKeyValue(GATEWAY_URL_ENV, env?.[GATEWAY_URL_ENV] ?? "(no proxy key minted yet)");
+      process.exitCode = providerModeExitCode(status.providerMode);
+      return;
+    }
+    default:
+      assertNever(agent);
   }
-  const home = effectiveCodexHome();
-  const profileToml = codexProfileConfigPath(home, name);
-  const status = inspectCodexWiring(fs.readTextResult(codexConfigPath(home)), null, port, false, {
-    profile: name,
-    profileToml: fs.readTextResult(profileToml),
-  });
-  printKeyValue("Codex provider mode", modeDetail(status.providerMode));
-  printKeyValue(`${name}.config.toml`, profileToml);
-  process.exitCode = providerModeExitCode(status.providerMode);
 }
 
 /** `agent profile [<name>] check [--claude|--codex]`: the recorded mode on the launcher exit-code
@@ -969,6 +1018,9 @@ export async function checkProfile(profile: Profile, agent: ManagedAgentId | nul
       return;
     case "codex":
       await runCodex({ kind: "check" });
+      return;
+    case "antigravity":
+      await runAntigravity({ kind: "check" });
       return;
     default:
       assertNever(agent);

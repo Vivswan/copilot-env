@@ -7,10 +7,10 @@
 import { join } from "node:path";
 import {
   type AgentAdapter,
+  type DirectCapableAgentId,
   type DirectWiring,
   directNeedsCredentialError,
   directWiring,
-  type ManagedAgentId,
   type ManagedWrite,
   resolveCredentialWiring,
   resolveDefaultMode,
@@ -90,12 +90,13 @@ type Recorded = {
 function fakeAdapter(
   identity: () => Promise<string | null>,
   probeVerdict: boolean,
-  id: ManagedAgentId = "claude",
+  id: DirectCapableAgentId = "claude",
 ): { adapter: AgentAdapter; recorded: Recorded } {
   const recorded: Recorded = { identityCalls: 0, probeIds: [], probeTokens: [], writes: [] };
   const adapter: AgentAdapter = {
     id,
     label: id === "claude" ? "Claude" : "Codex",
+    directCapable: true,
     check: () => {},
     detectDirect(direct, ghToken) {
       recorded.probeIds.push(direct.directIntegrationId);
@@ -219,10 +220,10 @@ test("a single-agent write re-renders the recorded mode, never moves it, and ref
       runAgentConfig(adapter, { kind: "configure", mode: "direct" }, { ghToken: "ghp_x" }),
     ).rejects.toThrow(
       [
-        "the default profile records proxy as the one mode for both agents.",
+        "the default profile records proxy as the one mode for every agent.",
         "  a direct write of claude alone, leaving the two apart",
         "Fix:",
-        "  agent init --direct  move both agents together",
+        "  agent init --direct  move every agent together",
       ].join("\n"),
     );
   });
@@ -270,7 +271,7 @@ test("a Direct re-render bakes the slot's stored pair into the file: zero probes
   expect(state.readProfileDirectPair(null)).toEqual(stored);
 });
 
-// Profiles are atomic units, the default included: the FIRST landing wires both agents whatever
+// Profiles are atomic units, the default included: the FIRST landing wires every agent whatever
 // command spelled it, and the record is committed once both writes succeeded.
 test("a single-agent flag on a null record lands BOTH agents like `agent init --<mode>`; the next re-render renders the stored pair", async () => {
   const state = new CopilotEnvState();
@@ -308,7 +309,7 @@ test("a single-agent flag on a null record lands BOTH agents like `agent init --
   });
 });
 
-// The pair is committed with both agents' files (commitDefaultWiring), never by one agent's
+// The pair is committed with every agent's files (commitDefaultWiring), never by one agent's
 // re-render: a Direct record whose slot holds no pair (a credential landed since) lands both.
 test("a Direct re-render on a slot holding no pair lands BOTH agents and commits the pair with them", async () => {
   const state = new CopilotEnvState();

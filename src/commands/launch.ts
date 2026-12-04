@@ -9,8 +9,14 @@
 import { spawnSync } from "node:child_process";
 import { constants } from "node:os";
 import { resolveAgentCli } from "../agents/cli_install.ts";
-import { runClaude, runCodex } from "../agents/configure_defaults.ts";
-import { wireBothAgents } from "../agents/profile_wiring.ts";
+import { runAntigravity, runClaude, runCodex } from "../agents/configure_defaults.ts";
+import { wireManagedAgents, wireProfileAgents } from "../agents/profile_wiring.ts";
+import {
+  ANTIGRAVITY_RELAXED_FLAG,
+  antigravityAdapter,
+  antigravityLaunchEnv,
+  GATEWAY_ENV_NAMES,
+} from "../antigravity/config.ts";
 import { BASE_URL_ENV, managedClaudeBaseUrl } from "../claude/config.ts";
 import { resolveClaudeHome, settingsPathFor } from "../claude/paths.ts";
 import { refreshCodexCatalogAndSync } from "../codex/catalog_reference.ts";
@@ -30,7 +36,7 @@ import { runDryRun } from "./dry_run.ts";
 import { proxyTokenDeps, resolveProxyToken } from "./proxy_token.ts";
 
 /** Each name is also the command spawned. */
-const LAUNCH_CLIS = ["claude", "codex", "copilot"] as const;
+const LAUNCH_CLIS = ["claude", "codex", "copilot", "agy"] as const;
 
 type LaunchCliName = (typeof LAUNCH_CLIS)[number];
 
@@ -41,20 +47,22 @@ export interface LaunchFlags {
   relaxed?: boolean;
 }
 
-/** Copilot's arm carries no profile: profiles wire Codex and Claude, so a copilot profile launch is
- *  unrepresentable rather than silently ignored. */
+/** Copilot's arm carries no profile: profiles wire Codex, Claude, and Antigravity, so a copilot
+ *  profile launch is unrepresentable rather than silently ignored. */
 export type LaunchAction =
   | { kind: "claude"; profile: Profile; relaxed: boolean; args: string[] }
   | { kind: "codex"; profile: Profile; relaxed: boolean; args: string[] }
+  | { kind: "agy"; profile: Profile; relaxed: boolean; args: string[] }
   | { kind: "copilot"; relaxed: boolean; args: string[] };
 
 type ClaudeLaunch = Extract<LaunchAction, { kind: "claude" }>;
 type CodexLaunch = Extract<LaunchAction, { kind: "codex" }>;
+type AntigravityLaunch = Extract<LaunchAction, { kind: "agy" }>;
 type CopilotLaunch = Extract<LaunchAction, { kind: "copilot" }>;
 
 export function parseLaunchAction(flags: LaunchFlags): LaunchAction {
   if (!(LAUNCH_CLIS as readonly string[]).includes(flags.cli)) {
-    throw new Error(`unknown agent CLI '${flags.cli}' (expected claude | codex | copilot)`);
+    throw new Error(`unknown agent CLI '${flags.cli}' (expected claude | codex | copilot | agy)`);
   }
   const cli = flags.cli as LaunchCliName;
   const relaxed = Boolean(flags.relaxed);
@@ -69,7 +77,7 @@ export function parseLaunchAction(flags: LaunchFlags): LaunchAction {
   }
   if (cli === "copilot") {
     if (profile !== null) {
-      throw new Error("copilot takes no profile (profiles wire Codex and Claude)");
+      throw new Error("copilot takes no profile (profiles wire Codex, Claude, and Antigravity)");
     }
     return { kind: "copilot", relaxed, args };
   }
@@ -132,10 +140,11 @@ async function ensureProfileReady(name: ProfileName): Promise<ProfileMode | null
   return slot.mode;
 }
 
-/** The default slot's recorded mode is the truth for both agents; the agent files are outputs. On a
- *  proxy or unrecorded default the proxy is ensured THEN the wiring re-synced, because a cold start
- *  may have moved the port: a fresh default (no recorded mode) lands BOTH agents (runAgentConfig's
- *  null-record rule), a recorded proxy re-renders the launching agent alone. Null = abort. */
+/** The default slot's recorded mode is the truth for every agent; the agent files are outputs. On
+ *  a proxy or unrecorded default the proxy is ensured THEN the wiring re-synced, because a cold
+ *  start may have moved the port: a fresh default (no recorded mode) lands EVERY agent
+ *  (runAgentConfig's null-record rule), a recorded proxy re-renders the launching agent alone.
+ *  Null = abort. */
 async function wireDefaultProvider(
   agent: "claude" | "codex",
 ): Promise<ProfileMode | "none" | null> {
@@ -149,11 +158,29 @@ async function wireDefaultProvider(
   return mode;
 }
 
-/** The `cl --profile <name>` hook, run after the profile's daemon was ensured: both agents are
+/** Antigravity's proxy is ensured under EVERY recorded mode (a Direct default still runs a daemon
+ *  for it), then its wiring re-rendered so the port and key the environment carries are the ones
+ *  the daemon just bound. Null = abort. */
+async function wireAntigravityProvider(profile: Profile): Promise<boolean> {
+  if (profile === null) {
+    if (!(await ensureProxyUp(null))) return false;
+    await runAntigravity({ kind: "configure", mode: "auto" }, { modelList: "reuse" });
+    return true;
+  }
+  const slot = new CopilotEnvState().readProfileSlot(profile);
+  if (slot.kind === "partial") throw new Error(partialSlotGap(profile, slot));
+  if (!(await ensureProxyUp(profile))) return false;
+  await wireProfileAgents(profile, slot.mode, true, "stored", [antigravityAdapter()], {
+    modelList: "reuse",
+  });
+  return true;
+}
+
+/** The `cl --profile <name>` hook, run after the profile's daemon was ensured: every agent is
  *  re-rendered from the slot's pair (a Claude-only write could leave the two disagreeing), then the
  *  absolute path `claude --settings` gets. */
 export async function writeProfileSettings(name: ProfileName, mode: ProfileMode): Promise<string> {
-  await wireBothAgents(name, mode, true, "stored");
+  await wireManagedAgents(name, mode, true, "stored", { modelList: "reuse" });
   return settingsPathFor(resolveClaudeHome(), name);
 }
 
@@ -197,7 +224,7 @@ async function prepareCodexLaunch(action: CodexLaunch): Promise<LaunchPlan | nul
     // port the daemon actually bound. A failed refresh warns and launches with the existing
     // config.
     try {
-      await wireBothAgents(action.profile, mode, true, "stored");
+      await wireManagedAgents(action.profile, mode, true, "stored", { modelList: "reuse" });
     } catch (e) {
       printWrappedToStderr(
         caught(
@@ -225,6 +252,19 @@ async function prepareCodexLaunch(action: CodexLaunch): Promise<LaunchPlan | nul
   return plan;
 }
 
+/** The user's real agy start: the six gateway variables laid over the environment after the
+ *  daemon is up, every inherited spelling of them scrubbed first so a shell export for the default
+ *  cannot answer for a named profile. */
+async function prepareAntigravityLaunch(action: AntigravityLaunch): Promise<LaunchPlan | null> {
+  if (!(await wireAntigravityProvider(action.profile))) return null;
+  return {
+    command: "agy",
+    args: [...(action.relaxed ? [ANTIGRAVITY_RELAXED_FLAG] : []), ...action.args],
+    env: antigravityLaunchEnv(action.profile),
+    scrub: [...GATEWAY_ENV_NAMES],
+  };
+}
+
 function copilotLaunchPlan(action: CopilotLaunch): LaunchPlan {
   return {
     command: "copilot",
@@ -247,6 +287,8 @@ export async function prepareLaunch(action: LaunchAction): Promise<LaunchPlan | 
       return prepareClaudeLaunch(action);
     case "codex":
       return prepareCodexLaunch(action);
+    case "agy":
+      return prepareAntigravityLaunch(action);
     case "copilot":
       return copilotLaunchPlan(action);
   }

@@ -15,10 +15,11 @@ order: 4
 ```bash
 claude --print --permission-mode plan --verbose --output-format stream-json "<prompt>"
 codex exec --json --skip-git-repo-check --sandbox read-only "<prompt>"
+agy --mode plan --output-format json --print "<prompt>"
 ```
 
-- **A named profile** adds `--settings ~/.claude/settings-<name>.json` to Claude and drops a shell `ANTHROPIC_BASE_URL`, as `cl --profile` does; Codex gets `--profile <name>`.
+- **A named profile** adds `--settings ~/.claude/settings-<name>.json` to Claude and drops a shell `ANTHROPIC_BASE_URL`, as `cl --profile` does; Codex gets `--profile <name>`. Antigravity runs with the profile's gateway environment laid over the shell's, as `ag` lays it.
 - **Exit 0 alone is not a pass:** a `UserPromptSubmit` hook that stops the prompt exits 0 after zero model turns.
-- **The pass** is the model's answer in the stream: an `assistant` event from Claude, an `item.completed` `agent_message` from Codex. Otherwise the row reports `exit 0 without a model answer` with the stream.
+- **The pass** is the model's answer in the stream: an `assistant` event from Claude, an `item.completed` `agent_message` from Codex, a `status` of `SUCCESS` from Antigravity. Otherwise the row reports `exit 0 without a model answer` with the stream.
 - **`CLAUDE_CONFIG_DIR` is never added to the child's env** (a value your shell already exports is inherited like the rest). Claude namespaces its keychain entry by that variable, and adding even the default dir hid a keychain-held key a real session reads.
 - **The `agent profile add` Direct probe is the other intent:** an isolated throwaway config (`--bare`), and it is unchanged.

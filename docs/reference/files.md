@@ -111,6 +111,15 @@ What removes an entry:
 - **`agent profile <name> del`** removes its entry whatever the key says.
 - **`agent uninstall`** removes every owned entry.
 
+## Antigravity
+
+| File                                      | Written by                                                                    | Removed by        |
+| ----------------------------------------- | ----------------------------------------------------------------------------- | ----------------- |
+| `~/.gemini/antigravity-cli/settings.json` | `agent profile add` / `sync --antigravity`, `agent profile launch agy` (`ag`) | `agent uninstall` |
+
+- **Holds** the one key `modelProvider = "gateway"`; the gateway URL, key, and model list travel in the [environment](../agents/antigravity.md).
+- **`agent uninstall`** strips the key and removes the file when nothing else is in it.
+
 ## Shell profiles
 
 ```text

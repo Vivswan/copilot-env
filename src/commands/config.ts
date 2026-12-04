@@ -319,6 +319,7 @@ const HEADER_GAP = "  |  ";
 
 /** What reads a profile-default group's value for the profile: the PROFILE heading's note. */
 const PROFILE_DEFAULT_CONSUMER: Partial<Record<ConfigGroup, string>> = {
+  antigravity: "this profile's agy environment",
   probe: "this profile's Direct probe",
   proxy: "this profile's daemon",
 };

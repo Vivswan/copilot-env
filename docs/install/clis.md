@@ -13,6 +13,7 @@ order: 2
 curl -fsSL https://claude.ai/install.sh | bash                                   # Claude Code
 curl -fsSL https://gh.io/copilot-install | bash                                  # GitHub Copilot CLI
 curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh     # Codex CLI
+curl -fsSL https://antigravity.google/cli/install.sh | bash                      # Antigravity CLI
 ```
 
 ```powershell
@@ -20,6 +21,7 @@ curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh    
 irm https://claude.ai/install.ps1 | iex                                          # Claude Code
 winget install --id GitHub.Copilot --scope user --location "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GitHub.Copilot_Microsoft.Winget.Source_8wekyb3d8bbwe"   # GitHub Copilot CLI
 irm https://chatgpt.com/codex/install.ps1 | iex                                  # Codex CLI
+irm https://antigravity.google/cli/install.ps1 | iex                             # Antigravity CLI
 ```
 
 - **No Node.js or npm is involved.** An older `npm install -g` copy stays until you remove it yourself:
@@ -41,6 +43,7 @@ What `--cooldown N` selects:
 - **Claude Code:** any positive N is the `stable` channel, about a week behind `latest`; 0 is `latest`.
 - **GitHub Copilot CLI:** the newest `github/copilot-cli` release at least N days old (`VERSION=` / `--version`).
 - **Codex CLI:** the newest `openai/codex` release at least N days old (`--release`).
+- **Antigravity CLI:** none. The installer fetches the newest build once and leaves an existing `agy` to update itself.
 - **A vendor whose newest 500 releases hold none that old** is skipped rather than pinned to a fresher one.
 
 ## What each installer writes
@@ -53,10 +56,11 @@ Linux / macOS (or the XDG_* homes you set)
 |-- bin/
 |   |-- claude    -> ~/.local/share/claude/versions/
 |   |-- copilot
-|   `-- codex     -> ~/.codex/packages/standalone/
+|   |-- codex     -> ~/.codex/packages/standalone/
+|   `-- agy
 |-- share/claude/
 `-- state/claude/
-~/.cache/claude/
+~/.cache/claude/   ~/.cache/antigravity/staging/
 ~/.claude.json                   the Claude install record (under CLAUDE_CONFIG_DIR if set)
 ~/.codex/packages/standalone/
 ```
@@ -69,15 +73,17 @@ Windows
 %LOCALAPPDATA%\
 |-- Programs\OpenAI\Codex\bin\      a junction into %USERPROFILE%\.codex\packages\standalone\
 |                                    (codex.exe and rg.exe)
-`-- Microsoft\WinGet\
-    |-- Packages\                    the Copilot CLI's winget package
-    `-- Links\copilot.exe            a link into it
+|-- Microsoft\WinGet\
+|   |-- Packages\                    the Copilot CLI's winget package
+|   `-- Links\copilot.exe            a link into it
+|-- agy\bin\agy.exe
+`-- antigravity\staging\
 ```
 
 Beside the files:
 
-- **On Linux / macOS, the Codex and Copilot installers** may add `~/.local/bin` to your shell profile.
-- **The Codex Windows installer and winget** edit the User PATH.
+- **On Linux / macOS, the Codex and Copilot installers** may add `~/.local/bin` to your shell profile; the Antigravity installer appends it to each of `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`, `~/.zprofile`, and `~/.config/fish/config.fish` that exists.
+- **The Codex and Antigravity Windows installers and winget** edit the User PATH.
 - **winget** records the package under Apps & features and keeps its own state under `%LOCALAPPDATA%\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\`.
 - **winget** deploys its source package under `%ProgramFiles%\WindowsApps\` when a source refresh is due.
 - **Where the host lacks PowerShell 7,** winget installs it as an MSIX package under `%ProgramFiles%\WindowsApps\` with a `pwsh.exe` alias under `%LOCALAPPDATA%\Microsoft\WindowsApps\`.

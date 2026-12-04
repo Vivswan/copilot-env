@@ -39,7 +39,7 @@ powershell -c "irm https://github.com/Vivswan/copilot-env/releases/latest/downlo
 Then, in a new shell:
 
 ```bash
-agent shell --clis   # install the Claude, Codex, and Copilot CLIs (the add probes Direct through them, or at the endpoint without them)
+agent shell --clis   # install the Claude, Codex, Copilot, and Antigravity CLIs (the add probes Direct through them, or at the endpoint without them)
 agent profile add    # wire Codex + Claude to GitHub Copilot
 agent start          # run the local proxy (only if the add picked it)
 ```

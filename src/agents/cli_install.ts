@@ -29,6 +29,7 @@ export const AGENT_CLIS = [
   { command: "claude", name: "Claude Code CLI" },
   { command: "copilot", name: "GitHub Copilot CLI" },
   { command: "codex", name: "Codex CLI" },
+  { command: "agy", name: "Antigravity CLI" },
 ] as const;
 
 export type AgentCli = (typeof AGENT_CLIS)[number];
@@ -73,8 +74,28 @@ const CODEX_INSTALL_SH = "https://chatgpt.com/codex/install.sh";
 /** The Windows twin; a pin travels as `-Release <version>` through the scriptblock form. */
 const CODEX_INSTALL_PS1 = "https://chatgpt.com/codex/install.ps1";
 
+/** Antigravity's documented one-liner; its only flag is `--dir`, so no pin travels. */
+const AGY_INSTALL_SH = "https://antigravity.google/cli/install.sh";
+
+/** The Windows twin, the same shape. */
+const AGY_INSTALL_PS1 = "https://antigravity.google/cli/install.ps1";
+
+/** The profile files `agy install` appends its PATH line to: each of these that exists, whatever
+ *  SHELL says, and none it would have to create (agy 1.5.24, observed 2026-12-04). */
+const AGY_PROFILE_FILES = [
+  [".bashrc"],
+  [".bash_profile"],
+  [".profile"],
+  [".zshrc"],
+  [".zprofile"],
+  [".config", "fish", "config.fish"],
+] as const;
+
 /** A `--version` can cold-start a CLI, so seconds; a minute would be a hang. */
 const CLI_VERSION_TIMEOUT_MS = 15_000;
+
+/** What `--cooldown` resolves for a vendor it cannot or need not pin. */
+const LATEST: Pin = { kind: "pin", value: null, label: "latest" };
 
 /** winget's APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE (0x8A15002B) as a spawn's int32 status. */
 export const WINGET_UPDATE_NOT_APPLICABLE = -1978335189;
@@ -129,15 +150,22 @@ export type VendorWrite =
   | { kind: "link"; path: string; target: string; detail?: string }
   | { kind: "value"; path: string; detail: string };
 
-/** How one vendor installs its CLI. `pin` is what `--cooldown` resolved: Claude's `stable`
- *  channel, a release version for a GitHub-released CLI, or null for the vendor's latest;
- *  `releases.version` spells a tag the way the installer takes it. */
-interface Vendor {
-  /** The repo whose newest old-enough stable release is the pin; null for a channel vendor. */
-  releases: { repo: ReleaseRepo; version(tag: string): string } | null;
+/** What `--cooldown` can pin for a vendor: a GitHub release old enough (`version` spells its tag
+ *  the way the installer takes it), a channel the installer takes in a version's place, or nothing
+ *  because the installer takes no version at all. */
+type VendorReleases =
+  | { kind: "github"; repo: ReleaseRepo; version(tag: string): string }
+  | { kind: "channel"; pin: string; label: string }
+  | { kind: "none"; label: string };
 
-  /** The npm package an older install came from, named when such a copy shadows the new one. */
-  npmPackage: string;
+/** How one vendor installs its CLI. `pin` is what `--cooldown` resolved: the channel, a release
+ *  version, or null for the vendor's latest. */
+interface Vendor {
+  releases: VendorReleases;
+
+  /** The npm package an older install came from, named when such a copy shadows the new one;
+   *  null for a CLI npm never carried. */
+  npmPackage: string | null;
 
   /** The vendor's documented one-liner for a POSIX shell. */
   posixLine(pin: string | null): string;
@@ -276,7 +304,12 @@ function codexBinDir(host: InstallHost): string {
 
 const VENDORS: Record<CliCommand, Vendor> = {
   claude: {
-    releases: null,
+    // Claude's `stable` channel runs about a week behind `latest`.
+    releases: {
+      kind: "channel",
+      pin: "stable",
+      label: "the stable channel, about a week behind latest",
+    },
     npmPackage: "@anthropic-ai/claude-code",
     posixLine: (pin) => `curl -fsSL ${CLAUDE_INSTALL_SH} | bash${pin === null ? "" : ` -s ${pin}`}`,
     windows: {
@@ -336,6 +369,7 @@ const VENDORS: Record<CliCommand, Vendor> = {
   },
   copilot: {
     releases: {
+      kind: "github",
       repo: { repo: "github/copilot-cli", tagPattern: /^v\d+\.\d+\.\d+$/ },
       version: (tag) => tag,
     },
@@ -427,6 +461,7 @@ const VENDORS: Record<CliCommand, Vendor> = {
   },
   codex: {
     releases: {
+      kind: "github",
       repo: { repo: "openai/codex", tagPattern: /^rust-v\d+\.\d+\.\d+$/ },
       version: (tag) => tag.slice("rust-v".length),
     },
@@ -493,6 +528,49 @@ const VENDORS: Record<CliCommand, Vendor> = {
       ];
     },
   },
+  agy: {
+    // The installer reads a manifest for the newest build and takes no version; agy updates
+    // itself in the background afterwards.
+    releases: {
+      kind: "none",
+      label: "latest; the installer takes no version and leaves an existing agy to update itself",
+    },
+    npmPackage: null,
+    posixLine: () => `curl -fsSL ${AGY_INSTALL_SH} | bash`,
+    windows: { kind: "powershell", line: () => `irm ${AGY_INSTALL_PS1} | iex` },
+    binDir: (host) =>
+      host.platform === "win32"
+        ? win32.join(host.localAppData, "agy", "bin")
+        : posix.join(host.home, ".local", "bin"),
+    // The scripts stage the download, verify it, copy the binary, then hand over to `agy install`
+    // for the PATH edit. On Windows that edit is the user PATH per the vendor's troubleshooting
+    // page (not observed here); on POSIX it is the AGY_PROFILE_FILES rule.
+    writes: (host, binary) => {
+      if (host.platform === "win32") {
+        return [
+          { kind: "file", path: binary },
+          {
+            kind: "file",
+            path: tree(host, host.localAppData, "antigravity", "staging"),
+            detail: "a download it removes again",
+          },
+          { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
+        ];
+      }
+      const profiles = AGY_PROFILE_FILES.map((segments) => posix.join(host.home, ...segments));
+      return [
+        { kind: "file", path: binary },
+        {
+          kind: "file",
+          path: tree(host, host.home, ".cache", "antigravity", "staging"),
+          detail: "a download it removes again",
+        },
+        ...profiles
+          .filter((path) => host.exists(path))
+          .map((path): VendorWrite => ({ kind: "file", path, detail: "a PATH line it appends" })),
+      ];
+    },
+  },
 };
 
 export type AgentCliLook =
@@ -500,17 +578,24 @@ export type AgentCliLook =
   | { kind: "absent" }
   | { kind: "npm-shim"; path: string; note: string };
 
+/** The line that removes a vendor's npm copy, or null for a CLI npm never carried. */
+function npmUninstallLine(command: CliCommand): string | null {
+  const { npmPackage } = VENDORS[command];
+  return npmPackage === null ? null : `npm uninstall -g ${npmPackage}`;
+}
+
 /** The classification over a raw PATH look (the install fixtures inject one). Pure. */
 export function classifyAgentCli(command: CliCommand, look: CommandLook): AgentCliLook {
   if (look.kind === "absent") return look;
-  // An npm .cmd or .bat shim needs cmd.exe, which nothing of ours routes through (a direct spawn
-  // is EINVAL).
+  // A .cmd or .bat command script (npm's shim, or any other) needs cmd.exe, which nothing of ours
+  // routes through (a direct spawn is EINVAL).
   if (!/\.(?:cmd|bat)$/i.test(look.path)) return { kind: "found", path: look.path };
-  return {
-    kind: "npm-shim",
-    path: look.path,
-    note: `${look.path} is an npm-installed copy of ${command} this build cannot run; npm uninstall -g ${VENDORS[command].npmPackage}, then agent shell --clis`,
-  };
+  const uninstall = npmUninstallLine(command);
+  const note =
+    uninstall === null
+      ? `${look.path} is a command script of ${command} this build cannot run; remove it, then agent shell --clis`
+      : `${look.path} is an npm-installed copy of ${command} this build cannot run; ${uninstall}, then agent shell --clis`;
+  return { kind: "npm-shim", path: look.path, note };
 }
 
 /** The one look every agent-CLI spawn site takes, over `searchPath`. */
@@ -809,12 +894,17 @@ function proveInstalled(cli: AgentCli, deps: CliInstallDeps, searchPath: string)
   const tail = target.onPath === "none" ? notOnPathTail(target.path) : ".";
   const proof = proveBinary(cli, deps, target.path, searchPath, tail);
   if (proof.kind === "found" && typeof target.onPath === "object") {
+    const uninstall = npmUninstallLine(cli.command);
+    const olderCopy: [string, string] =
+      uninstall === null
+        ? [`remove ${target.onPath.shadow}`, "take the older copy out"]
+        : [uninstall, "remove an npm copy"];
     consola.warn(
       scannable({
         headline: `${cli.name} on PATH is ${target.onPath.shadow}, which shadows the new install at ${target.path}.`,
         lead: "Pick one:",
         actions: [
-          [`npm uninstall -g ${VENDORS[cli.command].npmPackage}`, "remove an npm copy"],
+          olderCopy,
           [pathOf(currentHost()).dirname(target.path), "put this directory ahead on PATH"],
         ],
       }),
@@ -836,19 +926,25 @@ export function judgePin(line: string, pin: string): PinJudgement {
   return same ? { kind: "pinned" } : { kind: "other", proved };
 }
 
-/** Claude's `stable` channel runs about a week behind `latest`. */
+/** A cooldown of 0 still means a GitHub vendor's newest stable release (prereleases skipped), and
+ *  the vendor's plain latest for the other two kinds. */
 async function resolvePin(
   cli: AgentCli,
   cooldown: number | null,
   deps: CliInstallDeps,
 ): Promise<Pin> {
   const { releases } = VENDORS[cli.command];
-  if (releases === null) {
+  if (releases.kind === "channel") {
     return cooldown !== null && cooldown > 0
-      ? { kind: "pin", value: "stable", label: "the stable channel, about a week behind latest" }
-      : { kind: "pin", value: null, label: "latest" };
+      ? { kind: "pin", value: releases.pin, label: releases.label }
+      : LATEST;
   }
-  if (cooldown === null) return { kind: "pin", value: null, label: "latest" };
+  if (releases.kind === "none") {
+    return cooldown !== null && cooldown > 0
+      ? { kind: "pin", value: null, label: releases.label }
+      : LATEST;
+  }
+  if (cooldown === null) return LATEST;
 
   const aged = await resolveAged(releases.repo, cooldown, { fetchImpl: deps.fetch });
   switch (aged.kind) {
@@ -917,7 +1013,7 @@ function discloseWrites(cli: AgentCli, command: InstallerCommand): void {
 function judgeInstalled(cli: AgentCli, pin: string | null, proof: Proof): void {
   switch (proof.kind) {
     case "found": {
-      if (pin === null || VENDORS[cli.command].releases === null) return;
+      if (pin === null || VENDORS[cli.command].releases.kind !== "github") return;
       const judged = judgePin(proof.version, pin);
       if (judged.kind === "other") {
         consola.warn(`${cli.name} proved ${judged.proved}, not the pinned ${pin}.`);

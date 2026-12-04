@@ -178,13 +178,14 @@ function registerShellCommand(program: Command): void {
     )
     .option(
       "--clis",
-      "Also install or update the claude, codex, copilot CLIs through their vendors' installers, " +
+      "Also install or update the claude, codex, copilot, and agy CLIs through their vendors' installers, " +
         "and turn the cl / co / cx launchers on (shell.launchers).",
     )
     .option(
       "--cooldown [days]",
       `With --clis: codex and copilot releases at least N days old (bare: ${DEFAULT_CLI_COOLDOWN_DAYS}); ` +
-        "a positive N puts claude on its stable channel (about a week behind latest); 0 means latest.",
+        "a positive N puts claude on its stable channel (about a week behind latest); 0 means latest. " +
+        "agy takes no pin: its installer fetches the newest build once and leaves an existing agy to update itself.",
       coerceDays,
     )
     .option(

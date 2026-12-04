@@ -253,8 +253,9 @@ test("the four checks each fail on a tree that breaks their rule", () => {
   );
   writeFileSync(join(docs, "use", "health.md"), "# Health\n");
   const tree = readTree(root, docs);
-  expect(unlinkedPages(tree)).toEqual(["docs/use/health.md"]);
-  expect(brokenLinks(tree)).toEqual(["docs/use/commands.md:3 -> #colour (no such heading)"]);
-  expect(wideCells(tree, CELL_CAP)).toEqual([`docs/use/commands.md:7: ${CELL_CAP + 1} characters`]);
-  expect(longUnits(tree, UNIT_CAP)).toEqual([`docs/use/commands.md:11: ${UNIT_CAP + 1} words`]);
+  const commands = join("docs", "use", "commands.md");
+  expect(unlinkedPages(tree)).toEqual([join("docs", "use", "health.md")]);
+  expect(brokenLinks(tree)).toEqual([`${commands}:3 -> #colour (no such heading)`]);
+  expect(wideCells(tree, CELL_CAP)).toEqual([`${commands}:7: ${CELL_CAP + 1} characters`]);
+  expect(longUnits(tree, UNIT_CAP)).toEqual([`${commands}:11: ${UNIT_CAP + 1} words`]);
 });

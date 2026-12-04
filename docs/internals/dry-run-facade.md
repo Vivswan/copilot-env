@@ -58,7 +58,7 @@ flowchart LR
 
 The seam is synchronous and node:fs-shaped: the codes on the thrown errors (`ENOENT`, `EEXIST`, `EISDIR`, `ENOTDIR`, `ENOTEMPTY`, `ERR_FS_EISDIR`) are the platform's own, so a caller's catch logic reads the same in both modes.
 
-Demonstrated by: [test/utils/fs_facade.test.ts](../test/utils/fs_facade.test.ts).
+Demonstrated by: [test/utils/fs_facade.test.ts](../../test/utils/fs_facade.test.ts).
 
 Two rules in `test/lint/no_unreported_fs_writes.ts`, run over `src/` by `test/utils/fs_write_lint.test.ts`, keep it the one seam: `no-unreported-fs-writes` refuses a raw node:fs write anywhere else in `src/`, and `no-raw-fs-reads` refuses a raw read (a file handle included, whatever its flags).
 
@@ -66,7 +66,7 @@ Both rules exempt `fs_disk.ts`, the dry-run marker, the lock protocol, the prelo
 
 ## The API
 
-Every module under `src/` reads and writes files through `import * as fs from "../utils/fs_facade.ts"`. The API is its export list: [src/utils/fs_facade.ts](../src/utils/fs_facade.ts).
+Every module under `src/` reads and writes files through `import * as fs from "../utils/fs_facade.ts"`. The API is its export list: [src/utils/fs_facade.ts](../../src/utils/fs_facade.ts).
 
 Secrets are declared at the write. `secretKeys` names the dotted leaves of a JSON or TOML file whose values print as `<redacted>` for the path's whole run; `secret: true` marks the whole file (a settings bundle, the Codex `config.toml` with a baked key, the Claude Desktop config), which prints its verdict alone.
 

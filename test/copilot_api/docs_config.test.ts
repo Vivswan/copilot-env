@@ -64,10 +64,10 @@ function configTableRows(page: string): DocsRow[] {
   return rows;
 }
 
-const page = readFileSync(join(PROJECT_ROOT, "docs", "configuration.md"), "utf8");
+const page = readFileSync(join(PROJECT_ROOT, "docs", "reference", "configuration.md"), "utf8");
 const docsRows = configTableRows(page);
 
-test("the docs/configuration.md key rows are exactly the CONFIG_REGISTRY keys", () => {
+test("the docs/reference/configuration.md key rows are exactly the CONFIG_REGISTRY keys", () => {
   const rowKeys = docsRows.map((row) => row.key).sort();
   const registryKeys = CONFIG_REGISTRY.map((def) => def.key).sort();
   expect(rowKeys).toEqual(registryKeys);

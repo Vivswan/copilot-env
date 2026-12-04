@@ -381,8 +381,7 @@ export function describeMismatch(actual: unknown, expected: unknown): string | n
 /** The current implementation's run metadata, which the old one never emitted; parseCostPayload drops the key. */
 const RUNTIME_KEY = "runtime";
 
-/** The Antigravity block, a source the old cli never read; its own reader tests pin it, and the
- *  golden trees hold no agy transcript, so parseCostPayload drops the key too. */
+/** The Antigravity block, which the old cli never emitted and no golden tree feeds; dropped too. */
 const ANTIGRAVITY_KEY = "antigravitySessions";
 
 /** The payload's prose, a public key of `agent cost --json` whose wording may differ between the implementations. */

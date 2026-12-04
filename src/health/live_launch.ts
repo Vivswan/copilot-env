@@ -7,7 +7,7 @@
 // just moved a port; health wires nothing, so the shell's exports are the real values and stay.
 import type { CliCommand } from "../agents/cli_install.ts";
 import { PROBE_PROMPT } from "../agents/live_probe.ts";
-import { antigravityGatewayEnv, GATEWAY_ENV_NAMES } from "../antigravity/config.ts";
+import { GATEWAY_ENV_NAMES, type GatewayEnv } from "../antigravity/config.ts";
 import { BASE_URL_ENV } from "../claude/config.ts";
 import { settingsPathFor } from "../claude/paths.ts";
 import type { Profile } from "../copilot_api/profile.ts";
@@ -79,13 +79,14 @@ export function claudeLiveLaunch(home: string, profile: Profile): LiveLaunch {
 
 /** The user's real agy start (`ag`, `ag --profile`) as a one-shot `--print` in plan mode with JSON
  *  output: the profile's gateway environment laid over the shell's, every inherited spelling
- *  scrubbed as the launcher scrubs it. With no proxy key minted the env is empty and agy falls back
- *  to its own sign-in, which the JSON verdict then reports as a failure. */
-export function antigravityLiveLaunch(profile: Profile): LiveLaunch {
+ *  scrubbed as the launcher scrubs it. The env is required: without one agy would answer through
+ *  its own sign-in and the pass would say nothing about the proxy (the seam refuses before
+ *  spawning). */
+export function antigravityLiveLaunch(env: GatewayEnv): LiveLaunch {
   return {
     cli: "agy",
     args: ["--mode", "plan", "--output-format", "json", "--print", PROBE_PROMPT],
-    env: antigravityGatewayEnv(profile) ?? {},
+    env,
     omitEnv: GATEWAY_ENV_NAMES,
     // `--output-format json` prints one object whose `status` is SUCCESS when a turn answered.
     answered: (stdout) => jsonEvents(stdout).some((e) => e.status === "SUCCESS"),

@@ -3,9 +3,11 @@
 // the clock, and the two agent homes. Every store, config, and file read is a direct call in
 // probe.ts against the isolated home the tests seed, so nothing else is faked. Tests hand
 // gatherFacts a partial override of this record.
+
 import { spawn } from "node:child_process";
 import { classifyAgentCli } from "../agents/cli_install.ts";
 import { jsonOutputReason, PROBE_TIMEOUT_MS, probeOutputLines } from "../agents/live_probe.ts";
+import { antigravityGatewayEnv } from "../antigravity/config.ts";
 import { resolveClaudeHome } from "../claude/paths.ts";
 import { effectiveCodexHome } from "../codex/host.ts";
 import {
@@ -65,6 +67,20 @@ export interface ProbeDeps {
 
   /** `--live` against the proxy as `ag` would start agy; `profile` selects the named daemon. */
   antigravityLive(profile: Profile): Promise<LiveProbeFacts>;
+}
+
+/** agy's live prompt runs only through a wired profile's gateway environment; unwired, the row
+ *  fails by name instead of letting agy answer through its own sign-in and pass for the proxy. */
+function antigravityLiveProbe(profile: Profile): Promise<LiveProbeFacts> {
+  const env = antigravityGatewayEnv(profile);
+  if (env === null) {
+    return Promise.resolve({
+      kind: "failed",
+      cli: "agy",
+      detail: "agy is not wired to the proxy: no recorded mode or no minted daemon key",
+    });
+  }
+  return runLiveCli(antigravityLiveLaunch(env));
 }
 
 /** Probe the URL: any HTTP response (even an error status) means "reachable". */
@@ -225,6 +241,6 @@ export function defaultProbeDeps(): ProbeDeps {
     ghActiveLogin: ghActiveLoginProbe,
     codexLive: (home, profile) => runLiveCli(codexLiveLaunch(home, profile)),
     claudeLive: (home, profile) => runLiveCli(claudeLiveLaunch(home, profile)),
-    antigravityLive: (profile) => runLiveCli(antigravityLiveLaunch(profile)),
+    antigravityLive: (profile) => antigravityLiveProbe(profile),
   };
 }

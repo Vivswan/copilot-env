@@ -163,6 +163,21 @@ test("removeAntigravityWiring strips only a key copilot-env set: a claimed file 
   removeAntigravityWiring(settings);
   expect(readJson(settings)).toEqual({ modelProvider: "gemini" });
   expect(ledger.owns("antigravityGateway", settings)).toBe(false);
+
+  // Ours, then made malformed (and, where permissions apply, unreadable): the strip throws before
+  // the claim goes, so a retry still owns it.
+  writeSettings(settings, "{}\n");
+  configureAntigravityConfig(settings, null);
+  writeSettings(settings, "{ not json");
+  expect(() => removeAntigravityWiring(settings)).toThrow("refusing to overwrite");
+  expect(ledger.owns("antigravityGateway", settings)).toBe(true);
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    writeSettings(settings, "{}\n");
+    chmodSync(settings, 0o000);
+    expect(() => removeAntigravityWiring(settings)).toThrow();
+    expect(ledger.owns("antigravityGateway", settings)).toBe(true);
+    chmodSync(settings, 0o644);
+  }
 });
 
 test("the gateway env is the six variables once the slot has a mode and a minted key; before that the shell's loopback URL is cleared and anything else left alone", () => {

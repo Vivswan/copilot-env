@@ -189,12 +189,13 @@ export function configureAntigravityConfig(settingsPath: string, profile: Profil
 
 /** The strip `agent uninstall` runs: the key out of a file WE set it in, the file gone when nothing
  *  else is in it, and the claim released after. A file we never claimed (the user's own gateway
- *  mode, another provider, malformed, unreadable) is left alone. */
+ *  mode, another provider) is left alone. A claimed file that is malformed or unreadable throws
+ *  before the claim is released, so the uninstall stops with the state a retry needs. */
 export function removeAntigravityWiring(settingsPath: string = antigravitySettingsPath()): void {
   const ledger = new OwnershipLedger();
   if (!ledger.owns("antigravityGateway", settingsPath)) return;
-  if (inspectAntigravityWiring(fs.readTextResult(settingsPath)).wired) {
-    const doc = loadJsonObject(settingsPath);
+  const doc = loadJsonObject(settingsPath);
+  if (doc[MODEL_PROVIDER_KEY] === GATEWAY_PROVIDER) {
     delete doc[MODEL_PROVIDER_KEY];
     if (Object.keys(doc).length > 0) {
       saveSettings(settingsPath, doc);

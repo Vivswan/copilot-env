@@ -447,7 +447,7 @@ test("the Claude writes follow the XDG homes and CLAUDE_CONFIG_DIR on POSIX, an 
 
 // `agy install` (the step both Antigravity installer scripts end with) appends its PATH line to
 // each of six profile files that already exists, whatever SHELL names, and creates none (agy
-// 1.5.24, observed 2026-12-04 in scratch HOMEs). The Windows user PATH edit is the vendor's
+// 1.5.24, observed 2026-12-04 in scratch home directories). The Windows user PATH edit is the vendor's
 // troubleshooting page's word.
 test("the Antigravity writes are the binary, the staging directory, and only the profile files already present; Windows is the user PATH", () => {
   const writes = (at: InstallHost): VendorWrite[] | null => {

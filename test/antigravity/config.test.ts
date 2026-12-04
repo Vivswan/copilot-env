@@ -2,7 +2,14 @@
 // (the `modelProvider = "gateway"` key, the six AGY_LLM_GATEWAY_* variables, the OpenAI wire), the
 // three-way read of a file agy also writes, and the env rule that mirrors Claude's base URL export.
 import { afterEach } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import {
   antigravityGatewayEnv,
@@ -92,7 +99,7 @@ test("inspectAntigravityWiring is three-way: the gateway key is ours, an absent 
   }
 });
 
-test("configureAntigravityConfig sets the one key, keeps agy's own keys, mints the daemon key once, rewrites nothing when already wired, and refuses a malformed file", () => {
+test("configureAntigravityConfig sets the one key, keeps agy's own keys, mints the daemon key once, rewrites nothing when already wired, and refuses a malformed file or a dangling link", () => {
   const { settings } = isolate();
   writeRunState({ port: 4242 });
   writeSettings(settings, '{"model": "Gemini 4 Carbon", "modelProvider": "gemini"}\n');
@@ -110,6 +117,14 @@ test("configureAntigravityConfig sets the one key, keeps agy's own keys, mints t
 
   writeSettings(settings, "{ not json");
   expect(() => configureAntigravityConfig(settings, null)).toThrow("refusing to overwrite");
+
+  if (process.platform !== "win32") {
+    // A link to nothing reads ENOENT like an absent file, but writing would create its target.
+    const dangling = join(dir, "dangling.json");
+    symlinkSync(join(dir, "missing.json"), dangling);
+    expect(() => configureAntigravityConfig(dangling, null)).toThrow("ENOENT");
+    expect(existsSync(join(dir, "missing.json"))).toBe(false);
+  }
 });
 
 test("removeAntigravityWiring strips the key from a wired file, removes a file holding nothing else, and leaves a foreign file alone", () => {

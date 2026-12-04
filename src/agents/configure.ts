@@ -176,8 +176,7 @@ interface AgentProfileWriteOptions {
   /** Absent = refresh: a landing and a sync fetch, the launcher passes `reuse`. */
   modelList?: ModelListPolicy;
 
-  /** The Direct pair this landing chose, for a catalog fetched before the pair is committed (the
-   *  default's landing stores it after every write); absent, the stored pair or a probe. */
+  /** The Direct pair this landing chose (landDefaultAgent); absent, the stored pair or a probe. */
   catalogPair?: IdentityAndHost;
 }
 

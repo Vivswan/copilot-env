@@ -6,6 +6,7 @@
 //   ~/.gemini/antigravity-cli/settings.json  modelProvider = "gateway" (the one managed key)
 //   the environment                           AGY_LLM_GATEWAY_URL, _API_KEY, _WIRE_PROTOCOL,
 //                                             _MODELS, _TIER_FLASH, _TIER_FLASH_LITE
+//                                             (as agy 1.5.24 reads them, observed 2026-12-04)
 //
 // The file is shared by every profile (agy --settings refuses modelProvider), so a profile is its
 // environment: `agent profile env` exports the default's, the launcher composes a named one's.
@@ -47,9 +48,7 @@ const MODEL_PROVIDER_KEY = "modelProvider";
 /** The MODEL_PROVIDER_KEY value of agy's enterprise gateway mode, the one that takes a base URL. */
 const GATEWAY_PROVIDER = "gateway";
 
-// The gateway mode's environment, as agy 1.5.24 reads it (observed 2026-12-04).
-
-/** The base URL; agy appends `/v1/chat/completions` to it whatever it carries. */
+/** The base URL, as agy 1.5.24 reads it; agy appends `/v1/chat/completions` whatever it carries. */
 export const GATEWAY_URL_ENV = "AGY_LLM_GATEWAY_URL";
 
 /** Sent as `Authorization: Bearer`, which the proxy's key gate reads. */

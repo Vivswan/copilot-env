@@ -2,7 +2,7 @@ import { afterEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stringify } from "smol-toml";
-import { runAuth } from "../../../src/commands/auth/auth.ts";
+import { authAction, runAuth } from "../../../src/commands/auth/auth.ts";
 import {
   type IdentityTableInput,
   identityTableLines,
@@ -118,7 +118,7 @@ async function expectFreshSurvey(): Promise<void> {
     return stubbedSurveyFetch(input, init);
   };
   setIntegrationProbeFetch(surveyFetch);
-  const fresh = await captureStdout(() => runAuth({ identities: true }));
+  const fresh = await captureStdout(() => runAuth(authAction({ identities: true })));
   expect([...requests.entries()].filter(([, n]) => n !== 1)).toEqual([]);
   // The account lookup (no id, copilot-env's own User-Agent) happened exactly once.
   expect(requests.get("https://api.github.com/copilot_internal/user - copilot-env")).toBe(1);
@@ -160,7 +160,7 @@ async function expectFreshSurvey(): Promise<void> {
  *  preview, and the host is still the probe's to find, so the `*` waits for the pair. */
 async function expectPinWithoutPairMarksNothing(): Promise<void> {
   new CopilotEnvConfig().setProfile(null, { identity: COPILOT_CLI_INTEGRATION_ID });
-  const pinnedEmpty = await captureStdout(() => runAuth({ identities: true }));
+  const pinnedEmpty = await captureStdout(() => runAuth(authAction({ identities: true })));
   expect(pinnedEmpty).toContain(`identity: pinned to ${COPILOT_CLI_INTEGRATION_ID}`);
   expect(pinnedEmpty).not.toContain(">");
   expect(pinnedEmpty.match(/ \*/g)).toBeNull();
@@ -174,7 +174,7 @@ async function expectHalfStoredSlotPreviewsNothing(): Promise<void> {
   new CopilotEnvState().setProfileDirectPair(null, {
     host: "https://api.enterprise.githubcopilot.com",
   });
-  const halfStored = await captureStdout(() => runAuth({ identities: true }));
+  const halfStored = await captureStdout(() => runAuth(authAction({ identities: true })));
   expect(halfStored).toContain("host: auto (api.enterprise.githubcopilot.com in use)");
   expect(halfStored).not.toContain(">");
   expect(halfStored.match(/ \*/g)).toBeNull();
@@ -188,7 +188,7 @@ async function expectStoredPairInUse(): Promise<string> {
     integrationId: COPILOT_CLI_INTEGRATION_ID,
     host: GENERIC_HOST,
   });
-  const stored = await captureStdout(() => runAuth({ identities: true }));
+  const stored = await captureStdout(() => runAuth(authAction({ identities: true })));
   expect(stored).toMatch(
     /^copilot-developer-cli\s+accepted \(5 models\) \*\s+accepted \(37 models\)\s/m,
   );
@@ -206,13 +206,13 @@ async function expectAgentFileIgnored(claudeHome: string, stored: string): Promi
     credential: { kind: "command" },
     direct: directWiring(COPILOT_SANDBOX_INTEGRATION_ID, DEFAULT_COPILOT_API_BASE),
   });
-  expect(await captureStdout(() => runAuth({ identities: true }))).toBe(stored);
+  expect(await captureStdout(() => runAuth(authAction({ identities: true })))).toBe(stored);
 }
 
 /** A pin overlays the stored identity: the mark moves to it, and the note names the overlay. */
 async function expectPinOverlaysStored(): Promise<void> {
-  await runAuth({ identity: COPILOT_SANDBOX_INTEGRATION_ID });
-  const pinned = await captureStdout(() => runAuth({ identities: true }));
+  await runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID }));
+  const pinned = await captureStdout(() => runAuth(authAction({ identities: true })));
   expect(pinned).toContain(`identity: pinned to ${COPILOT_SANDBOX_INTEGRATION_ID}`);
   expect(pinned).toMatch(
     /^copilot-developer-cli\s+accepted \(5 models\)\s+accepted \(37 models\)\s/m,
@@ -231,7 +231,7 @@ async function expectPinOverlaysStored(): Promise<void> {
  *  stays in use once the pin clears, so its row stays and keeps the mark. */
 async function expectForeignIdentityRows(): Promise<void> {
   new CopilotEnvConfig().setProfile(null, { identity: FOREIGN_ID });
-  const foreign = await captureStdout(() => runAuth({ identities: true }));
+  const foreign = await captureStdout(() => runAuth(authAction({ identities: true })));
   expect(foreign).toMatch(FOREIGN_MARKED_ROW);
   expect(foreign).toContain(`  ${FOREIGN_ID} on api.githubcopilot.com: ${PAT_REJECTION}`);
 
@@ -240,7 +240,7 @@ async function expectForeignIdentityRows(): Promise<void> {
     integrationId: FOREIGN_ID,
     host: GENERIC_HOST,
   });
-  const storedForeign = await captureStdout(() => runAuth({ identities: true }));
+  const storedForeign = await captureStdout(() => runAuth(authAction({ identities: true })));
   expect(storedForeign).toContain("identity: auto");
   expect(storedForeign).toMatch(FOREIGN_MARKED_ROW);
   expect(storedForeign.match(/ \*/g)).toHaveLength(1);
@@ -254,7 +254,7 @@ async function expectExchangedCredentialClearsSlot(): Promise<void> {
     provider: "copilot",
     token: "ghu_device",
   });
-  const exchanged = await captureStdout(() => runAuth({ identities: true }));
+  const exchanged = await captureStdout(() => runAuth(authAction({ identities: true })));
   expect(exchanged.match(/ \*/g)).toBeNull();
   expect(exchanged).toContain("Nothing stored yet for this profile");
   expect(exchanged).not.toContain("passthrough");
@@ -263,7 +263,7 @@ async function expectExchangedCredentialClearsSlot(): Promise<void> {
 /** A running daemon keeps the identity and host it launched with, and the table says so. */
 async function expectRunningDaemonNoted(): Promise<void> {
   writeRunState({ pid: process.pid, port: 4141 });
-  const running = await captureStdout(() => runAuth({ identities: true }));
+  const running = await captureStdout(() => runAuth(authAction({ identities: true })));
   expect(running).toContain(
     "Proxy: a daemon is running and keeps the identity and host it launched with; restart it " +
       "to apply a change: `agent stop`, then `agent start`.",
@@ -371,7 +371,7 @@ test("identity survey: columns are the generic host, the account's when it diffe
     try {
       // The account is served on the generic host: one column, marked in use.
       stubIdentitySurvey("https://api.githubcopilot.com");
-      const one = await captureStdout(() => runAuth({ identities: true }));
+      const one = await captureStdout(() => runAuth(authAction({ identities: true })));
       expect(one).toMatch(/^identity\s+api\.githubcopilot\.com \(in use\)\s+note$/m);
       expect(one).not.toContain("(account)");
 
@@ -380,7 +380,7 @@ test("identity survey: columns are the generic host, the account's when it diffe
       new CopilotEnvState().setProfileDirectPair(null, { integrationId: null, host: GENERIC_HOST });
       new CopilotEnvConfig().setProfile(null, { host: CONFIGURED_HOST });
       stubIdentitySurvey();
-      const three = await captureStdout(() => runAuth({ identities: true }));
+      const three = await captureStdout(() => runAuth(authAction({ identities: true })));
       expect(three).toContain(`host: ${CONFIGURED_HOST}`);
       expect(three).toMatch(
         /^identity\s+api\.githubcopilot\.com\s+api\.enterprise\.githubcopilot\.com \(account\)\s+copilot\.example \(host, in use\)\s+note$/m,
@@ -403,7 +403,7 @@ test("identity survey: columns are the generic host, the account's when it diffe
         }
         return stubbedSurveyFetch(input, init);
       });
-      const storedHost = await captureStdout(() => runAuth({ identities: true }));
+      const storedHost = await captureStdout(() => runAuth(authAction({ identities: true })));
       expect(storedHost).toContain("host: auto (api.enterprise.githubcopilot.com in use)");
       expect(storedHost).toMatch(
         /^identity\s+api\.githubcopilot\.com\s+api\.enterprise\.githubcopilot\.com \(stored, in use\)\s+note$/m,
@@ -419,7 +419,7 @@ test("identity survey: columns are the generic host, the account's when it diffe
       // A literal equal to the account's host is one column, in its account role.
       stubIdentitySurvey();
       new CopilotEnvConfig().setProfile(null, { host: "https://api.enterprise.githubcopilot.com" });
-      const merged = await captureStdout(() => runAuth({ identities: true }));
+      const merged = await captureStdout(() => runAuth(authAction({ identities: true })));
       expect(merged).toMatch(
         /^identity\s+api\.githubcopilot\.com\s+api\.enterprise\.githubcopilot\.com \(account, in use\)\s+note$/m,
       );
@@ -441,7 +441,9 @@ test("identity survey: at 80 columns the note wraps inside its own column, never
   stubIdentitySurvey("https://api.githubcopilot.com");
   await withColumns(80, async () => {
     try {
-      const lines = (await captureStdout(() => runAuth({ identities: true }))).split("\n");
+      const lines = (await captureStdout(() => runAuth(authAction({ identities: true })))).split(
+        "\n",
+      );
       expect(lines.filter((line) => line.length > 80)).toEqual([]);
       const header = lines.find((line) => line.startsWith("identity  "));
       const noteAt = header?.indexOf("note") ?? -1;
@@ -458,7 +460,7 @@ test("identity survey: at 80 columns the note wraps inside its own column, never
 
 /** Every surveyed host rejecting the id refuses the pin, naming each host's answer. */
 async function expectEveryHostRejectionRefuses(): Promise<void> {
-  await expect(runAuth({ identity: VSCODE_CHAT_INTEGRATION_ID })).rejects.toThrow(
+  await expect(runAuth(authAction({ identity: VSCODE_CHAT_INTEGRATION_ID }))).rejects.toThrow(
     [
       `every host rejects this credential under \`${VSCODE_CHAT_INTEGRATION_ID}\`; not pinned:`,
       `  - api.githubcopilot.com: ${PAT_REJECTION}`,
@@ -471,7 +473,9 @@ async function expectEveryHostRejectionRefuses(): Promise<void> {
 /** Accepted on the generic host, rejected on the account's: pinned, and the warning names what
  *  carried it; `auto` then clears the pin. */
 async function expectOneAcceptancePinsAndNarrates(): Promise<void> {
-  const narrated = await captureStderr(() => runAuth({ identity: COPILOT_SANDBOX_INTEGRATION_ID }));
+  const narrated = await captureStderr(() =>
+    runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID })),
+  );
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBe(COPILOT_SANDBOX_INTEGRATION_ID);
   // consola's fancy reporter strips the backticks around the id; the CI reporter keeps them.
   expect(narrated).toMatch(
@@ -481,7 +485,7 @@ async function expectOneAcceptancePinsAndNarrates(): Promise<void> {
     ),
   );
 
-  await runAuth({ identity: "auto" });
+  await runAuth(authAction({ identity: "auto" }));
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBeNull();
 }
 
@@ -495,7 +499,9 @@ async function expectUnverifiedPinLands(): Promise<void> {
         : new Response("forbidden", { status: 403 }),
     ),
   );
-  const unknown = await captureStderr(() => runAuth({ identity: COPILOT_SANDBOX_INTEGRATION_ID }));
+  const unknown = await captureStderr(() =>
+    runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID })),
+  );
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBe(COPILOT_SANDBOX_INTEGRATION_ID);
   expect(unknown).toContain(
     "The account's designated host could not be looked up (transient); pinning unverified.",
@@ -505,10 +511,10 @@ async function expectUnverifiedPinLands(): Promise<void> {
 /** Under a literal every request goes there, so its rejection alone refuses the pin even though
  *  another host accepts the identity (the enterprise host rejects the sandbox id in this stub). */
 async function expectLiteralHostRejectionRefuses(): Promise<void> {
-  await runAuth({ identity: "auto" });
+  await runAuth(authAction({ identity: "auto" }));
   stubIdentitySurvey();
   new CopilotEnvConfig().setProfile(null, { host: "https://api.enterprise.githubcopilot.com" });
-  await expect(runAuth({ identity: COPILOT_SANDBOX_INTEGRATION_ID })).rejects.toThrow(
+  await expect(runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID }))).rejects.toThrow(
     "api.enterprise.githubcopilot.com (account, in use) rejects this credential under " +
       `\`${COPILOT_SANDBOX_INTEGRATION_ID}\`; not pinned, every request goes to the ` +
       `host in use: ${PAT_REJECTION}`,
@@ -543,13 +549,13 @@ async function expectAutoHostRejectionRefuses(): Promise<void> {
           }),
     );
   });
-  await expect(runAuth({ identity: COPILOT_SANDBOX_INTEGRATION_ID })).rejects.toThrow(
+  await expect(runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID }))).rejects.toThrow(
     "api.githubcopilot.com rejects this credential under " +
       `\`${COPILOT_SANDBOX_INTEGRATION_ID}\`; not pinned, every request goes to the host auto ` +
       `selects for this identity: ${PAT_REJECTION}`,
   );
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBeNull();
-  await runAuth({ identity: COPILOT_CLI_INTEGRATION_ID });
+  await runAuth(authAction({ identity: COPILOT_CLI_INTEGRATION_ID }));
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBe(COPILOT_CLI_INTEGRATION_ID);
 }
 
@@ -589,7 +595,7 @@ test("auth --get and the proxy-token resolver return the credential without a ca
     token: "ghu_stored123",
   });
 
-  expect(await captureStdout(() => runAuth({ get: true }))).toBe("ghu_stored123\n");
+  expect(await captureStdout(() => runAuth(authAction({ get: true })))).toBe("ghu_stored123\n");
   expect(process.exitCode).toBe(0);
   expect(await captureStdout(() => Promise.resolve(runPrintProxyToken(null)))).toMatch(
     /^[0-9a-f]{64}\n$/,

@@ -1,7 +1,7 @@
 import { afterEach } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { runAuth } from "../../../src/commands/auth/auth.ts";
+import { authAction, runAuth } from "../../../src/commands/auth/auth.ts";
 import {
   chooseGhAccount,
   ghAccountChoices,
@@ -444,7 +444,7 @@ onPosix(
     try {
       isolate();
       fakeGhOnPath(ghScript({ reply: "gho_saved", exit: 0 }, HOSTS_YML_STATUS, 1));
-      await runAuth({ provider: "gh-cli" });
+      await runAuth(authAction({ provider: "gh-cli" }));
       const stored = new CopilotEnvState().read();
       expect([stored.authProvider, stored.ghUser]).toEqual(["gh-cli", "work-bot"]);
       expect(new Credential().resolveWithReason()).toEqual({ token: "gho_saved", reason: null });
@@ -461,7 +461,7 @@ onPosix(
       ].join("\n");
       isolate();
       fakeGhOnPath(ghScript({ reply: NO_TOKEN_FOR_USER.stderr, exit: 1 }, TWO_ACCOUNT_STATUS, 0));
-      await expect(runAuth({ provider: "gh-cli", ghUser: "work-bot" })).rejects.toThrow(
+      await expect(runAuth(authAction({ provider: "gh-cli", ghUser: "work-bot" }))).rejects.toThrow(
         new Error(WORK_BOT_REFUSAL),
       );
       expect(new CopilotEnvState().read().authProvider).toBeNull();
@@ -472,11 +472,15 @@ onPosix(
       fakeGhOnPath(
         ghScript({ reply: NO_TOKEN_FOR_USER.stderr, exit: 1 }, HOSTS_YML_STATUS, 1, "gho_legacy"),
       );
-      await expect(runAuth({ provider: "gh-cli" })).rejects.toThrow(new Error(WORK_BOT_REFUSAL));
+      await expect(runAuth(authAction({ provider: "gh-cli" }))).rejects.toThrow(
+        new Error(WORK_BOT_REFUSAL),
+      );
       expect(new CopilotEnvState().read().authProvider).toBeNull();
       // The named way out, taken: `--gh-user auto` lands the auto slot, says which account it
       // follows right now, and resolves through the plain call.
-      const chosen = await captureStderr(() => runAuth({ provider: "gh-cli", ghUser: "auto" }));
+      const chosen = await captureStderr(() =>
+        runAuth(authAction({ provider: "gh-cli", ghUser: "auto" })),
+      );
       expect(chosen).toContain(
         "Using the gh CLI login on AUTO as the Direct credential. currently account work-bot " +
           "follows gh account switches",

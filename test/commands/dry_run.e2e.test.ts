@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { runClaudeMcp } from "../../src/commands/agents/claude.ts";
-import { runAuth } from "../../src/commands/auth/auth.ts";
+import { authAction, runAuth } from "../../src/commands/auth/auth.ts";
 import { acquireCredential } from "../../src/commands/auth/sign_in.ts";
 import { runDryRun } from "../../src/commands/dry_run.ts";
 import { runConfig } from "../../src/commands/settings/config.ts";
@@ -77,7 +77,7 @@ const WORK_TOKEN = "ghp_worktoken";
  *  and wires both agents. */
 async function addWork(mode: "direct" | "proxy", token: string): Promise<void> {
   await addProfile(WORK, { mode, noAuth: true });
-  await runAuth({ set: token, profile: "work" });
+  await runAuth(authAction({ set: token, profile: "work" }));
 }
 
 /** The host a Direct wiring bakes; the plan lines quote it as the new value. */
@@ -188,7 +188,9 @@ test("`agent profile <name> add --dry-run` plans the mode alone; the credential 
   expect(add).not.toContain("githubToken");
   expect(new CopilotEnvState().profileNames()).toEqual([]);
   await captureChannels(() => addProfile(WORK, { mode: "direct", noAuth: true }));
-  const auth = await dryRun(() => runAuth({ set: WORK_TOKEN, profile: "work", dryRun: true }));
+  const auth = await dryRun(() =>
+    runAuth(authAction({ set: WORK_TOKEN, profile: "work", dryRun: true })),
+  );
   expect(auth).toContain("profiles.work.githubToken  (absent) -> <redacted>");
   expect(auth).not.toContain(WORK_TOKEN);
   expect(new CopilotEnvState().readCredential(WORK).kind).toBe("none");
@@ -197,7 +199,7 @@ test("`agent profile <name> add --dry-run` plans the mode alone; the credential 
   // fingerprint's negative control: the assertion above can tell a written HOME from an untouched
   // one.
   const untouched = fingerprint(scratch().dir);
-  await captureChannels(() => runAuth({ set: WORK_TOKEN, profile: "work" }));
+  await captureChannels(() => runAuth(authAction({ set: WORK_TOKEN, profile: "work" })));
   expect(fingerprint(scratch().dir)).not.toEqual(untouched);
   expect(new CopilotEnvState().profileNames()).toEqual([WORK]);
   // The daemon's activity mark is cleared by the stop the deletion runs first; the seam previews
@@ -228,7 +230,7 @@ test("`agent auth --dry-run` runs no login and makes no network call: it plans t
   setIntegrationProbeFetch(offline);
   const { stdout, stderr } = await captureChannels(async () => {
     const before = fingerprint(scratch().dir);
-    await runAuth({ provider: "copilot", dryRun: true });
+    await runAuth(authAction({ provider: "copilot", dryRun: true }));
     expect(fingerprint(scratch().dir)).toEqual(before);
   });
   expect(calls).toBe(0);
@@ -245,7 +247,7 @@ test("`agent auth --dry-run` runs no login and makes no network call: it plans t
 test("a named `auth --provider copilot --dry-run` names the wiring it cannot plan (the login has not landed, so the identity and Claude Desktop's rows are unselected)", async () => {
   await captureChannels(() => addProfile(WORK, { mode: "proxy", noAuth: true }));
   const { stdout, stderr } = await captureChannels(() =>
-    runAuth({ provider: "copilot", profile: "work", dryRun: true }),
+    runAuth(authAction({ provider: "copilot", profile: "work", dryRun: true })),
   );
   expect(stdout).toContain('profiles.work.authProvider  (absent) -> "copilot"');
   expect(stderr).toContain("Would wire every agent for the landed token");
@@ -934,7 +936,7 @@ test("a fresh HOME's plan names the homes the real run creates, outermost first,
 test("a named `auth --set ' '` over a wired profile refuses the blank token first in both runs: no plan row, nothing touched", async () => {
   await addWork("proxy", WORK_TOKEN);
   const refusal = "the provided GitHub token is empty";
-  const auth = (dryRun: boolean) => runAuth({ set: " ", profile: "work", dryRun });
+  const auth = (dryRun: boolean) => runAuth(authAction({ set: " ", profile: "work", dryRun }));
   const before = fingerprint(scratch().dir);
   await expect(captureChannels(() => auth(false))).rejects.toThrow(refusal);
   expect(fingerprint(scratch().dir)).toEqual(before);

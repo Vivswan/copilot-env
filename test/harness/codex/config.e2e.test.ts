@@ -34,9 +34,9 @@ import { CopilotApiPaths } from "../../../src/store/paths.ts";
 import { codexConfigToml } from "../../helpers/agent_files.ts";
 import { linesNaming } from "../../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
-import { type FakeCodex, type FakeCodexProbe, fakeCodexOnPath } from "../../helpers/fake_codex.ts";
 import { captureChannels, captureChannelsSync } from "../../helpers/output.ts";
 import { expect, removeDir, test } from "../../helpers/testing.ts";
+import { type FakeCodex, type FakeCodexProbe, fakeCodexOnPath } from "./fake_codex.ts";
 
 /** A recorded Direct default whose slot holds its pair, so a single-agent write is a re-render
  *  (zero probes, no credential needed); with no pair it would land both agents and ask to log in. */

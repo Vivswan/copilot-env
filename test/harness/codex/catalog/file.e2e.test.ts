@@ -30,14 +30,14 @@ import { OwnershipLedger } from "../../../../src/store/ownership.ts";
 import { CopilotApiPaths } from "../../../../src/store/paths.ts";
 import { linesNaming } from "../../../helpers/dry_run.ts";
 import { envSnapshot, isolateProxyHome } from "../../../helpers/env.ts";
+import { captureChannels } from "../../../helpers/output.ts";
+import { expect, test } from "../../../helpers/testing.ts";
 import {
   type FakeCodex,
   type FakeCodexProbe,
   type FakeCodexSpec,
   fakeCodexOnPath,
-} from "../../../helpers/fake_codex.ts";
-import { captureChannels } from "../../../helpers/output.ts";
-import { expect, test } from "../../../helpers/testing.ts";
+} from "../fake_codex.ts";
 
 const restoreEnv = envSnapshot(["PATH", CI_NO_LIVE_LOOKUPS_ENV]);
 let dir = "";

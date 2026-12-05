@@ -1,7 +1,7 @@
 // The state half of the account-wide store (`state.json`, state_store.ts): each
 // `profiles.<name>` map's credential slot, the SINGLE source of truth for the Direct credential and
 // the proxy's `--github-token`, and the account-wide state under `global` (the Codex catalog refresh
-// throttle, src/codex/catalog.ts, and the Claude model verdicts). Account-wide, not per-host: the
+// throttle, src/harness/codex/catalog/file.ts, and the Claude model verdicts). Account-wide, not per-host: the
 // credential applies whichever host runs an agent. The settings keys sharing those maps are
 // CopilotEnvConfig's; this reader picks its own keys out and preserves the rest.
 import * as v from "valibot";
@@ -190,7 +190,7 @@ export function partialSlotGap(
 }
 
 /** The READ view, not the disk layout: the default slot's credential is projected to the top level
- *  and `profiles` holds the NAMED slots only. The codexCatalog* fields are src/codex/catalog.ts's;
+ *  and `profiles` holds the NAMED slots only. The codexCatalog* fields are src/harness/codex/catalog/file.ts's;
  *  `claudeModelVerdicts` is src/copilot/models/discovery.ts's and is never exported. */
 interface CopilotEnvStateData {
   /** The default slot's, projected up from `profiles.default` on read. */
@@ -205,7 +205,7 @@ interface CopilotEnvStateData {
   /** The NAMED slots only; the default's lives under DEFAULT_PROFILE_NAME on disk and is projected up. */
   profiles: Record<string, ProfileSlotData>;
 
-  /** Epoch ms of the last catalog generation ATTEMPT, 0 if never (src/codex/catalog.ts). */
+  /** Epoch ms of the last catalog generation ATTEMPT, 0 if never (src/harness/codex/catalog/file.ts). */
   codexCatalogLastAttemptMs: number;
 
   /** The codex version the last attempt ran against; a different one regenerates at the next refresh. */
@@ -654,7 +654,7 @@ export class CopilotEnvState {
     });
   }
 
-  /** The mode both agents share. Its writers: commitDefaultWiring (src/agents/configure_defaults.ts)
+  /** The mode both agents share. Its writers: commitDefaultWiring (src/harness/landing.ts)
    *  after both agents' writes of a landing (`agent init`, an import naming both agents, the first
    *  write on a fresh default) succeeded, and the default's `add` with no credential to land with,
    *  which records the mode alone for the landing that follows the credential; a single-agent

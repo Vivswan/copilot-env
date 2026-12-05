@@ -704,11 +704,13 @@ onPosix(
 
 // --- gh multi-account selection (choice menu only, never an auth verdict) ------
 
+/** Two gh accounts, the first active: what every multi-account menu below is drawn from. */
 const TWO_ACCOUNTS: GhStatusEntry[] = [
   { active: true, login: "octocat" },
   { active: false, login: "work-bot" },
 ];
 
+/** `gh auth status --json` for TWO_ACCOUNTS on github.com. */
 const TWO_ACCOUNT_STATUS = ghStatusJson({ "github.com": TWO_ACCOUNTS });
 
 /** The gap that sets a bare retry cell level with the ` --gh-user <login>` one beside it. */

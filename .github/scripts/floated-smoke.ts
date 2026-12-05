@@ -27,7 +27,7 @@ export interface FloatedSmokeEvidence {
 }
 
 /**
- * Why the non-obvious checks exist; test/github/smoke_scripts.e2e.test.ts drives the function.
+ * Why the non-obvious checks exist; test/github/smoke_support.e2e.test.ts drives the function.
  *
  *   legacy home recreated    -> the spawn stopped pinning COPILOT_API_HOME
  *   unresolved import logged -> THE regression this job exists for: the real proxy and the shims

@@ -1,4 +1,4 @@
-// The release's checksums.txt: the `shasum -a 256`-form manifest scripts/compile.ts emits next
+// The release's checksums.txt: the `shasum -a 256`-form manifest scripts/build/compile.ts emits next
 // to the binaries. install.sh / install.ps1 verify the same file with the platform's own sha256
 // tool before the binary lands; this module is the in-process twin `agent update` uses.
 import { createHash } from "node:crypto";

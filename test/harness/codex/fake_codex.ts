@@ -1,5 +1,5 @@
 // A `codex` on PATH for the catalog tests, the same fake on every platform: a sh dispatcher
-// hands the argv to test/helpers/fake_codex_cli.mjs under this process's bun; on Windows the
+// hands the argv to test/harness/codex/fake_codex_cli.mjs under this process's bun; on Windows the
 // script is compiled into a native codex.exe once per test process, since a .cmd dispatcher
 // cannot be spawned without a shell (EINVAL) and nothing of ours routes through cmd.exe. The
 // live-lookup seam is lifted so the production spawns really run; the process memos (the codex
@@ -16,10 +16,13 @@ import {
 } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resetCatalogProbeState } from "../../src/harness/codex/catalog/file.ts";
-import { CI_NO_LIVE_LOOKUPS_ENV, resetCodexVersionMemo } from "../../src/harness/codex/version.ts";
-import { runSync } from "./run.ts";
-import { tempDir } from "./testing.ts";
+import { resetCatalogProbeState } from "../../../src/harness/codex/catalog/file.ts";
+import {
+  CI_NO_LIVE_LOOKUPS_ENV,
+  resetCodexVersionMemo,
+} from "../../../src/harness/codex/version.ts";
+import { runSync } from "../../helpers/run.ts";
+import { tempDir } from "../../helpers/testing.ts";
 
 /** What `codex debug models` answers when the throwaway home references a candidate.
  *    accept         -> parses a catalog-shaped candidate (dumps it back), fails garbage

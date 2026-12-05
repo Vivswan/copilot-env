@@ -14,7 +14,7 @@ interface CopilotEnvRunStateData {
   /** The daemon's; a destructive act re-verifies the pid's identity before trusting it (read()). */
   pid?: number;
 
-  /** The per-host Codex farm, recorded by the `codex.host` derivation (src/codex/host.ts). */
+  /** The per-host Codex farm, recorded by the `codex.host` derivation (withCodexHostFarm, src/harness/codex/home.ts). */
   codexHome?: string;
 
   /** Epoch ms of the last heartbeat (`agent profile [<name>] proxy-token`), which the in-daemon idle watchdog counts as activity. */

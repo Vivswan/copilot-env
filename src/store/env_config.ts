@@ -41,7 +41,7 @@ export type GlobalPatch = { [K in GlobalMapKey]?: ConfigValueTypes[K] | null };
 export type ProfilePatch = { [K in ProfileMapKey]?: ConfigValueTypes[K] | null };
 
 // The preference commands a message may point at, spelled ONCE. The key is typed, so a renamed key
-// cannot leave a stale hint behind, and test/store/config_key_lint.test.ts refuses a hand-spelled one.
+// cannot leave a stale hint behind, and test/lint/config_keys.test.ts refuses a hand-spelled one.
 
 /** The command a key's write or read belongs to: a named profile's own verbs; with no name, a
  *  profile key is the default profile's (`agent profile set`), and a machine key or a shared
@@ -311,12 +311,12 @@ export class CopilotEnvConfig {
     return this.degradedSetting("update.auto");
   }
 
-  /** OFF sweeps the profile entries and leaves the default's in place (src/claude/desktop.ts). */
+  /** OFF sweeps the profile entries and leaves the default's in place (src/harness/claude/desktop/reconcile.ts). */
   claudeDesktopEnabled(): boolean {
     return this.setting("claude.desktop");
   }
 
-  /** The `defaultModelEffort` every owned Desktop entry carries (src/claude/desktop_payload.ts). */
+  /** The `defaultModelEffort` every owned Desktop entry carries (src/harness/claude/desktop/payload.ts). */
   claudeDesktopEffort(): DesktopEffortLevel {
     return this.setting("claude.desktop-effort");
   }
@@ -337,7 +337,7 @@ export class CopilotEnvConfig {
     return this.setting("shell.launchers");
   }
 
-  /** The agents in scope get the credential value baked by their writer (src/agents/configure.ts
+  /** The agents in scope get the credential value baked by their writer (src/harness/wiring/credential.ts
    *  resolves it once per write) and run no copilot-env process at request time. */
   staticKeyScope(profile: Profile): StaticKeyScope {
     return settled("static-key", this.resolve("static-key", { profile }).value);

@@ -14,7 +14,7 @@ import { expect, tempDir, test } from "../helpers/testing.ts";
 
 /** GitHub's public data file behind the models-and-pricing docs page, as published. */
 const CARD_TEXT = readFileSync(
-  join(PROJECT_ROOT, "test", "usage", "pricing", "fixtures", "github-rate-card.yml"),
+  join(PROJECT_ROOT, "test", "usage", "fixtures", "github-rate-card.yml"),
   "utf8",
 );
 

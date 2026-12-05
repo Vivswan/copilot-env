@@ -96,7 +96,7 @@ export async function landDirectPair(
 }
 
 /** The store half of a landing, for a caller that probed elsewhere (the default's landing probes
- *  per agent and commits once both files are written, src/agents/configure_defaults.ts): only the
+ *  per agent and commits once both files are written, src/harness/landing.ts): only the
  *  halves the probe ANSWERED under `overlay`, a pinned identity or a literal host never entering
  *  the slot. */
 export function storeProbedPair(

@@ -2,8 +2,8 @@ import {
   claudeCatalogRows,
   generateAliases,
   newestClaudeModel,
-} from "../../src/copilot/models/model_ids.ts";
-import { mergeDiscoveredModels } from "../../src/copilot/models/model_list.ts";
+} from "../../../src/copilot/models/model_ids.ts";
+import { mergeDiscoveredModels } from "../../../src/copilot/models/model_list.ts";
 import {
   type AvailableModel,
   type CatalogModel,
@@ -12,8 +12,8 @@ import {
   parseAvailableModels,
   parseCatalogModels,
   RESPONSES_ENDPOINT,
-} from "../../src/copilot/models/models.ts";
-import { expect, test } from "../helpers/testing.ts";
+} from "../../../src/copilot/models/models.ts";
+import { expect, test } from "../../helpers/testing.ts";
 
 // Each row pins the WHOLE alias map for its catalog, so an alias that must be absent is proven absent.
 const ALIAS_ROWS: {

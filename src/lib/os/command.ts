@@ -1,6 +1,6 @@
 // The command look and the child environment every CLI probe and launch share. Its own module
-// because importing setup.ts here would close a cycle (setup -> codex/claude config ->
-// agents/live_probe -> setup).
+// under lib/, which imports nothing above it: the probe (src/harness/live_probe.ts) and both
+// launches (src/harness/claude/launch.ts, src/harness/codex/launch.ts) reach it with no cycle.
 import { type ChildProcess, execFile } from "node:child_process";
 import { delimiter } from "node:path";
 import { deadline } from "@std/async/deadline";

@@ -1,6 +1,6 @@
 // The Copilot-side half of Direct detection: Direct capability is a property of the credential,
 // identity, and endpoint, not of an installed binary, and a wiring written on a CLI-less machine
-// sits dormant until the CLI arrives. So the live probe (src/agents/live_probe.ts) asks Copilot
+// sits dormant until the CLI arrives. So the live probe (src/harness/live_probe.ts) asks Copilot
 // itself, under the exact headers the wiring will bake:
 //
 //   GET  /models        -> the agent's pick, fetched only when a hop needs it: the CLI smoke's

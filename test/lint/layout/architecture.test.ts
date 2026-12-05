@@ -4,8 +4,10 @@
 
 import { readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
-import { expect, outcomeOf, removeDir, tempDir, test } from "../helpers/testing.ts";
+import { PROJECT_ROOT } from "../../../src/lib/self/root.ts";
+import { expect, outcomeOf, removeDir, tempDir, test } from "../../helpers/testing.ts";
+import { moduleSpecifiers, parseModule, resolveRelative } from "../syntax.ts";
+import { tsFilesUnder } from "../tree.ts";
 import {
   FOLDER_WIDTH_CAP,
   type ImportGraph,
@@ -14,8 +16,6 @@ import {
   lintFolderWidth,
   readArchitecture,
 } from "./architecture.ts";
-import { moduleSpecifiers, parseModule, resolveRelative } from "./syntax.ts";
-import { tsFilesUnder } from "./tree.ts";
 
 const arch = readArchitecture(PROJECT_ROOT);
 

@@ -161,15 +161,11 @@ export function ghAuthToken(ghUser: string | null = null): string | null {
  *  refuses both misses: an unproven listing asks for a retry, an empty one for `gh auth login`. */
 export type GhAccountsLook = { kind: "listed"; accounts: GhAccount[] } | { kind: "unproven" };
 
-/** Exported for tests. Two gh quirks shape it:
- *    non-zero exit  -> still parsed; `gh auth status` fails when one account is broken but lists the healthy ones
- *    stderr merged  -> older gh wrote the listing there */
+/** Exported for tests. Under `--json` gh exits 0 whatever the accounts' states, so the exit says
+ *  nothing about the listing and a completed spawn is parsed however it ended. */
 export function ghAccountsLookFromSpawn(result: GhSpawnResult): GhAccountsLook {
   if (ghAuthVerdict(result) === "unproven") return { kind: "unproven" };
-  return {
-    kind: "listed",
-    accounts: parseGhAuthStatusAccounts(`${result.stdout ?? ""}\n${result.stderr ?? ""}`),
-  };
+  return { kind: "listed", accounts: parseGhAuthStatusAccounts(result.stdout ?? "") };
 }
 
 export function ghAccountsLook(): GhAccountsLook {

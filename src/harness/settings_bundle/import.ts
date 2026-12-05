@@ -19,7 +19,7 @@ import { type FileChange, underDryRunMarker, withDryRun } from "../../lib/fs/dry
 import { underInternalRoot } from "../../lib/fs/report_write.ts";
 import { withNarrationMuted } from "../../lib/terminal/logger.ts";
 import { caught, type Message, scannable } from "../../lib/terminal/message.ts";
-import type { GlobalConfigData } from "../../store/config_registry.ts";
+import type { GlobalConfigData, GlobalMapKey } from "../../store/config_registry.ts";
 import { CopilotEnvConfig, type CopilotEnvConfigData } from "../../store/env_config.ts";
 import {
   CopilotEnvState,
@@ -34,12 +34,7 @@ import type { AgentProviderMode, ManagedAgentMode } from "../provider_mode.ts";
 import { harnesses, managedAgents } from "../registry.ts";
 import { directPairIncomplete } from "../wiring/direct.ts";
 import { wireManagedAgents } from "../wiring/named.ts";
-import {
-  CREDENTIAL_BEARING_PREFS,
-  isRedactedPref,
-  REDACTED_TOKEN,
-  type SettingsBundle,
-} from "./bundle.ts";
+import { CREDENTIAL_BEARING_PREFS, REDACTED_TOKEN, type SettingsBundle } from "./bundle.ts";
 
 // --- import planning --------------------------------------------------------
 //
@@ -316,6 +311,13 @@ export function planImport(
 }
 
 // --- import apply -------------------------------------------------------------
+
+/** A credential-bearing preference is exported as REDACTED_TOKEN by default and, on import, treated
+ *  like a redacted token (the local value stays). Absence still means unset, as for every other
+ *  preference. */
+function isRedactedPref(config: CopilotEnvConfigData, key: GlobalMapKey): boolean {
+  return CREDENTIAL_BEARING_PREFS.some((k) => k === key) && config.global[key] === REDACTED_TOKEN;
+}
 
 /** Restore, not merge: keys absent from the bundle revert to their defaults, per profile section
  *  too, which is safe only because the strict parse rejected junk instead of dropping it. A

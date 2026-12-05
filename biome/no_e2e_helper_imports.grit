@@ -16,25 +16,33 @@
 //   biome_plugin, daemon, fake_endpoint, mcp, scratch_home                      -> import a root
 //
 // The ban is on the import, under every form (a value import, a side-effect import, a re-export,
-// a dynamic import) and under any path spelling that resolves to it (`../helpers/run.ts`,
-// `../../test/helpers/run`, `../helpers/sub/../run.js`), of a banned helper, of node:child_process,
-// or of a listener module (net, http, https, http2, dgram); on reaching Bun's spawn, spawnSync,
-// serve, listen, or connect under any spelling (a member read, a computed member, globalThis, a
-// destructuring of Bun); on every value import from the "bun" module (named, aliased, namespace,
-// default, dynamic, or re-exported: the module's `$` shell spawns too, and an alias makes a name
-// list leaky); and on reaching env.ts's two home-sandbox entry points, isolateAgentHomes
-// and agentHomeEnv, as a named import, a member read off a namespace import, or a destructuring
-// of one. Type-only imports are erased and stay legal; an inline `{ type X }` is a runtime
-// statement under verbatimModuleSyntax and is not. `require` is banned as a bare identifier, as
-// the preload-shim rule bans it: a call shape would miss an alias, and no test file uses it.
-// Teeth pinned by test/utils/e2e_imports_lint.e2e.test.ts.
+// a dynamic import) and under any relative path spelling (`../helpers/run.ts`,
+// `../../test/helpers/run`, `../helpers/sub/../run.js`, `./run.ts`, `../mcp/mcp.ts`), of a banned
+// helper, of node:child_process, or of a listener module (net, http, https, http2, dgram); on
+// reaching Bun's spawn, spawnSync, serve, listen, or connect under any spelling (a member read, a
+// computed member, globalThis, a destructuring of Bun); on every value import from the "bun"
+// module (named, aliased, namespace, default, dynamic, or re-exported: the module's `$` shell
+// spawns too, and an alias makes a name list leaky); and on reaching env.ts's two home-sandbox
+// entry points, isolateAgentHomes and agentHomeEnv, as a named import, a member read off a
+// namespace import, or a destructuring of one. Type-only imports are erased and stay legal; an
+// inline `{ type X }` is a runtime statement under verbatimModuleSyntax and is not. `require` is
+// banned as a bare identifier, as the preload-shim rule bans it: a call shape would miss an
+// alias, and no test file uses it.
+// A banned helper is told by its basename alone, wherever it sits under test/: a helper lives
+// beside the tests that share it, so the folder proves nothing. A path through src/ is exempt:
+// src/copilot_api/daemon.ts and src/commands/mcp.ts share a basename with a helper and are what
+// a unit test is for. Teeth pinned by test/utils/e2e_imports_lint.e2e.test.ts.
 language js(typescript)
 
 // Quoted either way, or a substitution-free template literal: `import(\`../helpers/run.ts\`)`
-// is as static as the quoted form. A helper reaches a sibling as `./run.ts`, with no helpers/
-// segment, so a bare `./` path to a banned name counts too.
+// is as static as the quoted form. The path is relative (`./` or `../` first), then any
+// segments, then the banned name; the regex engine has no lookaround, so the src/ exemption is
+// a second whole-text match the source must fail: a `src/` segment followed by no `..` segment,
+// so `../../src/../test/helpers/run.ts` climbs back out and stays banned while `src/./x.ts` is
+// the src module it names.
 pattern banned_source() {
-  r"^[\"'`](?:(?:(?:[^\"'`]*/)?helpers/(?:[^\"'`]*/)?|(?:\./)+)(?:run|daemon|mcp|scratch_home|fake_codex|fake_endpoint|fake_model_endpoint|net|biome_plugin|usage_goldens)(?:\.[cm]?[jt]s)?|(?:node:)?(?:child_process|net|http|https|http2|dgram))[\"'`]$"
+  and { r"^[\"'`](?:\.{1,2}/(?:[^\"'`]*/)?(?:run|daemon|mcp|scratch_home|fake_codex|fake_endpoint|fake_model_endpoint|net|biome_plugin|usage_goldens)(?:\.[cm]?[jt]s)?|(?:node:)?(?:child_process|net|http|https|http2|dgram))[\"'`]$",
+  not r".*/src/(?:(?:\.|[^/.][^/]*)/)*[^/.][^/]*[\"'`]" }
 }
 
 // The module itself, under either quote or a substitution-free template literal.

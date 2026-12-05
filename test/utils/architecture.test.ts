@@ -1,16 +1,19 @@
 // The layering lint over architecture.json: the declaration must equal the import graph under
 // src/ in BOTH directions, so a forbidden import and a stale allowance both fail, and a file no
-// layer owns is never dropped silently.
+// layer owns is never dropped silently. The same lint caps a folder's width under src/ and test/.
 
+import { readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { PROJECT_ROOT } from "../../src/utils/root.ts";
 import { moduleSpecifiers, parseModule, resolveRelative } from "../helpers/syntax.ts";
-import { expect, test } from "../helpers/testing.ts";
+import { expect, outcomeOf, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { tsFilesUnder } from "../helpers/tree.ts";
 import {
+  FOLDER_WIDTH_CAP,
   type ImportGraph,
   lintArchitecture,
   lintConfinedPackages,
+  lintFolderWidth,
   readArchitecture,
 } from "../lint/architecture.ts";
 
@@ -152,4 +155,82 @@ test("a forbidden import, a stale allowance, and a file no layer owns are each n
     const problems = lintArchitecture(row.edit(arch), graph()).sort();
     expect({ name: row.name, problems }).toEqual({ name: row.name, problems: row.problems.sort() });
   }
+});
+
+// What would drift silently: with first-match ownership a nested layer's files would count as
+// the outer layer's, and the edges they draw would vanish as imports inside one layer.
+test("a file belongs to the layer with the longest owning path, so a layer nests inside another", () => {
+  const nested = {
+    layers: { outer: ["src/a/"], inner: ["src/a/b/"], leaf: ["src/a/b/leaf.ts"] },
+    exclude: [],
+    edges: { inner: ["outer"], leaf: ["inner"] },
+  };
+  const graph: ImportGraph = new Map([
+    ["src/a/x.ts", []],
+    ["src/a/b/y.ts", ["src/a/x.ts"]],
+    ["src/a/b/leaf.ts", ["src/a/b/y.ts"]],
+  ]);
+  expect(lintArchitecture(nested, graph)).toEqual([]);
+  // Control: with the edges undeclared, the lint names them from the inner layers, not the outer.
+  expect(lintArchitecture({ ...nested, edges: {} }, graph)).toEqual([
+    "forbidden import inner -> outer: src/a/b/y.ts -> src/a/x.ts; move it or declare the edge",
+    "forbidden import leaf -> inner: src/a/b/leaf.ts -> src/a/b/y.ts; move it or declare the edge",
+  ]);
+  // An outer layer whose every file resolves inward names a path that owns nothing.
+  const inward: ImportGraph = new Map([
+    ["src/a/b/y.ts", []],
+    ["src/a/b/leaf.ts", ["src/a/b/y.ts"]],
+  ]);
+  expect(lintArchitecture({ ...nested, edges: { leaf: ["inner"] } }, inward)).toEqual([
+    "layer outer names src/a/, which owns no file of the graph",
+  ]);
+});
+
+// What would drift silently: two layers naming one path would resolve by declaration order, so a
+// file's layer, and every edge it draws, would change with a reordering of architecture.json.
+test("readArchitecture takes a nested layer and refuses one path owned twice", () => {
+  const root = tempDir("copilot-architecture-");
+  try {
+    const write = (layers: Record<string, string[]>): void => {
+      writeFileSync(join(root, "architecture.json"), JSON.stringify({ layers, edges: {} }));
+    };
+    write({ outer: ["src/a/"], inner: ["src/a/b/"] });
+    expect(readArchitecture(root).layers).toEqual({ outer: ["src/a/"], inner: ["src/a/b/"] });
+    write({ outer: ["src/a/"], twin: ["src/a/"] });
+    const refused = outcomeOf(() => readArchitecture(root));
+    expect("error" in refused && String(refused.error)).toContain(
+      "layers outer and twin both own src/a/; a path has one owner",
+    );
+  } finally {
+    removeDir(root);
+  }
+});
+
+/** Every file under `dir`, repo-relative posix, subfolders included. */
+function filesUnder(dir: string): string[] {
+  return readdirSync(join(PROJECT_ROOT, dir), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      relative(PROJECT_ROOT, join(entry.parentPath, entry.name)).replaceAll("\\", "/"),
+    )
+    .sort();
+}
+
+// What would drift silently: a folder grows one file at a time, and nothing else says when it
+// stopped being one concept; the allow-list shrinks with the tree, or its stale entry fails.
+test("no folder under src/ or test/ is wider than the cap unless allowed, and no allowance is stale", () => {
+  expect(lintFolderWidth([...filesUnder("src"), ...filesUnder("test")])).toEqual([]);
+  const files = (folder: string, count: number): string[] =>
+    Array.from({ length: count }, (_, i) => `${folder}/f${i}.ts`);
+  const planted = [
+    ...files("src/wide", FOLDER_WIDTH_CAP + 1),
+    ...files("src/wide/sub", FOLDER_WIDTH_CAP),
+    ...files("test/narrow", FOLDER_WIDTH_CAP),
+  ];
+  expect(lintFolderWidth(planted, [])).toEqual([
+    `too wide src/wide: ${FOLDER_WIDTH_CAP + 1} files, cap ${FOLDER_WIDTH_CAP}`,
+  ]);
+  expect(lintFolderWidth(planted, ["src/wide", "test/narrow"])).toEqual([
+    `stale width allowance test/narrow: ${FOLDER_WIDTH_CAP} files, cap ${FOLDER_WIDTH_CAP}; remove it from WIDE_FOLDERS`,
+  ]);
 });

@@ -90,6 +90,14 @@ test("looksLikeInstallRoot gates the recursive delete on the marker layout or a 
     }
     expect(looksLikeInstallRoot(root)).toBe(true); // invalid manifest: markers decide
 
+    // The preload shims' dir is the one marker with two spellings: a release past their move
+    // lays them at src/proxy/preload, and an install of it has no src/scripts. Either spelling
+    // completes the layout; bin and shell alone never do.
+    rmSync(join(root, "src"), { recursive: true });
+    expect(looksLikeInstallRoot(root)).toBe(false);
+    mkdirSync(join(root, "src", "proxy", "preload"), { recursive: true });
+    expect(looksLikeInstallRoot(root)).toBe(true);
+
     // Unreadable is NOT absent: a manifest we cannot read leaves ownership
     // unproven, and a root we cannot inspect is not one we may rm -rf. A
     // directory at the manifest path makes every platform's read fail.

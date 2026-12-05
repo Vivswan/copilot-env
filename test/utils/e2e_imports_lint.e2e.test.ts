@@ -36,10 +36,15 @@ const SOURCES: [source: string, diagnostics: number][] = [
   'import { runCli } from "../helpers/run.js";',
   'import { runCli } from "../helpers/./run.ts";',
   'import { runCli } from "../../test/helpers/run.ts";',
+  'import { runCli } from "../../src/../test/helpers/run.ts";',
   // A helper reaching a banned sibling: no helpers/ segment in the path.
   'export { runCli } from "./run.ts";',
   'import { startDaemon } from "./daemon.ts";',
   'import { runCli } from "../helpers/sub/../run.ts";',
+  // A helper that moved out of test/helpers/ to sit with its tests: the basename is the unit.
+  'import { fakeCodexOnPath } from "../harness/codex/fake_codex.ts";',
+  'import * as mcp from "../mcp/mcp.ts";',
+  'import { runCurrentCost } from "../../test/usage/generator/usage_goldens.ts";',
   'const run = await import("../helpers/run.ts");',
   // A template literal with nothing to substitute is as static as the quoted form.
   "const run = await import(`../helpers/run.ts`);",
@@ -107,6 +112,11 @@ const SOURCES: [source: string, diagnostics: number][] = [
     ['import { runner } from "../helpers/runner.ts";', 0],
     ['import { runner } from "./runner.ts";', 0],
     ['import { outputOf } from "./subprocess.ts";', 0],
+    ['import { readGoldens } from "../usage/generator/goldens_reader.ts";', 0],
+    // A src module that shares a helper's basename is what a unit test is for.
+    ['import { startDaemon } from "../../src/copilot_api/daemon.ts";', 0],
+    ['import { registerMcp } from "../../src/commands/mcp.ts";', 0],
+    ['import { registerMcp } from "../../src/./commands/mcp.ts";', 0],
     ['import * as env from "../helpers/env.ts"; env.isolateProxyHome("x");', 0],
     ["const home = homes.dir;", 0],
     // Bun's other members, a stubbed HTTP client, and a type reference to a Bun class.

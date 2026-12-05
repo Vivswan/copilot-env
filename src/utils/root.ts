@@ -142,7 +142,16 @@ export function isProtectedRoot(mode: RootMode = rootMode()): boolean {
 }
 
 /** `bin` alone is no proof: ~/.local/bin/copilot-env would make ~/.local, which has one, a root. */
-export const INSTALL_ROOT_MARKERS = ["bin", "shell", join("src", "scripts")] as const;
+const FIXED_INSTALL_MARKERS = ["bin", "shell"] as const;
+
+// The daemon's preload shims sit at src/scripts in an install made before their move to
+// src/proxy/preload, and there in one made after it. A root is recognised with either spelling.
+
+/** The two spellings of the shims' dir; an install root carries one of them. */
+const PRELOAD_SHIM_DIRS = [join("src", "scripts"), join("src", "proxy", "preload")] as const;
+
+/** The layout this release's `agent install` lays down; the installer's tests assert it produces exactly this. */
+export const INSTALL_ROOT_MARKERS = [...FIXED_INSTALL_MARKERS, PRELOAD_SHIM_DIRS[0]] as const;
 
 /** A checkout never has one, so it proves an install; renamed, every install reads pre-manifest. */
 export const INSTALL_MANIFEST_FILE = ".copilot-env-install.json";
@@ -210,7 +219,8 @@ export function looksLikeInstallRoot(root: string): boolean {
   if (reading.kind === "unreadable") return false;
   // A versioned top has no root manifest (the sentinel is per-version).
   if (looksLikeVersionedInstallTop(resolved)) return true;
-  return INSTALL_ROOT_MARKERS.every((marker) => fs.exists(join(resolved, marker)));
+  const present = (marker: string): boolean => fs.exists(join(resolved, marker));
+  return FIXED_INSTALL_MARKERS.every(present) && PRELOAD_SHIM_DIRS.some(present);
 }
 
 /** The bash `agent` shim a program spawns directly; on Windows it is not executable. */

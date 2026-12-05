@@ -12,6 +12,7 @@ import {
   FALLBACK_CODEX_UA_VERSION,
 } from "../../../src/harness/wiring/direct_user_agent.ts";
 import { withNarrationMuted } from "../../../src/lib/terminal/logger.ts";
+import { asRecord } from "../../../src/lib/text/json.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
 import { captureChannels } from "../../helpers/output.ts";
 import { expect, test } from "../../helpers/testing.ts";
@@ -28,13 +29,6 @@ afterEach(() => {
 
 function isolate(): void {
   dir = isolateAgentHomes("copilot-codex-ua-", { mkdirs: true }).dir;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null) {
-    throw new Error("expected an object");
-  }
-  return value as Record<string, unknown>;
 }
 
 // The live-lookup seam is OFF here, so the real `codex --version` road runs, against a fake that

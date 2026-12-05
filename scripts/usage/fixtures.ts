@@ -1,31 +1,13 @@
 // CLI over generateUsageTree (test/usage/generator/generator.ts); prints one JSON summary line.
 // `firstDay`/`lastDay` are the UTC calendar days the tree's events span, inclusive, so a
 // consumer can size `agent cost --days` (a host west of UTC allows one extra day).
+import { Command, InvalidArgumentError } from "commander";
 import { localDayKey } from "../../src/usage/day_key.ts";
 import {
   DEFAULT_DAYS,
   DEFAULT_END,
   generateUsageTree,
 } from "../../test/usage/generator/generator.ts";
-
-function usage(): string {
-  return `Usage: bun scripts/usage/fixtures.ts --out DIR --mb N --seed N [--days N] [--end ISO] [--no-adversarial]
-
-Writes <DIR>/.codex/sessions/... and <DIR>/.claude/projects/... totalling about
-N MiB, deterministic for a given seed. Point agent cost at the tree with
-HOME=<DIR> CODEX_HOME=<DIR>/.codex CLAUDE_CONFIG_DIR=<DIR>/.claude
-COPILOT_API_HOME=<DIR>/.copilot-env.
-
-  --days N          calendar days the sessions spread over (default ${DEFAULT_DAYS})
-  --end ISO         the instant the window ends at (default ${DEFAULT_END})
-  --no-adversarial  plain trees: no torn tail, needles, archives, forks, repeated counts,
-                    or cross-file resumes (long in-session gaps still occur)`;
-}
-
-function die(message: string): never {
-  console.error(message);
-  process.exit(1);
-}
 
 interface Args {
   out: string;
@@ -36,57 +18,41 @@ interface Args {
   adversarial: boolean;
 }
 
-function parseArgs(argv: string[]): Args {
-  const args: Partial<Args> = { days: DEFAULT_DAYS, end: DEFAULT_END, adversarial: true };
-  const number = (flag: string, value: string | undefined, integer: boolean): number => {
+/** A finite number, or an integer when `integer`; anything else is the flag's refusal. */
+function number(integer: boolean): (value: string) => number {
+  return (value) => {
     const n = Number(value);
-    if (value === undefined || !Number.isFinite(n) || (integer && !Number.isInteger(n))) {
-      die(`${flag} needs ${integer ? "an integer" : "a number"}, got '${value ?? ""}'`);
+    if (!Number.isFinite(n) || (integer && !Number.isInteger(n))) {
+      throw new InvalidArgumentError(integer ? "needs an integer" : "needs a number");
     }
     return n;
   };
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    const value = argv[i + 1];
-    switch (arg) {
-      case "--help":
-      case "-h":
-        console.log(usage());
-        process.exit(0);
-        break;
-      case "--out":
-        if (value === undefined) die("--out needs a directory");
-        args.out = value;
-        i++;
-        break;
-      case "--mb":
-        args.mb = number(arg, value, false);
-        i++;
-        break;
-      case "--seed":
-        args.seed = number(arg, value, true);
-        i++;
-        break;
-      case "--days":
-        args.days = number(arg, value, true);
-        i++;
-        break;
-      case "--end":
-        if (value === undefined) die("--end needs an ISO instant");
-        args.end = value;
-        i++;
-        break;
-      case "--no-adversarial":
-        args.adversarial = false;
-        break;
-      default:
-        die(`unknown argument '${arg}'\n\n${usage()}`);
-    }
-  }
-  if (args.out === undefined || args.mb === undefined || args.seed === undefined) {
-    die(`--out, --mb and --seed are required\n\n${usage()}`);
-  }
-  return args as Args;
+}
+
+function parseArgs(argv: string[]): Args {
+  return new Command()
+    .name("bun scripts/usage/fixtures.ts")
+    .usage("--out DIR --mb N --seed N [--days N] [--end ISO] [--no-adversarial]")
+    .description(
+      [
+        "Writes <DIR>/.codex/sessions/... and <DIR>/.claude/projects/... totalling about",
+        "N MiB, deterministic for a given seed. Point agent cost at the tree with",
+        "HOME=<DIR> CODEX_HOME=<DIR>/.codex CLAUDE_CONFIG_DIR=<DIR>/.claude",
+        "COPILOT_API_HOME=<DIR>/.copilot-env.",
+      ].join(" "),
+    )
+    .requiredOption("--out <dir>", "the tree's root")
+    .requiredOption("--mb <n>", "the tree's size in MiB", number(false))
+    .requiredOption("--seed <n>", "the generator's seed", number(true))
+    .option("--days <n>", "calendar days the sessions spread over", number(true), DEFAULT_DAYS)
+    .option("--end <iso>", "the instant the window ends at", DEFAULT_END)
+    .option(
+      "--no-adversarial",
+      "plain trees: no torn tail, needles, archives, forks, repeated counts, or cross-file resumes (long in-session gaps still occur)",
+    )
+    .showHelpAfterError()
+    .parse(argv, { from: "user" })
+    .opts<Args>();
 }
 
 async function main(): Promise<void> {

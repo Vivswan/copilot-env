@@ -8,6 +8,7 @@ import { withDryRun } from "../../src/lib/fs/dry_run.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
+import { fetchStub } from "../helpers/fetch_input.ts";
 import { expect, test } from "../helpers/testing.ts";
 
 // Verification verdicts persist in the shared state store, so every test isolates its own home.
@@ -112,18 +113,17 @@ function pingAnswer(
 }
 
 function stubFetch(opts: StubOptions): Fetch {
-  return (input, init) => {
-    const url = String(input);
+  return fetchStub((url, init) => {
     const headers = new Headers(init?.headers as HeadersInit | undefined);
-    if (url.endsWith("/models")) return Promise.resolve(catalogAnswer(opts, headers));
+    if (url.endsWith("/models")) return catalogAnswer(opts, headers);
     const body = JSON.parse(String(init?.body)) as {
       model: string;
       max_output_tokens?: number;
       messages?: { content: string }[];
     };
-    if (url.endsWith("/responses")) return Promise.resolve(oracleAnswer(opts, body));
-    return Promise.resolve(pingAnswer(opts, body));
-  };
+    if (url.endsWith("/responses")) return oracleAnswer(opts, body);
+    return pingAnswer(opts, body);
+  }).fetch;
 }
 
 const UA = "codex_exec/0.152.0";

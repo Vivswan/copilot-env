@@ -32,6 +32,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import { join } from "node:path";
+import { BASE_ENV_KEYS } from "../../../scripts/usage/corpus/children.ts";
 import { isRecord } from "../../../src/lib/text/json.ts";
 import { bunRunArgs, ROOT, resolvePackageDir, spawnChild } from "../run.ts";
 
@@ -50,29 +51,8 @@ const START_TIMEOUT_MS = 60_000;
 /** A journal fetch aborts after this, so a dead aimock fails the asking test instead of hanging it. */
 const JOURNAL_TIMEOUT_MS = 10_000;
 
-/** Inherited variables a child needs to run at all: the allowlist scripts/usage/corpus applies. */
-const BASE_ENV_KEYS = [
-  "PATH",
-  "HOME",
-  "TZ",
-  "LANG",
-  "LC_ALL",
-  "LC_CTYPE",
-  "TERM",
-  "SHELL",
-  "TMPDIR",
-  "TEMP",
-  "TMP",
-  "SYSTEMROOT",
-  "SYSTEMDRIVE",
-  "WINDIR",
-  "COMSPEC",
-  "PATHEXT",
-  "APPDATA",
-  "LOCALAPPDATA",
-  "PROGRAMDATA",
-  "USERNAME",
-];
+/** The corpus's allowlist plus the two it sets by hand: here a child inherits both from this process. */
+const INHERITED_ENV_KEYS = [...BASE_ENV_KEYS, "PATH", "HOME"];
 
 /** A complete child env: the allowlist above from this process, then `extra` over it. Everything
  *  else stays out, so a developer shell's own agent variables, wrapper hooks, NODE_OPTIONS or an
@@ -80,7 +60,7 @@ const BASE_ENV_KEYS = [
 export function hermeticEnv(extra: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && BASE_ENV_KEYS.includes(key.toUpperCase())) out[key] = value;
+    if (value !== undefined && INHERITED_ENV_KEYS.includes(key.toUpperCase())) out[key] = value;
   }
   return { ...out, ...extra };
 }

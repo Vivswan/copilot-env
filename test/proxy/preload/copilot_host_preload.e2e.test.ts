@@ -53,9 +53,7 @@ function runPreloaded(host: string | null): string[] {
   };
   delete env[HOST_ENV];
   if (host !== null) env[HOST_ENV] = host;
-  const res = runWithPreload(SHIM, source, { env });
-  if (res.exitCode !== 0) throw new Error(`target failed: ${res.stderr}`);
-  return res.stdout.trim().split("\n");
+  return runWithPreload(SHIM, source, { env }).split("\n");
 }
 
 // With the pin set, every /copilot_internal/ body's endpoints.api becomes the pin and nothing else

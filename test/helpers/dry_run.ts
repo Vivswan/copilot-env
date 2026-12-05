@@ -1,6 +1,7 @@
 // What a run changed on disk, and what a dry run says it would have: the before/after tree
 // fingerprint, the recorded plan of a `--dry-run` body, and the one-line-per-path narration.
-import { lstatSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type FileChange, withDryRun } from "../../src/lib/fs/dry_run.ts";
 
@@ -22,6 +23,22 @@ export function fingerprintTree(dir: string, out = new Map<string, string>()): M
   for (const name of readdirSync(dir).sort()) {
     const path = join(dir, name);
     if (stamp(path)) fingerprintTree(path, out);
+  }
+  return out;
+}
+
+/** Every entry under `dir` by its bytes: a file by a sha256 of its content, a directory by name
+ *  alone. The byte-identical guarantees read this one, since a rewrite that keeps size, mode, and
+ *  mtime is invisible to fingerprintTree, which never opens a file. */
+export function contentTree(dir: string, out = new Map<string, string>()): Map<string, string> {
+  for (const name of readdirSync(dir).sort()) {
+    const path = join(dir, name);
+    if (lstatSync(path).isDirectory()) {
+      out.set(path, "d");
+      contentTree(path, out);
+    } else {
+      out.set(path, createHash("sha256").update(readFileSync(path)).digest("hex"));
+    }
   }
   return out;
 }

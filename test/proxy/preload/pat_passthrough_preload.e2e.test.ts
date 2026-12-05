@@ -34,11 +34,10 @@ function runPreloaded(url: string, token: string | null, inputKind: InputKind): 
     "  console.log('INTERCEPTED:' + b.token + ':' + b.refresh_in);",
     "}",
   ].join("\n");
-  const res = runWithPreload(SHIM, source, {
+  return runWithPreload(SHIM, source, {
     env: { ...process.env, ...childValuesEnv({ url }) },
     args: token === null ? [] : ["--github-token", token],
   });
-  return res.stdout.trim();
 }
 
 // The exchange URL is intercepted for every fetch input shape and any token shape (the load

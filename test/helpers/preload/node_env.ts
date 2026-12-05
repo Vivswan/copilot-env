@@ -7,6 +7,8 @@
 //               assertion holds for a path of any length; a test that asserts wrapping sets its own
 //   NO_COLOR -> "1": the logger picks consola's basic reporter, as under CI=true, so an in-process
 //               assertion sees one shape everywhere (the fancy reporter strips backticks)
+import { COLUMNS_ENV } from "../columns.ts";
+
 process.env.NODE_ENV = "development";
-delete process.env.COLUMNS;
+delete process.env[COLUMNS_ENV];
 process.env.NO_COLOR = "1";

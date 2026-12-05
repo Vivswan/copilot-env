@@ -1,5 +1,5 @@
 import { describe } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { prepareLaunch } from "../../src/commands/run/launch.ts";
 import {
@@ -37,7 +37,7 @@ import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { profileHome } from "../../src/store/paths.ts";
 import { type Profile, type ProfileName, parseProfileName } from "../../src/store/profile.ts";
 import { writeRunState } from "../helpers/agent_files.ts";
-import { dryRunChanges } from "../helpers/dry_run.ts";
+import { dryRunChanges, fingerprintTree } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, isolateProxyHome } from "../helpers/env.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { probeOf, runIdentity, runOrphan, runPid, runPort } from "./probe_fixture.ts";
@@ -965,22 +965,6 @@ test("a named profile narrows gathering to its target and excludes account-wide 
 
 // --- zero writes over a seeded home ----------------------------------------------
 
-function snapshotTree(dir: string, prefix = ""): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const rel = `${prefix}${entry.name}`;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      out.set(`${rel}/`, "dir");
-      for (const [k, v] of snapshotTree(full, `${rel}/`)) out.set(k, v);
-    } else {
-      const s = statSync(full);
-      out.set(rel, `${s.size}:${s.mtimeMs}`);
-    }
-  }
-  return out;
-}
-
 test("health gathering does zero writes over a home with seeded profiles, and creates nothing over an absent one", async () => {
   // No port reservation for the homeless proxy slot, no state, activity, or home creation anywhere.
   const home = isolateProxyHome("copilot-health-zerowrites-");
@@ -1000,7 +984,7 @@ test("health gathering does zero writes over a home with seeded profiles, and cr
     });
     mkdirSync(join(home, "profiles", "r-half"), { recursive: true });
 
-    const before = snapshotTree(home);
+    const before = fingerprintTree(home);
     const deps = offlineDeps({
       codexHome: () => join(home, "no-codex"),
       claudeHome: () => join(home, "no-claude"),
@@ -1009,7 +993,7 @@ test("health gathering does zero writes over a home with seeded profiles, and cr
     await gatherFacts("full", { profile: P }, deps); // narrowed, homed proxy
     await gatherFacts("full", { profile: q }, deps); // narrowed, homeless slot
     await gatherFacts("runtime", { profile: parseProfileName("r-half") }, deps);
-    const after = snapshotTree(home);
+    const after = fingerprintTree(home);
     expect(after).toEqual(before);
 
     // An absent home: gatherFacts must not mkdir it, nor a run dir or port reservation beside it.

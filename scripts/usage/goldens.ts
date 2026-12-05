@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Command } from "commander";
 import { stableStringify } from "../../src/lib/text/json.ts";
 import { FIXTURES_DIR } from "../../test/usage/generator/generator.ts";
 import {
@@ -28,41 +29,25 @@ import {
   utcPinnable,
 } from "../../test/usage/generator/goldens.ts";
 
-function usage(): string {
-  return `Usage: bun run usage:goldens [--out DIR]
-
-Records test/usage/fixtures/<name>.json (the old cli's payload) and <name>.recording.json
-for every entry of the golden matrix. Nothing is written unless every entry passes: the old
-cli read both sources, and the current implementation printed the same payload (plus exactly
-the planted lines' usage for the split case). The old code is a deno checkout: it runs from a
-detached git worktree of ${PRE_INDEX_COMMIT.slice(0, 7)} that this script creates, installs
-(deno ci, with the deno on PATH), and removes. The child runs with TZ=UTC, which deno honors
-on unix only; a Windows host must run in UTC.
-
-  --out DIR   where the goldens go (default ${FIXTURES_DIR})`;
-}
-
 function parseArgs(argv: string[]): { out: string } {
-  const args = { out: FIXTURES_DIR };
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    const value = argv[i + 1];
-    switch (arg) {
-      case "--help":
-      case "-h":
-        console.log(usage());
-        process.exit(0);
-        break;
-      case "--out":
-        if (value === undefined) throw new Error("--out needs a directory");
-        args.out = value;
-        i++;
-        break;
-      default:
-        throw new Error(`unknown argument '${arg}'\n\n${usage()}`);
-    }
-  }
-  return args;
+  return new Command()
+    .name("bun run usage:goldens")
+    .usage("[--out DIR]")
+    .description(
+      [
+        "Records test/usage/fixtures/<name>.json (the old cli's payload) and <name>.recording.json",
+        "for every entry of the golden matrix. Nothing is written unless every entry passes: the old",
+        "cli read both sources, and the current implementation printed the same payload (plus exactly",
+        "the planted lines' usage for the split case). The old code is a deno checkout: it runs from a",
+        `detached git worktree of ${PRE_INDEX_COMMIT.slice(0, 7)} that this script creates, installs`,
+        "(deno ci, with the deno on PATH), and removes. The child runs with TZ=UTC, which deno honors",
+        "on unix only; a Windows host must run in UTC.",
+      ].join(" "),
+    )
+    .option("--out <dir>", "where the goldens go", FIXTURES_DIR)
+    .showHelpAfterError()
+    .parse(argv, { from: "user" })
+    .opts<{ out: string }>();
 }
 
 /** Run a child to completion; a non-zero exit is an error carrying its stderr. */

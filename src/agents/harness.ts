@@ -9,6 +9,7 @@ import type { CliCommand } from "./cli_install.ts";
 import type { AgentAdapter } from "./configure.ts";
 
 // Narration order (Claude first: per-agent output and failure lists come out in this order).
+
 /** The managed agents: the one list every id-keyed record and union derives from. */
 export const HARNESS_IDS = ["claude", "codex"] as const;
 

@@ -56,6 +56,7 @@ interface CheckDescriptor {
 
 // The derived agent rows are agentDescriptor's; an agent's extra row (Codex's host farm, the Claude
 // Desktop library) sits here under the agent's group. CheckDescriptor says why nothing is renamed.
+
 /** Every registered check by id but the derived agent rows. */
 const CHECK_DESCRIPTORS = {
   "bootstrap.version": {

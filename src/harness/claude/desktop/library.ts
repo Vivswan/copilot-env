@@ -22,15 +22,13 @@ import * as fs from "../../../lib/fs/facade.ts";
 import { type AppScan, appRunning } from "../../../lib/os/app_scan.ts";
 import { userHomeDir } from "../../../lib/os/home.ts";
 import { createStderrLogger } from "../../../lib/terminal/logger.ts";
-import { isRecord } from "../../../lib/text/json.ts";
+import { type Doc, isRecord } from "../../../lib/text/json.ts";
 import { type Profile, WINDOWS_DEVICE_NAME_RE } from "../../../store/profile.ts";
 
 // --- paths + detection ---------------------------------------------------------
 
 // Warnings go to stderr.
 const logger = createStderrLogger();
-
-export type Doc = Record<string, unknown>;
 
 /** Test seam that also GOVERNS detection: the dir's existence means Desktop is installed. */
 export const CLAUDE_DESKTOP_DIR_ENV = "COPILOT_ENV_CI_CLAUDE_DESKTOP_DIR";

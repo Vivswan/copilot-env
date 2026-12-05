@@ -11,7 +11,7 @@ import * as fs from "../../lib/fs/facade.ts";
 import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { rethrown, scannable } from "../../lib/terminal/message.ts";
-import { isRecord } from "../../lib/text/json.ts";
+import { type Doc, isRecord } from "../../lib/text/json.ts";
 import { isTomlTable } from "../../lib/text/toml.ts";
 import { copilotApiResolvePort, openaiBaseUrl } from "../../proxy/port.ts";
 import { CopilotEnvConfig, configSetCommand } from "../../store/env_config.ts";
@@ -52,8 +52,6 @@ const DIRECT_AUTH_TIMEOUT_MS = 30000;
 type CodexModeRequest =
   | Extract<ManagedWrite, { mode: "direct" }>
   | (Extract<ManagedWrite, { mode: "proxy" }> & { baseUrl: string; plannedPort?: string });
-
-type Doc = Record<string, unknown>;
 
 function tableAt(doc: Doc, key: string): Doc {
   const table = isTomlTable(doc[key]) ? doc[key] : {};

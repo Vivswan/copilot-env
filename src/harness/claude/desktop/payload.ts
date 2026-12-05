@@ -5,7 +5,7 @@
 
 import { directClientHeaders } from "../../../copilot/integration_identity.ts";
 import type { ClaudeCatalogRow } from "../../../copilot/models/model_ids.ts";
-import { isRecord, sameStrings } from "../../../lib/text/json.ts";
+import { type Doc, isRecord, sameStrings } from "../../../lib/text/json.ts";
 import { MCP_SERVER_NAME } from "../../../mcp/server.ts";
 import type { DesktopEffortLevel } from "../../../store/config_registry.ts";
 import type { ProfileMode } from "../../../store/env_state.ts";
@@ -18,7 +18,7 @@ import {
 import type { ManagedMode } from "../../adapter.ts";
 import { agentAuthGetArgs, agentLauncherCommand, proxyTokenArgs } from "../../launcher.ts";
 import { codexUserAgent } from "../../wiring/direct_user_agent.ts";
-import { type Doc, readFileUnlessAbsent } from "./library.ts";
+import { readFileUnlessAbsent } from "./library.ts";
 
 /** A leaf in the way is replaced, as the writers always did. */
 function tableAt(doc: Doc, key: string): Doc {

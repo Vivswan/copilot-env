@@ -14,16 +14,16 @@ import type { Harness, HarnessId, LaunchInput, LaunchPlan } from "../agents/harn
 import { wireManagedAgents } from "../agents/profile_wiring.ts";
 import { harnessByCli, harnesses, harnessFor } from "../agents/registry.ts";
 import { refreshCodexCatalogAndSync } from "../codex/catalog_reference.ts";
-import { CopilotEnvState, type ProfileMode, partialSlotGap } from "../copilot_api/env_state.ts";
+import { deferWriteReports, flushWriteReports } from "../lib/fs/report_write.ts";
+import { childEnv } from "../lib/os/command.ts";
+import { caught, printWrappedToStderr } from "../lib/terminal/message.ts";
+import { CopilotEnvState, type ProfileMode, partialSlotGap } from "../store/env_state.ts";
 import {
   type Profile,
   type ProfileName,
   parseProfileFlag,
   parseProfileName,
-} from "../copilot_api/profile.ts";
-import { deferWriteReports, flushWriteReports } from "../lib/fs/report_write.ts";
-import { childEnv } from "../lib/os/command.ts";
-import { caught, printWrappedToStderr } from "../lib/terminal/message.ts";
+} from "../store/profile.ts";
 import { runDryRun } from "./dry_run.ts";
 import { proxyTokenDeps, resolveProxyToken } from "./proxy_token.ts";
 

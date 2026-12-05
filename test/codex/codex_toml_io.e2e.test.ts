@@ -17,9 +17,9 @@ import {
   removeCodexProfile,
 } from "../../src/codex/config.ts";
 import { readCodexToml } from "../../src/codex/toml_io.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotApiPaths } from "../../src/store/paths.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { envSnapshot, isolateAgentHomes } from "../helpers/env.ts";
 import { expect, outcomeOf, removeDir, tempDir, test } from "../helpers/testing.ts";
 

@@ -6,13 +6,13 @@ import { parse as parseToml } from "smol-toml";
 import { agentLauncherCommand, proxyTokenCommand } from "../../../src/agents/launcher.ts";
 import { configureCodexConfig } from "../../../src/codex/config.ts";
 import { codexConfigPath, codexProviderId } from "../../../src/codex/paths.ts";
-import { type Profile, parseProfileName } from "../../../src/copilot_api/profile.ts";
 import {
   derivedCompiledRoot,
   installStateRoot,
   isProtectedRoot,
   PROJECT_ROOT,
 } from "../../../src/lib/self/root.ts";
+import { type Profile, parseProfileName } from "../../../src/store/profile.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
 import { expect, removeDir, tempDir, test } from "../../helpers/testing.ts";
 

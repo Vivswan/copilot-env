@@ -10,11 +10,11 @@ import {
   inspectCodexWiring,
 } from "../codex/inspect.ts";
 import { codexConfigPath, codexProfileConfigPath, codexProviderId } from "../codex/paths.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import { agentStartCommand, type Profile } from "../copilot_api/profile.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { readTextOrNull } from "../lib/fs/facade.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
+import { agentStartCommand, type Profile } from "../store/profile.ts";
 import type { AgentHealth } from "./agents.ts";
 import {
   bakedCredentialClause,

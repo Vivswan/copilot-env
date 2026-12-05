@@ -2,8 +2,8 @@
 // importing the config writer in src/codex/config.ts.
 import os from "node:os";
 import * as path from "node:path";
-import type { Profile, ProfileName } from "../copilot_api/profile.ts";
 import { userHomeDir } from "../lib/os/home.ts";
+import type { Profile, ProfileName } from "../store/profile.ts";
 
 /** The home is userHomeDir's (src/lib/os/home.ts): %USERPROFILE% on Windows, where Codex reads,
  *  never a Git-for-Windows/MSYS HOME. path.join, not string concat, so every writer and checker

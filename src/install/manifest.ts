@@ -14,7 +14,7 @@ const FIXED_INSTALL_MARKERS = ["bin", "shell"] as const;
 const PRELOAD_SHIM_DIRS = [join("src", "scripts"), join("src", "proxy", "preload")] as const;
 
 /** The layout this release's `agent install` lays down; the installer's tests assert it produces exactly this. */
-export const INSTALL_ROOT_MARKERS = [...FIXED_INSTALL_MARKERS, PRELOAD_SHIM_DIRS[0]] as const;
+export const INSTALL_ROOT_MARKERS = [...FIXED_INSTALL_MARKERS, PRELOAD_SHIM_DIRS[1]] as const;
 
 /** A checkout never has one, so it proves an install; renamed, every install reads pre-manifest. */
 export const INSTALL_MANIFEST_FILE = ".copilot-env-install.json";

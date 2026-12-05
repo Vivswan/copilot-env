@@ -7,13 +7,13 @@ import {
 } from "../autoupdate/apply.ts";
 import { withUpdateLock } from "../autoupdate/lock.ts";
 import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { type Release, resolveTarget } from "../install/resolve-release.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { isProtectedRoot } from "../lib/self/root.ts";
 import { packageVersion } from "../lib/self/version.ts";
 import { type ScannableMessage, scannable } from "../lib/terminal/message.ts";
 import { isUpToDate, stripV } from "../lib/text/semver.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
 import { assertNonNegativeDays } from "./days.ts";
 import { runDryRun } from "./dry_run.ts";
 

@@ -12,8 +12,8 @@ import {
   probeDirectWorks,
   summarizeProbeFailure,
 } from "../../src/agents/live_probe.ts";
-import type { DirectSmoke, SmokeModelOutcome } from "../../src/copilot_api/endpoint_smoke.ts";
-import { ghAuthVerdict, ghTokenFromEnv } from "../../src/copilot_api/gh_cli.ts";
+import { ghAuthVerdict, ghTokenFromEnv } from "../../src/copilot/auth/gh_cli.ts";
+import type { DirectSmoke, SmokeModelOutcome } from "../../src/copilot/endpoint_smoke.ts";
 import type { CommandLook } from "../../src/lib/os/command.ts";
 import { envSnapshot } from "../helpers/env.ts";
 import { captureAllWrites, captureChannels } from "../helpers/output.ts";
@@ -203,7 +203,7 @@ test("ghTokenFromEnv: precedence COPILOT_GITHUB_TOKEN > GH_TOKEN > GITHUB_TOKEN,
   }
 });
 
-// --- gh verdicts (src/copilot_api/gh_cli.ts) ------------------------------------
+// --- gh verdicts (src/copilot/auth/gh_cli.ts) ------------------------------------
 
 test("ghAuthVerdict: exit 0 proves auth, a completed nonzero disproves it, a dead spawn proves nothing", () => {
   expect(ghAuthVerdict({ status: 0 })).toBe(true);

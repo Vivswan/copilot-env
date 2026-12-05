@@ -17,13 +17,13 @@ import { isAbsolute, join, relative } from "node:path";
 import { consola } from "consola";
 import { reconcileClaudeDesktopWiring } from "../agents/claude_desktop.ts";
 import { readFileOrNull } from "../claude/desktop_library.ts";
-import { CopilotApiConfig } from "../copilot_api/config.ts";
-import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
-import { OwnershipLedger } from "../copilot_api/ownership.ts";
-import { allDaemonHomes, PROXY_CONFIG_FILENAME, resolveRootHome } from "../copilot_api/paths.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { caught, scannable } from "../lib/terminal/message.ts";
 import { parseJsonRecord } from "../lib/text/json.ts";
+import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";
+import { JsonStore } from "../store/json_store.ts";
+import { OwnershipLedger } from "../store/ownership.ts";
+import { allDaemonHomes, PROXY_CONFIG_FILENAME, resolveRootHome } from "../store/paths.ts";
 import type { Migration } from "./index.ts";
 
 /** The retired top-level key, the proxy's own spelling. */
@@ -36,7 +36,7 @@ const RETIRED_HELPERS_DIR_NAME = "helpers";
  *  parsed is named and left: the next `agent start` refuses it with the same reason. */
 export function removeRetiredSmallModelKey(homes: readonly string[]): void {
   for (const home of homes) {
-    const config = new CopilotApiConfig(join(home, PROXY_CONFIG_FILENAME));
+    const config = new JsonStore(join(home, PROXY_CONFIG_FILENAME));
     if (!(RETIRED_SMALL_MODEL_KEY in config.load())) continue;
 
     try {

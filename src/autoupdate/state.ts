@@ -1,4 +1,4 @@
-// A typed wrapper over CopilotApiConfig, the project's atomic JSON store, like CopilotEnvRunState,
+// A typed wrapper over JsonStore, the project's atomic JSON store, like CopilotEnvRunState,
 // so autoupdate adds no second I/O implementation.
 //
 //   this file            -> throttle only: when the last check ran and how it went
@@ -12,15 +12,15 @@
 //   dev checkout       -> `<root>/.autoupdate/`
 import { join } from "node:path";
 import * as v from "valibot";
-import { CopilotApiConfig } from "../copilot_api/config.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { installStateRoot, PROJECT_ROOT } from "../lib/self/root.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
+import { JsonStore } from "../store/json_store.ts";
 
 export function autoupdateDir(root: string = PROJECT_ROOT): string {
   return join(installStateRoot(root), ".autoupdate");
 }
 
-/** Named for what it holds, not "state": that word is the account-wide store's (src/copilot_api/state_store.ts). */
+/** Named for what it holds, not "state": that word is the account-wide store's (src/store/state_store.ts). */
 export const AUTOUPDATE_FILENAME = "autoupdate.json";
 
 export function autoupdateStateFile(root: string = PROJECT_ROOT): string {
@@ -55,13 +55,13 @@ const AUTOUPDATE_SCHEMA = v.object({
 });
 
 export class AutoupdateState {
-  private readonly store: CopilotApiConfig;
+  private readonly store: JsonStore;
 
   readonly path: string;
 
   constructor(path?: string) {
     this.path = path ?? autoupdateStateFile();
-    this.store = new CopilotApiConfig(this.path);
+    this.store = new JsonStore(this.path);
   }
 
   /** The plain load() flatten (unreadable reads as "never checked") is ACCEPTED, decided rather

@@ -11,21 +11,21 @@
 //                    credential the child refuses and names `agent auth`; nothing prompts)
 import { spawnSync } from "node:child_process";
 import { agentLauncherCommand } from "../agents/launcher.ts";
-import { CopilotApiConfig } from "../copilot_api/config.ts";
-import { proxyStatus, recordHeartbeat } from "../copilot_api/daemon.ts";
-import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
-import {
-  agentAuthCommand,
-  agentStartCommand,
-  type Profile,
-  parseProfileFlag,
-} from "../copilot_api/profile.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { promptRefusedInDryRun } from "../lib/fs/dry_run.ts";
 import { dryRunActive } from "../lib/fs/facade.ts";
 import { withPowershellChildEnv } from "../lib/os/powershell.ts";
 import { caught, printWrappedToStderr, type ScannableMessage } from "../lib/terminal/message.ts";
 import { prompt } from "../lib/terminal/prompt.ts";
+import { proxyStatus, recordHeartbeat } from "../proxy/daemon.ts";
+import { ProxyConfig } from "../proxy/proxy_config.ts";
+import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";
+import {
+  agentAuthCommand,
+  agentStartCommand,
+  type Profile,
+  parseProfileFlag,
+} from "../store/profile.ts";
 import { runDryRun } from "./dry_run.ts";
 import { runStart } from "./start.ts";
 
@@ -105,7 +105,7 @@ export function launchProxy(profile: Profile, output: LaunchOutput): void | Prom
 
 /** The key line is the ENTIRE stdout contract; like `agent auth --get`, it writes no agent file. */
 export function runPrintProxyToken(profile: Profile): void {
-  const key = CopilotApiConfig.forProfile(profile).ensureApiKey();
+  const key = ProxyConfig.forProfile(profile).ensureApiKey();
   // codeql[js/clear-text-logging] -- emitting the proxy key on stdout IS this command's
   // contract (the proxy-mode agents' auth.command / apiKeyHelper consume it). A dry run minted a
   // key its recorded store write never lands, so it prints none: the plan is the stdout.

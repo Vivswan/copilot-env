@@ -1,4 +1,4 @@
-// The record's store-level semantics are pinned in test/copilot_api/env_state.test.ts.
+// The record's store-level semantics are pinned in test/store/env_state.test.ts.
 
 import { afterEach, beforeEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -16,17 +16,17 @@ import { CLAUDE_PROBE, CliTooOldError } from "../../src/agents/live_probe.ts";
 import { managedAgents } from "../../src/agents/registry.ts";
 import { AUTH_TOKEN_ENV, claudeAdapter, proxyHelperCommand } from "../../src/claude/config.ts";
 import { type AddArgs, addProfile } from "../../src/commands/profile.ts";
-import { CopilotApiConfig } from "../../src/copilot_api/config.ts";
-import type { StaticKeyScope } from "../../src/copilot_api/config_registry.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
-import { setIntegrationProbeFetch } from "../../src/copilot_api/integration_identity.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
+import { setIntegrationProbeFetch } from "../../src/copilot/integration_identity.ts";
 import {
   ScannableError,
   ScannableMessage,
   type ScannableParts,
 } from "../../src/lib/terminal/message.ts";
+import { ProxyConfig } from "../../src/proxy/proxy_config.ts";
+import type { StaticKeyScope } from "../../src/store/config_registry.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { agentHomeEnv, envSnapshot, isolateAgentHomes, isolateProxyHome } from "../helpers/env.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import { runCli } from "../helpers/run.ts";
@@ -306,7 +306,7 @@ test("static-key scopes the baked value to the named agent; the other keeps its 
   const homes = isolateAgentHomes("copilot-static-scope-", { mkdirs: true });
   dir = homes.dir;
   storeCredential();
-  const apiKey = CopilotApiConfig.forProfile(null).ensureApiKey();
+  const apiKey = ProxyConfig.forProfile(null).ensureApiKey();
   const record = (v: unknown) => v as Record<string, unknown>;
   for (const c of SCOPE_CASES) {
     new CopilotEnvConfig().setProfile(null, { "static-key": c.scope });

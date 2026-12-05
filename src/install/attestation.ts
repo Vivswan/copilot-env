@@ -16,8 +16,9 @@
 // owner's GitHub account, at any ref: the fleet's publish leg runs in another repository and from a
 // tag. The certificate proves that GitHub Actions under this account signed the bytes; the release
 // download URL, not the certificate, pins the repository.
-import { configSetCommand } from "../copilot_api/env_config.ts";
+
 import { isRecord } from "../lib/text/json.ts";
+import { configSetCommand } from "../store/env_config.ts";
 
 /** The Sigstore bundle's release asset, uploaded by the release workflow's publish stage. */
 export const ATTESTATION_NAME = "attestation.json";

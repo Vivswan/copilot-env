@@ -29,18 +29,18 @@ import {
 import { claudeJsonPath } from "../../src/claude/mcp_registration.ts";
 import { resolveClaudeHome, settingsPathFor } from "../../src/claude/paths.ts";
 import { runMcp } from "../../src/commands/mcp.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   setIntegrationProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
-import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
-import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
-import { copilotApiResolvePort } from "../../src/copilot_api/port.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
+} from "../../src/copilot/integration_identity.ts";
 import { deferWriteReports, flushWriteReports } from "../../src/lib/fs/report_write.ts";
 import type { CommandLook } from "../../src/lib/os/command.ts";
+import { copilotApiResolvePort } from "../../src/proxy/port.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { OwnershipLedger } from "../../src/store/ownership.ts";
+import { CopilotApiPaths } from "../../src/store/paths.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { linesNaming } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes } from "../helpers/env.ts";
 import { writeClaudeSettings } from "../helpers/fixtures.ts";

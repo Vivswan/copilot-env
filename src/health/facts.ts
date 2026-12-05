@@ -6,11 +6,11 @@ import type { AutoupdateData } from "../autoupdate/state.ts";
 import type { ClaudeWiringStatus } from "../claude/config.ts";
 import type { ClaudeDesktopStatus } from "../claude/desktop_status.ts";
 import type { CodexWiringStatus } from "../codex/inspect.ts";
-import type { AuthProvider, ProfileMode } from "../copilot_api/env_state.ts";
-import type { CopilotApiPaths } from "../copilot_api/paths.ts";
-import type { Profile, ProfileName } from "../copilot_api/profile.ts";
-import type { ProxyVersionStatus } from "../copilot_api/version.ts";
 import type { CommandLook } from "../lib/os/command.ts";
+import type { ProxyVersionStatus } from "../proxy/float/version.ts";
+import type { AuthProvider, ProfileMode } from "../store/env_state.ts";
+import type { CopilotApiPaths } from "../store/paths.ts";
+import type { Profile, ProfileName } from "../store/profile.ts";
 
 /** A projection, never a second hand-maintained shape. */
 type RuntimePathsView = Pick<

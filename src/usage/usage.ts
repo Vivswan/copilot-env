@@ -1,22 +1,22 @@
 // One `token_usage_events` row per request, in a per-host DB, so a home shared across machines
-// holds several DBs. The layout is src/copilot_api/paths.ts's; this module only sweeps it.
+// holds several DBs. The layout is src/store/paths.ts's; this module only sweeps it.
 
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { consola } from "consola";
-import {
-  DEFAULT_PROFILE_DIR,
-  PROFILES_DIR_NAME,
-  resolveHome,
-  usageDbsUnderHome,
-} from "../copilot_api/paths.ts";
-import { isValidProfileName } from "../copilot_api/profile.ts";
 import { must } from "../lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { caught } from "../lib/terminal/message.ts";
 import { isRecord } from "../lib/text/json.ts";
+import {
+  DEFAULT_PROFILE_DIR,
+  PROFILES_DIR_NAME,
+  resolveHome,
+  usageDbsUnderHome,
+} from "../store/paths.ts";
+import { isValidProfileName } from "../store/profile.ts";
 import { type DayKey, dayKeyIn } from "./day_key.ts";
 import { canonicalModelName } from "./pricing.ts";
 
@@ -252,7 +252,7 @@ export function discoverUsageDbs(home: string = resolveHome()): string[] {
     profiles = fs.readdir(profilesDir);
   } catch (e) {
     // Only a MISSING dir reads as "no profiles", as in usageDbsUnderHome and profileHomeNames
-    // (copilot_api/paths.ts): this sweep backs a summed cost TOTAL, so a failed scan must not read
+    // (store/paths.ts): this sweep backs a summed cost TOTAL, so a failed scan must not read
     // as empty.
     if (!isEnoentOrNotdir(e)) throw e;
     profiles = [];

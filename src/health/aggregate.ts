@@ -1,4 +1,4 @@
-import type { Profile } from "../copilot_api/profile.ts";
+import type { Profile } from "../store/profile.ts";
 import {
   type CheckResult,
   type CheckStatus,

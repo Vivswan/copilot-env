@@ -72,7 +72,7 @@ test("biome.local.jsonc scopes the rule to the test tree, minus the two files th
     "test/helpers/run.ts": raw, // the process boundary
     "test/helpers/testing.ts": raw, // the deadline's own teardown
     // Runtime code and standalone scripts own their own process lifecycles.
-    "src/copilot_api/process.ts": raw,
+    "src/proxy/spawn.ts": raw,
     "scripts/test_docker.ts": raw,
   };
   // The counts are every plugin's: in a unit file the e2e-boundary rule
@@ -83,7 +83,7 @@ test("biome.local.jsonc scopes the rule to the test tree, minus the two files th
     "test/helpers/mcp.ts": 1,
     "test/helpers/run.ts": 0,
     "test/helpers/testing.ts": 0,
-    "src/copilot_api/process.ts": 0,
+    "src/proxy/spawn.ts": 0,
     "scripts/test_docker.ts": 0,
   });
   // Control: the same files under the rule alone, so a scope that matched nothing is told apart

@@ -2,21 +2,22 @@
 // `agent init`. This module imports NEITHER src/codex/ nor src/claude/: each agent file builds its
 // own adapter, and the default profile's writers (configure_defaults.ts) drive it, so the dependency
 // edge points one way (agent file -> here <- writers) and cannot cycle.
-import { CopilotApiConfig } from "../copilot_api/config.ts";
-import type { StaticKeyAgent } from "../copilot_api/config_registry.ts";
-import { Credential } from "../copilot_api/credential.ts";
-import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
-import { wiringPortFor } from "../copilot_api/port.ts";
+
+import { Credential } from "../copilot/auth/credential.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { bold } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { caught, ScannableError } from "../lib/terminal/message.ts";
+import { wiringPortFor } from "../proxy/port.ts";
+import { ProxyConfig } from "../proxy/proxy_config.ts";
+import type { StaticKeyAgent } from "../store/config_registry.ts";
+import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";
 import {
   agentAuthCommand,
   type Profile,
   type ProfileName,
   profileLabel,
-} from "../copilot_api/profile.ts";
-import { assertNever } from "../lib/errors/assert.ts";
-import { bold } from "../lib/terminal/ansi.ts";
-import { createStderrLogger } from "../lib/terminal/logger.ts";
-import { caught, ScannableError } from "../lib/terminal/message.ts";
+} from "../store/profile.ts";
 import type { HarnessId } from "./harness.ts";
 import type { ManagedAgentMode, RequestedMode } from "./provider_mode.ts";
 
@@ -100,7 +101,7 @@ export function resolveCredentialWiring(
   const config = new CopilotEnvConfig();
   if (!config.staticKeyFor(agent, profile)) return { kind: "command" };
   if (mode === "proxy") {
-    return { kind: "static", token: CopilotApiConfig.forProfile(profile).ensureApiKey() };
+    return { kind: "static", token: ProxyConfig.forProfile(profile).ensureApiKey() };
   }
   const resolved =
     typeof directToken === "string"
@@ -221,7 +222,7 @@ interface ManagedAgentAdapter {
 // scratch config bakes `direct` (identity and host) so the smoke call sends the same request the
 // real wiring would; without it a PAT that needs `copilot-developer-cli` fails the probe. It
 // authenticates with `credential`: the resolver command for the default profile, a named profile's
-// token baked (ProbeSubject). `ghToken` feeds the Copilot smoke (src/copilot_api/endpoint_smoke.ts)
+// token baked (ProbeSubject). `ghToken` feeds the Copilot smoke (src/copilot/endpoint_smoke.ts)
 // that picks the probe's model and, with no CLI on the machine, pings the wire itself; null
 // (nothing stored) is the proxy verdict. The identity selection (resolveDirectWiring) sits on the
 // adapter because this module must not import the per-agent probe machinery.
@@ -275,7 +276,7 @@ export function directCapable(adapters: readonly AgentAdapter[]): DirectCapableA
 export function proxyOnlyWrite(profile: Profile): ProxyWrite {
   return {
     mode: "proxy",
-    credential: { kind: "static", token: CopilotApiConfig.forProfile(profile).ensureApiKey() },
+    credential: { kind: "static", token: ProxyConfig.forProfile(profile).ensureApiKey() },
   };
 }
 

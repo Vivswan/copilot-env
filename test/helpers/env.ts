@@ -3,8 +3,8 @@
 // five-key agent-home env a child or this process is pointed at.
 import { mkdirSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { forgetDiscoveryAnswers } from "../../src/copilot_api/discovery.ts";
-import { defaultDaemonHome } from "../../src/copilot_api/paths.ts";
+import { forgetDiscoveryAnswers } from "../../src/copilot/models/discovery.ts";
+import { defaultDaemonHome } from "../../src/store/paths.ts";
 import { removeDir, tempDir } from "./testing.ts";
 
 // --- env snapshot / restore ---------------------------------------------------

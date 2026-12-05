@@ -18,12 +18,16 @@
 import { join } from "node:path";
 import { consola } from "consola";
 import { autoupdateDir } from "../autoupdate/state.ts";
-import { clearDeadDaemonLock, daemonLockHold, daemonLockPath } from "../copilot_api/daemon_lock.ts";
-import { allDaemonHomes, resolveRootHome } from "../copilot_api/paths.ts";
-import { classifyDaemonPid } from "../copilot_api/process.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { readTextOrNull } from "../lib/fs/facade.ts";
+import {
+  clearDeadDaemonLock,
+  daemonLockHold,
+  daemonLockPath,
+} from "../proxy/daemon/daemon_lock.ts";
+import { classifyDaemonPid } from "../proxy/process_scan.ts";
+import { allDaemonHomes, resolveRootHome } from "../store/paths.ts";
 import type { Migration } from "./index.ts";
 import {
   foreignHolderWarning,

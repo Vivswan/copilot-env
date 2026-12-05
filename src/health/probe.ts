@@ -6,46 +6,49 @@
 import { join } from "node:path";
 import { AGENT_CLIS } from "../agents/cli_install.ts";
 import { HARNESS_IDS } from "../agents/harness.ts";
-import { defaultSetupNeedsProxy } from "../agents/wiring.ts";
+import {
+  defaultSetupNeedsProxy,
+  type HarnessHomes,
+  proxyUnusedEverywhere,
+} from "../agents/wiring.ts";
 import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
 import type { ClaudeWiringStatus } from "../claude/config.ts";
 import type { CodexWiringStatus } from "../codex/inspect.ts";
-import { CopilotApiConfig } from "../copilot_api/config.ts";
-import { Credential } from "../copilot_api/credential.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { readTextOrNull } from "../lib/fs/facade.ts";
+import { pidAlive } from "../lib/os/pid.ts";
+import { isStandaloneBinary, PROJECT_ROOT } from "../lib/self/root.ts";
+import { packageVersion } from "../lib/self/version.ts";
+import { idleTimeoutMs } from "../proxy/daemon/idle_watchdog.ts";
+import { persistedInferenceMs } from "../proxy/daemon/inference_activity.ts";
+import {
+  PROXY_VERSION_ENV,
+  readProjectConfig,
+  resolveMinimumReleaseAgeSeconds,
+} from "../proxy/float/policy.ts";
+import { floatedProxyEntry, readResolvedVersionRecord } from "../proxy/float/record.ts";
+import { installedProxyVersion, proxyVersionBoundsStatus } from "../proxy/float/version.ts";
+import {
+  copilotApiFallbackPort,
+  copilotApiResolvePort,
+  proxyLoopbackOrigin,
+} from "../proxy/port.ts";
+import { ProxyConfig } from "../proxy/proxy_config.ts";
+import { CopilotEnvRunState } from "../proxy/run_state.ts";
+import { hasMarker, MARKER } from "../shell/integration.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
 import {
   type AuthProvider,
   CopilotEnvState,
   credentialProvider,
   type ProfileMode,
   storedCredentialKind,
-} from "../copilot_api/env_state.ts";
-import { idleTimeoutMs } from "../copilot_api/idle_watchdog.ts";
-import { persistedInferenceMs } from "../copilot_api/inference_activity.ts";
-import { CopilotApiPaths, profileHomeExists, resolveRootHome } from "../copilot_api/paths.ts";
-import {
-  copilotApiFallbackPort,
-  copilotApiResolvePort,
-  proxyLoopbackOrigin,
-} from "../copilot_api/port.ts";
-import type { Profile, ProfileName } from "../copilot_api/profile.ts";
-import { CopilotEnvRunState } from "../copilot_api/run_state.ts";
-import { installedProxyVersion, proxyVersionBoundsStatus } from "../copilot_api/version.ts";
-import { assertNever } from "../lib/errors/assert.ts";
-import { errMessage } from "../lib/errors/error.ts";
-import * as fs from "../lib/fs/facade.ts";
-import { readTextOrNull } from "../lib/fs/facade.ts";
-import { pidAlive } from "../lib/os/pid.ts";
-import { readProjectConfig } from "../lib/self/project_config.ts";
-import { isStandaloneBinary, PROJECT_ROOT } from "../lib/self/root.ts";
-import { packageVersion } from "../lib/self/version.ts";
-import {
-  floatedProxyEntry,
-  proxyFloatSkips,
-  readResolvedVersionRecord,
-  resolveMinimumReleaseAgeSeconds,
-} from "../proxy_float.ts";
-import { hasMarker, MARKER } from "../shell/integration.ts";
+} from "../store/env_state.ts";
+import { CopilotApiPaths, profileHomeExists, resolveRootHome } from "../store/paths.ts";
+import type { Profile, ProfileName } from "../store/profile.ts";
 import { AGENT_HEALTH, harnessHomes } from "./agents.ts";
 import {
   type AuthFacts,
@@ -431,7 +434,7 @@ export class ProbeRun {
     try {
       let expected: string | null;
       if (mode === "proxy") {
-        expected = CopilotApiConfig.forProfile(this.profile).apiKey();
+        expected = ProxyConfig.forProfile(this.profile).apiKey();
       } else {
         const credential = new Credential(undefined, this.profile).read();
         expected = credential.kind === "stored" ? credential.token : null;
@@ -516,6 +519,14 @@ function floatedProxyFacts(rootHome: string): Pick<ProxyFacts, "resolved" | "ver
   return { resolved: { ...record, installed: false }, version };
 }
 
+/** An env pin is per-invocation intent and forces the normal path; a stored `daemon.version` pin
+ *  does NOT, since the config only matters once an agent is wired to the proxy again.
+ *  proxyFacts reports a skipped float instead of a stale one. */
+export function proxyFloatSkips(homes?: HarnessHomes): boolean {
+  const envPinned = Boolean(process.env[PROXY_VERSION_ENV]?.trim());
+  return !envPinned && proxyUnusedEverywhere({ homes });
+}
+
 function proxyFacts(run: ProbeRun, standalone: boolean): ProxyFacts {
   const { resolved, version } = floatedProxyFacts(resolveRootHome());
   // A bad COPILOT_API_MIN_RELEASE_AGE / cooldown setting must not crash health.
@@ -566,7 +577,7 @@ async function gatherAuth(run: ProbeRun, facts: HealthFacts): Promise<void> {
       ...resolution,
       provider: credential.provider,
       profiles: authProfiles(),
-      // The `identity` config key; null when unset or `auto` (src/copilot_api/env_config.ts).
+      // The `identity` config key; null when unset or `auto` (src/store/env_config.ts).
       pinnedIntegrationId: new CopilotEnvConfig().pinnedIntegrationId(null),
     };
     return;

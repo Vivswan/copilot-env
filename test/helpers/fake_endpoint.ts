@@ -15,7 +15,7 @@ import {
   DISABLE_BETAS_ENV,
 } from "../../src/claude/config.ts";
 import { settingsPathFor } from "../../src/claude/paths.ts";
-import { directClientHeaders } from "../../src/copilot_api/integration_identity.ts";
+import { directClientHeaders } from "../../src/copilot/integration_identity.ts";
 import { resolveCommand } from "../../src/lib/os/command.ts";
 import {
   type FakeModelEndpoint,

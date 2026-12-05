@@ -3,7 +3,6 @@
 // self-updates through the one command path (a source checkout runs the check and skips the
 // apply). Stderr-only output: `start`'s stdout and exit code are never touched here.
 
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { resolveTarget } from "../install/resolve-release.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import { isProtectedRoot } from "../lib/self/root.ts";
@@ -12,6 +11,7 @@ import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { caught } from "../lib/terminal/message.ts";
 import { isUpToDate } from "../lib/text/semver.ts";
 import { isDue } from "../lib/time/time.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
 import { applyUpdate, resolveProvenanceDecision } from "./apply.ts";
 import { withUpdateLock } from "./lock.ts";
 import { AutoupdateState, effectiveUpdateCooldownDays } from "./state.ts";

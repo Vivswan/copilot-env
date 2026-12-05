@@ -5,7 +5,7 @@
 // before any command runs.
 import { HARNESS_IDS } from "../../src/agents/harness.ts";
 import { harnesses, harnessFor, launchers, managedAgents } from "../../src/agents/registry.ts";
-import { configKeyDef } from "../../src/copilot_api/config_registry.ts";
+import { configKeyDef } from "../../src/store/config_registry.ts";
 import { expect, test } from "../helpers/testing.ts";
 
 /** The names that collide in a list, so the failure names the duplicate rather than a count. */

@@ -93,7 +93,7 @@ test("biome.local.jsonc scopes the rule to src/, where every subtree is covered"
   const files = {
     "src/utils/example.ts": raw,
     "src/commands/example.ts": raw,
-    "src/scripts/example.ts": raw,
+    "src/proxy/preload/example.ts": raw,
     // Tests and standalone scripts build their children elsewhere (run.ts, their own lifecycles).
     "test/example.e2e.test.ts": raw,
     "scripts/example.ts": raw,
@@ -101,7 +101,7 @@ test("biome.local.jsonc scopes the rule to src/, where every subtree is covered"
   expect(lintFixtures(files, repositoryOverrides())).toEqual({
     "src/utils/example.ts": 1,
     "src/commands/example.ts": 1,
-    "src/scripts/example.ts": 1,
+    "src/proxy/preload/example.ts": 1,
     "test/example.e2e.test.ts": 0,
     "scripts/example.ts": 0,
   });

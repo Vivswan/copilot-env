@@ -3,7 +3,7 @@
 // evaluators themselves live in agent_<id>.ts; probe.ts and checks.ts iterate this record and name
 // no agent.
 import { HARNESS_IDS, type HarnessId } from "../agents/harness.ts";
-import type { Profile } from "../copilot_api/profile.ts";
+import type { Profile } from "../store/profile.ts";
 import type { HealthFacts, LiveProbeFacts } from "./facts.ts";
 import type { ProbeRun } from "./probe.ts";
 import type { ProbeDeps } from "./probe_deps.ts";

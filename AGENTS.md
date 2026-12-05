@@ -42,18 +42,18 @@ copilot-env wires the Codex and Claude CLIs to GitHub Copilot, either through a 
 - **A personal utility, not a product**: no backwards compatibility except `src/migrations/` (one-time fix-ups run after `agent update` or a reinstall); no compatibility shims or legacy-state adoption in read sites; no production hardening. Delete old surfaces outright; a flag removal is a plain `feat:`/`fix:`.
 - **String literals are external contracts** (model ids, JSON keys, env var names, log markers): never rename them in a refactor.
 - **ASCII source**: non-ASCII only inside string literal text.
-- **Layering**: command files (`src/commands/`) validate, orchestrate, and render; the domain layers never import them. `src/scripts/` holds only things that run as their own process or as the daemon's `--preload` shims, never CLI handlers.
+- **Layering**: command files (`src/commands/`) validate, orchestrate, and render; the domain layers never import them. `src/proxy/preload/` holds only the daemon's `--preload` shims, never CLI handlers.
 
 ### Decisions a reader would otherwise reverse
 
 - **A release is a binary, a checkout is a checkout.** The same `agent install` serves both and can never overwrite a checkout (`src/install/installer.ts`).
-- **The proxy floats; we never patch it.** Runtime needs are preload shims in `src/scripts/`, never package edits (`src/proxy_float.ts`).
+- **The proxy floats; we never patch it.** Runtime needs are preload shims in `src/proxy/preload/`, never package edits (`src/proxy/float/`).
 - **`agent profile env` is the only output the shell wrapper evals** (`shell/`), so a new subcommand needs no wrapper change.
-- **One credential, resolved not baked** (`src/copilot_api/env_state.ts`): Direct configs never store a token copy, and there is no implicit `gh` fallback. `static-key` is the one opt-in that bakes the value, resolved once at the write owner (`src/agents/configure.ts`) and never re-derived by a reader. When auth is none we ask.
-- **Truth lives in `~/.local/share/copilot-env`** (`src/copilot_api/paths.ts`): nothing outside it is ever read as truth. Agent files (`config.toml`, `settings.json`, the Claude Desktop config) are outputs: a command such as `agent init` or `agent profile sync` re-renders them from that state and corrects a stale or hand-edited copy, and nothing rewrites them without a command.
+- **One credential, resolved not baked** (`src/store/env_state.ts`): Direct configs never store a token copy, and there is no implicit `gh` fallback. `static-key` is the one opt-in that bakes the value, resolved once at the write owner (`src/agents/configure.ts`) and never re-derived by a reader. When auth is none we ask.
+- **Truth lives in `~/.local/share/copilot-env`** (`src/store/paths.ts`): nothing outside it is ever read as truth. Agent files (`config.toml`, `settings.json`, the Claude Desktop config) are outputs: a command such as `agent init` or `agent profile sync` re-renders them from that state and corrects a stale or hand-edited copy, and nothing rewrites them without a command.
 - **Agents are harnesses in one registry** (`src/agents/registry.ts`): every cross-cutting site (wiring, launch, shell env, profile verbs, uninstall, health, cost) iterates `HARNESS_IDS`, so a harness is its own `src/<id>/` folder plus one id and one entry per id-keyed record (the registry, health, usage), and nothing else names an agent. The Copilot CLI is a launch row, not a harness. Proxy-only is an adapter arm, never a flag.
 - **Profiles are atomic units** (`src/agents/profile_wiring.ts`): one credential + one mode, always every harness. A named profile hard-fails rather than falling back to the default credential.
-- **`agent config` is the typed preference store** with a single key registry (`src/copilot_api/config_registry.ts`). Every read site applies explicit flag/env > stored config > built-in default.
+- **`agent config` is the typed preference store** with a single key registry (`src/store/config_registry.ts`). Every read site applies explicit flag/env > stored config > built-in default.
 - **`agent update` proves origin and fails closed** (Sigstore provenance, `src/install/provenance.ts`). The installer is trust-on-first-use: verifying against the same release it was fetched from would be circular.
 - **Claude Desktop wiring is state driven** (`src/agents/claude_desktop.ts`): every pass re-derives from the `claude.desktop` key and the ownership ledger, and a sweep never removes an entry it does not own.
 - **`--dry-run` is the same code path on an overlay, never a second one** (`src/lib/fs/facade.ts` is the seam). A raw node:fs call in `src/` outside the facade fails lint. [docs/internals/dry-run-facade.md](docs/internals/dry-run-facade.md) owns the mechanism.

@@ -1,8 +1,9 @@
 // The single place every agent's effective default route is read together; every "are the agents
 // direct?" consumer goes through here so the answer cannot drift. The two predicates at the
 // bottom answer two DIFFERENT questions: pick by question, not by name.
-import { profileHomeNames } from "../copilot_api/paths.ts";
-import { copilotApiResolvePort } from "../copilot_api/port.ts";
+
+import { copilotApiResolvePort } from "../proxy/port.ts";
+import { profileHomeNames } from "../store/paths.ts";
 import type { DefaultRoute, HarnessId } from "./harness.ts";
 import { harnesses } from "./registry.ts";
 

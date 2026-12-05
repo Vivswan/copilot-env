@@ -197,12 +197,8 @@ jobs:
               - package.json
               - bun.lock
               - copilot-env.config
-              - src/proxy_float.ts
-              - src/copilot_api/process.ts
-              - src/copilot_api/launch.ts
-              - src/copilot_api/shims.ts
-              - src/copilot_api/paths.ts
-              - src/scripts/**
+              - src/proxy/**
+              - src/store/paths.ts
               - .github/scripts/floated-smoke.ts
               - .github/scripts/lifecycle-smoke.ts
               - .github/scripts/smoke-support.ts

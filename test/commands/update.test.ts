@@ -4,7 +4,6 @@ import {
   recheckVerdict,
   updatePreviewMessage,
 } from "../../src/commands/update.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import {
   parseReleasesJson,
   pickAged,
@@ -13,6 +12,7 @@ import {
   resolveTarget,
 } from "../../src/install/resolve-release.ts";
 import { must } from "../../src/lib/errors/assert.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { expect, removeDir, test } from "../helpers/testing.ts";
 

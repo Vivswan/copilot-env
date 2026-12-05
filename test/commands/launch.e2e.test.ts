@@ -13,17 +13,17 @@ import {
   parseLaunchAction,
   prepareLaunch,
 } from "../../src/commands/launch.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
-import { renderModelAliases } from "../../src/copilot_api/launch.ts";
-import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
+} from "../../src/copilot/integration_identity.ts";
 import type { FileChange } from "../../src/lib/fs/dry_run.ts";
 import { getSanitizedHostname } from "../../src/lib/os/hostname.ts";
+import { renderModelAliases } from "../../src/proxy/model_aliases.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { CopilotApiPaths } from "../../src/store/paths.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { spawnDaemonShapedChild } from "../helpers/daemon.ts";
 import { dryRunChanges } from "../helpers/dry_run.ts";
 import { type AgentHomes, agentHomeEnv, envSnapshot, isolateAgentHomes } from "../helpers/env.ts";

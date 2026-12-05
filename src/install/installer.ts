@@ -21,7 +21,6 @@
 import { type StdioOptions, spawnSync } from "node:child_process";
 import { basename, dirname, join, resolve } from "node:path";
 import { consola } from "consola";
-import { configSetCommand } from "../copilot_api/env_config.ts";
 import { RenameRefusedError } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { userHomeDir } from "../lib/os/home.ts";
@@ -44,6 +43,7 @@ import {
 import { stripV } from "../lib/text/semver.ts";
 import { quotePowerShell } from "../lib/text/shell_quote.ts";
 import { runShellIntegration } from "../shell/integration.ts";
+import { configSetCommand } from "../store/env_config.ts";
 import { INSTALL_MANIFEST_FILE, type InstallManifest } from "./manifest.ts";
 import {
   INSTALLED_BINARY_POSIX,
@@ -53,25 +53,27 @@ import {
 
 /** Embedded AND materialized whole: something outside this process opens them by path. */
 export const MATERIALIZED_ASSET_DIRS = [
-  "src/scripts",
+  "src/proxy/preload",
   "shell",
   "skills",
   ".claude-plugin",
 ] as const;
 
-/** Single files the src/scripts shims import; a missing one kills the daemon at module load. */
+/** Single files the src/proxy/preload shims import; a missing one kills the daemon at module load. */
 export const MATERIALIZED_ASSET_FILES = [
-  "src/copilot_api/config.ts",
-  "src/copilot_api/config_registry.ts",
-  "src/copilot_api/daemon_lock.ts",
-  "src/copilot_api/daemon_shutdown.ts",
-  "src/copilot_api/env_config.ts",
-  "src/copilot_api/idle_watchdog.ts",
-  "src/copilot_api/inference_activity.ts",
-  "src/copilot_api/paths.ts",
-  "src/copilot_api/profile.ts",
-  "src/copilot_api/run_state.ts",
-  "src/copilot_api/state_store.ts",
+  "src/proxy/daemon/daemon_env.ts",
+  "src/proxy/daemon/daemon_lock.ts",
+  "src/proxy/daemon/daemon_shutdown.ts",
+  "src/proxy/daemon/idle_watchdog.ts",
+  "src/proxy/daemon/inference_activity.ts",
+  "src/proxy/run_state.ts",
+  "src/store/config_registry.ts",
+  "src/store/env_config.ts",
+  "src/store/json_store.ts",
+  "src/store/paths.ts",
+  "src/store/profile.ts",
+  "src/store/state_store.ts",
+  "src/lib/net/loopback.ts",
   "src/lib/terminal/ansi.ts",
   "src/lib/errors/error.ts",
   "src/lib/fs/file_lock.ts",
@@ -531,9 +533,9 @@ function guardInstalledTarget(root: string): void {
  *  compete for one file. What each embedded asset class is for:
  *    MATERIALIZED_ASSET_DIRS   -> opened by path from outside this process: the daemon's
  *                                 `--preload` shims, the shell payload the rc block sources, the
- *                                 plugin/skill surface other tools read; `src/scripts` goes WHOLE
+ *                                 plugin/skill surface other tools read; `src/proxy/preload` goes WHOLE
  *                                 because the daemon loads a per-credential subset of the shims
- *                                 (src/copilot_api/shims.ts) whose entrypoints import siblings
+ *                                 (src/proxy/float/shims.ts) whose entrypoints import siblings
  *    MATERIALIZED_ASSET_FILES  -> the shims' local import closure OUTSIDE those dirs, which the
  *                                 daemon's bun resolves on real disk in the install root; pinned
  *                                 bidirectionally by test/install/installer_pinning.e2e.test.ts

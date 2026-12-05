@@ -30,7 +30,7 @@
 // alias, and no test file uses it.
 // A banned helper is told by its basename alone, wherever it sits under test/: a helper lives
 // beside the tests that share it, so the folder proves nothing. A path through src/ is exempt:
-// src/copilot_api/daemon.ts and src/commands/mcp.ts share a basename with a helper and are what
+// src/proxy/daemon.ts and src/commands/mcp.ts share a basename with a helper and are what
 // a unit test is for. Teeth pinned by test/utils/e2e_imports_lint.e2e.test.ts.
 language js(typescript)
 

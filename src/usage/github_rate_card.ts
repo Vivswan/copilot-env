@@ -9,8 +9,6 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { parse as parseYaml } from "@std/yaml";
 import * as v from "valibot";
-import { canonicalPricingUrl } from "../copilot_api/config_registry.ts";
-import { usageIndexDir } from "../copilot_api/paths.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import * as fs from "../lib/fs/facade.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
@@ -18,6 +16,8 @@ import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
 import { rethrown } from "../lib/terminal/message.ts";
 import { parseJsonRecord } from "../lib/text/json.ts";
 import { MILLISECONDS_PER_DAY } from "../lib/time/time.ts";
+import { canonicalPricingUrl } from "../store/config_registry.ts";
+import { usageIndexDir } from "../store/paths.ts";
 import type { PricingTier } from "./pricing.ts";
 
 /** Per request; a timeout is a failed fetch, and the last good cached card prices the run. */

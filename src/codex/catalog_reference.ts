@@ -3,17 +3,17 @@
 // sweep that keeps a deleted catalog from leaving a dangling reference in any known Codex home.
 // Best-effort throughout: stderr-only, never throws.
 
-import type { CatalogSource } from "../copilot_api/catalog.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import { CopilotEnvState } from "../copilot_api/env_state.ts";
-import { OwnershipLedger } from "../copilot_api/ownership.ts";
-import { CopilotApiPaths } from "../copilot_api/paths.ts";
 import { isEnoent } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
 import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { caught, scannable } from "../lib/terminal/message.ts";
 import { parseToml, stringifyToml } from "../lib/text/toml.ts";
+import type { CatalogSource } from "../proxy/catalog_source.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
+import { CopilotEnvState } from "../store/env_state.ts";
+import { OwnershipLedger } from "../store/ownership.ts";
+import { CopilotApiPaths } from "../store/paths.ts";
 import {
   catalogBookkeepingAllowed,
   inspectCatalogFile,

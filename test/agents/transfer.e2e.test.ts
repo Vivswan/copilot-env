@@ -44,22 +44,22 @@ import { settingsPathFor } from "../../src/claude/paths.ts";
 import { getHostLocalCodexHome } from "../../src/codex/host.ts";
 import { codexConfigPath } from "../../src/codex/paths.ts";
 import { importRestartHints, runSettings } from "../../src/commands/settings.ts";
-import { Credential } from "../../src/copilot_api/credential.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
+import { Credential } from "../../src/copilot/auth/credential.ts";
+import {
+  DEFAULT_COPILOT_API_BASE,
+  setIntegrationProbeFetch,
+} from "../../src/copilot/integration_identity.ts";
+import type { FileChange } from "../../src/lib/fs/dry_run.ts";
+import { renderDryRun } from "../../src/lib/fs/dry_run_report.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import {
   CopilotEnvState,
   type ProfileSlot,
   type StoredCredential,
-} from "../../src/copilot_api/env_state.ts";
-import {
-  DEFAULT_COPILOT_API_BASE,
-  setIntegrationProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
-import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
-import { resolveRootHome } from "../../src/copilot_api/paths.ts";
-import { type ProfileName, parseProfileName } from "../../src/copilot_api/profile.ts";
-import type { FileChange } from "../../src/lib/fs/dry_run.ts";
-import { renderDryRun } from "../../src/lib/fs/dry_run_report.ts";
+} from "../../src/store/env_state.ts";
+import { OwnershipLedger } from "../../src/store/ownership.ts";
+import { resolveRootHome } from "../../src/store/paths.ts";
+import { type ProfileName, parseProfileName } from "../../src/store/profile.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { changedPaths, fingerprintTree } from "../helpers/dry_run.ts";
 import { type AgentHomes, envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";

@@ -11,24 +11,19 @@ import {
   type ManagedWrite,
   reservePlannedPort,
 } from "../agents/configure.ts";
+import { staticKeyDetail } from "../agents/credential_detail.ts";
 import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../agents/launcher.ts";
 import { CODEX_PROBE, type DirectProbeDeps, probeDirectWorks } from "../agents/live_probe.ts";
 import { providerModeExitCode } from "../agents/provider_mode.ts";
-import { Credential } from "../copilot_api/credential.ts";
-import { staticKeyDetail } from "../copilot_api/credential_detail.ts";
-import { directOverlay, landDirectPair } from "../copilot_api/direct_pair.ts";
-import { directSmoke, type EndpointSmoke } from "../copilot_api/endpoint_smoke.ts";
-import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import { directOverlay, landDirectPair } from "../copilot/direct_pair.ts";
+import { directSmoke, type EndpointSmoke } from "../copilot/endpoint_smoke.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   directClientHeaders,
   selectDirectIdentityAndHost,
-} from "../copilot_api/integration_identity.ts";
-import { isReducedGpt } from "../copilot_api/models.ts";
-import { OwnershipLedger } from "../copilot_api/ownership.ts";
-import { CopilotApiPaths } from "../copilot_api/paths.ts";
-import { copilotApiResolvePort, openaiBaseUrl } from "../copilot_api/port.ts";
-import type { Profile, ProfileName } from "../copilot_api/profile.ts";
+} from "../copilot/integration_identity.ts";
+import { isReducedGpt } from "../copilot/models/model_ids.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
@@ -42,6 +37,11 @@ import {
 } from "../lib/terminal/message.ts";
 import { isRecord } from "../lib/text/json.ts";
 import { isTomlTable, parseToml } from "../lib/text/toml.ts";
+import { copilotApiResolvePort, openaiBaseUrl } from "../proxy/port.ts";
+import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";
+import { OwnershipLedger } from "../store/ownership.ts";
+import { CopilotApiPaths } from "../store/paths.ts";
+import type { Profile, ProfileName } from "../store/profile.ts";
 import {
   type CatalogFileVerdict,
   generateCodexModelCatalog,

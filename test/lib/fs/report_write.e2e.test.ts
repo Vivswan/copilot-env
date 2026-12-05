@@ -1,7 +1,5 @@
 import { mkdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { CopilotApiConfig } from "../../../src/copilot_api/config.ts";
-import { CopilotApiPaths, resolveRootHome } from "../../../src/copilot_api/paths.ts";
 import * as fs from "../../../src/lib/fs/facade.ts";
 import {
   deferWriteReports,
@@ -9,6 +7,8 @@ import {
   hideWritesUnder,
   reportValueWrite,
 } from "../../../src/lib/fs/report_write.ts";
+import { JsonStore } from "../../../src/store/json_store.ts";
+import { CopilotApiPaths, resolveRootHome } from "../../../src/store/paths.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
 import {
   CHILD_VALUES,
@@ -234,7 +234,7 @@ test("a real store update into a fresh data home names the home and its parents,
     const paths = new CopilotApiPaths();
     deferWriteReports();
     // The lock sidecar's directory is made first (inside the home: silent), then the store.
-    new CopilotApiConfig(paths.stateStoreFile, paths.stateStoreLock).update((d) => {
+    new JsonStore(paths.stateStoreFile, paths.stateStoreLock).update((d) => {
       d.global = { "daemon.port": 4141 };
     });
     expect(flushWriteReports()).toEqual([

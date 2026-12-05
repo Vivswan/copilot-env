@@ -27,16 +27,10 @@ import {
 import { runSettings } from "../../src/commands/settings.ts";
 import { runShell } from "../../src/commands/setup.ts";
 import { runStop } from "../../src/commands/stop.ts";
-import { CopilotApiConfig } from "../../src/copilot_api/config.ts";
-import { portListening, recordHeartbeat, stopTrackedProxy } from "../../src/copilot_api/daemon.ts";
-import { daemonLockHolderPid } from "../../src/copilot_api/daemon_lock.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
-import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
-import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
+} from "../../src/copilot/integration_identity.ts";
 import { ATTESTATION_NAME } from "../../src/install/attestation.ts";
 import {
   applyInstallPlan,
@@ -66,7 +60,14 @@ import {
   renameAutoupdateThrottle,
 } from "../../src/migrations/4.0.9.ts";
 import { runMigrations } from "../../src/migrations/index.ts";
+import { daemonLockHolderPid } from "../../src/proxy/daemon/daemon_lock.ts";
+import { recordHeartbeat, stopTrackedProxy } from "../../src/proxy/daemon.ts";
+import { portListening } from "../../src/proxy/port.ts";
+import { ProxyConfig } from "../../src/proxy/proxy_config.ts";
+import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
 import { CI_PS_DOCUMENTS_DIR_ENV, CI_RC_DIR_ENV } from "../../src/shell/integration.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { CopilotApiPaths } from "../../src/store/paths.ts";
 import { killAndAwaitExit, launchFakeDaemon, until } from "../helpers/daemon.ts";
 import { changedPaths, dryRunChanges, fingerprintTree } from "../helpers/dry_run.ts";
 import {
@@ -305,7 +306,7 @@ test("proxy-token --dry-run takes the start's own preview, prints no key, and pl
   });
   expect(stdout).toBe("");
   expect(existsSync(configFile)).toBe(false);
-  expect(new CopilotApiConfig().apiKey()).toBeNull();
+  expect(new ProxyConfig().apiKey()).toBeNull();
 });
 
 test("a dry run refuses a write handle outside scratch and opens nothing; inside scratch it is the real open", async () => {
@@ -793,8 +794,8 @@ test("install --dry-run plans every runtime file, shim, and the current link the
     mkdirSync(join(source, assetDir), { recursive: true });
     writeFileSync(join(source, assetDir, "payload.txt"), `content of ${assetDir}`);
   }
-  mkdirSync(join(source, "src", "scripts"), { recursive: true });
-  writeFileSync(join(source, "src", "scripts", "example.sh"), "#!/bin/sh\n");
+  mkdirSync(join(source, "src", "proxy", "preload"), { recursive: true });
+  writeFileSync(join(source, "src", "proxy", "preload", "example.sh"), "#!/bin/sh\n");
   for (const file of [...MATERIALIZED_ASSET_FILES, ...BUNDLED_ONLY_ASSETS]) {
     mkdirSync(dirname(join(source, file)), { recursive: true });
     writeFileSync(join(source, file), `content of ${file}`);

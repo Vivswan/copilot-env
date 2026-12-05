@@ -39,26 +39,26 @@ test("no-shim-imports: rejects every runtime-import shape, allows type-only", ()
 });
 
 test("biome.local.jsonc points the rule at each import-free shim and nothing else", () => {
-  // The shims that carry a cross-boundary env contract (test/copilot_api/daemon_env_keys.test.ts
+  // The shims that carry a cross-boundary env contract (test/proxy/daemon/daemon_env.test.ts
   // pins each one's literal); a shim missing here is one a CLI import could reach unseen.
   const importing = 'import { x } from "./cli.ts";';
   const files = {
-    "src/scripts/token_argv_preload.ts": importing,
-    "src/scripts/pat_passthrough_preload.ts": importing,
-    "src/scripts/client_headers_preload.ts": importing,
-    "src/scripts/copilot_host_preload.ts": importing,
+    "src/proxy/preload/token_argv_preload.ts": importing,
+    "src/proxy/preload/pat_passthrough_preload.ts": importing,
+    "src/proxy/preload/client_headers_preload.ts": importing,
+    "src/proxy/preload/copilot_host_preload.ts": importing,
     // Other preloads import on purpose (the idle watchdog, the daemon lock), and the CLI imports
     // everywhere.
-    "src/scripts/idle_watchdog_preload.ts": importing,
+    "src/proxy/preload/idle_watchdog_preload.ts": importing,
     "src/commands/profile.ts": importing,
     "test/helpers/env.ts": importing,
   };
   expect(lintFixtures(files, repositoryOverrides())).toEqual({
-    "src/scripts/token_argv_preload.ts": 1,
-    "src/scripts/pat_passthrough_preload.ts": 1,
-    "src/scripts/client_headers_preload.ts": 1,
-    "src/scripts/copilot_host_preload.ts": 1,
-    "src/scripts/idle_watchdog_preload.ts": 0,
+    "src/proxy/preload/token_argv_preload.ts": 1,
+    "src/proxy/preload/pat_passthrough_preload.ts": 1,
+    "src/proxy/preload/client_headers_preload.ts": 1,
+    "src/proxy/preload/copilot_host_preload.ts": 1,
+    "src/proxy/preload/idle_watchdog_preload.ts": 0,
     "src/commands/profile.ts": 0,
     "test/helpers/env.ts": 0,
   });

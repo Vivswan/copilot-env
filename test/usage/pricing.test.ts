@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { canonicalPricingUrl } from "../../src/copilot_api/config_registry.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
+import { canonicalPricingUrl } from "../../src/store/config_registry.ts";
 import type { GitHubRateCard, RateCardSource } from "../../src/usage/github_rate_card.ts";
 import {
   canonicalModelName,

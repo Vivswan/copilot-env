@@ -14,10 +14,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, sep } from "node:path";
-import { CopilotApiConfig } from "../../../src/copilot_api/config.ts";
 import { withDryRun } from "../../../src/lib/fs/dry_run.ts";
 import { renderDryRun } from "../../../src/lib/fs/dry_run_report.ts";
 import * as facade from "../../../src/lib/fs/facade.ts";
+import { JsonStore } from "../../../src/store/json_store.ts";
 import { expect, outcomeOf, tempDir, test } from "../../helpers/testing.ts";
 
 let dir = "";
@@ -944,7 +944,7 @@ test("a store update in a dry run takes no lock: the store's home keeps only wha
   const store = join(home, "state.json");
   writeFileSync(store, "{}\n");
   const lines = await dryRun(() => {
-    new CopilotApiConfig(store).update((d) => {
+    new JsonStore(store).update((d) => {
       d.global = { "daemon.port": 4141 };
     });
   });

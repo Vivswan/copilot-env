@@ -1,6 +1,6 @@
 // The bodies of `agent profile [<name>] <verb>`, one function per verb on the Profile it targets
 // (src/commands/profile_verbs.ts routes onto them). The store's profile slot (credential + mode,
-// src/copilot_api/env_state.ts) is the source of truth; the agent files are derived from it.
+// src/store/env_state.ts) is the source of truth; the agent files are derived from it.
 import { consola } from "consola";
 import { reconcileClaudeDesktopWiring } from "../agents/claude_desktop.ts";
 import {
@@ -29,32 +29,9 @@ import {
   managedAgents,
 } from "../agents/registry.ts";
 import { directWiringFor } from "../codex/config.ts";
-import { Credential, ghAuthToken } from "../copilot_api/credential.ts";
-import { type ProxyStatus, proxyStatus, stopTrackedProxy } from "../copilot_api/daemon.ts";
-import { directOverlay, storeProbedPair } from "../copilot_api/direct_pair.ts";
-import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
-import {
-  AUTH_PROVIDERS,
-  allProfileNames,
-  assertKnownProfile,
-  CopilotEnvState,
-  credentialProvider,
-  type ProfileMode,
-  type ProvisionedCredential,
-  partialSlotGap,
-  type StoredCredential,
-} from "../copilot_api/env_state.ts";
-import { profileHome, profileHomeNames } from "../copilot_api/paths.ts";
-import { DAEMON_SIGKILL_GRACE_MS } from "../copilot_api/process.ts";
-import {
-  agentAuthCommand,
-  agentStartCommand,
-  agentStopCommand,
-  DEFAULT_PROFILE_NAME,
-  type Profile,
-  type ProfileName,
-  profileLabel,
-} from "../copilot_api/profile.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import { ghAuthToken } from "../copilot/auth/gh_look.ts";
+import { directOverlay, storeProbedPair } from "../copilot/direct_pair.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
@@ -70,6 +47,30 @@ import {
 import { prompt } from "../lib/terminal/prompt.ts";
 import { formatTable } from "../lib/terminal/table.ts";
 import { terminalWidth } from "../lib/terminal/wrap.ts";
+import { type ProxyStatus, proxyStatus, stopTrackedProxy } from "../proxy/daemon.ts";
+import { DAEMON_SIGKILL_GRACE_MS } from "../proxy/process_scan.ts";
+import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";
+import {
+  AUTH_PROVIDERS,
+  allProfileNames,
+  assertKnownProfile,
+  CopilotEnvState,
+  credentialProvider,
+  type ProfileMode,
+  type ProvisionedCredential,
+  partialSlotGap,
+  type StoredCredential,
+} from "../store/env_state.ts";
+import { profileHome, profileHomeNames } from "../store/paths.ts";
+import {
+  agentAuthCommand,
+  agentStartCommand,
+  agentStopCommand,
+  DEFAULT_PROFILE_NAME,
+  type Profile,
+  type ProfileName,
+  profileLabel,
+} from "../store/profile.ts";
 import {
   acquireCredential,
   type CredentialAcquisition,

@@ -8,9 +8,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import * as v from "valibot";
-import { canonicalPricingUrl, OPENROUTER_MODELS_URL } from "../copilot_api/config_registry.ts";
-import { ONE_M_SUFFIX } from "../copilot_api/models.ts";
-import { usageIndexDir } from "../copilot_api/paths.ts";
+import { ONE_M_SUFFIX } from "../copilot/models/models.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import * as fs from "../lib/fs/facade.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
@@ -18,6 +16,8 @@ import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
 import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
 import { byCodeUnit } from "../lib/text/order.ts";
 import { MILLISECONDS_PER_DAY } from "../lib/time/time.ts";
+import { canonicalPricingUrl, OPENROUTER_MODELS_URL } from "../store/config_registry.ts";
+import { usageIndexDir } from "../store/paths.ts";
 import type { GitHubRateCard, RateCardSource } from "./github_rate_card.ts";
 
 const FETCH_TIMEOUT_MS = 10_000;

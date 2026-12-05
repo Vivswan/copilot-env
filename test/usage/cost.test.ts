@@ -9,14 +9,14 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { consola } from "consola";
-import { GITHUB_RATE_CARD_URL } from "../../src/copilot_api/config_registry.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { USAGE_INDEX_DIR_NAME } from "../../src/copilot_api/paths.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import { errMessage } from "../../src/lib/errors/error.ts";
 import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { wrapToTerminal } from "../../src/lib/terminal/logger.ts";
 import { MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
+import { GITHUB_RATE_CARD_URL } from "../../src/store/config_registry.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { USAGE_INDEX_DIR_NAME } from "../../src/store/paths.ts";
 import {
   type IndexStats,
   parseEveryCandidate,

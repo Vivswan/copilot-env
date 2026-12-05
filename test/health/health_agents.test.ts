@@ -3,7 +3,6 @@
 import { join } from "node:path";
 import type { ClaudeDesktopStatus } from "../../src/claude/desktop_status.ts";
 import { type CodexHostDrift, codexHostDriftLine } from "../../src/codex/host.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
 import { checkClaude, checkClaudeDesktop } from "../../src/health/agent_claude.ts";
 import { checkCodex, checkCodexHost } from "../../src/health/agent_codex.ts";
 import { checkAgentLive } from "../../src/health/checks_agents.ts";
@@ -16,6 +15,7 @@ import type {
 } from "../../src/health/facts.ts";
 import { renderReport } from "../../src/health/report.ts";
 import type { CheckStatus } from "../../src/health/types.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, test } from "../helpers/testing.ts";

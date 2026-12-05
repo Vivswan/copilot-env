@@ -16,15 +16,15 @@ import {
   inspectClaudeDesktopWiring,
   renderClaudeDesktopStatus,
 } from "../claude/desktop_status.ts";
-import { configDefaultBoolean } from "../copilot_api/config_registry.ts";
-import { Credential } from "../copilot_api/credential.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import { CopilotEnvState } from "../copilot_api/env_state.ts";
-import { CopilotApiPaths } from "../copilot_api/paths.ts";
-import { type ProfileName, profileLabel } from "../copilot_api/profile.ts";
+import { Credential } from "../copilot/auth/credential.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import { createStderrLogger, narrationMuted } from "../lib/terminal/logger.ts";
 import { caught, printKeyValue, printWrapped, scannable } from "../lib/terminal/message.ts";
+import { configDefaultBoolean } from "../store/config_registry.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
+import { CopilotEnvState } from "../store/env_state.ts";
+import { CopilotApiPaths } from "../store/paths.ts";
+import { type ProfileName, profileLabel } from "../store/profile.ts";
 import { type ManagedWrite, resolveCredentialWiring, resolvedDirectToken } from "./configure.ts";
 import { renderDirectWiring } from "./profile_wiring.ts";
 

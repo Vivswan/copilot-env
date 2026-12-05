@@ -32,16 +32,12 @@ import { runDryRun } from "../../src/commands/dry_run.ts";
 import { runMcp } from "../../src/commands/mcp.ts";
 import { addProfile, delProfile } from "../../src/commands/profile.ts";
 import { runSettings } from "../../src/commands/settings.ts";
-import type { DirectSmoke } from "../../src/copilot_api/endpoint_smoke.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
-import { setGithubLoginFetch } from "../../src/copilot_api/github_login.ts";
+import { setGithubLoginFetch } from "../../src/copilot/auth/github_login.ts";
+import type { DirectSmoke } from "../../src/copilot/endpoint_smoke.ts";
 import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
-import { CopilotApiPaths, profileHome } from "../../src/copilot_api/paths.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
+} from "../../src/copilot/integration_identity.ts";
 import { errMessage } from "../../src/lib/errors/error.ts";
 import { missingDirectories } from "../../src/lib/fs/disk.ts";
 import { DRY_RUN_ENV, spawnedByDryRun } from "../../src/lib/fs/dry_run.ts";
@@ -50,6 +46,10 @@ import { deferWriteReports, flushWriteReports } from "../../src/lib/fs/report_wr
 import { appRunning } from "../../src/lib/os/app_scan.ts";
 import type { ScanExec } from "../../src/lib/os/command.ts";
 import { wrapLine } from "../../src/lib/terminal/wrap.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { CopilotApiPaths, profileHome } from "../../src/store/paths.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { stageRefusedStop } from "../helpers/daemon.ts";
 import { dryRunChanges, fingerprintTree } from "../helpers/dry_run.ts";
 import {

@@ -5,14 +5,10 @@ import type { LaunchPlan } from "../../src/agents/harness.ts";
 import { BASE_URL_ENV, proxyHelperCommand } from "../../src/claude/config.ts";
 import { configureCodexConfig } from "../../src/codex/config.ts";
 import { prepareLaunch } from "../../src/commands/launch.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
-import { profileHome } from "../../src/copilot_api/paths.ts";
-import { openaiBaseUrl, proxyLoopbackOrigin } from "../../src/copilot_api/port.ts";
-import { type Profile, type ProfileName, parseProfileName } from "../../src/copilot_api/profile.ts";
+} from "../../src/copilot/integration_identity.ts";
 import { checkClaude } from "../../src/health/agent_claude.ts";
 import { checkCodex } from "../../src/health/agent_codex.ts";
 import { worstStatus } from "../../src/health/aggregate.ts";
@@ -39,6 +35,10 @@ import { type ProbeDeps, runLiveCli } from "../../src/health/probe_deps.ts";
 import type { CheckId, CheckResult, CheckStatus } from "../../src/health/types.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import type { CommandLook } from "../../src/lib/os/command.ts";
+import { openaiBaseUrl, proxyLoopbackOrigin } from "../../src/proxy/port.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { profileHome } from "../../src/store/paths.ts";
+import { type Profile, type ProfileName, parseProfileName } from "../../src/store/profile.ts";
 import { dryRunChanges } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, isolateProxyHome } from "../helpers/env.ts";
 import { writeRunState } from "../helpers/fixtures.ts";

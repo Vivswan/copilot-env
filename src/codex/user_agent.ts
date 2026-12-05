@@ -2,7 +2,7 @@
 // A leaf: config.ts and catalog.ts both need the header, so it lives below both of them.
 import { spawnSync } from "node:child_process";
 import { resolveAgentCli } from "../agents/cli_install.ts";
-import { CODEX_EXEC_USER_AGENT } from "../copilot_api/integration_identity.ts";
+import { CODEX_EXEC_USER_AGENT } from "../copilot/integration_identity.ts";
 import { createStderrLogger, narrationMuted } from "../lib/terminal/logger.ts";
 
 // Warns on stderr, once per process, when codex resolves to an npm shim (sayShimNote).

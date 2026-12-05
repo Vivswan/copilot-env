@@ -16,11 +16,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { type AgentCliLook, resolveAgentCli } from "../agents/cli_install.ts";
-import { type CatalogSource, fetchRawModels } from "../copilot_api/catalog.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import { CopilotEnvState } from "../copilot_api/env_state.ts";
-import { ONE_M_SUFFIX, RESPONSES_ENDPOINT } from "../copilot_api/models.ts";
-import { CopilotApiPaths } from "../copilot_api/paths.ts";
+import { ONE_M_SUFFIX, RESPONSES_ENDPOINT } from "../copilot/models/models.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { removeScratchDir, type ScratchDir, scratchDir } from "../lib/fs/facade.ts";
@@ -31,6 +27,10 @@ import { isRecord } from "../lib/text/json.ts";
 import { byCodeUnit } from "../lib/text/order.ts";
 import { stringifyToml } from "../lib/text/toml.ts";
 import { isDue } from "../lib/time/time.ts";
+import { type CatalogSource, fetchRawModels } from "../proxy/catalog_source.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
+import { CopilotEnvState } from "../store/env_state.ts";
+import { CopilotApiPaths } from "../store/paths.ts";
 import { codexConfigPath } from "./paths.ts";
 import {
   CODEX_VERSION_TIMEOUT_MS,
@@ -581,7 +581,7 @@ async function fetchCopilotModels(
 ): Promise<Map<string, CopilotCatalogModel> | null> {
   // The deadline aborts the requests themselves (identity probes included), so a slow Copilot
   // cannot hold a wiring write or a launch past the budget. The catalog feeds Codex's OWN requests,
-  // so the direct fetch asks as Codex does (identity-exact gating, copilot_api/catalog.ts); the
+  // so the direct fetch asks as Codex does (identity-exact gating, copilot/models/catalog.ts); the
   // proxy fetch names no identity, and never resolves the User-Agent, whose version lookup would
   // spawn `codex --version`.
   const deadline = new AbortController();

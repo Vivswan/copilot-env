@@ -99,12 +99,12 @@ test("a confined package is imported by its one wrapper module and nowhere else 
 test("a forbidden import, a stale allowance, and a file no layer owns are each named exactly", () => {
   type Architecture = ReturnType<typeof readArchitecture>;
   const cliImports = graph().get("src/cli.ts") ?? [];
-  const proxyFloatImporters = [...graph()]
-    .filter(([, targets]) => targets.includes("src/proxy_float.ts"))
+  const mcpImporters = [...graph()]
+    .filter(([, targets]) => targets.includes("src/mcp/server.ts"))
     .map(([file]) => file);
   // Both derivations must find something, or a row below would pin an empty message.
   expect(cliImports.some((to) => to.startsWith("src/commands/"))).toBe(true);
-  expect(proxyFloatImporters).not.toEqual([]);
+  expect(mcpImporters).not.toEqual([]);
   const rows: { name: string; edit: (arch: Architecture) => Architecture; problems: string[] }[] = [
     {
       // `cli -> commands` is the edge src/cli.ts draws to every command file.
@@ -132,19 +132,19 @@ test("a forbidden import, a stale allowance, and a file no layer owns are each n
     {
       name: "a src file outside every layer is reported, as a source and as a target",
       edit: (arch) => {
-        const { proxy_float: _dropped, ...layers } = arch.layers;
+        const { mcp: _dropped, ...layers } = arch.layers;
         const edges = Object.fromEntries(
           Object.entries(arch.edges)
-            .filter(([from]) => from !== "proxy_float")
-            .map(([from, targets]) => [from, targets.filter((to) => to !== "proxy_float")]),
+            .filter(([from]) => from !== "mcp")
+            .map(([from, targets]) => [from, targets.filter((to) => to !== "mcp")]),
         );
         return { ...arch, layers, edges };
       },
       problems: [
-        "src/proxy_float.ts belongs to no layer in architecture.json",
-        ...proxyFloatImporters.map(
+        "src/mcp/server.ts belongs to no layer in architecture.json",
+        ...mcpImporters.map(
           (file) =>
-            `src/proxy_float.ts (imported by ${file}) belongs to no layer in architecture.json`,
+            `src/mcp/server.ts (imported by ${file}) belongs to no layer in architecture.json`,
         ),
       ],
     },

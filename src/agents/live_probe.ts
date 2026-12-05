@@ -5,7 +5,7 @@
 // stored before this runs, and the temp config resolves it the way the real wiring will.
 //
 //   model hops   -> the smoke's models come from the agent's own alias, its pick over Copilot's
-//                   /models, or the user's probe.*-model key (src/copilot_api/endpoint_smoke.ts),
+//                   /models, or the user's probe.*-model key (src/copilot/endpoint_smoke.ts),
 //                   never from the model the CLI would choose on its own: a saved default the
 //                   account cannot use must not decide the verdict
 //   CLI present  -> smoke prompt pinned to the first hop (catalog-free for an alias); a MODEL
@@ -28,7 +28,7 @@ import { dirname, join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { deadline } from "@std/async/deadline";
 import { settingsPathFor } from "../claude/paths.ts";
-import type { DirectSmoke } from "../copilot_api/endpoint_smoke.ts";
+import type { DirectSmoke } from "../copilot/endpoint_smoke.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import { removeScratchDir, type ScratchDir, scratchDir } from "../lib/fs/facade.ts";
 import type { Fetch } from "../lib/net/fetch.ts";

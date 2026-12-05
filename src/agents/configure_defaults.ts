@@ -4,13 +4,13 @@
 // rides the proxy under either. The one other writer of the record is the default's
 // `add` with no credential yet (src/commands/profile.ts), which records the mode alone.
 
-import { Credential } from "../copilot_api/credential.ts";
-import { directOverlay, storeProbedPair } from "../copilot_api/direct_pair.ts";
-import { CopilotEnvState, type ProfileMode } from "../copilot_api/env_state.ts";
-import type { IdentityAndHost } from "../copilot_api/integration_identity.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import { directOverlay, storeProbedPair } from "../copilot/direct_pair.ts";
+import type { IdentityAndHost } from "../copilot/integration_identity.ts";
 import { bold } from "../lib/terminal/ansi.ts";
 import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { caught, type Message, ScannableError } from "../lib/terminal/message.ts";
+import { CopilotEnvState, type ProfileMode } from "../store/env_state.ts";
 import {
   type AgentAdapter,
   type AgentRunAction,

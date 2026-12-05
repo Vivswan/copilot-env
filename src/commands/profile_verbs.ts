@@ -1,30 +1,30 @@
 // `agent profile [<name>] <verb> ...`: one tree for everything about one profile, routed onto one
 // function per verb in src/commands/profile.ts (add del show sync check list), auth.ts (auth,
 // identity), and config.ts (set unset get), each on the Profile it targets: no name is the
-// default profile, null. The verbs are reserved words for a NEW profile (src/copilot_api/profile.ts),
+// default profile, null. The verbs are reserved words for a NEW profile (src/store/profile.ts),
 // so `agent profile <word>` routes by the word alone. This module validates the flags and asks the
 // questions; the bodies write.
 import type { Command } from "commander";
 import type { ManagedAgentId } from "../agents/configure.ts";
 import { parseModeFlags } from "../agents/provider_mode.ts";
 import { harnesses } from "../agents/registry.ts";
-import { configKeyDef } from "../copilot_api/config_registry.ts";
-import { configDelCommand, configGetCommand, configSetCommand } from "../copilot_api/env_config.ts";
+import { ghTokenEnvVarsLabel } from "../copilot/auth/gh_cli.ts";
+import { prompt } from "../lib/terminal/prompt.ts";
+import { configKeyDef } from "../store/config_registry.ts";
+import { configDelCommand, configGetCommand, configSetCommand } from "../store/env_config.ts";
 import {
   AUTH_PROVIDERS,
   type AuthProvider,
   assertKnownProfile,
   CopilotEnvState,
-} from "../copilot_api/env_state.ts";
-import { ghTokenEnvVarsLabel } from "../copilot_api/gh_cli.ts";
+} from "../store/env_state.ts";
 import {
   isReservedProfileWord,
   PROFILE_VERBS,
   type Profile,
   type ProfileVerb,
   parseProfileName,
-} from "../copilot_api/profile.ts";
-import { prompt } from "../lib/terminal/prompt.ts";
+} from "../store/profile.ts";
 import { runAuth } from "./auth.ts";
 import { type ConfigView, resolveSetPair, runConfig } from "./config.ts";
 import { runDryRun } from "./dry_run.ts";

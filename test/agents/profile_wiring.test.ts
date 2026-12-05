@@ -1,13 +1,13 @@
 import { afterEach } from "bun:test";
 import { directPairIncomplete, resolveDirectWiring } from "../../src/agents/profile_wiring.ts";
 import { directWiringFor } from "../../src/codex/config.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   setIntegrationProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
+} from "../../src/copilot/integration_identity.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { expect, test } from "../helpers/testing.ts";
 

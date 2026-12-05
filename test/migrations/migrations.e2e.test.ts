@@ -14,24 +14,11 @@ import { CLAUDE_DESKTOP_DIR_ENV, META_FILENAME } from "../../src/claude/desktop_
 import { mcpServeArgs } from "../../src/claude/desktop_payload.ts";
 import { claudeJsonPath, inspectMcpRegistration } from "../../src/claude/mcp_registration.ts";
 import { managedProxyProvider } from "../../src/codex/config.ts";
-import { acquireDaemonLockForLife, daemonLockPath } from "../../src/copilot_api/daemon_lock.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
-import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
-import {
-  DEFAULT_PROFILE_DIR,
-  PROFILES_DIR_NAME,
-  PROXY_CONFIG_FILENAME,
-  RUN_DIR_NAME,
-  RUN_STATE_FILENAME,
-} from "../../src/copilot_api/paths.ts";
-import { type ProfileName, parseProfileName } from "../../src/copilot_api/profile.ts";
-import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
+} from "../../src/copilot/integration_identity.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import { renderDryRun } from "../../src/lib/fs/dry_run_report.ts";
 import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
@@ -84,7 +71,20 @@ import {
   foreignHolderWarning,
   type LockedDaemonOutcome,
 } from "../../src/migrations/legacy_daemon.ts";
+import { acquireDaemonLockForLife, daemonLockPath } from "../../src/proxy/daemon/daemon_lock.ts";
+import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
 import { MARKER, MARKER_END } from "../../src/shell/integration.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { OwnershipLedger } from "../../src/store/ownership.ts";
+import {
+  DEFAULT_PROFILE_DIR,
+  PROFILES_DIR_NAME,
+  PROXY_CONFIG_FILENAME,
+  RUN_DIR_NAME,
+  RUN_STATE_FILENAME,
+} from "../../src/store/paths.ts";
+import { type ProfileName, parseProfileName } from "../../src/store/profile.ts";
 import { killAndAwaitExit, until } from "../helpers/daemon.ts";
 import { dryRunChanges, fingerprintTree } from "../helpers/dry_run.ts";
 import {

@@ -20,13 +20,13 @@ import {
 } from "../../src/codex/host.ts";
 import { codexFarmHostsDir } from "../../src/codex/paths.ts";
 import { runConfig } from "../../src/commands/config.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
-import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
-import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
 import { deferWriteReports, flushWriteReports } from "../../src/lib/fs/report_write.ts";
 import { getSanitizedHostname } from "../../src/lib/os/hostname.ts";
 import { withNarrationMuted } from "../../src/lib/terminal/logger.ts";
+import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { CopilotApiPaths } from "../../src/store/paths.ts";
 import { linesNaming } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
 import { writeClaudeSettings, writeCodexConfigToml, writeRunState } from "../helpers/fixtures.ts";

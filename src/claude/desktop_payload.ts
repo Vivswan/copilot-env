@@ -5,18 +5,18 @@
 import type { ManagedMode } from "../agents/configure.ts";
 import { agentAuthGetArgs, agentLauncherCommand, proxyTokenArgs } from "../agents/launcher.ts";
 import { codexUserAgent } from "../codex/user_agent.ts";
-import type { DesktopEffortLevel } from "../copilot_api/config_registry.ts";
-import type { ProfileMode } from "../copilot_api/env_state.ts";
-import { directClientHeaders } from "../copilot_api/integration_identity.ts";
-import type { ClaudeCatalogRow } from "../copilot_api/models.ts";
+import { directClientHeaders } from "../copilot/integration_identity.ts";
+import type { ClaudeCatalogRow } from "../copilot/models/model_ids.ts";
+import { isRecord, sameStrings } from "../lib/text/json.ts";
+import { MCP_SERVER_NAME } from "../mcp/server.ts";
+import type { DesktopEffortLevel } from "../store/config_registry.ts";
+import type { ProfileMode } from "../store/env_state.ts";
 import {
   isValidProfileName,
   type Profile,
   type ProfileName,
   parseProfileName,
-} from "../copilot_api/profile.ts";
-import { isRecord, sameStrings } from "../lib/text/json.ts";
-import { MCP_SERVER_NAME } from "../mcp/server.ts";
+} from "../store/profile.ts";
 import { type Doc, readFileOrNull } from "./desktop_library.ts";
 
 /** A leaf in the way is replaced, as the writers always did. */

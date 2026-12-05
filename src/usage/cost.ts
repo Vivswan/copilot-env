@@ -1,6 +1,5 @@
 import { consola } from "consola";
 import type { HarnessId } from "../agents/harness.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { must } from "../lib/errors/assert.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
@@ -11,6 +10,7 @@ import {
   scannable,
 } from "../lib/terminal/message.ts";
 import { type Align, printTable } from "../lib/terminal/table.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
 import { discoverCodexSessionRoots, readCodexSessions } from "./codex_sessions.ts";
 import {
   emptyIndexStats,

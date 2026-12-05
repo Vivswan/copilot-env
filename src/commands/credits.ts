@@ -1,16 +1,11 @@
 // `agent profile [<name>] credits` and `agent credits`: this month's Copilot AI credits, spent and
 // projected, against the plan's entitlement and the optional `cost.credits-target`. One live read
 // of GitHub's meter per account; no local log is touched.
-import { Credential } from "../copilot_api/credential.ts";
-import { allProfileNames, knownProfile } from "../copilot_api/env_state.ts";
-import {
-  DEFAULT_PROFILE_NAME,
-  type Profile,
-  profileKey,
-  profileLabel,
-} from "../copilot_api/profile.ts";
+import { Credential } from "../copilot/auth/credential.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { allProfileNames, knownProfile } from "../store/env_state.ts";
+import { DEFAULT_PROFILE_NAME, type Profile, profileKey, profileLabel } from "../store/profile.ts";
 import {
   type CreditsPace,
   creditsJson,

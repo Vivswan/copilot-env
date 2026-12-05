@@ -2,8 +2,8 @@
 // wiring, the launchers, the shell env, the profile verbs, health, usage, uninstall) iterates the
 // registry (registry.ts) instead of naming agents, so adding or removing one is its own folder
 // plus one line in HARNESS_IDS and one in the registry. The per-agent mechanics stay in src/<id>/.
-import type { ProfileMode } from "../copilot_api/env_state.ts";
-import type { Profile, ProfileName } from "../copilot_api/profile.ts";
+import type { ProfileMode } from "../store/env_state.ts";
+import type { Profile, ProfileName } from "../store/profile.ts";
 
 import type { CliCommand } from "./cli_install.ts";
 import type { AgentAdapter } from "./configure.ts";

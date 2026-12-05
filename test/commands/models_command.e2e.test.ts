@@ -8,14 +8,14 @@ import {
   renderModelTable,
   runModels,
 } from "../../src/commands/models.ts";
-import { acquireDaemonLockForLife, daemonLockPath } from "../../src/copilot_api/daemon_lock.ts";
 import {
   type DirectModelRow,
   type ModelListEntry,
   parseModelList,
-} from "../../src/copilot_api/models.ts";
+} from "../../src/copilot/models/model_list.ts";
 import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
 import { ScannableError } from "../../src/lib/terminal/message.ts";
+import { acquireDaemonLockForLife, daemonLockPath } from "../../src/proxy/daemon/daemon_lock.ts";
 import { defaultHomeDir, envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { writeRunState } from "../helpers/fixtures.ts";
 import { closeServer, listenEphemeral } from "../helpers/net.ts";
@@ -314,7 +314,7 @@ test("models --proxy on a config.json that is not JSON rethrows the store's refu
 
 /** profiles.<name> carries no credential, so `agent profile <name> models` must hard-fail. The root-level pair
  *  is the pre-3.5.6 legacy shape: CopilotEnvState reads the default slot only from profiles.default
- *  (src/copilot_api/env_state.ts), so no resolvable default credential exists here for a fallback
+ *  (src/store/env_state.ts), so no resolvable default credential exists here for a fallback
  *  regression to reach. */
 function seedDirectProfile(home: string, name: string): void {
   writeFileSync(

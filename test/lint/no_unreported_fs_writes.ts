@@ -43,7 +43,7 @@ const ALLOWED = new Set([
   // the lock protocol's per-acquisition marker, a transient the seam documents
   "src/lib/fs/file_lock.ts",
   // patches the PROXY's own createWriteStream, no write of ours
-  "src/scripts/log_mute_preload.ts",
+  "src/proxy/preload/log_mute_preload.ts",
 ]);
 
 /** One-time fix-ups that narrate their own moves. */
@@ -53,10 +53,10 @@ const EXEMPT_PREFIX = "src/migrations/";
 const READ_EXEMPT_PREFIX = "src/usage/";
 
 /** Two read handles no run plans, opened raw: the updater hashing the release binary, the daemon's /dev/null stdin. */
-const READ_HANDLE_ALLOWED = new Set(["src/install/checksums.ts", "src/copilot_api/process.ts"]);
+const READ_HANDLE_ALLOWED = new Set(["src/install/checksums.ts", "src/proxy/spawn.ts"]);
 
 /** The one `Bun.file` read: the import-free preload's load hook reading the proxy's own chunk text. */
-const BUN_FILE_READ_ALLOWED = new Set(["src/scripts/client_headers_preload.ts"]);
+const BUN_FILE_READ_ALLOWED = new Set(["src/proxy/preload/client_headers_preload.ts"]);
 
 /** The one-expression consumers that make `Bun.file(...)` a read; a stored handle stays a write and a read. */
 const BUN_FILE_READ_METHODS = new Set(["text", "json", "arrayBuffer", "bytes", "stream", "exists"]);

@@ -3,15 +3,7 @@
 // interactive chooser, and the pin; the credential command (auth.ts) resolves the token, refuses
 // a headless chooser, and dispatches here. Nothing here logs in.
 import { codexUserAgent } from "../codex/user_agent.ts";
-import {
-  CODEX_IDENTITY_NAME,
-  configKeyDef,
-  parseIntegrationIdPin,
-} from "../copilot_api/config_registry.ts";
-import { Credential } from "../copilot_api/credential.ts";
-import { trackedDaemonAlive } from "../copilot_api/daemon.ts";
-import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
-import { CopilotEnvState, type StoredDirectPair } from "../copilot_api/env_state.ts";
+import { Credential } from "../copilot/auth/credential.ts";
 import {
   COPILOT_CLI_INTEGRATION_ID,
   DEFAULT_COPILOT_API_BASE,
@@ -26,8 +18,7 @@ import {
   selectDirectIdentityAndHost,
   surveyIntegrationIdentities,
   VSCODE_CHAT_INTEGRATION_ID,
-} from "../copilot_api/integration_identity.ts";
-import { agentStartCommand, agentStopCommand, type Profile } from "../copilot_api/profile.ts";
+} from "../copilot/integration_identity.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { dryRunActive } from "../lib/fs/facade.ts";
 import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
@@ -35,6 +26,15 @@ import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { prompt } from "../lib/terminal/prompt.ts";
 import { formatTable } from "../lib/terminal/table.ts";
 import { terminalWidth, wrapLine } from "../lib/terminal/wrap.ts";
+import { trackedDaemonAlive } from "../proxy/daemon.ts";
+import {
+  CODEX_IDENTITY_NAME,
+  configKeyDef,
+  parseIntegrationIdPin,
+} from "../store/config_registry.ts";
+import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";
+import { CopilotEnvState, type StoredDirectPair } from "../store/env_state.ts";
+import { agentStartCommand, agentStopCommand, type Profile } from "../store/profile.ts";
 
 // Narration to stderr; the table is the stdout.
 const logger = createStderrLogger();

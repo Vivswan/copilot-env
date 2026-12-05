@@ -9,11 +9,11 @@ import type {
   UninstallPlan,
 } from "../agents/harness.ts";
 import { providerModeDetail, providerModeExitCode } from "../agents/provider_mode.ts";
-import { copilotApiResolvePort } from "../copilot_api/port.ts";
-import type { ProfileName } from "../copilot_api/profile.ts";
-import { CopilotEnvRunState } from "../copilot_api/run_state.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { printKeyValue } from "../lib/terminal/message.ts";
+import { copilotApiResolvePort } from "../proxy/port.ts";
+import { CopilotEnvRunState } from "../proxy/run_state.ts";
+import type { ProfileName } from "../store/profile.ts";
 import { codexAdapter, removeCodexDefaultWiring, removeCodexProfile } from "./config.ts";
 import { effectiveCodexHome, knownCodexHomes, managedCodexHome, probeCodexFarm } from "./host.ts";
 import { inspectCodexWiring } from "./inspect.ts";

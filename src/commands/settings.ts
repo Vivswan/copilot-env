@@ -18,6 +18,14 @@ import {
   serializeSettingsBundle,
   writeSettingsBackup,
 } from "../agents/transfer.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import type { FileChange } from "../lib/fs/dry_run.ts";
+import { renderDryRun } from "../lib/fs/dry_run_report.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { rethrown, ScannableError, type ScannableMessage } from "../lib/terminal/message.ts";
+import { prompt } from "../lib/terminal/prompt.ts";
 import {
   CONFIG_REGISTRY,
   configKeyDef,
@@ -27,23 +35,10 @@ import {
   isProfileMapKey,
   isProxyProjected,
   type ProfileMapKey,
-} from "../copilot_api/config_registry.ts";
-import { CopilotEnvConfig, type CopilotEnvConfigData } from "../copilot_api/env_config.ts";
-import { assertProfileSlot } from "../copilot_api/env_state.ts";
-import {
-  type Profile,
-  parseProfileFlag,
-  profileKey,
-  profileLabel,
-} from "../copilot_api/profile.ts";
-import { errMessage } from "../lib/errors/error.ts";
-import type { FileChange } from "../lib/fs/dry_run.ts";
-import { renderDryRun } from "../lib/fs/dry_run_report.ts";
-import * as fs from "../lib/fs/facade.ts";
-import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
-import { createStderrLogger } from "../lib/terminal/logger.ts";
-import { rethrown, ScannableError, type ScannableMessage } from "../lib/terminal/message.ts";
-import { prompt } from "../lib/terminal/prompt.ts";
+} from "../store/config_registry.ts";
+import { CopilotEnvConfig, type CopilotEnvConfigData } from "../store/env_config.ts";
+import { assertProfileSlot } from "../store/env_state.ts";
+import { type Profile, parseProfileFlag, profileKey, profileLabel } from "../store/profile.ts";
 import { proxyRestartHintAll } from "./config.ts";
 import { runDryRun } from "./dry_run.ts";
 

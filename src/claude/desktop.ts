@@ -5,28 +5,25 @@
 
 import { isAbsolute, join, relative, sep } from "node:path";
 import { type ManagedMode, type ManagedWrite, reservePlannedPort } from "../agents/configure.ts";
+import { staticKeyDetail } from "../agents/credential_detail.ts";
 import { codexUserAgent } from "../codex/user_agent.ts";
-import { fetchRawModels } from "../copilot_api/catalog.ts";
-import { Credential } from "../copilot_api/credential.ts";
-import { staticKeyDetail } from "../copilot_api/credential_detail.ts";
-import { discoverServableClaudeModels } from "../copilot_api/discovery.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import { DEFAULT_COPILOT_API_BASE } from "../copilot_api/integration_identity.ts";
-import {
-  claudeCatalogRows,
-  ONE_M_SUFFIX,
-  parseCatalogModels,
-  parseModelList,
-} from "../copilot_api/models.ts";
-import { OwnershipLedger } from "../copilot_api/ownership.ts";
-import { CopilotApiPaths } from "../copilot_api/paths.ts";
-import { copilotApiResolvePort, proxyLoopbackOrigin } from "../copilot_api/port.ts";
-import { type Profile, profileKey, profileLabel } from "../copilot_api/profile.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import { DEFAULT_COPILOT_API_BASE } from "../copilot/integration_identity.ts";
+import { discoverServableClaudeModels } from "../copilot/models/discovery.ts";
+import { claudeCatalogRows } from "../copilot/models/model_ids.ts";
+import { parseModelList } from "../copilot/models/model_list.ts";
+import { ONE_M_SUFFIX, parseCatalogModels } from "../copilot/models/models.ts";
 import * as fs from "../lib/fs/facade.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { caught, scannable } from "../lib/terminal/message.ts";
 import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
+import { fetchRawModels } from "../proxy/catalog_source.ts";
+import { copilotApiResolvePort, proxyLoopbackOrigin } from "../proxy/port.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
+import { OwnershipLedger } from "../store/ownership.ts";
+import { CopilotApiPaths } from "../store/paths.ts";
+import { type Profile, profileKey, profileLabel } from "../store/profile.ts";
 import {
   claudeDesktopInstalled,
   type DesktopMeta,
@@ -111,7 +108,7 @@ function directWiringToken(opts: DesktopWireOptions): string {
   return resolved.token;
 }
 
-/** The direct arm: the full discovery pipeline (src/copilot_api/discovery.ts) under the wiring's
+/** The direct arm: the full discovery pipeline (src/copilot/models/discovery.ts) under the wiring's
  *  own identity, so unadvertised-but-servable models get a PROBED 1m verdict. */
 async function directWiringModels(
   opts: DesktopWireOptions,

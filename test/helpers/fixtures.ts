@@ -3,9 +3,9 @@
 // lookup every token acquisition asks.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { GITHUB_GRAPHQL_URL, setGithubLoginFetch } from "../../src/copilot_api/github_login.ts";
-import type { ProfileName } from "../../src/copilot_api/profile.ts";
-import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
+import { GITHUB_GRAPHQL_URL, setGithubLoginFetch } from "../../src/copilot/auth/github_login.ts";
+import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
+import type { ProfileName } from "../../src/store/profile.ts";
 
 /** Every token acquisition asks GitHub whose token it is; this answers offline from `logins`
  *  (token -> login), 401 for any other token. Reset with `setGithubLoginFetch(null)`. */

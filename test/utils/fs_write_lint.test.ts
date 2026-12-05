@@ -137,7 +137,7 @@ test("scoped to src/, minus each rule's own exemptions", () => {
     "src/lib/fs/disk.ts",
     "src/lib/fs/dry_run.ts",
     "src/lib/fs/file_lock.ts",
-    "src/scripts/log_mute_preload.ts",
+    "src/proxy/preload/log_mute_preload.ts",
     "src/migrations/4.0.0.ts",
   ]) {
     expect(lint(write + read, exempt), exempt).toEqual({ writes: 0, reads: 0 });
@@ -151,7 +151,7 @@ test("scoped to src/, minus each rule's own exemptions", () => {
   // A raw read handle alone: the two files that stream a file no run plans keep every other read
   // (and every write) guarded.
   const readOpen = 'import { openSync } from "node:fs"; openSync("x", "r");';
-  for (const handle of ["src/install/checksums.ts", "src/copilot_api/process.ts"]) {
+  for (const handle of ["src/install/checksums.ts", "src/proxy/spawn.ts"]) {
     expect(lint(readOpen, handle), handle).toEqual({ writes: 0, reads: 0 });
     expect(lint(write + read, handle), handle).toEqual({ writes: 1, reads: 1 });
     expect(lint(writeOpen, handle), handle).toEqual({ writes: 1, reads: 0 });
@@ -159,7 +159,7 @@ test("scoped to src/, minus each rule's own exemptions", () => {
   // The one `Bun.file` read: the import-free preload reads the proxy's chunk text for its load
   // hook, as a handle consumed by a read call in place. A stored handle, a write or delete through
   // one, a Bun.write, a node:fs import, or a write-capable open there is still caught.
-  const preload = "src/scripts/client_headers_preload.ts";
+  const preload = "src/proxy/preload/client_headers_preload.ts";
   expect(lint('await Bun.file("x").text();', preload)).toEqual({ writes: 0, reads: 0 });
   expect(lint('JSON.parse(await globalThis.Bun.file("x").text());', preload)).toEqual({
     writes: 0,
@@ -188,7 +188,7 @@ test("scoped to src/, minus each rule's own exemptions", () => {
     expect(lint(write + read, seam), seam).toEqual({ writes: 1, reads: 1 });
   }
   // Nested src paths are in scope.
-  expect(lint(write, "src/scripts/inference_activity.ts").writes).toBe(1);
+  expect(lint(write, "src/proxy/daemon/inference_activity.ts").writes).toBe(1);
   expect(lint(read, "src/install/installer.ts").reads).toBe(1);
   // Tests, repo scripts and the CI helpers own their own files.
   for (const outside of [

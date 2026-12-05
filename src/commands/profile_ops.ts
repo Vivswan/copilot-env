@@ -3,7 +3,7 @@
 // default profile's aliases; `health`, `credits`, and `settings` are the every-profile scope.
 import type { Command } from "commander";
 import { parseModeFlags } from "../agents/provider_mode.ts";
-import type { ProfileVerb } from "../copilot_api/profile.ts";
+import type { ProfileVerb } from "../store/profile.ts";
 import { runCredits, runCreditsEverywhere } from "./credits.ts";
 import { runEnv } from "./env.ts";
 import { runHealth, runHealthEverywhere } from "./health.ts";

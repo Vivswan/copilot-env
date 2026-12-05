@@ -48,23 +48,23 @@ import { resolveClaudeHome, settingsPathFor } from "../claude/paths.ts";
 import { knownCodexHomes } from "../codex/host.ts";
 import { codexConfigPath, codexProfileConfigPath, codexProviderId } from "../codex/paths.ts";
 import { readCodexToml, saveCodexToml } from "../codex/toml_io.ts";
-import { CopilotApiConfig, ensureDict, JSON_PARSE_DIAGNOSTIC } from "../copilot_api/config.ts";
-import {
-  CODEX_IDENTITY_NAME,
-  type ConfigKey,
-  configScope,
-} from "../copilot_api/config_registry.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { getSanitizedHostname } from "../lib/os/hostname.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isRecord, parseJsonRecord, sameStrings } from "../lib/text/json.ts";
+import { isTomlTable } from "../lib/text/toml.ts";
+import { shellTargetFiles } from "../shell/integration.ts";
+import { CODEX_IDENTITY_NAME, type ConfigKey, configScope } from "../store/config_registry.ts";
 import {
   CopilotEnvConfig,
   GLOBAL_SETTING_KEYS,
   PROFILE_SETTING_KEYS,
-} from "../copilot_api/env_config.ts";
-import {
-  CopilotEnvState,
-  GLOBAL_STATE_KEYS,
-  PROFILE_STATE_KEYS,
-} from "../copilot_api/env_state.ts";
-import { OwnershipLedger } from "../copilot_api/ownership.ts";
+} from "../store/env_config.ts";
+import { CopilotEnvState, GLOBAL_STATE_KEYS, PROFILE_STATE_KEYS } from "../store/env_state.ts";
+import { ensureDict, JSON_PARSE_DIAGNOSTIC, JsonStore } from "../store/json_store.ts";
+import { OwnershipLedger } from "../store/ownership.ts";
 import {
   DEFAULT_PROFILE_DIR,
   LOCKS_DIR_NAME,
@@ -77,7 +77,7 @@ import {
   RUN_STATE_FILENAME,
   resolveRootHome,
   STATE_STORE_FILENAME,
-} from "../copilot_api/paths.ts";
+} from "../store/paths.ts";
 import {
   DEFAULT_PROFILE_NAME,
   isReservedProfileWord,
@@ -86,16 +86,8 @@ import {
   type ProfileName,
   parseProfileName,
   profileLabel,
-} from "../copilot_api/profile.ts";
-import { rootStateStore } from "../copilot_api/state_store.ts";
-import { assertNever } from "../lib/errors/assert.ts";
-import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
-import * as fs from "../lib/fs/facade.ts";
-import { getSanitizedHostname } from "../lib/os/hostname.ts";
-import { caught } from "../lib/terminal/message.ts";
-import { isRecord, parseJsonRecord, sameStrings } from "../lib/text/json.ts";
-import { isTomlTable } from "../lib/text/toml.ts";
-import { shellTargetFiles } from "../shell/integration.ts";
+} from "../store/profile.ts";
+import { rootStateStore } from "../store/state_store.ts";
 import { FENCE_LINES, failIfAny, LAUNCHERS_MARKER, LAUNCHERS_MARKER_END } from "./4.0.0.ts";
 import type { Migration } from "./index.ts";
 import { foreignHolderWarning, stopLockedDaemon } from "./legacy_daemon.ts";
@@ -284,7 +276,7 @@ export const PREFERENCE_RENAMES: ReadonlyArray<readonly [string, string, ConfigK
 // follow the credential (identity, host, passthrough, static-key) live only in a profile's
 // section. A reader knows only the new shape, so this is the one place the old names exist: every
 // old key in PREFERENCE_RENAMES moves, the profile keys into the profile sections, and
-// test/copilot_api/config_key_lint.test.ts refuses the old spellings anywhere outside this directory.
+// test/store/config_key_lint.test.ts refuses the old spellings anywhere outside this directory.
 
 /** Pure over the raw preferences document; the fold applies it as preferences.json folds, so a
  *  store still flat at 4.0.9 lands grouped in one pass. Values move verbatim (the other 4.0.9 steps
@@ -682,7 +674,7 @@ function foldStoreDocs(
   docs: ReadonlyMap<FoldedStore, Record<string, unknown>>,
 ): void {
   const stateFile = join(rootHome, STATE_STORE_FILENAME);
-  const store = new CopilotApiConfig(
+  const store = new JsonStore(
     stateFile,
     join(rootHome, LOCKS_DIR_NAME, `${STATE_STORE_FILENAME}.lock`),
   );

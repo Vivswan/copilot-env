@@ -6,9 +6,6 @@ import { spawnSync } from "node:child_process";
 import * as path from "node:path";
 import { resolveAgentCli } from "../agents/cli_install.ts";
 import type { ManagedEnvValue } from "../agents/harness.ts";
-import type { CodexHomePrefs } from "../copilot_api/config_registry.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import { CopilotEnvRunState } from "../copilot_api/run_state.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
@@ -19,6 +16,9 @@ import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
 import { createStderrLogger, narrationMuted } from "../lib/terminal/logger.ts";
 import { rethrown, scannable } from "../lib/terminal/message.ts";
 import { isRecord } from "../lib/text/json.ts";
+import { CopilotEnvRunState } from "../proxy/run_state.ts";
+import type { CodexHomePrefs } from "../store/config_registry.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
 import {
   CODEX_PROVIDER_ID,
   codexConfigPath,

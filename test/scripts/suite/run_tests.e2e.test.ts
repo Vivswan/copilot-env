@@ -318,7 +318,7 @@ function crashRun(
 // thread by id or by name, or a bare "panic: " for a thread on macOS or Linux. The launcher
 // joins stdout and stderr chunks in arrival order, so an unterminated stdout line may sit right
 // before the panic. A Windows fail-fast prints no line and exits 9 (how
-// test/proxy/start_port.e2e.test.ts dies on the Windows runner); the same exit off Windows
+// test/proxy/launch_start_port.e2e.test.ts dies on the Windows runner); the same exit off Windows
 // is a test's own doing and final.
 test("a file whose bun process dies of a runtime crash runs once more, whichever thread the panic line names, or none on a Windows fail-fast; a test failure, a second crash, and an exit 9 off Windows are final", () => {
   const dir = tempDir("run-tests-panic-");

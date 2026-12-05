@@ -4,7 +4,7 @@
 // (endpoint_smoke, discovery, integration_identity).
 
 import { afterEach } from "bun:test";
-import { directSmoke } from "../../src/copilot/endpoint_smoke.ts";
+import { directSmoke } from "../../../src/copilot/endpoint_smoke.ts";
 import {
   CODEX_EXEC_USER_AGENT,
   COPILOT_CLI_INTEGRATION_ID,
@@ -16,16 +16,16 @@ import {
   selectDirectIdentityAndHost,
   surveyIntegrationIdentities,
   VSCODE_CHAT_INTEGRATION_ID,
-} from "../../src/copilot/integration_identity.ts";
-import { fetchDirectRawModels } from "../../src/copilot/models/catalog.ts";
-import { discoverServableClaudeModels } from "../../src/copilot/models/discovery.ts";
-import { parseModelList } from "../../src/copilot/models/model_list.ts";
-import type { Fetch } from "../../src/lib/net/fetch.ts";
-import { CopilotEnvConfig } from "../../src/store/env_config.ts";
-import { CopilotEnvState } from "../../src/store/env_state.ts";
-import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
-import { requestUrl } from "../helpers/fetch_input.ts";
-import { expect, test } from "../helpers/testing.ts";
+} from "../../../src/copilot/integration_identity.ts";
+import { fetchDirectRawModels } from "../../../src/copilot/models/catalog.ts";
+import { discoverServableClaudeModels } from "../../../src/copilot/models/discovery.ts";
+import { parseModelList } from "../../../src/copilot/models/model_list.ts";
+import type { Fetch } from "../../../src/lib/net/fetch.ts";
+import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../../src/store/env_state.ts";
+import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
+import { requestUrl } from "../../helpers/fetch_input.ts";
+import { expect, test } from "../../helpers/testing.ts";
 
 const restoreEnv = envSnapshot();
 

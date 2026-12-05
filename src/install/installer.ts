@@ -1,6 +1,6 @@
 // The in-binary `agent install`: finalize an install root around the compiled binary that
 // install.sh / install.ps1 downloaded to <root>/bin/copilot-env(.exe). A plan/apply split, like
-// planImport/applyImportPlan in src/agents/transfer.ts. Assets are read under ASSET_ROOT (the
+// planImport/applyImportPlan in src/harness/settings_bundle/import.ts. Assets are read under ASSET_ROOT (the
 // binary's embedded virtual filesystem, or the checkout); that source root equalling the install
 // root is what makes a run in-place.
 //

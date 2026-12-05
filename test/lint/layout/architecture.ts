@@ -1,15 +1,15 @@
 // One layering declaration (architecture.json at the repo root), two readers: the lint
-// (test/lint/architecture.test.ts) and the module map (scripts/dev/docs_arch.ts, spliced into
+// (test/lint/layout/architecture.test.ts) and the module map (scripts/dev/docs_arch.ts, spliced into
 // docs/internals/architecture.md). The lint fails in both directions so the declaration cannot rot:
 //   an import between layers with no declared edge  -> "forbidden import"
 //   a declared edge no file draws                   -> "stale allowance"
 //   a graph file no layer owns                      -> "belongs to no layer"
 //   a package confined to one module imported elsewhere -> "only ... may import"
 //   a folder past the width cap, or an allowance under it -> "too wide" / "stale width allowance"
-// The import graph itself is read from syntax (test/lint/syntax.ts, by test/lint/architecture.test.ts),
+// The import graph itself is read from syntax (test/lint/syntax.ts, by test/lint/layout/architecture.test.ts),
 // so an edge is every specifier a file names: static, type-only, re-export, side-effect, and
 // string-literal dynamic imports alike. Imports inside one layer are not edges. Layers nest: a file
-// belongs to the layer with the longest owning path, so `src/a/b/` is a layer inside `src/a/`.
+// belongs to the layer with the longest owning path, so `src/harness/claude/` is a layer inside `src/harness/`.
 // A folder under src/ or test/ holding more files than the cap directly (subfolders not counted)
 // is read as a layer that wants splitting: an allow-list entry goes when its folder is split by
 // concept, the lint fails if the folder grows back, and fails now if an entry names one under the cap.
@@ -23,10 +23,7 @@ const ARCHITECTURE_FILE = "architecture.json";
 export const FOLDER_WIDTH_CAP = 12;
 
 /** Today's folders over the cap, each until it is split by concept. */
-const WIDE_FOLDERS: readonly string[] = [
-  // 14 while fake_codex.ts and fake_codex_cli.mjs wait to sit beside their tests.
-  "test/helpers",
-];
+const WIDE_FOLDERS: readonly string[] = [];
 
 /** A package one module wraps for the rest of src/: package -> the one file that may import it. */
 const CONFINED_PACKAGES: Readonly<Record<string, string>> = {

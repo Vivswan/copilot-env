@@ -32,7 +32,7 @@ export interface CodexConfigTomlOptions {
 }
 
 /** A minimal stand-in for the writers' [model_providers.copilot-env] table. The optional fields are
- *  fixture knobs, not a mode's shape: both managed shapes (src/codex/config.ts) emit wire_api and
+ *  fixture knobs, not a mode's shape: both managed shapes (src/harness/codex/config.ts) emit wire_api and
  *  an auth command, and neither emits env_key. */
 export function codexConfigToml(opts: CodexConfigTomlOptions): string {
   const table = [`base_url = "${opts.baseUrl}"`];

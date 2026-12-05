@@ -8,7 +8,7 @@ description: >-
   Today a no-op. It names no directory, so docs/ publishes alone.
 
   A website build replaces the step below with its toolchain setup and build
-  command. Contract and examples: the fleet's docs/modules/site.md.
+  command. Contract and examples: the fleet's repo-platform:docs/modules/site.md.
 
   The caller is the fleet's reusable-site.yml, which the managed ci.yml `site`
   leg calls on every green main run. It runs this action as a step of the

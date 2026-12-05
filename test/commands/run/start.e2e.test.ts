@@ -361,7 +361,7 @@ test("renderStartSummary keeps the label column and splits a long path inside th
 });
 
 // Each flag shape parses into its single action, knobs kept; `--check` beside a launch flag is the
-// CLI's refusal (Commander's conflicts, test/commands/cli.smoke.e2e.test.ts), unrepresentable here.
+// CLI's refusal (Commander's conflicts, test/cli/smoke.e2e.test.ts), unrepresentable here.
 test("parseStartAction: each flag shape is one action", () => {
   const rows: Array<{
     flags: Parameters<typeof parseStartAction>[0];

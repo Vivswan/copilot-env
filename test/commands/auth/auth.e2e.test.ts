@@ -68,7 +68,7 @@ function isolate(): { claudeHome: string; codexHome: string } {
 // Every rejection fires at the parse, before any state read, probe, or prompt: the probe seam
 // counts here, and a rejected flag set that probed first fails its row on the count. The flag
 // pairs that cannot ride together (--get beside --provider, say) are the CLI's refusals, Commander's
-// conflicts (test/commands/cli.smoke.e2e.test.ts); the values are validated here.
+// conflicts (test/cli/smoke.e2e.test.ts); the values are validated here.
 test("auth: every malformed flag value is refused at the parse, before any probe", async () => {
   isolate();
   let probes = 0;

@@ -190,7 +190,7 @@ const CATALOG: readonly {
 ];
 
 /** The catalog in Copilot's shape: cheapestClaudeModel takes the haiku, CODEX_ENDPOINT_SMOKE the
- *  reduced gpt, and the picker fields are the ones the catalog parsers read (src/codex/catalog.ts,
+ *  reduced gpt, and the picker fields are the ones the catalog parsers read (src/harness/codex/catalog/file.ts,
  *  src/copilot/models/models.ts). */
 function catalogBody(): unknown {
   return {

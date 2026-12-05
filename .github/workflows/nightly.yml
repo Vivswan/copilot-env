@@ -18,7 +18,7 @@
 #   `bun install` or setup red    -> the registry or the runner, not the CLIs
 #   a job CANCELLED               -> a hang hit timeout-minutes; the report job reads it as red too
 # The report job files one label-deduplicated tracking issue for any of these and closes it on
-# the next green (repo-platform docs/nightly.md, docs/tracking-issues.md). It gates no merge; the
+# the next green (repo-platform:docs/nightly.md, repo-platform:docs/tracking-issues.md). It gates no merge; the
 # same tests run inside checks.yml on every PR against that day's releases, and the same gate
 # blocks the release PR through ci.yml.
 name: Nightly
@@ -72,7 +72,7 @@ jobs:
           COPILOT_ENV_LIVE_CLIS: "1"
         run: |
           set -o pipefail
-          timeout --kill-after=30 10m bun run test test/harness/claude/cli_live.e2e.test.ts test/harness/codex/cli_live.e2e.test.ts 2>&1 \
+          timeout --kill-after=30 10m bun run test test/harness/claude/direct_probe_live.e2e.test.ts test/harness/codex/direct_probe_live.e2e.test.ts 2>&1 \
             | tee nightly-evidence/test-log.txt
 
       # The tracking issue links this run; the run carries the evidence.

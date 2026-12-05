@@ -164,7 +164,7 @@ jobs:
       # The named-profile layout is Codex's contract too (profile v1 was removed in 0.134): the
       # installed CLI must start `--profile <name>` on what the writer produces.
       - name: Prove the installed Codex starts a writer-produced named profile
-        run: bun run test test/harness/codex/profile_wiring.e2e.test.ts
+        run: bun run test test/harness/codex/config_named_profile.e2e.test.ts
 
   # The one job that floats the REAL proxy against the live registry and runs the daemon to auth.
   # It asserts up to auth, not through a lifecycle: there is no credential here.

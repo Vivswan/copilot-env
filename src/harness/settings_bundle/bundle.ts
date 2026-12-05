@@ -24,6 +24,7 @@ import {
   type ProfileSlotData,
 } from "../../store/env_state.ts";
 import { DEFAULT_PROFILE_NAME, isValidProfileName } from "../../store/profile.ts";
+import type { DirectCapableAgentId } from "../adapter.ts";
 import { AGENT_PROVIDER_MODES, type AgentProviderMode } from "../provider_mode.ts";
 
 // Both are external contracts: a bundle one copilot-env wrote is read by another.
@@ -53,7 +54,7 @@ export interface SettingsBundle {
   profiles: Record<string, ProfileSlotData>;
 
   /** Both agents' DEFAULT wiring at export time; import re-derives it. */
-  modes: { codex: AgentProviderMode; claude: AgentProviderMode };
+  modes: Record<DirectCapableAgentId, AgentProviderMode>;
 
   /** parseSettingsBundle's alone, never serialized: the `config` values this OS cannot apply. */
   skippedConfig?: readonly Message[];

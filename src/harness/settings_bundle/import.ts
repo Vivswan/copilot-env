@@ -28,6 +28,7 @@ import {
   type ProvisionedCredential,
 } from "../../store/env_state.ts";
 import { type Profile, type ProfileName, parseProfileName } from "../../store/profile.ts";
+import type { DirectCapableAgentId } from "../adapter.ts";
 import { reconcileClaudeDesktopWiring } from "../claude/desktop/reconcile.ts";
 import { configureDefaultAgents } from "../landing.ts";
 import type { AgentProviderMode, ManagedAgentMode } from "../provider_mode.ts";
@@ -61,7 +62,7 @@ export interface ImportDeps {
  *  stream's width. */
 export interface ImportOutcome {
   /** Both agents' modes after the default re-derivation; null when neither agent was written. */
-  modes: { codex: AgentProviderMode; claude: AgentProviderMode } | null;
+  modes: Record<DirectCapableAgentId, AgentProviderMode> | null;
 
   /** Named profiles fully restored (credential + mode + both agents wired). */
   wiredProfiles: ProfileName[];
@@ -178,7 +179,7 @@ interface PlannedProfile {
 export interface ImportPlan {
   bundle: SettingsBundle;
   defaultSlot: SlotPlan;
-  modes: { codex: ManagedAgentMode | null; claude: ManagedAgentMode | null };
+  modes: Record<DirectCapableAgentId, ManagedAgentMode | null>;
   profiles: PlannedProfile[];
   skipped: Message[];
 }

@@ -8,8 +8,7 @@ import type { ProfileName } from "../copilot_api/profile.ts";
 
 export type CheckStatus = "ok" | "warn" | "fail";
 
-/** The surfaces `agent health` targets; declaration order is the help and text-report order, the
- *  agents last in registry order. */
+/** The surfaces `agent health` targets; declaration order is the help order, the agents last. */
 export const HEALTH_SCOPES = ["full", "runtime", "proxy", "setup", "auth", ...HARNESS_IDS] as const;
 
 export type HealthScope = (typeof HEALTH_SCOPES)[number];
@@ -55,9 +54,9 @@ interface CheckDescriptor {
   readonly scopes: readonly HealthScope[];
 }
 
-/** Every registered check by id but the derived agent rows (agentDescriptor); CheckDescriptor says
- *  why nothing here may be renamed. An agent's extra row (Codex's host farm, the Claude Desktop
- *  library) sits here under the agent's group. */
+// The derived agent rows are agentDescriptor's; an agent's extra row (Codex's host farm, the Claude
+// Desktop library) sits here under the agent's group. CheckDescriptor says why nothing is renamed.
+/** Every registered check by id but the derived agent rows. */
 const CHECK_DESCRIPTORS = {
   "bootstrap.version": {
     label: "copilot-env version",

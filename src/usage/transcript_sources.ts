@@ -52,8 +52,7 @@ export const TRANSCRIPT_SOURCES: Record<TranscriptSourceId, TranscriptSource> = 
   },
 };
 
-/** The transcript sources in HARNESS_IDS order, so their tables and JSON keys follow the
- *  narration order the harnesses declare. */
+/** The transcript sources in HARNESS_IDS order, so tables and JSON keys follow the narration order. */
 export const TRANSCRIPT_SOURCE_IDS: readonly TranscriptSourceId[] = HARNESS_IDS.filter(
   (id): id is TranscriptSourceId => id in TRANSCRIPT_SOURCES,
 );

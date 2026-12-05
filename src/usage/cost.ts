@@ -83,8 +83,13 @@ const SOURCE_COUNT_WORD = must(COUNT_WORDS[SOURCE_LINES.length], "a word for the
 /** Codex's block in the payload; a transcript source's key derives from its id (sessionsKey). */
 const CODEX_SESSIONS_KEY = "codexSessions";
 
+/** The disclaimer's clause when GitHub's rate card did not load. */
 const UNREAD_CARD = "GitHub's rate card could not be fetched today";
+
+/** The disclaimer's clause when OpenRouter's price list did not load. */
 const UNREAD_LIST = "OpenRouter's price list could not be fetched today";
+
+/** The disclaimer's clause when neither price source loaded. */
 const UNREAD_BOTH = "neither GitHub's rate card nor OpenRouter's price list could be fetched today";
 
 /** The footer's note on the sources, for stdout: the combined table pairs a proxied request's two

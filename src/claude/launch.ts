@@ -4,12 +4,13 @@ import type { HarnessLaunch, LaunchPlan } from "../agents/harness.ts";
 import { BASE_URL_ENV, managedClaudeBaseUrl } from "./config.ts";
 import { resolveClaudeHome, settingsPathFor } from "./paths.ts";
 
+/** Every `cl` start: auto mode on, so Claude works without the permission prompts. */
 const CLAUDE_MANAGED_FLAGS = ["--permission-mode", "auto", "--enable-auto-mode"] as const;
 
-/** The relaxed start adds this flag, plus IS_SANDBOX, which tells Claude it runs
- *  sandboxed so skipping permission prompts is acceptable. */
+/** The relaxed start's flag; IS_SANDBOX goes with it, so skipping the prompts is acceptable. */
 const CLAUDE_RELAXED_FLAG = "--dangerously-skip-permissions";
 
+/** Claude Code's `cl` / `clx` start. */
 export const claudeLaunch: HarnessLaunch = {
   letters: { plain: "cl", relaxed: "clx" },
   // The settings file the start names must be the one just written.

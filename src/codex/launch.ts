@@ -4,11 +4,13 @@ import type { HarnessLaunch, LaunchPlan } from "../agents/harness.ts";
 import { refreshCodexCatalogAndSync } from "./catalog_reference.ts";
 import { narrateCodexHome, resolveCodexHome } from "./host.ts";
 
+/** The relaxed start's flags: no approvals, no sandbox, and no hook-trust prompt. */
 const CODEX_RELAXED_FLAGS = [
   "--dangerously-bypass-approvals-and-sandbox",
   "--dangerously-bypass-hook-trust",
 ] as const;
 
+/** Codex's `cx` / `cxx` start. */
 export const codexLaunch: HarnessLaunch = {
   letters: { plain: "cx", relaxed: "cxx" },
   // A failed refresh warns and launches with the existing config.

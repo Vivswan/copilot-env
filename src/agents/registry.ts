@@ -31,8 +31,7 @@ export function managedAgents(): AgentAdapter[] {
   return harnesses().map((harness) => harness.adapter);
 }
 
-/** The Copilot CLI launches but is no harness (no wiring, no profile), so its launcher letters sit
- *  beside the registry rather than in it. */
+/** The Copilot CLI launches but is no harness (no wiring, no profile): its letters sit beside the registry. */
 export const COPILOT_LAUNCHER = {
   cli: "copilot",
   letters: { plain: "co", relaxed: "cox" },

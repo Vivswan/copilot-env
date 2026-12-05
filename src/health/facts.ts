@@ -426,8 +426,7 @@ export interface HealthFacts {
   /** agentScopes("claude"), whole-environment runs only: the Desktop library spans every profile. */
   claudeDesktop?: ClaudeDesktopStatus;
 
-  /** agentLiveScopes, under `--live` only: each agent's real model call through its configured
-   *  home, by harness id. */
+  /** agentLiveScopes, under `--live` only: each agent's real model call through its home, by id. */
   live?: Partial<Record<HarnessId, LiveProbeFacts>>;
 
   /** SETUP_SCOPES, whole-environment runs only; the persisted state plus the live cooldown. */

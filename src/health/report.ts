@@ -19,6 +19,7 @@ const GROUP_ORDER: CheckGroup[] = [
   "runtime",
 ];
 
+/** The fixed groups' section headings; an agent's is its harness label (groupLabel). */
 const GROUP_LABEL: Record<Exclude<CheckGroup, HarnessId>, string> = {
   setup: "Setup",
   auth: "Authentication",

@@ -8,8 +8,8 @@ import type { ManagedEnvValue } from "../utils/shell_quote.ts";
 import type { CliCommand } from "./cli_install.ts";
 import type { AgentAdapter } from "./configure.ts";
 
-/** The managed agents, in narration order (Claude first: per-agent output and failure lists come
- *  out in this order). The one list every id-keyed record and union derives from. */
+// Narration order (Claude first: per-agent output and failure lists come out in this order).
+/** The managed agents: the one list every id-keyed record and union derives from. */
 export const HARNESS_IDS = ["claude", "codex"] as const;
 
 export type HarnessId = (typeof HARNESS_IDS)[number];
@@ -39,12 +39,10 @@ export interface LaunchInput {
 }
 
 export interface HarnessLaunch {
-  /** The shell functions `agent profile env` defines: the plain start and the one that adds the
-   *  agent's most-relaxed flag. */
+  /** The shell functions `agent profile env` defines: the plain start, and the most-relaxed one. */
   letters: { plain: string; relaxed: string };
 
-  /** A named profile's re-render failing right before the start: abort, or warn and start on the
-   *  files as they are. */
+  /** A named profile's re-render failing right before the start: abort, or warn and start anyway. */
   namedRewireFailure: "abort" | "launch-anyway";
 
   /** Runs after the wiring step and before `plan`: what a start must refresh first (Codex's
@@ -83,6 +81,7 @@ export interface DefaultRouteOptions {
 }
 
 export interface Harness {
+  /** The registry key, and the `--<id>` flag, health scope, and usage source it names. */
   readonly id: HarnessId;
 
   /** The capitalized user-facing label ("Codex"/"Claude") for narration and errors. */
@@ -94,6 +93,7 @@ export interface Harness {
   /** The wiring: write, check, remove. */
   readonly adapter: AgentAdapter;
 
+  /** The `cl`-style start: its letters, its plan, and its named-profile policy. */
   readonly launch: HarnessLaunch;
 
   /** The help of the `--<id>` flag on `sync` and `check`. */

@@ -5,14 +5,36 @@
 //   a declared edge no file draws                   -> "stale allowance"
 //   a graph file no layer owns                      -> "belongs to no layer"
 //   a package confined to one module imported elsewhere -> "only ... may import"
+//   a folder past the width cap, or an allowance under it -> "too wide" / "stale width allowance"
 // The import graph itself is read from syntax (test/helpers/syntax.ts, by test/utils/architecture.test.ts),
 // so an edge is every specifier a file names: static, type-only, re-export, side-effect, and
-// string-literal dynamic imports alike. Imports inside one layer are not edges.
+// string-literal dynamic imports alike. Imports inside one layer are not edges. Layers nest: a file
+// belongs to the layer with the longest owning path, so `src/a/b/` is a layer inside `src/a/`.
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 /** The declaration, read from the `root` readArchitecture is given. */
 const ARCHITECTURE_FILE = "architecture.json";
+
+// A folder under src/ or test/ holding more files than the cap directly (subfolders not counted) is
+// read as a layer that wants splitting. An allow-list entry goes when its folder is split by concept;
+// the lint then fails if the folder grows back, and fails now if an entry names one under the cap.
+
+/** Files directly in one folder under src/ or test/, subfolders not counted. */
+export const FOLDER_WIDTH_CAP = 12;
+
+/** Today's folders over the cap, each until it is split by concept. */
+const WIDE_FOLDERS: readonly string[] = [
+  "src/commands",
+  "src/copilot_api",
+  "src/usage",
+  "src/utils",
+  "test/commands",
+  "test/copilot_api",
+  "test/helpers",
+  "test/usage",
+  "test/utils",
+];
 
 /** A package one module wraps for the rest of src/: package -> the one file that may import it. */
 const CONFINED_PACKAGES: Readonly<Record<string, string>> = {
@@ -62,22 +84,18 @@ function assertEdgesNameLayers(
   }
 }
 
-/** Whether two owned paths claim a common file: equal, or one a directory holding the other. */
-function overlaps(a: string, b: string): boolean {
-  return a === b || (a.endsWith("/") && b.startsWith(a)) || (b.endsWith("/") && a.startsWith(b));
-}
-
-/** No two layers own one path. */
-function assertLayersDisjoint(layers: Record<string, string[]>): void {
-  const owned = Object.entries(layers).flatMap(([layer, paths]) =>
-    paths.map((path) => ({ layer, path })),
-  );
-  for (const [i, a] of owned.entries()) {
-    for (const b of owned.slice(i + 1)) {
-      if (a.layer === b.layer || !overlaps(a.path, b.path)) continue;
-      throw new Error(
-        `${ARCHITECTURE_FILE}: layers ${a.layer} and ${b.layer} overlap; a file has one owner`,
-      );
+/** No path is owned twice: nesting resolves by the longer path, and two equal paths have no longer one. */
+function assertLayerPathsDistinct(layers: Record<string, string[]>): void {
+  const owners = new Map<string, string>();
+  for (const [layer, paths] of Object.entries(layers)) {
+    for (const path of paths) {
+      const other = owners.get(path);
+      if (other !== undefined) {
+        throw new Error(
+          `${ARCHITECTURE_FILE}: layers ${other} and ${layer} both own ${path}; a path has one owner`,
+        );
+      }
+      owners.set(path, layer);
     }
   }
 }
@@ -100,7 +118,7 @@ export function readArchitecture(root: string): Architecture {
     throw new Error(`${ARCHITECTURE_FILE}: edges must map each layer name to a list of layers`);
   }
   assertEdgesNameLayers(layers, edges);
-  assertLayersDisjoint(layers);
+  assertLayerPathsDistinct(layers);
   return { layers, exclude, edges };
 }
 
@@ -108,9 +126,27 @@ function owns(paths: readonly string[], file: string): boolean {
   return paths.some((owned) => (owned.endsWith("/") ? file.startsWith(owned) : file === owned));
 }
 
-/** `file` is repo-relative, as the graph's keys are. */
+/** A layer and the one of its paths that holds a file. */
+interface Owner {
+  readonly layer: string;
+  readonly path: string;
+}
+
+/** `file` is repo-relative, as the graph's keys are. Of the layers holding it, the one with the
+ *  longest path wins, so a layer inside another's directory owns its own files. */
+function ownerOf(arch: Architecture, file: string): Owner | undefined {
+  let owner: Owner | undefined;
+  for (const [layer, paths] of Object.entries(arch.layers)) {
+    for (const path of paths) {
+      if (!owns([path], file)) continue;
+      if (owner === undefined || path.length > owner.path.length) owner = { layer, path };
+    }
+  }
+  return owner;
+}
+
 function layerOf(arch: Architecture, file: string): string | undefined {
-  return Object.entries(arch.layers).find(([, paths]) => owns(paths, file))?.[0];
+  return ownerOf(arch, file)?.layer;
 }
 
 /** The layer edges one file draws (`from -> to`, each with its site `file -> target`); an import
@@ -164,9 +200,10 @@ function drawnEdges(
 export function lintArchitecture(arch: Architecture, graph: ImportGraph): string[] {
   const problems: string[] = [];
   const files = [...graph.keys()].sort();
+  const ownedPaths = new Set(files.map((file) => ownerOf(arch, file)?.path));
   for (const [layer, paths] of Object.entries(arch.layers)) {
     for (const path of paths) {
-      if (!files.some((file) => owns([path], file))) {
+      if (!ownedPaths.has(path)) {
         problems.push(`layer ${layer} names ${path}, which owns no file of the graph`);
       }
     }
@@ -219,6 +256,35 @@ export function lintConfinedPackages(
   for (const [name, owner] of Object.entries(confined)) {
     if (!owners.has(name)) {
       problems.push(`${owner} no longer imports ${name}; drop it from CONFINED_PACKAGES`);
+    }
+  }
+  return problems;
+}
+
+/** `files` are repo-relative posix paths under src/ and test/. The verdict is empty when every folder
+ *  over FOLDER_WIDTH_CAP is allowed and every allowance names a folder still over it; it fails in both
+ *  directions, so a folder that grew wide and an allowance a split made stale are both named. */
+export function lintFolderWidth(
+  files: readonly string[],
+  allowed: readonly string[] = WIDE_FOLDERS,
+): string[] {
+  const widths = new Map<string, number>();
+  for (const file of files) {
+    const folder = posix.dirname(file);
+    widths.set(folder, (widths.get(folder) ?? 0) + 1);
+  }
+  const problems: string[] = [];
+  for (const [folder, width] of [...widths].sort()) {
+    if (width > FOLDER_WIDTH_CAP && !allowed.includes(folder)) {
+      problems.push(`too wide ${folder}: ${width} files, cap ${FOLDER_WIDTH_CAP}`);
+    }
+  }
+  for (const folder of allowed) {
+    const width = widths.get(folder) ?? 0;
+    if (width <= FOLDER_WIDTH_CAP) {
+      problems.push(
+        `stale width allowance ${folder}: ${width} files, cap ${FOLDER_WIDTH_CAP}; remove it from WIDE_FOLDERS`,
+      );
     }
   }
   return problems;

@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { applyUpdate, previewUpdate } from "../../src/autoupdate/apply.ts";
-import { runAuth } from "../../src/commands/auth/auth.ts";
+import { authAction, runAuth } from "../../src/commands/auth/auth.ts";
 import { runShell } from "../../src/commands/maintain/shell.ts";
 import { runLaunch } from "../../src/commands/run/launch.ts";
 import {
@@ -335,12 +335,14 @@ test("auth --del --dry-run plans the slot's clearing and keeps the credential", 
     token: "ghu_x",
   });
   const before = fingerprintTree(dir);
-  const { stdout, stderr } = await captureChannels(() => runAuth({ del: true, dryRun: true }));
+  const { stdout, stderr } = await captureChannels(() =>
+    runAuth(authAction({ del: true, dryRun: true })),
+  );
   expect(fingerprintTree(dir)).toEqual(before);
   expect(stdout).toContain("profiles.default.githubToken  <redacted> -> (absent)");
   expect(stderr).not.toContain("De-authenticated");
   expect(new CopilotEnvState().readCredential(null).kind).toBe("stored");
-  await captureChannels(() => runAuth({ del: true }));
+  await captureChannels(() => runAuth(authAction({ del: true })));
   expect(new CopilotEnvState().readCredential(null).kind).toBe("none");
 });
 

@@ -241,7 +241,9 @@ async function runCheck(profile: Profile): Promise<void> {
 /** `choose` is the bare flag: the interactive pick, in a terminal (identity.ts). */
 type IdentityRequest = IdentityChoice | { kind: "choose" };
 
-type AuthAction =
+/** The one thing a credential command run does, built at the Commander boundary (authAction), so
+ *  no arm carries another's flags past it. */
+export type AuthAction =
   | { kind: "get"; profile: Profile }
   | { kind: "del"; profile: Profile; dryRun: boolean }
   | { kind: "check"; profile: Profile }
@@ -257,7 +259,7 @@ type AuthAction =
 /** Each flag is its own arm: the pairs that cannot ride together are the CLI's refusals
  *  (Commander's conflicts on --get, --del, and --check). The profile name is parsed first, so an
  *  invalid name reports itself whatever rides along. */
-function parseAuthAction(args: AuthArgs): AuthAction {
+export function authAction(args: AuthArgs): AuthAction {
   const profile: Profile = parseProfileFlag(args.profile);
   if (args.get) return { kind: "get", profile };
   if (args.del) return { kind: "del", profile, dryRun: Boolean(args.dryRun) };
@@ -277,8 +279,7 @@ function parseAuthAction(args: AuthArgs): AuthAction {
   };
 }
 
-export async function runAuth(args: AuthArgs): Promise<void> {
-  const action = parseAuthAction(args);
+export async function runAuth(action: AuthAction): Promise<void> {
   switch (action.kind) {
     case "get":
       await runGet(action.profile);
@@ -498,7 +499,7 @@ export function registerAuthVerb({ rawProfile, verb, refuseStrayWords }: Profile
     ),
   ).action((opts: Opts, cmd: Command) => {
     refuseStrayWords(cmd, "auth");
-    return runAuth({ ...authArgs(opts), profile: rawProfile ?? undefined });
+    return runAuth(authAction({ ...authArgs(opts), profile: rawProfile ?? undefined }));
   });
 }
 
@@ -513,7 +514,7 @@ export function registerAuthCommand(program: Command): void {
         "Sign the default profile in to GitHub Copilot, or manage its credential; both agents " +
           "use it. Named profile: `agent profile <name> auth`.",
       ),
-  ).action((opts: Opts) => runAuth(authArgs(opts)));
+  ).action((opts: Opts) => runAuth(authAction(authArgs(opts))));
 }
 
 // --- the identity verb: the credential command's pin arm ------------------------------------------
@@ -526,8 +527,9 @@ export function setIdentity(
   value: string,
   dryRun: boolean,
 ): Promise<void> {
-  if (rawProfile !== null) assertKnownProfile(parseProfileName(rawProfile));
-  const pin = () => runAuth({ identity: value, profile: rawProfile ?? undefined });
+  const profile = parseProfileFlag(rawProfile ?? undefined);
+  if (profile !== null) assertKnownProfile(profile);
+  const pin = () => runAuth({ kind: "identity", profile, choice: parseIdentityChoice(value) });
   return dryRun ? runDryRun(pin) : pin();
 }
 
@@ -551,7 +553,7 @@ function identityAction(opts: Opts, rawProfile: string | null): void | Promise<v
   };
   if (opts.get) return runConfig({ kind: "get", key: "identity", view });
   if (opts.del) return runConfig({ kind: "unset", key: "identity", view, dryRun: false });
-  return runAuth({ identities: true, profile: rawProfile ?? undefined });
+  return runAuth({ kind: "identities", profile: view.profile });
 }
 
 export function registerIdentityVerb({

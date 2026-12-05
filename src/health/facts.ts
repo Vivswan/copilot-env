@@ -1,11 +1,12 @@
 // The fact shapes of `agent health`: the vocabulary between the I/O gatherer (probe.ts) and the
 // pure evaluators (checks.ts). Data only; the two functions here are pure projections, so a
 // hand-built fixture is as valid as a gathered one.
-import type { HarnessId } from "../agents/harness.ts";
+
 import type { AutoupdateData } from "../autoupdate/state.ts";
-import type { ClaudeWiringStatus } from "../claude/config.ts";
-import type { ClaudeDesktopStatus } from "../claude/desktop_status.ts";
-import type { CodexWiringStatus } from "../codex/inspect.ts";
+import type { ClaudeDesktopStatus } from "../harness/claude/desktop/status.ts";
+import type { ClaudeWiringStatus } from "../harness/claude/inspect.ts";
+import type { CodexWiringStatus } from "../harness/codex/inspect.ts";
+import type { HarnessId } from "../harness/harness.ts";
 import type { CommandLook } from "../lib/os/command.ts";
 import type { ProxyVersionStatus } from "../proxy/float/version.ts";
 import type { AuthProvider, ProfileMode } from "../store/env_state.ts";
@@ -209,7 +210,7 @@ interface ProxyResolvedFacts {
 }
 
 /** The proxy package and float as health reads them. `floatSkips` is the float's own skip
- *  predicate (proxyFloatSkips, delegating to proxyUnusedEverywhere in src/agents/wiring.ts);
+ *  predicate (proxyFloatSkips, delegating to proxyUnusedEverywhere in src/harness/wiring/routes.ts);
  *  `resolved` is null while nothing has installed the proxy into the proxy home yet. */
 export interface ProxyFacts {
   /** The version that would RUN: the float's install tree, else the node_modules copy. */
@@ -281,7 +282,7 @@ type GhProbeMiss = { command: null } | { command: string; ghDetail: string };
  *                 never a confident "not found"/"not authenticated" or `gh auth login` advice
  *  `ghUser` names the account a pinned verdict is about and `ghActiveLogin` the one an auto slot
  *  follows, so the report can name either; both are optional so hand-built fixtures stay valid. */
-export type CodexDirectAuthFacts = {
+export type DirectAuthFacts = {
   /** The pinned account asked about (`gh auth token --user`); absent/null = gh's active account. */
   ghUser?: string | null;
 
@@ -320,7 +321,7 @@ export type CodexFacts = CodexWiringStatus & {
   home: string;
 
   /** directAuthFor's gh verdict for this wiring; a token or static shape gets the unprobed row. */
-  directAuth: CodexDirectAuthFacts;
+  directAuth: DirectAuthFacts;
 
   /** The slot's provider, framing a non-gh-cli credential miss; omitted for a static wiring. */
   provider?: AuthProvider | null;
@@ -346,7 +347,7 @@ export type ClaudeFacts = ClaudeWiringStatus & {
   settingsPath: string;
 
   /** directAuthFor's gh verdict for this wiring; a token or static shape gets the unprobed row. */
-  directAuth: CodexDirectAuthFacts;
+  directAuth: DirectAuthFacts;
 
   /** The slot's provider, framing a non-gh-cli credential miss; omitted for a static wiring. */
   provider?: AuthProvider | null;
@@ -460,13 +461,13 @@ export type AuthFacts = {
   /** The pinned account asked about (`gh auth token --user`); absent/null = gh's active account. */
   ghUser?: string | null;
 
-  /** An auto slot's followed account (see CodexDirectAuthFacts.ghActiveLogin). */
+  /** An auto slot's followed account (see DirectAuthFacts.ghActiveLogin). */
   ghActiveLogin?: string | null;
 
-  /** The gh call that served the token (see CodexDirectAuthFacts.ghCommand). */
+  /** The gh call that served the token (see DirectAuthFacts.ghCommand). */
   ghCommand?: string;
 
-  /** Why the look ended without a token, the failed gh call quoted (see CodexDirectAuthFacts). */
+  /** Why the look ended without a token, the failed gh call quoted (see DirectAuthFacts). */
   ghDetail?: string;
 
   /** The gh probe never completed (kind "unproven"), so ghAuthenticated false is UNPROVEN. */

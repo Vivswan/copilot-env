@@ -1,15 +1,14 @@
 // Idempotent: a second run finds nothing and exits 0.
 import { consola } from "consola";
-import type { Harness, UninstallNarration, UninstallPlan } from "../agents/harness.ts";
-import { harnesses } from "../agents/registry.ts";
-import { claudeProfileArtifacts } from "../claude/config.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import type { ProfileRemovalPlan } from "../harness/adapter.ts";
 import {
   type ClaudeDesktopOwnedArtifacts,
   listClaudeDesktopOwnedArtifacts,
   removeAllClaudeDesktopWiring,
-} from "../claude/desktop.ts";
-import { resolveClaudeHome } from "../claude/paths.ts";
-import { Credential } from "../copilot/auth/credential.ts";
+} from "../harness/claude/desktop/entry.ts";
+import type { Harness, HarnessId, UninstallNarration, UninstallPlan } from "../harness/harness.ts";
+import { harnesses, managedAgents } from "../harness/registry.ts";
 import { looksLikeInstallRoot } from "../install/manifest.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { userHomeDir } from "../lib/os/home.ts";
@@ -66,8 +65,8 @@ interface UninstallTargets {
   /** The rc files holding our block (ownedShellTargets). */
   shellFiles: string[];
 
-  /** Every named profile with its Claude artifacts; deleted one step each. */
-  profiles: { name: ProfileName; claudeArtifacts: string[] }[];
+  /** Every named profile with each harness's planned removal of its files; deleted one step each. */
+  profiles: { name: ProfileName; removals: { harness: HarnessId; plan: ProfileRemovalPlan }[] }[];
 }
 
 /** One harness's resolved uninstall plan (Harness.uninstall) beside its harness. */
@@ -160,11 +159,14 @@ function uninstallSteps(ctx: UninstallContext): UninstallStep[] {
     () => stopAllDaemons(ctx.profiles),
     // 2. Named profiles, one step each, so a deletion that landed is said before the next one can
     // fail. The Desktop entry is left for step 4b, which removes exactly the planned artifacts.
-    ...ctx.targets.profiles.map(({ name, claudeArtifacts }) => async () => {
-      await deleteProfileEverywhere(name, { keepDesktopEntry: true, claudeArtifacts });
+    ...ctx.targets.profiles.map(({ name, removals }) => async () => {
+      await deleteProfileEverywhere(
+        name,
+        removals.map(({ plan }) => plan),
+      );
       return () => consola.info(`Deleted ${profileLabel(name)}.`);
     }),
-    // 3. Each harness's default wiring, by its own plan (src/<id>/harness.ts): what step 2 could
+    // 3. Each harness's default wiring, by its own plan (src/harness/<id>/harness.ts): what step 2 could
     // not reach (Codex's other homes, whose config may reference the catalog file step 7 removes)
     // and the default's files, before the home they point at.
     ...ctx.harnessPlans.map(
@@ -219,7 +221,6 @@ export function resolveUninstallContext(
       ? { kind: "compiled", root: installStateRoot(installRoot.root) }
       : installRoot;
   const rootHome = resolveRootHome();
-  const claudeHome = resolveClaudeHome();
   const profiles = allProfileNames();
   return {
     profiles,
@@ -228,7 +229,10 @@ export function resolveUninstallContext(
     targets: {
       profiles: profiles.map((name) => ({
         name,
-        claudeArtifacts: claudeProfileArtifacts(claudeHome, name),
+        removals: managedAgents().map((adapter) => ({
+          harness: adapter.id,
+          plan: adapter.planProfileRemoval(name),
+        })),
       })),
       desktop: listClaudeDesktopOwnedArtifacts(),
       floatArtifacts: proxyFloatArtifactPaths(rootHome),

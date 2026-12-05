@@ -1,11 +1,11 @@
-import { syncDefaultWebSearch } from "../claude/config.ts";
+import { syncDefaultWebSearch } from "../harness/claude/config.ts";
 import {
   claudeJsonPath,
   inspectMcpRegistration,
   type McpRegistrationStatus,
   removeClaudeMcpRegistration,
-} from "../claude/mcp_registration.ts";
-import { resolveClaudeHome } from "../claude/paths.ts";
+} from "../harness/claude/mcp_registration.ts";
+import { resolveClaudeHome } from "../harness/claude/paths.ts";
 import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
 import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { scannable } from "../lib/terminal/message.ts";

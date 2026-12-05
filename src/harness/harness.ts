@@ -1,0 +1,168 @@
+// A harness is one agent CLI copilot-env manages, described once: every cross-cutting site (the
+// wiring, the launchers, the shell env, the profile verbs, health, usage, uninstall) iterates the
+// registry (registry.ts) instead of naming agents, so adding or removing one is its own folder
+// plus one line in HARNESS_IDS and one in the registry. The per-agent mechanics stay in src/harness/<id>/.
+import { parseJsonRecord } from "../lib/text/json.ts";
+import type { ProfileMode } from "../store/env_state.ts";
+import type { Profile, ProfileName } from "../store/profile.ts";
+import type { AgentAdapter } from "./adapter.ts";
+import type { CliCommand } from "./cli/clis.ts";
+
+// Narration order (Claude first: per-agent output and failure lists come out in this order).
+
+/** The managed agents: the one list every id-keyed record and union derives from. */
+export const HARNESS_IDS = ["claude", "codex"] as const;
+
+export type HarnessId = (typeof HARNESS_IDS)[number];
+
+/** A directive `agent profile env` prints for one variable: set it, clear it, or (null) leave what
+ *  the shell has. Read by both agents' managed-value readers and rendered by the env command. */
+export type ManagedEnvValue = { value: string } | { unset: true } | null;
+
+/** Pure data, so tests assert a launch's composition without spawning an agent. */
+export interface LaunchPlan {
+  /** Resolved on PATH before anything is prepared; the path found is what is spawned. */
+  command: CliCommand;
+
+  /** The managed flags first, the user's own after them. */
+  args: string[];
+
+  /** Laid over the inherited environment once `scrub` removed every casing of its names (childEnv). */
+  env: Record<string, string>;
+
+  /** Canonical UPPER-CASE names. */
+  scrub: string[];
+}
+
+/** What a launch knows once the wiring step ran: the profile, the mode the slot records (`none`
+ *  for an unrecorded default), and the user's flags. */
+export interface LaunchInput {
+  profile: Profile;
+  mode: ProfileMode | "none";
+  relaxed: boolean;
+  args: string[];
+}
+
+export interface HarnessLaunch {
+  /** The shell functions `agent profile env` defines: the plain start, and the most-relaxed one. */
+  letters: { plain: string; relaxed: string };
+
+  /** A named profile's re-render failing right before the start: abort, or warn and start anyway. */
+  namedRewireFailure: "abort" | "launch-anyway";
+
+  /** Runs after the wiring step and before `plan`: what a start must refresh first (Codex's
+   *  catalog on a direct default). Absent: nothing. */
+  beforePlan?(input: LaunchInput): Promise<void>;
+
+  /** The plan for a profile whose wiring is already in place. Pure: reads state, writes nothing. */
+  plan(input: LaunchInput): LaunchPlan;
+}
+
+/** What a step says once its removals landed, held until they did (uninstall.ts). */
+export type UninstallNarration = () => void;
+
+/** One harness's uninstall, resolved BEFORE any step runs so the dry run plans exactly what the
+ *  live run removes. `apply` closes over the resolved values in the harness's own types; `targets`
+ *  shows them by name (the plan/apply parity tests read them). */
+export interface UninstallPlan {
+  readonly targets: Readonly<Record<string, unknown>>;
+  apply(): UninstallNarration;
+}
+
+/** Where an agent's DEFAULT selection sends its traffic, as its files read now. `proxy` is the
+ *  local daemon (the proxy mode, or Claude's direct helper under a base URL at the daemon's port);
+ *  `direct` is GitHub Copilot, `exact` when the file carries exactly the managed Direct base URL
+ *  (the float's stricter question); `other` is a wiring that is not ours, or none. */
+export type DefaultRoute =
+  | { kind: "proxy" }
+  | { kind: "direct"; exact: boolean }
+  | { kind: "other" };
+
+/** The caller's already-resolved home (tests, health's seams) and the daemon port the files are
+ *  judged against; absent, the effective ones. */
+export interface DefaultRouteOptions {
+  home?: string;
+  expectedPort: number;
+}
+
+export interface Harness {
+  /** The registry key, and the `--<id>` flag, health scope, and usage source it names. */
+  readonly id: HarnessId;
+
+  /** The capitalized user-facing label ("Codex"/"Claude") for narration and errors. */
+  readonly label: string;
+
+  /** The command the CLI census installs and looks up (AGENT_CLIS in cli/clis.ts). */
+  readonly cli: CliCommand;
+
+  /** The wiring: write, check, remove. */
+  readonly adapter: AgentAdapter;
+
+  /** The `cl`-style start: its letters, its plan, and its named-profile policy. */
+  readonly launch: HarnessLaunch;
+
+  /** The help of the `--<id>` flag on `sync` and `check`. */
+  readonly flags: { sync: string; check: string };
+
+  /** Env families the Direct probe strips from its child (an api key, an org, a base url). */
+  readonly providerEnvPrefixes: readonly string[];
+
+  /** The uninstall step for this harness's default wiring; the profiles' files went with their
+   *  profiles, so `profiles` is what else a home may still carry. */
+  uninstall(profiles: readonly ProfileName[]): UninstallPlan;
+
+  /** The shell directives `agent profile env` prints for `profile`, by variable name. */
+  env(profile: Profile): Record<string, ManagedEnvValue>;
+
+  /** The default selection's route, from a three-way read of its file: an unreadable config is
+   *  `other` (present but not ours to touch), never none. */
+  defaultRoute(opts: DefaultRouteOptions): DefaultRoute;
+
+  /** `check --<id>` on a NAMED profile: its own file, read as the launcher reads it, printed with
+   *  the provider-mode exit code. */
+  checkNamed(name: ProfileName): void;
+
+  /** After the default's re-render (Claude's Desktop reconcile covers the named profiles). */
+  afterDefaultSync?(): Promise<void>;
+
+  /** After the quiet sweep of every named profile (the launcher's hook): cleanup only, no
+   *  discovery (Claude's quiet Desktop reconcile). */
+  afterNamedSweep?(): Promise<void>;
+
+  /** After an import landed a named profile's slot, whether or not an adapter wrote its files (a
+   *  re-auth with no mode, or a preference its derived surface bakes, writes none): that profile's
+   *  entry alone (Claude's one-entry Desktop reconcile). */
+  afterNamedSync?(name: ProfileName): Promise<void>;
+
+  /** Tails the default's `check --<id>` report (Claude's Desktop status). */
+  afterDefaultCheck?(): void;
+}
+
+/** The launcher's LaunchPlan shape plus the success postcondition; tests pin the composition
+ *  without spawning. Exit 0 alone is no success: with the user's real hooks running, a
+ *  UserPromptSubmit hook that stops the prompt exits 0 after zero model turns, so `answered`
+ *  reads the stream instead. */
+export interface LiveLaunch {
+  /** Looked up on PATH by name (runLiveCli); an npm shim or an absent CLI never spawns. */
+  cli: CliCommand;
+
+  /** The launcher's argv minus interactivity: a one-shot run with PROBE_PROMPT last. */
+  args: string[];
+
+  /** Layered over the parent env, which is otherwise inherited whole. */
+  env: Record<string, string>;
+
+  /** Canonical UPPER-CASE names dropped from the child env. */
+  omitEnv: readonly string[];
+
+  /** Whether the captured stdout shows the model answered; exit 0 alone is not that. */
+  answered: (stdout: string) => boolean;
+}
+
+/** One JSON event per stdout line; a line that is not one (a hook's stray print) is skipped. */
+export function jsonEvents(stdout: string): Record<string, unknown>[] {
+  return stdout.split(/\r?\n/).flatMap((line) => {
+    const event = line.startsWith("{") ? parseJsonRecord(line) : null;
+    return event === null ? [] : [event];
+  });
+}

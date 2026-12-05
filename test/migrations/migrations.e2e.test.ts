@@ -3,22 +3,25 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join, sep } from "node:path";
 import { consola, type LogObject } from "consola";
 import { parse, stringify, TomlDate } from "smol-toml";
-import {
-  agentAuthGetArgs,
-  agentLauncherCommand,
-  proxyTokenCommand,
-} from "../../src/agents/launcher.ts";
 import { AUTOUPDATE_FILENAME, autoupdateDir } from "../../src/autoupdate/state.ts";
-import { directHelperCommand, proxyHelperCommand } from "../../src/claude/config.ts";
-import { CLAUDE_DESKTOP_DIR_ENV, META_FILENAME } from "../../src/claude/desktop_library.ts";
-import { mcpServeArgs } from "../../src/claude/desktop_payload.ts";
-import { claudeJsonPath, inspectMcpRegistration } from "../../src/claude/mcp_registration.ts";
-import { managedProxyProvider } from "../../src/codex/config.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../src/copilot/integration_identity.ts";
+import { directHelperCommand, proxyHelperCommand } from "../../src/harness/claude/config.ts";
+import { CLAUDE_DESKTOP_DIR_ENV, META_FILENAME } from "../../src/harness/claude/desktop/library.ts";
+import { mcpServeArgs } from "../../src/harness/claude/desktop/payload.ts";
+import {
+  claudeJsonPath,
+  inspectMcpRegistration,
+} from "../../src/harness/claude/mcp_registration.ts";
+import { managedProxyProvider } from "../../src/harness/codex/config.ts";
+import {
+  agentAuthGetArgs,
+  agentLauncherCommand,
+  proxyTokenCommand,
+} from "../../src/harness/launcher.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import { renderDryRun } from "../../src/lib/fs/dry_run_report.ts";
 import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";

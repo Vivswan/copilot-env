@@ -16,7 +16,7 @@ type PassthroughPref = "auto" | "on" | "off";
 const STATIC_KEY_SCOPES = ["none", "claude", "codex", "all"] as const;
 
 export type StaticKeyScope = (typeof STATIC_KEY_SCOPES)[number];
-/** An agent a scope can single out; the same ids as src/agents/configure.ts's ManagedAgentId. */
+/** An agent a scope can single out; the same ids as src/harness/harness.ts's HarnessId. */
 export type StaticKeyAgent = Exclude<StaticKeyScope, "none" | "all">;
 
 /** No agent carries the value until the user opts in. */
@@ -25,7 +25,7 @@ const STATIC_KEY_DEFAULT: StaticKeyScope = "none";
 /** Claude Desktop's documented `defaultModelEffort` levels (2.110.0+), the only values the app reads. */
 const DESKTOP_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
-/** The resolved level the entry writer (src/claude/desktop_payload.ts) lands. */
+/** The resolved level the entry writer (src/harness/claude/desktop/payload.ts) lands. */
 export type DesktopEffortLevel = (typeof DESKTOP_EFFORT_LEVELS)[number];
 const DESKTOP_EFFORT_DEFAULT: DesktopEffortLevel = "high";
 
@@ -402,7 +402,7 @@ const INTEGRATION_ID_DOMAIN: ConfigDomain<string> = domain(
 /** The one validator behind `agent profile [<name>] set identity` and `identity --set`. The value is
  *  interpolated into HTTP headers (newline-separated ANTHROPIC_CUSTOM_HEADERS, Codex `http_headers`),
  *  so only a header-safe token (INTEGRATION_ID_RE) may pass either boundary that feeds them: the pin
- *  here and the settings-bundle identities (src/agents/transfer.ts).
+ *  here and the settings-bundle identities (src/harness/settings_bundle/bundle.ts).
  *
  *  An invalid stored pin reads as unset, so reads fall back to the probe rather than baking a
  *  header-splitting value. `codex` is refused because that identity IS the absence of the header: a
@@ -889,7 +889,7 @@ export type ProfileConfigData = { [K in ProfileMapKey]?: ConfigValueTypes[K] };
 
 // --- registry lookups --------------------------------------------------------------------
 
-/** The two Codex-home keys, folded ONCE for the derivation (src/codex/host.ts) and the
+/** The two Codex-home keys, folded ONCE for the derivation (src/harness/codex/home.ts) and the
  *  settings-import plan, which resolves them from the bundle before the store is replaced. */
 export interface CodexHomePrefs {
   /** The `codex.home` path; null for `auto` or unset, when the derivation starts at ~/.codex. */

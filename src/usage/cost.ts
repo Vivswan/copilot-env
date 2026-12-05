@@ -1,5 +1,5 @@
 import { consola } from "consola";
-import type { HarnessId } from "../agents/harness.ts";
+import type { HarnessId } from "../harness/harness.ts";
 import { must } from "../lib/errors/assert.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
@@ -11,7 +11,6 @@ import {
 } from "../lib/terminal/message.ts";
 import { type Align, printTable } from "../lib/terminal/table.ts";
 import { CopilotEnvConfig } from "../store/env_config.ts";
-import { discoverCodexSessionRoots, readCodexSessions } from "./codex_sessions.ts";
 import {
   emptyIndexStats,
   type IndexStats,
@@ -48,13 +47,14 @@ import {
   ClientRequests,
   dropRequestsLoggedByClients,
 } from "./proxy_overlap.ts";
+import { discoverCodexSessionRoots, readCodexSessions } from "./transcripts/codex.ts";
 import {
   perTranscriptSource,
   sessionsKey,
   TRANSCRIPT_SOURCE_IDS,
   TRANSCRIPT_SOURCES,
   type TranscriptSourceId,
-} from "./transcript_sources.ts";
+} from "./transcripts/sources.ts";
 import {
   discoverUsageDbs,
   foldUsageRequests,

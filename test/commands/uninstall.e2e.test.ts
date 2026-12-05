@@ -14,22 +14,26 @@ import {
 } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { parse } from "smol-toml";
-import type { HarnessId } from "../../src/agents/harness.ts";
-import { configureClaudeConfig, WEBSEARCH_DENY_RULE } from "../../src/claude/config.ts";
-import {
-  CLAUDE_DESKTOP_DIR_ENV,
-  desktopLibraryDirUnder,
-} from "../../src/claude/desktop_library.ts";
-import { claudeJsonPath, registerClaudeMcpServer } from "../../src/claude/mcp_registration.ts";
-import { settingsPathFor } from "../../src/claude/paths.ts";
-import { configureCodexConfig } from "../../src/codex/config.ts";
-import { codexConfigPath, codexProfileConfigPath } from "../../src/codex/paths.ts";
 import {
   applyUninstall,
   resolveUninstallContext,
   runUninstall,
 } from "../../src/commands/uninstall.ts";
 import { Credential } from "../../src/copilot/auth/credential.ts";
+import { configureClaudeConfig } from "../../src/harness/claude/config.ts";
+import {
+  CLAUDE_DESKTOP_DIR_ENV,
+  desktopLibraryDirUnder,
+} from "../../src/harness/claude/desktop/library.ts";
+import {
+  claudeJsonPath,
+  registerClaudeMcpServer,
+} from "../../src/harness/claude/mcp_registration.ts";
+import { settingsPathFor } from "../../src/harness/claude/paths.ts";
+import { WEBSEARCH_DENY_RULE } from "../../src/harness/claude/web_search.ts";
+import { configureCodexConfig } from "../../src/harness/codex/config.ts";
+import { codexConfigPath, codexProfileConfigPath } from "../../src/harness/codex/paths.ts";
+import type { HarnessId } from "../../src/harness/harness.ts";
 import { pointCurrentAt } from "../../src/install/installer.ts";
 import { INSTALL_MANIFEST_FILE } from "../../src/install/manifest.ts";
 import type { FileChange } from "../../src/lib/fs/dry_run.ts";
@@ -50,7 +54,7 @@ import {
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { OwnershipLedger } from "../../src/store/ownership.ts";
 import { CopilotApiPaths, profileHome, resolveRootHome } from "../../src/store/paths.ts";
-import { parseProfileName } from "../../src/store/profile.ts";
+import { type ProfileName, parseProfileName } from "../../src/store/profile.ts";
 import { dryRunChanges } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
 import { stageRefusedStop } from "../helpers/fakes/daemon.ts";
@@ -567,6 +571,16 @@ function harnessTargets(ctx: UninstallCtx, id: HarnessId): Readonly<Record<strin
   return found.plan.targets;
 }
 
+/** The Claude settings files a named profile's planned removal names (planProfileRemoval). */
+function plannedClaudeArtifacts(ctx: UninstallCtx, name: ProfileName): string[] {
+  const profile = ctx.targets.profiles.find((p) => p.name === name);
+  const claude = profile?.removals.find(({ harness }) => harness === "claude");
+  if (claude === undefined) throw new Error(`no Claude removal plan for ${name}`);
+  const { artifacts } = claude.plan.targets;
+  if (!Array.isArray(artifacts)) throw new Error(`no artifacts in ${name}'s Claude removal plan`);
+  return artifacts.filter((path): path is string => typeof path === "string");
+}
+
 /** What the plan must name outside the data home: the Desktop library with its owned entry and a
  *  stale claim's row; the float's bun cache; a wired rc file. */
 interface PlanFixture {
@@ -646,12 +660,8 @@ function expectPlanNamesFixture(ctx: UninstallCtx, fx: PlanFixture, claudeHome: 
   expect(claudeJsonPath()).toBe(join(claudeHome, ".claude.json"));
   expect(harnessTargets(ctx, "claude").mcpRegistration).toBe(claudeJsonPath());
   expect(ctx.targets.desktop.metaRewrite).toBe(join(fx.library, "_meta.json"));
-  expect(ctx.targets.profiles).toEqual([
-    {
-      name: WORK,
-      claudeArtifacts: [settingsPathFor(claudeHome, WORK)],
-    },
-  ]);
+  expect(ctx.targets.profiles.map((p) => p.name)).toEqual([WORK]);
+  expect(plannedClaudeArtifacts(ctx, WORK)).toEqual([settingsPathFor(claudeHome, WORK)]);
 }
 
 /** The paths the write report named under `prefix`, their detail stripped. */
@@ -716,7 +726,10 @@ function expectPlanParity(ctx: UninstallCtx, run: PlanAndRun, codexHome: string)
   const planned = [
     ...ctx.targets.desktop.entries,
     ...ctx.targets.floatArtifacts,
-    ...ctx.targets.profiles.flatMap((p) => [...p.claudeArtifacts, profileHome(p.name)]),
+    ...ctx.targets.profiles.flatMap((p) => [
+      ...plannedClaudeArtifacts(ctx, p.name),
+      profileHome(p.name),
+    ]),
     ctx.rootHome,
     ctx.installRoot.root,
   ];

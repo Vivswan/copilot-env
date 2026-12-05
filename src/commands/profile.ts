@@ -2,36 +2,32 @@
 // (src/commands/profile_verbs.ts routes onto them). The store's profile slot (credential + mode,
 // src/store/env_state.ts) is the source of truth; the agent files are derived from it.
 import { consola } from "consola";
-import { reconcileClaudeDesktopWiring } from "../agents/claude_desktop.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import { ghAuthToken } from "../copilot/auth/gh_look.ts";
+import { directOverlay, storeProbedPair } from "../copilot/direct_pair.ts";
+import { type AgentAdapter, configuringLine, type ProfileRemovalPlan } from "../harness/adapter.ts";
+import type { Harness, HarnessId } from "../harness/harness.ts";
 import {
-  type AgentAdapter,
-  configuringLine,
-  type DirectWiring,
+  configureDefaultAgents,
   decideDefaultMode,
-  type ManagedAgentId,
   probedVerdict,
-  type RemoveProfileOptions,
-} from "../agents/configure.ts";
-import { configureDefaultAgents, runAgentConfig } from "../agents/configure_defaults.ts";
-import type { Harness } from "../agents/harness.ts";
-import { wireManagedAgents, wireProfileAgents } from "../agents/profile_wiring.ts";
+  runAgentConfig,
+} from "../harness/landing.ts";
 import {
   type AgentProviderMode,
   type ManagedAgentMode,
   providerModeExitCode,
   type RequestedMode,
-} from "../agents/provider_mode.ts";
+} from "../harness/provider_mode.ts";
 import {
   COPILOT_LAUNCHER,
   harnesses,
   harnessFor,
   launchers,
   managedAgents,
-} from "../agents/registry.ts";
-import { directWiringFor } from "../codex/config.ts";
-import { Credential } from "../copilot/auth/credential.ts";
-import { ghAuthToken } from "../copilot/auth/gh_look.ts";
-import { directOverlay, storeProbedPair } from "../copilot/direct_pair.ts";
+} from "../harness/registry.ts";
+import { type DirectWiring, directWiringFor } from "../harness/wiring/direct.ts";
+import { wireManagedAgents, wireProfileAgents } from "../harness/wiring/named.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
@@ -193,9 +189,9 @@ function cliList(): string {
 }
 
 function printGuidance(
-  modes: Record<ManagedAgentId, AgentProviderMode>,
+  modes: Record<HarnessId, AgentProviderMode>,
   usedToken = false,
-  failedAgents: readonly ManagedAgentId[] = [],
+  failedAgents: readonly HarnessId[] = [],
 ): void {
   const all = harnesses();
   const allDirect = all.every((harness) => modes[harness.id] === "direct");
@@ -406,7 +402,7 @@ async function addDefault(
     );
     // configureDefaultAgents wrote only the default's Desktop entry; this covers the named
     // profiles.
-    await reconcileClaudeDesktopWiring();
+    for (const harness of harnesses()) await harness.afterDefaultSync?.();
     return outcome;
   };
   // The record, the step, and the landing in one sequence, so a dry run plans all three on one
@@ -648,10 +644,11 @@ async function landNamed(
  *  anything is deleted (a dry run takes the same refusal and otherwise sends no signal); the store
  *  slot goes in one atomic write, credential and mode together. Every removal goes through the
  *  facade, so a dry run names each file and slot key it would take. Shared with
- *  `agent uninstall`. */
+ *  `agent uninstall`, which hands over the `removals` it planned before its first step
+ *  (planProfileRemoval); without them each agent removes the profile whole. */
 export async function deleteProfileEverywhere(
   name: ProfileName,
-  options: RemoveProfileOptions = {},
+  removals?: readonly ProfileRemovalPlan[],
 ): Promise<void> {
   const { stopped } = await stopTrackedProxy(DAEMON_SIGKILL_GRACE_MS, name);
   // Anything short of CONFIRMED stopped aborts (a kill survivor, or a stop refused because the pid
@@ -663,7 +660,8 @@ export async function deleteProfileEverywhere(
         `(\`${agentStopCommand(name)}\`) before deleting`,
     );
   }
-  for (const agent of managedAgents()) agent.removeProfile(name, options);
+  if (removals === undefined) for (const agent of managedAgents()) agent.removeProfile(name);
+  else for (const removal of removals) removal.apply();
   new CopilotEnvState().deleteProfile(name);
   new CopilotEnvConfig().deleteProfile(name);
   try {
@@ -787,15 +785,15 @@ export async function listProfiles(): Promise<void> {
 // --- sync --------------------------------------------------------------------------------------
 
 /** Every harness, or the one `--<id>` named. */
-function harnessesNamed(agent: ManagedAgentId | null): Harness[] {
+function harnessesNamed(agent: HarnessId | null): Harness[] {
   return harnesses().filter((harness) => agent === null || harness.id === agent);
 }
 
-/** The default's re-render, each agent through its own writer (configure_defaults.ts): the
+/** The default's re-render, each agent through its own writer (src/harness/landing.ts): the
  *  recorded mode, never a move. The after-sync hooks run once every write landed (Claude's Desktop
  *  reconcile: the default's entry rode on the write itself, the reconcile covers the named
  *  profiles), so a write that throws stops before any hook. */
-async function syncDefault(agent: ManagedAgentId | null): Promise<void> {
+async function syncDefault(agent: HarnessId | null): Promise<void> {
   const configure = { kind: "configure", mode: "auto" } as const;
   await ensureAuthenticated();
   const named = harnessesNamed(agent);
@@ -813,7 +811,7 @@ async function syncNamed(name: ProfileName, agents: readonly AgentAdapter[]): Pr
  *  or every one; a mode is set by `add` alone. */
 export async function syncProfile(
   profile: Profile,
-  agent: ManagedAgentId | null,
+  agent: HarnessId | null,
   dryRun: boolean,
 ): Promise<void> {
   if (profile === null) {
@@ -924,7 +922,7 @@ function checkSlot(profile: Profile): void {
 /** `agent profile [<name>] check [--<agent>]`: the recorded mode on the launcher exit-code
  *  contract, or one agent's own file (a named profile's read as the launcher reads it; the
  *  default's through its writer's check, tailed by the harness's own report). */
-export async function checkProfile(profile: Profile, agent: ManagedAgentId | null): Promise<void> {
+export async function checkProfile(profile: Profile, agent: HarnessId | null): Promise<void> {
   if (agent === null) {
     checkSlot(profile);
     return;

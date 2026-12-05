@@ -7,15 +7,6 @@ import { afterEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import { directWiring } from "../../src/agents/configure.ts";
-import { configureDefaultAgents, runAgentConfig } from "../../src/agents/configure_defaults.ts";
-import {
-  claudeAdapter,
-  configureClaudeConfig,
-  inspectClaudeWiring,
-} from "../../src/claude/config.ts";
-import { codexAdapter, directWiringFor } from "../../src/codex/config.ts";
-import { inspectCodexWiring } from "../../src/codex/inspect.ts";
 import { runConfig } from "../../src/commands/config.ts";
 import { Credential } from "../../src/copilot/auth/credential.ts";
 import {
@@ -26,6 +17,13 @@ import {
   setIntegrationProbeFetch,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../src/copilot/integration_identity.ts";
+import { configureClaudeConfig } from "../../src/harness/claude/config.ts";
+import { claudeAdapter } from "../../src/harness/claude/harness.ts";
+import { inspectClaudeWiring } from "../../src/harness/claude/inspect.ts";
+import { codexAdapter } from "../../src/harness/codex/harness.ts";
+import { inspectCodexWiring } from "../../src/harness/codex/inspect.ts";
+import { configureDefaultAgents, runAgentConfig } from "../../src/harness/landing.ts";
+import { directWiring, directWiringFor } from "../../src/harness/wiring/direct.ts";
 import { daemonClientHeaders } from "../../src/proxy/launch_credential.ts";
 import { configKeyDef } from "../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";

@@ -7,9 +7,9 @@
 // fetch wrapper that adds the fake's scenario header; the fetch underneath is the real one.
 
 import { afterEach, beforeEach } from "bun:test";
-import { CLAUDE_ENDPOINT_SMOKE } from "../../src/claude/config.ts";
-import { CODEX_ENDPOINT_SMOKE } from "../../src/codex/config.ts";
 import { directSmoke } from "../../src/copilot/endpoint_smoke.ts";
+import { CLAUDE_ENDPOINT_SMOKE } from "../../src/harness/claude/direct_probe.ts";
+import { CODEX_ENDPOINT_SMOKE } from "../../src/harness/codex/direct_probe.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { type FakeModelEndpoint, SCENARIO_HEADER } from "../helpers/fakes/model_endpoint.ts";
 import { type ScenarioName, startFakeEndpoint } from "../helpers/fakes/model_endpoint_cli.ts";

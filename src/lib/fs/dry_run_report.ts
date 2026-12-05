@@ -10,7 +10,7 @@
 import type { Stats } from "node:fs";
 import { extname, join, sep } from "node:path";
 import { diffArrays } from "diff";
-import { dottedKey, parseJsonRecord } from "../text/json.ts";
+import { type Doc, dottedKey, parseJsonRecord } from "../text/json.ts";
 import { isTomlTable, parseToml } from "../text/toml.ts";
 import * as disk from "./disk.ts";
 import type { Overlay, OverlayEntry } from "./overlay.ts";
@@ -45,8 +45,6 @@ export interface FileChange {
   /** Planned text against the disk's (null: absent): the line diff of a file without leaf rows. */
   text?: { before: string | null; after: string };
 }
-
-type Doc = Record<string, unknown>;
 
 /** What entryChange judges: the planned file or directory at `key`, the disk entry it lands on
  *  (`onDisk`, a link there followed; `replacesLink` says one stood there), and what the run

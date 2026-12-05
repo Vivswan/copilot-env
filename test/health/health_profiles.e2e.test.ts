@@ -1,16 +1,19 @@
 import { describe } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { LaunchPlan } from "../../src/agents/harness.ts";
-import { BASE_URL_ENV, proxyHelperCommand } from "../../src/claude/config.ts";
-import { configureCodexConfig } from "../../src/codex/config.ts";
 import { prepareLaunch } from "../../src/commands/launch.ts";
 import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../src/copilot/integration_identity.ts";
-import { checkClaude } from "../../src/health/agent_claude.ts";
-import { checkCodex } from "../../src/health/agent_codex.ts";
+import { proxyHelperCommand } from "../../src/harness/claude/config.ts";
+import { BASE_URL_ENV } from "../../src/harness/claude/inspect.ts";
+import { claudeLiveLaunch, claudeLiveOmitEnv } from "../../src/harness/claude/launch.ts";
+import { configureCodexConfig } from "../../src/harness/codex/config.ts";
+import { codexLiveLaunch } from "../../src/harness/codex/launch.ts";
+import type { LaunchPlan, LiveLaunch } from "../../src/harness/harness.ts";
+import { checkClaude } from "../../src/health/agents/claude.ts";
+import { checkCodex } from "../../src/health/agents/codex.ts";
 import { worstStatus } from "../../src/health/aggregate.ts";
 import { checkAuth, checkProfileConsistency, evaluateAll } from "../../src/health/checks.ts";
 import {
@@ -24,12 +27,6 @@ import {
   type RuntimeTarget,
   type WatchdogFacts,
 } from "../../src/health/facts.ts";
-import {
-  claudeLiveLaunch,
-  claudeLiveOmitEnv,
-  codexLiveLaunch,
-  type LiveLaunch,
-} from "../../src/health/live_launch.ts";
 import { gatherFacts } from "../../src/health/probe.ts";
 import { type ProbeDeps, runLiveCli } from "../../src/health/probe_deps.ts";
 import type { CheckId, CheckResult, CheckStatus } from "../../src/health/types.ts";
@@ -131,7 +128,7 @@ function offlineDeps(extra: Partial<ProbeDeps> = {}): Partial<ProbeDeps> {
     reach: async () => false,
     proxyIdentity: async () => null,
     classifyTrackedPid: async () => "no" as const,
-    codexDirectAuth: () => Promise.resolve({ kind: "absent", command: null }),
+    directAuth: () => Promise.resolve({ kind: "absent", command: null }),
     ghActiveLogin: () => Promise.resolve(null),
     ...extra,
   };
@@ -1055,7 +1052,7 @@ async function expectStaticWiringAsksStoreForFreshnessOnly(
   const ghCounting = offlineDeps({
     codexHome: () => codexHome,
     claudeHome: () => join(home, "no-claude"),
-    codexDirectAuth: () => {
+    directAuth: () => {
       ghProbes += 1;
       return Promise.resolve({ kind: "absent", command: null });
     },
@@ -1208,8 +1205,8 @@ test("--live probes run for the narrowed profile alone, else for the default alo
   }
 });
 
-test("an UNPROVEN gh probe travels from the codexDirectAuth seam into both auth fact rows", async () => {
-  // ghResolutionFacts (probe.ts, the auth job) projects an unproven CodexDirectAuthFacts into
+test("an UNPROVEN gh probe travels from the directAuth seam into both auth fact rows", async () => {
+  // ghResolutionFacts (probe.ts, the auth job) projects an unproven DirectAuthFacts into
   // ghAuthUnproven for both targets; dropping it silently restores the confident "gh is
   // unauthenticated" render.
   const home = isolateProxyHome("copilot-health-unproven-gh-");
@@ -1223,7 +1220,7 @@ test("an UNPROVEN gh probe travels from the codexDirectAuth seam into both auth 
       ghDetail: "`gh auth token` did not complete (ETIMEDOUT)",
     } as const;
     const ghDeps = {
-      codexDirectAuth: () => Promise.resolve(unproven),
+      directAuth: () => Promise.resolve(unproven),
       ghActiveLogin: () => Promise.resolve(null),
     };
     const facts = await gatherFacts("auth", {}, ghDeps);

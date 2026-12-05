@@ -9,12 +9,12 @@
 import { join } from "node:path";
 import { consola } from "consola";
 import { autoupdateStateFile } from "../autoupdate/state.ts";
-import { directHelperCommand, proxyHelperCommand } from "../claude/config.ts";
-import { resolveClaudeHome, settingsPathFor } from "../claude/paths.ts";
-import { managedProxyProvider } from "../codex/config.ts";
-import { knownCodexHomes } from "../codex/host.ts";
-import { CODEX_PROVIDER_ID, codexConfigPath } from "../codex/paths.ts";
-import { readCodexToml, saveCodexToml } from "../codex/toml_io.ts";
+import { directHelperCommand, proxyHelperCommand } from "../harness/claude/config.ts";
+import { resolveClaudeHome, settingsPathFor } from "../harness/claude/paths.ts";
+import { managedProxyProvider } from "../harness/codex/config.ts";
+import { knownCodexHomes } from "../harness/codex/home.ts";
+import { CODEX_PROVIDER_ID, codexConfigPath } from "../harness/codex/paths.ts";
+import { readCodexToml, saveCodexToml } from "../harness/codex/toml_io.ts";
 import { isEnoent } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { caught } from "../lib/terminal/message.ts";

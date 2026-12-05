@@ -1,4 +1,3 @@
-import { codexUserAgent } from "../../src/codex/user_agent.ts";
 import {
   CODEX_EXEC_USER_AGENT,
   COPILOT_CLI_INTEGRATION_ID,
@@ -16,6 +15,7 @@ import {
   surveyIntegrationIdentities,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../src/copilot/integration_identity.ts";
+import { codexUserAgent } from "../../src/harness/wiring/direct_user_agent.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { withNarrationMuted } from "../../src/lib/terminal/logger.ts";
 import { CODEX_IDENTITY_NAME } from "../../src/store/config_registry.ts";

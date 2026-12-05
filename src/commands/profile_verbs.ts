@@ -5,10 +5,10 @@
 // so `agent profile <word>` routes by the word alone. This module validates the flags and asks the
 // questions; the bodies write.
 import type { Command } from "commander";
-import type { ManagedAgentId } from "../agents/configure.ts";
-import { parseModeFlags } from "../agents/provider_mode.ts";
-import { harnesses } from "../agents/registry.ts";
 import { ghTokenEnvVarsLabel } from "../copilot/auth/gh_cli.ts";
+import type { HarnessId } from "../harness/harness.ts";
+import { parseModeFlags } from "../harness/provider_mode.ts";
+import { harnesses } from "../harness/registry.ts";
 import { prompt } from "../lib/terminal/prompt.ts";
 import { configKeyDef } from "../store/config_registry.ts";
 import { configDelCommand, configGetCommand, configSetCommand } from "../store/env_config.ts";
@@ -157,7 +157,7 @@ function addArgs(opts: Opts): AddArgs {
 }
 
 /** The `--<id>` flags, one per harness; at most one may be given. */
-function agentFlag(opts: Opts): ManagedAgentId | null {
+function agentFlag(opts: Opts): HarnessId | null {
   const given = harnesses().filter((harness) => opts[harness.id]);
   if (given.length > 1) {
     throw new Error(`${given.map((h) => `--${h.id}`).join(" and ")} are mutually exclusive`);

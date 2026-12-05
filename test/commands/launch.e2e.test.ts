@@ -2,11 +2,6 @@ import { afterEach } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
-import type { LaunchPlan } from "../../src/agents/harness.ts";
-import { directHelperCommand, proxyHelperCommand } from "../../src/claude/config.ts";
-import { settingsPathFor } from "../../src/claude/paths.ts";
-import { staleCodexHomeExportLine } from "../../src/codex/host.ts";
-import { codexConfigPath } from "../../src/codex/paths.ts";
 import {
   type LaunchAction,
   type LaunchFlags,
@@ -17,6 +12,11 @@ import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../src/copilot/integration_identity.ts";
+import { directHelperCommand, proxyHelperCommand } from "../../src/harness/claude/config.ts";
+import { settingsPathFor } from "../../src/harness/claude/paths.ts";
+import { staleCodexHomeExportLine } from "../../src/harness/codex/home.ts";
+import { codexConfigPath } from "../../src/harness/codex/paths.ts";
+import type { LaunchPlan } from "../../src/harness/harness.ts";
 import type { FileChange } from "../../src/lib/fs/dry_run.ts";
 import { getSanitizedHostname } from "../../src/lib/os/hostname.ts";
 import { renderModelAliases } from "../../src/proxy/model_aliases.ts";

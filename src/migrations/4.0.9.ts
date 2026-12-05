@@ -11,43 +11,47 @@
 
 import { join } from "node:path";
 import { consola } from "consola";
-import { runAgentConfig } from "../agents/configure_defaults.ts";
-import {
-  agentAuthGetArgs,
-  agentLauncherCommand,
-  proxyTokenArgs,
-  proxyTokenCommand,
-} from "../agents/launcher.ts";
-import { wireManagedAgents } from "../agents/profile_wiring.ts";
-import { harnesses } from "../agents/registry.ts";
 import { AUTOUPDATE_FILENAME, autoupdateDir } from "../autoupdate/state.ts";
 import {
   directHelperCommand,
-  managedHelperShape,
   proxyHelperCommand,
   SETTINGS_SECRETS,
-} from "../claude/config.ts";
+} from "../harness/claude/config.ts";
 import {
   desktopEntryName,
   META_FILENAME,
   parseDesktopMeta,
-  readFileOrNull,
+  readFileUnlessAbsent,
   resolveDesktopLibraryDir,
   saveJsonIfChanged,
   writeDesktopMeta,
-} from "../claude/desktop_library.ts";
+} from "../harness/claude/desktop/library.ts";
 import {
   entryProfileAt,
   launcherSubcommandArgs,
   mcpServeArgs,
   ownMcpRow,
   retargetEntryProfile,
-} from "../claude/desktop_payload.ts";
-import { retargetMcpRegistration } from "../claude/mcp_registration.ts";
-import { resolveClaudeHome, settingsPathFor } from "../claude/paths.ts";
-import { knownCodexHomes } from "../codex/host.ts";
-import { codexConfigPath, codexProfileConfigPath, codexProviderId } from "../codex/paths.ts";
-import { readCodexToml, saveCodexToml } from "../codex/toml_io.ts";
+} from "../harness/claude/desktop/payload.ts";
+import { managedHelperShape } from "../harness/claude/inspect.ts";
+import { retargetMcpRegistration } from "../harness/claude/mcp_registration.ts";
+import { resolveClaudeHome, settingsPathFor } from "../harness/claude/paths.ts";
+import { knownCodexHomes } from "../harness/codex/home.ts";
+import {
+  codexConfigPath,
+  codexProfileConfigPath,
+  codexProviderId,
+} from "../harness/codex/paths.ts";
+import { readCodexToml, saveCodexToml } from "../harness/codex/toml_io.ts";
+import { runAgentConfig } from "../harness/landing.ts";
+import {
+  agentAuthGetArgs,
+  agentLauncherCommand,
+  proxyTokenArgs,
+  proxyTokenCommand,
+} from "../harness/launcher.ts";
+import { harnesses } from "../harness/registry.ts";
+import { wireManagedAgents } from "../harness/wiring/named.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
@@ -1104,7 +1108,7 @@ function legacyEntryProfileAt(doc: Record<string, unknown>): Profile | undefined
 export function rewriteDesktopMcpArgv(): void {
   const dir = resolveDesktopLibraryDir();
   if (dir === null) return;
-  const raw = readFileOrNull(join(dir, META_FILENAME));
+  const raw = readFileUnlessAbsent(join(dir, META_FILENAME));
   if (raw === null) return;
   const meta = parseDesktopMeta(raw);
   if (meta === null) return;
@@ -1112,7 +1116,7 @@ export function rewriteDesktopMcpArgv(): void {
   for (const entry of meta.entries) {
     const path = join(dir, `${entry.id}.json`);
     if (!ledger.owns("claudeDesktop", path)) continue;
-    const doc = parseJsonRecord(readFileOrNull(path) ?? "");
+    const doc = parseJsonRecord(readFileUnlessAbsent(path) ?? "");
     if (doc === null) continue;
     const profile = legacyEntryProfileAt(doc);
     if (profile === undefined) continue;
@@ -1139,7 +1143,7 @@ function retargetOwnedEntry(
   to: ProfileName,
 ): boolean {
   if (!ledger.owns("claudeDesktop", path) || entryProfileAt(path) !== from) return false;
-  const doc = parseJsonRecord(readFileOrNull(path) ?? "");
+  const doc = parseJsonRecord(readFileUnlessAbsent(path) ?? "");
   if (doc === null) return false;
   retargetEntryProfile(doc, from, to);
   saveJsonIfChanged(path, doc, `Claude Desktop entry "${desktopEntryName(to)}"`);
@@ -1152,7 +1156,7 @@ function retargetDesktopEntry(from: ProfileName, to: ProfileName): void {
   const dir = resolveDesktopLibraryDir();
   if (dir === null) return;
   const metaPath = join(dir, META_FILENAME);
-  const raw = readFileOrNull(metaPath);
+  const raw = readFileUnlessAbsent(metaPath);
   if (raw === null) return;
   const meta = parseDesktopMeta(raw);
   if (meta === null) {
@@ -1231,7 +1235,7 @@ function assertMovable(
   const dir = resolveDesktopLibraryDir();
   if (dir !== null) {
     const metaPath = join(dir, META_FILENAME);
-    const raw = readFileOrNull(metaPath);
+    const raw = readFileUnlessAbsent(metaPath);
     if (raw !== null && parseDesktopMeta(raw) === null) {
       throw new Error(
         `Claude Desktop's ${metaPath} has an unexpected shape; the profile's Desktop entry could ` +

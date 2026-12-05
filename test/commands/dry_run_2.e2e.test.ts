@@ -16,7 +16,6 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { applyUpdate, previewUpdate } from "../../src/autoupdate/apply.ts";
-import { codexConfigPath } from "../../src/codex/paths.ts";
 import { runAuth } from "../../src/commands/auth.ts";
 import { runLaunch } from "../../src/commands/launch.ts";
 import {
@@ -31,6 +30,7 @@ import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../src/copilot/integration_identity.ts";
+import { codexConfigPath } from "../../src/harness/codex/paths.ts";
 import { ATTESTATION_NAME } from "../../src/install/attestation.ts";
 import {
   applyInstallPlan,

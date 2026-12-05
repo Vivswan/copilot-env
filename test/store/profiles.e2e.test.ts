@@ -4,20 +4,6 @@ import { afterEach, beforeEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import type { AgentAdapter, DirectCapableAdapter } from "../../src/agents/configure.ts";
-import { harnessFor } from "../../src/agents/registry.ts";
-import {
-  claudeAdapter,
-  configureClaudeConfig,
-  inspectClaudeWiring,
-} from "../../src/claude/config.ts";
-import {
-  CLAUDE_DESKTOP_DIR_ENV,
-  desktopLibraryDirUnder,
-} from "../../src/claude/desktop_library.ts";
-import { settingsPathFor } from "../../src/claude/paths.ts";
-import { codexAdapter, configureCodexConfig } from "../../src/codex/config.ts";
-import { codexProfileConfigPath, codexProviderId } from "../../src/codex/paths.ts";
 import { runAuth } from "../../src/commands/auth.ts";
 import { rewireNamedProfile } from "../../src/commands/launch.ts";
 import {
@@ -37,6 +23,19 @@ import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../src/copilot/integration_identity.ts";
+import type { AgentAdapter, DirectCapableAdapter } from "../../src/harness/adapter.ts";
+import { configureClaudeConfig } from "../../src/harness/claude/config.ts";
+import {
+  CLAUDE_DESKTOP_DIR_ENV,
+  desktopLibraryDirUnder,
+} from "../../src/harness/claude/desktop/library.ts";
+import { claudeAdapter } from "../../src/harness/claude/harness.ts";
+import { inspectClaudeWiring } from "../../src/harness/claude/inspect.ts";
+import { settingsPathFor } from "../../src/harness/claude/paths.ts";
+import { configureCodexConfig } from "../../src/harness/codex/config.ts";
+import { codexAdapter } from "../../src/harness/codex/harness.ts";
+import { codexProfileConfigPath, codexProviderId } from "../../src/harness/codex/paths.ts";
+import { harnessFor } from "../../src/harness/registry.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { ScannableError, ScannableMessage } from "../../src/lib/terminal/message.ts";
 import { isRecord } from "../../src/lib/text/json.ts";

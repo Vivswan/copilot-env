@@ -15,8 +15,8 @@
 
 import { isAbsolute, join, relative } from "node:path";
 import { consola } from "consola";
-import { reconcileClaudeDesktopWiring } from "../agents/claude_desktop.ts";
-import { readFileOrNull } from "../claude/desktop_library.ts";
+import { readFileUnlessAbsent } from "../harness/claude/desktop/library.ts";
+import { reconcileClaudeDesktopWiring } from "../harness/claude/desktop/reconcile.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { caught, scannable } from "../lib/terminal/message.ts";
 import { parseJsonRecord } from "../lib/text/json.ts";
@@ -73,7 +73,7 @@ function isUnder(dir: string, path: string): boolean {
 function entriesNamingScriptsUnder(dir: string): string[] {
   const naming: string[] = [];
   for (const path of new OwnershipLedger().ownedPaths("claudeDesktop")) {
-    const doc = parseJsonRecord(readFileOrNull(path) ?? "");
+    const doc = parseJsonRecord(readFileUnlessAbsent(path) ?? "");
     const helper = doc?.inferenceCredentialHelper;
     if (typeof helper === "string" && isUnder(dir, helper)) naming.push(path);
   }

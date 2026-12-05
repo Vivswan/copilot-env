@@ -14,13 +14,13 @@ import { consola } from "consola";
 import { UPDATE_LOCK_POLICY } from "../../src/autoupdate/lock.ts";
 import { type PreflightOptions, runPreflight } from "../../src/autoupdate/preflight.ts";
 import { AutoupdateState } from "../../src/autoupdate/state.ts";
-import { CI_NO_LIVE_LOOKUPS_ENV, resetCodexVersionMemo } from "../../src/codex/user_agent.ts";
 import { parseStartAction, renderStartSummary, runStart } from "../../src/commands/start.ts";
 import { Credential } from "../../src/copilot/auth/credential.ts";
 import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../src/copilot/integration_identity.ts";
+import { CI_NO_LIVE_LOOKUPS_ENV, resetCodexVersionMemo } from "../../src/harness/codex/version.ts";
 import { probeFileLock, withFileLock } from "../../src/lib/fs/file_lock.ts";
 import { pidAlive } from "../../src/lib/os/pid.ts";
 import { packageVersion } from "../../src/lib/self/version.ts";

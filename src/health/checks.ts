@@ -1,7 +1,7 @@
 // Pure evaluators: HealthFacts -> CheckResult[]. No I/O -- every input is a fact
 // gathered by probe.ts, so each check is independently unit-testable.
 
-import { HARNESS_IDS } from "../agents/harness.ts";
+import { HARNESS_IDS } from "../harness/harness.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { byCodeUnit } from "../lib/text/order.ts";
 import { formatDuration, SECONDS_PER_DAY } from "../lib/time/time.ts";
@@ -20,9 +20,9 @@ import {
   agentStopCommand,
   type Profile,
 } from "../store/profile.ts";
-import { AGENT_HEALTH } from "./agents.ts";
+import { AGENT_HEALTH } from "./agents/registry.ts";
+import { ghAccountClause, ghCouldNotCheck } from "./agents/shared.ts";
 import { filterByScope } from "./aggregate.ts";
-import { ghAccountClause, ghCouldNotCheck } from "./checks_agents.ts";
 import type {
   AuthFacts,
   AutoupdateStatus,

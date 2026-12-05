@@ -1,8 +1,8 @@
 // Human-readable renderer for `agent health`. Side-effect-free except stdout (the orchestrator
 // owns process.exitCode), like the builder/printer split in src/usage/cost.ts. The `--json` path
 // bypasses this entirely.
-import { HARNESS_IDS, type HarnessId } from "../agents/harness.ts";
-import { harnessFor } from "../agents/registry.ts";
+import { HARNESS_IDS, type HarnessId } from "../harness/harness.ts";
+import { harnessFor } from "../harness/registry.ts";
 import { colorEnabled, paintFor, statusPaint, type Tone } from "../lib/terminal/ansi.ts";
 import { printWrapped } from "../lib/terminal/message.ts";
 import type { ProfileMode } from "../store/env_state.ts";

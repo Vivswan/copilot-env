@@ -14,8 +14,8 @@ import { lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { abortable } from "@std/async";
-import { CLAUDE_DESKTOP_DIR_ENV } from "../../src/claude/desktop_library.ts";
-import { CI_NO_LIVE_LOOKUPS_ENV } from "../../src/codex/user_agent.ts";
+import { CLAUDE_DESKTOP_DIR_ENV } from "../../src/harness/claude/desktop/library.ts";
+import { CI_NO_LIVE_LOOKUPS_ENV } from "../../src/harness/codex/version.ts";
 import { CI_PS_DOCUMENTS_DIR_ENV, CI_RC_DIR_ENV } from "../../src/shell/integration.ts";
 
 /**

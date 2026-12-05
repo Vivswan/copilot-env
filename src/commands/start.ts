@@ -1,7 +1,7 @@
 import { consola } from "consola";
 import { type PreflightOptions, runPreflight } from "../autoupdate/preflight.ts";
-import { codexUserAgent } from "../codex/user_agent.ts";
 import { Credential, credentialSourceLabel } from "../copilot/auth/credential.ts";
+import { codexUserAgent } from "../harness/wiring/direct_user_agent.ts";
 import * as fs from "../lib/fs/facade.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { PROJECT_ROOT } from "../lib/self/root.ts";

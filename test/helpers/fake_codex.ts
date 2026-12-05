@@ -16,8 +16,8 @@ import {
 } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resetCatalogProbeState } from "../../src/codex/catalog.ts";
-import { CI_NO_LIVE_LOOKUPS_ENV, resetCodexVersionMemo } from "../../src/codex/user_agent.ts";
+import { resetCatalogProbeState } from "../../src/harness/codex/catalog/file.ts";
+import { CI_NO_LIVE_LOOKUPS_ENV, resetCodexVersionMemo } from "../../src/harness/codex/version.ts";
 import { runSync } from "./run.ts";
 import { tempDir } from "./testing.ts";
 

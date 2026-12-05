@@ -4,6 +4,9 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** A parsed JSON or TOML document edited in place: keys unknown, each value judged where read. */
+export type Doc = Record<string, unknown>;
+
 /** `actual` is a parsed document's field, so a non-array is a plain false, never a throw. */
 export function sameStrings(actual: unknown, expected: readonly string[]): boolean {
   return (

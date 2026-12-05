@@ -4,17 +4,17 @@
 // home tests seed; the spawns, the network, the clock, and the agent homes are the ProbeDeps seams
 // (probe_deps.ts).
 import { join } from "node:path";
-import { AGENT_CLIS } from "../agents/cli_install.ts";
-import { HARNESS_IDS } from "../agents/harness.ts";
+import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import type { ClaudeWiringStatus } from "../harness/claude/inspect.ts";
+import { AGENT_CLIS } from "../harness/cli/clis.ts";
+import type { CodexWiringStatus } from "../harness/codex/inspect.ts";
+import { HARNESS_IDS } from "../harness/harness.ts";
 import {
   defaultSetupNeedsProxy,
   type HarnessHomes,
   proxyUnusedEverywhere,
-} from "../agents/wiring.ts";
-import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
-import type { ClaudeWiringStatus } from "../claude/config.ts";
-import type { CodexWiringStatus } from "../codex/inspect.ts";
-import { Credential } from "../copilot/auth/credential.ts";
+} from "../harness/wiring/routes.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import * as fs from "../lib/fs/facade.ts";
@@ -49,15 +49,15 @@ import {
 } from "../store/env_state.ts";
 import { CopilotApiPaths, profileHomeExists, resolveRootHome } from "../store/paths.ts";
 import type { Profile, ProfileName } from "../store/profile.ts";
-import { AGENT_HEALTH, harnessHomes } from "./agents.ts";
+import { AGENT_HEALTH, harnessHomes } from "./agents/registry.ts";
 import {
   type AuthFacts,
   type BakedCredentialFreshness,
   type BootstrapFacts,
-  type CodexDirectAuthFacts,
   classifyPortState,
   type DaemonProbed,
   type DefaultRuntimeTarget,
+  type DirectAuthFacts,
   type HealthFacts,
   type NamedRuntimeTarget,
   type ProfileAuthFacts,
@@ -120,7 +120,7 @@ function authProfiles(): Record<ProfileName, ProfileAuthFacts> {
 /** AuthFacts carries a slot's gh verdict flattened (its keys are the health JSON's); null is a
  *  credential gh never backs. */
 function ghResolutionFacts(
-  gh: CodexDirectAuthFacts | null,
+  gh: DirectAuthFacts | null,
 ): Pick<
   AuthFacts,
   "ghAuthenticated" | "ghUser" | "ghActiveLogin" | "ghCommand" | "ghDetail" | "ghAuthUnproven"
@@ -341,7 +341,7 @@ export class ProbeRun {
 
   private wiringPortCache: number | undefined;
 
-  private readonly directAuthCache = new Map<string | null, Promise<CodexDirectAuthFacts>>();
+  private readonly directAuthCache = new Map<string | null, Promise<DirectAuthFacts>>();
 
   private activeLoginCache: Promise<string | null> | undefined;
 
@@ -362,10 +362,10 @@ export class ProbeRun {
 
   /** gh auth backs BOTH agents' direct mode: probed at most once per run AND per pinned account.
    *  Jobs addressing the same account await the same promise. */
-  sharedDirectAuth(ghUser: string | null): Promise<CodexDirectAuthFacts> {
+  sharedDirectAuth(ghUser: string | null): Promise<DirectAuthFacts> {
     let probe = this.directAuthCache.get(ghUser);
     if (probe === undefined) {
-      probe = this.deps.codexDirectAuth(ghUser);
+      probe = this.deps.directAuth(ghUser);
       this.directAuthCache.set(ghUser, probe);
     }
     return probe;
@@ -380,7 +380,7 @@ export class ProbeRun {
 
   /** The auth verdict, plus the followed account's name on an AUTO slot (a pinned slot already
    *  names itself via ghUser). */
-  async slotGhFacts(ghUser: string | null): Promise<CodexDirectAuthFacts> {
+  async slotGhFacts(ghUser: string | null): Promise<DirectAuthFacts> {
     if (ghUser !== null) return await this.sharedDirectAuth(ghUser);
     // Both spawns start before either is awaited: two timing-out gh calls cost one 5s budget,
     // not two back to back.
@@ -407,10 +407,10 @@ export class ProbeRun {
    *  the Codex and Claude jobs. */
   async directAuthFor(
     credential: WiringCredential,
-  ): Promise<{ directAuth: CodexDirectAuthFacts; noGhNeeded: boolean }> {
+  ): Promise<{ directAuth: DirectAuthFacts; noGhNeeded: boolean }> {
     // Reported as the unprobed `{"command":null,"authenticated":false}` row. The auth VERDICT never
-    // reads it: directAuthVerdict (checks_agents.ts) judges a gh-cli provider only, which probes.
-    const noProbe: CodexDirectAuthFacts = { kind: "absent", command: null };
+    // reads it: directAuthVerdict (agents/shared.ts) judges a gh-cli provider only, which probes.
+    const noProbe: DirectAuthFacts = { kind: "absent", command: null };
     if (credential === "static") return { directAuth: noProbe, noGhNeeded: true };
     const managed = credential === "command";
     const { provider, storedToken, ghUser } = this.runCredential();

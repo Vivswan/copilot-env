@@ -17,15 +17,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { runHarness } from "../../src/agents/configure_defaults.ts";
-import { type ProbeDescriptor, probeDirectWorks } from "../../src/agents/live_probe.ts";
-import { SETTINGS_BACKUP_KEEP, settingsBackupDir } from "../../src/agents/transfer.ts";
-import { CLAUDE_DESKTOP_DIR_ENV } from "../../src/claude/desktop_library.ts";
-import { claudeJsonPath } from "../../src/claude/mcp_registration.ts";
-import { settingsPathFor } from "../../src/claude/paths.ts";
-import { syncCodexCatalogReference } from "../../src/codex/catalog_reference.ts";
-import { getHostLocalCodexHome, withCodexHostFarm } from "../../src/codex/host.ts";
-import { codexConfigPath } from "../../src/codex/paths.ts";
 import { acquireCredential, runAuth } from "../../src/commands/auth.ts";
 import { runConfig } from "../../src/commands/config.ts";
 import { runDryRun } from "../../src/commands/dry_run.ts";
@@ -38,6 +29,19 @@ import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../src/copilot/integration_identity.ts";
+import { CLAUDE_DESKTOP_DIR_ENV } from "../../src/harness/claude/desktop/library.ts";
+import { claudeJsonPath } from "../../src/harness/claude/mcp_registration.ts";
+import { settingsPathFor } from "../../src/harness/claude/paths.ts";
+import { syncCodexCatalogReference } from "../../src/harness/codex/catalog/reference.ts";
+import { withCodexHostFarm } from "../../src/harness/codex/home.ts";
+import { getHostLocalCodexHome } from "../../src/harness/codex/host_farm.ts";
+import { codexConfigPath } from "../../src/harness/codex/paths.ts";
+import { runHarness } from "../../src/harness/landing.ts";
+import { type ProbeDescriptor, probeDirectWorks } from "../../src/harness/live_probe.ts";
+import {
+  SETTINGS_BACKUP_KEEP,
+  settingsBackupDir,
+} from "../../src/harness/settings_bundle/backup.ts";
 import { errMessage } from "../../src/lib/errors/error.ts";
 import { missingDirectories } from "../../src/lib/fs/disk.ts";
 import { DRY_RUN_ENV, spawnedByDryRun } from "../../src/lib/fs/dry_run.ts";

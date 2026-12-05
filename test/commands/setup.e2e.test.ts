@@ -8,22 +8,23 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { consola } from "consola";
+import { runShell } from "../../src/commands/setup.ts";
 import {
   AGENT_CLIS,
   type AgentCli,
-  type CliInstallDeps,
   classifyAgentCli,
+  installedBinaryPath,
+} from "../../src/harness/cli/clis.ts";
+import {
+  type CliInstallDeps,
   defaultCliInstallDeps,
   type InstallerCommand,
-  type InstallHost,
-  installedBinaryPath,
   judgeInstallerExit,
   judgePin,
   planCliInstall,
-  type VendorWrite,
   WINGET_UPDATE_NOT_APPLICABLE,
-} from "../../src/agents/cli_install.ts";
-import { runShell } from "../../src/commands/setup.ts";
+} from "../../src/harness/cli/install.ts";
+import type { InstallHost, VendorWrite } from "../../src/harness/cli/vendors.ts";
 import { type CommandLook, findCommand } from "../../src/lib/os/command.ts";
 import { CI_RC_DIR_ENV, MARKER } from "../../src/shell/integration.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";

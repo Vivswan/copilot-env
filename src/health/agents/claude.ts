@@ -3,7 +3,7 @@
 // registry.ts; the Direct-auth vocabulary it shares with the other agents is shared.ts's.
 
 import { isDirectBaseUrl } from "../../copilot/integration_identity.ts";
-import { claudeDesktopStatus } from "../../harness/claude/desktop/reconcile.ts";
+import { inspectClaudeDesktop } from "../../harness/claude/desktop/reconcile.ts";
 import {
   type ClaudeDesktopStatus,
   renderClaudeDesktopStatus,
@@ -47,7 +47,7 @@ async function gatherClaude(run: ProbeRun, facts: HealthFacts): Promise<void> {
   };
   // The Desktop library spans the default AND every profile, so it is judged once, on the
   // whole-environment run only.
-  if (profile === null) facts.claudeDesktop = claudeDesktopStatus();
+  if (profile === null) facts.claudeDesktop = inspectClaudeDesktop();
 }
 
 /** Keyed off the reason the classifier minted, never re-derived from paths here. */

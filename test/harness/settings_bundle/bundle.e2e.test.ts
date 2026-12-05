@@ -25,7 +25,7 @@ import {
   META_FILENAME,
 } from "../../../src/harness/claude/desktop/library.ts";
 import {
-  claudeDesktopStatus,
+  inspectClaudeDesktop,
   reconcileClaudeDesktopWiring,
 } from "../../../src/harness/claude/desktop/reconcile.ts";
 import { claudeJsonPath } from "../../../src/harness/claude/mcp_registration.ts";
@@ -1558,7 +1558,7 @@ test("a config-only import of claude-desktop true restores the DEFAULT Desktop e
   expect(new CopilotEnvConfig().claudeDesktopEnabled()).toBe(true);
   expect(names()).toEqual(["copilot-env"]);
   // Restored means owned and judged wired, not merely listed.
-  const status = claudeDesktopStatus();
+  const status = inspectClaudeDesktop();
   expect(status.kind).toBe("inspected");
   if (status.kind === "inspected") {
     expect(status.owned).toHaveLength(1);

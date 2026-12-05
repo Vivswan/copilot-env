@@ -49,7 +49,7 @@ import {
   entryProfileAt,
 } from "../../../../src/harness/claude/desktop/payload.ts";
 import {
-  claudeDesktopStatus,
+  inspectClaudeDesktop,
   printClaudeDesktopCheck,
   reconcileClaudeDesktopWiring,
   resolveClaudeDesktopTargets,
@@ -1552,7 +1552,7 @@ test("reconcile, key on: orphans go; a quiet sweep hands the applied slot to the
   }
   expect(metaOf(library).entries).toEqual([]);
   expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([]);
-  expect(renderClaudeDesktopStatus(claudeDesktopStatus()).fix).toBeNull();
+  expect(renderClaudeDesktopStatus(inspectClaudeDesktop()).fix).toBeNull();
 
   // An orphan holding the applied slot hands it to the default's entry during the QUIET
   // sweep too (the launcher / `agent sync` path, which never upserts): an empty slot
@@ -1609,7 +1609,7 @@ test("reconcile, key off: the profiles' entries go, the default's stays and is n
   ]);
   expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([defaultPath]);
   expect(await captureAllWrites(() => reconcileClaudeDesktopWiring({ quiet: true }))).toBe("");
-  expect(renderClaudeDesktopStatus(claudeDesktopStatus()).fix).toBeNull();
+  expect(renderClaudeDesktopStatus(inspectClaudeDesktop()).fix).toBeNull();
 
   // Best-effort: a library the reconcile cannot read warns and never throws.
   writeFileSync(join(library, "_meta.json"), "junk\n");
@@ -1860,7 +1860,7 @@ test("an owned entry's dangling appliedId is filled, a seed-name twin is no obst
   const off = await captureAllWrites(() => reconcileClaudeDesktopWiring());
   expect(count(off, `"copilot-env: work" at ${configPath} left in place, unmanaged`)).toBe(1);
   expect(existsSync(configPath)).toBe(true);
-  expect(renderClaudeDesktopStatus(claudeDesktopStatus()).lines[0]).toBe(
+  expect(renderClaudeDesktopStatus(inspectClaudeDesktop()).lines[0]).toBe(
     `"copilot-env: work" present at ${configPath}, unmanaged (claude.desktop false)`,
   );
 });
@@ -1931,7 +1931,7 @@ test.skipIf(NO_CHMOD_FAULTS)(
     const storeFile = new CopilotApiPaths().stateStoreFile;
     chmodSync(storeFile, 0o000);
     try {
-      const status = claudeDesktopStatus();
+      const status = inspectClaudeDesktop();
       expect(status).toMatchObject({ kind: "unjudged", enabled: true });
       if (status.kind === "unjudged") {
         expect(status.reason).toContain("the claude.desktop preference could not be read");
@@ -1949,7 +1949,7 @@ test.skipIf(NO_CHMOD_FAULTS)(
       chmodSync(storeFile, 0o600);
     }
     // Control: readable again, the same call judges the entry.
-    expect(claudeDesktopStatus().kind).toBe("inspected");
+    expect(inspectClaudeDesktop().kind).toBe("inspected");
   },
 );
 

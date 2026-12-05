@@ -63,7 +63,7 @@ export function resolveClaudeDesktopTargets(): DesktopTargetResolution {
 
 /** Never throws: a failed look anywhere is an `unjudged` status, so `agent profile check --claude`
  *  and health report it and keep their own verdicts. */
-export function claudeDesktopStatus(): ClaudeDesktopStatus {
+export function inspectClaudeDesktop(): ClaudeDesktopStatus {
   // The preference is read on its own first, so a later failed look still reports the
   // configured value (health publishes it), not an assumed one.
   let enabled = configDefaultBoolean("claude.desktop");
@@ -237,7 +237,7 @@ async function syncTarget({ profile, mode }: DesktopTarget): Promise<void> {
 /** Tails the `--check` provider report (../harness.ts, checkClaudeConfig) on stdout; it never touches the
  *  exit code. */
 export function printClaudeDesktopCheck(): void {
-  const { lines, fix } = renderClaudeDesktopStatus(claudeDesktopStatus());
+  const { lines, fix } = renderClaudeDesktopStatus(inspectClaudeDesktop());
   const [head, ...rest] = lines;
   printKeyValue("Claude Desktop", head ?? "");
   for (const line of rest) printWrapped(`  ${line}`);

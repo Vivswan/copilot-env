@@ -16,7 +16,7 @@ import { formatTable } from "../../lib/terminal/table.ts";
 import { terminalWidth } from "../../lib/terminal/wrap.ts";
 import { formatDuration } from "../../lib/time/time.ts";
 import { idleTimeoutMs } from "../../proxy/daemon/idle_watchdog.ts";
-import { proxyStatus } from "../../proxy/daemon.ts";
+import { proxyStatus, recordHeartbeat } from "../../proxy/daemon.ts";
 import type { CopilotApiEntry } from "../../proxy/float/entry.ts";
 import { ensureProxyFloor, entryProxyVersion, previewProxyFloor } from "../../proxy/float/floor.ts";
 import type { ProxyFloatDeps } from "../../proxy/float/policy.ts";
@@ -141,7 +141,7 @@ async function previewLaunch(
   if (isIdempotentNoOp(action, envConfig)) {
     const status = await proxyStatus(profile);
     if (status.up) {
-      reportStartNoOp(state, status.port, profile);
+      reportStartNoOp(status.port, profile);
       return;
     }
   }
@@ -186,8 +186,8 @@ async function previewLaunch(
 }
 
 /** A manual start is a keep-alive against the idle watchdog, hence the heartbeat. */
-function reportStartNoOp(state: CopilotEnvRunState, port: number, profile: Profile): void {
-  state.set({ lastEnsureAt: Date.now() });
+function reportStartNoOp(port: number, profile: Profile): void {
+  recordHeartbeat(profile);
   consola.success(`Proxy already running on port ${port} - leaving it up.`);
   // "[start:noop]" is an external contract: CI's lifecycle smoke keys its managed-no-op gate on
   // this token.
@@ -202,8 +202,8 @@ function reportStartNoOp(state: CopilotEnvRunState, port: number, profile: Profi
 /** The heartbeat keeps a freshly started, quiet proxy from reading as idle before its first
  *  request. The auto-stop is said out loud because a manual `start` arms the same watchdog and the
  *  proxy will exit on its own. */
-function reportManagedLifecycle(state: CopilotEnvRunState): void {
-  state.set({ lastEnsureAt: Date.now() });
+function reportManagedLifecycle(profile: Profile): void {
+  recordHeartbeat(profile);
   // idle-timeout 0 never arms a timer, so auto-stop is promised only when a window is in effect.
   const idleMs = idleTimeoutMs();
   if (idleMs > 0) {
@@ -419,7 +419,7 @@ async function launchUnderLock(
   if (isIdempotentNoOp(action, ctx.envConfig)) {
     const status = await proxyStatus(profile);
     if (status.up) {
-      reportStartNoOp(ctx.state, status.port, profile);
+      reportStartNoOp(status.port, profile);
       return;
     }
   }
@@ -465,7 +465,7 @@ async function launchUnderLock(
   });
 
   if (spawned.idleWatchdog) {
-    reportManagedLifecycle(ctx.state);
+    reportManagedLifecycle(profile);
   }
   await syncCatalogAfterStart(ctx, live.port);
   await reportStartSummary(profile, live, paths, ctx.logFile, entry, floatDeps.fetchLike ?? fetch);

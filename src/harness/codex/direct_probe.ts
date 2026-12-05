@@ -16,7 +16,7 @@ import { saveCodexToml } from "./toml_io.ts";
 export const CODEX_PROBE: ProbeDescriptor = {
   cli: "codex",
   homeEnvVar: "CODEX_HOME",
-  updateCommand: "agent shell --clis",
+  updateCommand: "agent shell clis",
   // --skip-git-repo-check: the throwaway home has no `[projects]` trust list, so without it
   // codex refuses unless the cwd happens to be a git repo, and Direct detection would depend on
   // where `agent init` was invoked:

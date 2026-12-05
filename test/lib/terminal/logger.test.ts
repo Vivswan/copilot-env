@@ -256,7 +256,7 @@ test("a scannable's evidence with its own newlines wraps like the same text as a
     "missing: another-example-package@2.0.0, required by example-tool@1.0.0",
     "missing: a-third-example-package@3.0.0, required by example-tool@1.0.0",
   ].join("\n");
-  const command = "agent shell --clis --reinstall-everything-now";
+  const command = "agent shell clis --reinstall-everything-now";
   const { log, seen } = capture(40);
   log.warn(
     scannable({ headline, evidence: [evidence], lead: "Fix:", actions: [[command, "rerun it"]] }),

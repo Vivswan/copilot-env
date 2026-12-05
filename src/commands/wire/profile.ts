@@ -3,7 +3,7 @@
 // Profile it targets: no name is the default profile, null. The verbs are reserved words for a NEW
 // profile (src/store/profile.ts), so `agent profile <word>` routes by the word alone. This module
 // splits the name off, validates the stray words, and hands each verb its context; the verbs write.
-import type { Command } from "commander";
+import { type Command, Option } from "commander";
 import type { HarnessId } from "../../harness/harness.ts";
 import { harnesses } from "../../harness/registry.ts";
 import {
@@ -13,7 +13,7 @@ import {
   type ProfileVerb,
   parseProfileName,
 } from "../../store/profile.ts";
-import type { Opts } from "../registration.ts";
+import { HELP_GROUPS, type HelpGroup, type Opts } from "../registration.ts";
 import { listProfiles } from "./list.ts";
 
 // The verbs as the "takes a verb" error lists them.
@@ -60,19 +60,21 @@ function refuseStrayWords(cmd: Command, verb: ProfileVerb, rawProfile: string | 
   throw new Error(`\`agent profile ${rawProfile} ${verb}\` takes no '${word}' argument`);
 }
 
-/** The `--<id>` flags, one per harness; at most one may be given. */
+/** The `--<id>` flag given, one per harness; the CLI admits at most one (withAgentOptions). */
 export function agentFlag(opts: Opts): HarnessId | null {
-  const given = harnesses().filter((harness) => opts[harness.id]);
-  if (given.length > 1) {
-    throw new Error(`${given.map((h) => `--${h.id}`).join(" and ")} are mutually exclusive`);
-  }
-  return given[0]?.id ?? null;
+  return harnesses().find((harness) => opts[harness.id])?.id ?? null;
 }
 
-/** One `--<id>` option per harness, its help the harness's own words for `verb`. */
+/** One `--<id>` option per harness, its help the harness's own words for `verb`, each declaring
+ *  its conflict with the others to Commander. */
 export function withAgentOptions(command: Command, help: "sync" | "check"): Command {
+  const ids = harnesses().map((harness) => harness.id);
   for (const harness of harnesses()) {
-    command.option(`--${harness.id}`, harness.flags[help]);
+    command.addOption(
+      new Option(`--${harness.id}`, harness.flags[help]).conflicts(
+        ids.filter((id) => id !== harness.id),
+      ),
+    );
   }
   return command;
 }
@@ -85,8 +87,8 @@ export interface ProfileVerbContext {
   /** The name minted (parseProfileName), or null for the default profile. */
   minted(): Profile;
 
-  /** A verb on the `profile` tree: `summary` is its one-line row in the listings, `description` its own help. */
-  verb(name: ProfileVerb, summary: string, description: string): Command;
+  /** A verb on the `profile` tree under `group` (its command file's): `summary` is its one-line row in the listings, `description` its own help. */
+  verb(group: HelpGroup, name: ProfileVerb, summary: string, description: string): Command;
 
   /** A verb's stray operand is a name in the wrong place or a verb used as a name. */
   refuseStrayWords(cmd: Command, verb: ProfileVerb): void;
@@ -100,11 +102,11 @@ export interface ProfileTree {
 
 /** The name from the word position is passed on as the string the owning function takes, so both
  *  it and the verb validate the name in one order; a verb that owns its own read mints it. The
- *  root `agent --help` (src/cli.ts) lists the verbs under their `Profile:` group. */
+ *  root `agent --help` (src/cli.ts) lists the verbs under the groups of the files that register them. */
 export function registerProfileCommand(program: Command, rawProfile: string | null): ProfileTree {
   const profile = program
     .command("profile")
-    .helpGroup("Settings:")
+    .helpGroup(HELP_GROUPS.wire)
     .usage("[<name>] <verb> [options]")
     // The verbs' flags stay theirs: without this the parent would eat an `--direct` after `add`.
     .enablePositionalOptions()
@@ -140,10 +142,10 @@ export function registerProfileCommand(program: Command, rawProfile: string | nu
     rawProfile,
     minted: () => (rawProfile === null ? null : parseProfileName(rawProfile)),
     // The summary is the one-line row of the verb listings; the description is the verb's own help.
-    verb: (name, summary, description) =>
+    verb: (group, name, summary, description) =>
       profile
         .command(name)
-        .helpGroup("Profile:")
+        .helpGroup(group)
         .summary(summary)
         .description(description)
         .allowExcessArguments(),

@@ -1,6 +1,6 @@
 // The one source of "which GitHub release to install / update to", read from the Releases REST
 // API: copilot-env's own releases for `agent update` and the autoupdate preflight, and the agent
-// CLI vendors' for `agent shell --clis --cooldown`. install.sh / install.ps1 resolve `latest`
+// CLI vendors' for `agent shell clis --cooldown`. install.sh / install.ps1 resolve `latest`
 // themselves: they run before anything of ours is on disk.
 //
 // The lookup is anonymous on purpose: the stored credential exists to reach Copilot, and a token

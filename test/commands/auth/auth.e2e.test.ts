@@ -65,14 +65,11 @@ function isolate(): { claudeHome: string; codexHome: string } {
   return { claudeHome: homes.claudeHome, codexHome: homes.codexHome };
 }
 
-const PROVIDER_CONFLICT =
-  "--provider selects how to authenticate and cannot combine with " + "--get/--del/--check";
-
 // Every rejection fires at the parse, before any state read, probe, or prompt: the probe seam
-// counts here, and a rejected flag set that probed first fails its row on the count. The bug
-// pinned by the --provider rows: `--get --provider bogus` once ran --get and dropped the provider
-// unvalidated.
-test("auth: every conflicting or malformed flag set is refused at the parse, before any probe", async () => {
+// counts here, and a rejected flag set that probed first fails its row on the count. The flag
+// pairs that cannot ride together (--get beside --provider, say) are the CLI's refusals, Commander's
+// conflicts (test/commands/cli.smoke.e2e.test.ts); the values are validated here.
+test("auth: every malformed flag value is refused at the parse, before any probe", async () => {
   isolate();
   let probes = 0;
   setIntegrationProbeFetch(() => {
@@ -80,31 +77,16 @@ test("auth: every conflicting or malformed flag set is refused at the parse, bef
     return Promise.reject(new Error("a flag rejection must precede any probe"));
   });
   const rows: { args: AuthArgs; error: string | RegExp }[] = [
-    { args: { get: true, del: true }, error: "mutually exclusive" },
-    { args: { get: true, check: true }, error: "mutually exclusive" },
-    { args: { identity: true, identities: true }, error: "mutually exclusive" },
     { args: { provider: "bogus" }, error: "--provider must be one of" },
     {
       args: { set: "ghu_x", provider: "copilot" },
       error: "--set only applies to `--provider gh-token`",
     },
-    { args: { set: "ghu_x", get: true }, error: "cannot combine" },
-    { args: { get: true, provider: "bogus" }, error: PROVIDER_CONFLICT },
-    { args: { del: true, provider: "copilot" }, error: PROVIDER_CONFLICT },
-    { args: { check: true, provider: "gh-cli" }, error: PROVIDER_CONFLICT },
-    { args: { identities: true, provider: "copilot" }, error: PROVIDER_CONFLICT },
-    { args: { identity: "copilot-developer-cli", provider: "copilot" }, error: PROVIDER_CONFLICT },
-    // Other rejections keep precedence over the conflict: an invalid name still reports itself.
-    {
-      args: { get: true, profile: "NOT valid", provider: "copilot" },
-      error: /invalid profile name/,
-    },
+    // The name is parsed first: an invalid one reports itself whatever rides along.
+    { args: { get: true, profile: "NOT valid" }, error: /invalid profile name/ },
     // The id is validated at the flag like --provider.
     { args: { identity: CODEX_IDENTITY_NAME }, error: /cannot be pinned/ },
     { args: { identity: "evil\nX: 1" }, error: /header-safe/ },
-    { args: { ghUser: "x", get: true }, error: "--gh-user pins the gh account" },
-    { args: { ghUser: "x", del: true }, error: "--gh-user pins the gh account" },
-    { args: { ghUser: "x", check: true }, error: "--gh-user pins the gh account" },
   ];
   try {
     for (const row of rows) {

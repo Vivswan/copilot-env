@@ -37,7 +37,7 @@ import {
   agentStartCommand,
   type Profile,
 } from "../../store/profile.ts";
-import type { Opts } from "../registration.ts";
+import { HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 
 /** The slot letter of each known identity; a pinned identity outside the table shows PINNED_LETTER. */
@@ -284,6 +284,7 @@ export function registerModelsVerb({
   const profile = rawProfile ?? undefined;
   addModelsOptions(
     verb(
+      HELP_GROUPS.look,
       "models",
       "List the models its credential can use",
       "List the models GitHub Copilot serves this profile's credential, from its running proxy " +
@@ -299,7 +300,7 @@ export function registerModelsCommand(program: Command): void {
   addModelsOptions(
     program
       .command("models")
-      .helpGroup("Settings:")
+      .helpGroup(HELP_GROUPS.look)
       .summary("List the models the default profile can use")
       .description(
         "List the models GitHub Copilot serves the default profile's credential, from its " +

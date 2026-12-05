@@ -6,7 +6,7 @@ copilot-env points the Codex and Claude CLIs at GitHub Copilot, either through a
 docs/
 |-- install/      copilot-env on a machine
 |   |-- install.md       one line per OS, the flags, a pinned version
-|   |-- clis.md          agent shell --clis: each vendor's installer, --cooldown, what each writes
+|   |-- clis.md          agent shell clis: each vendor's installer, --cooldown, what each writes
 |   |-- update.md        agent update, provenance, verifying a download by hand
 |   `-- uninstall.md     what goes, what stays
 |-- wire/         pointing the agents at Copilot

@@ -25,7 +25,7 @@ import {
   parseProfileName,
 } from "../../store/profile.ts";
 import { runDryRun } from "../dry_run.ts";
-import { DRY_RUN_HELP, type Opts } from "../registration.ts";
+import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 import { proxyTokenDeps, resolveProxyToken } from "./proxy_token.ts";
 
@@ -195,9 +195,7 @@ function launchCommand(action: LaunchAction): CliCommand {
 function requireCli(cli: CliCommand): string {
   const look = resolveAgentCli(cli);
   if (look.kind === "absent") {
-    throw new Error(
-      `'${cli}' is not installed. Run 'agent shell --clis' to install the agent CLIs.`,
-    );
+    throw new Error(`'${cli}' is not installed. Run 'agent shell clis' to install the agent CLIs.`);
   }
   if (look.kind === "npm-shim") throw new Error(look.note);
   return look.path;
@@ -246,6 +244,7 @@ export async function runLaunch(action: LaunchAction, dryRun = false): Promise<v
 export function registerLaunchVerb({ rawProfile, verb }: ProfileVerbContext): void {
   const profile = rawProfile ?? undefined;
   verb(
+    HELP_GROUPS.run,
     "launch",
     "Run an agent CLI (claude | codex | copilot)",
     "Run an agent CLI under this profile's wiring, as the cl / co / cx launchers do. " +

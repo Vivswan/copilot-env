@@ -19,11 +19,11 @@ Proxy:   Claude Code -> the builtin WebSearch, as shipped
 ```
 
 - **Wiring Claude direct sets this up by itself,** in Claude Code's user scope. The [files page](../reference/files.md#claude-code) names the commands that add the pair and the ones that take it back.
-- **Bare `agent profile mcp`** prints the wiring status.
+- **`agent claude mcp`** prints the wiring status.
 - **The pair is opt-out:**
 
 ```bash
-agent profile mcp --remove          # unregister + restore the builtin + remember the opt-out
+agent claude mcp --remove          # unregister + restore the builtin + remember the opt-out
 agent config set claude.wire-mcp true    # opt back in (applies on the next direct wiring)
 ```
 

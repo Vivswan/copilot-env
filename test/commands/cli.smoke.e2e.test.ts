@@ -82,7 +82,7 @@ test("`cli.ts --help` loads the CLI and exits 0", () => {
 
 // Down a pipe Commander wraps help at 80 columns, the narrowest terminal in common use. A row that
 // wraps continues on a line indented past the name column; a row that fits never does.
-test("the command listings fit 80 columns one row each, and the root help lists every profile verb", () => {
+test("the command listings fit 80 columns one row each, and the root help lists the seven groups in order and every profile verb", () => {
   const root = helpScreen("--help");
   const profile = helpScreen("profile", "--help");
   for (const [label, screen] of [
@@ -100,7 +100,14 @@ test("the command listings fit 80 columns one row each, and the root help lists 
       label,
     ).toEqual([]);
   }
-  expect(root.stdout).toMatch(/^Profile:$/m);
+  // The seven groups, in the order the folders of src/commands list them, each heading once.
+  const groups = ["Wire:", "Auth:", "Run:", "Look:", "Settings:", "Agents:", "Maintain:"];
+  const headingAt = groups.map((group) => root.stdout.search(new RegExp(`^${group}$`, "m")));
+  expect(
+    headingAt.every((at) => at > -1),
+    groups.join(" "),
+  ).toBe(true);
+  expect([...headingAt].sort((a, b) => a - b)).toEqual(headingAt);
   for (const verb of PROFILE_VERBS) {
     expect(root.stdout, verb).toMatch(new RegExp(`^  profile \\[<name>\\] ${verb} +\\S`, "m"));
   }
@@ -117,41 +124,37 @@ test("the command listings fit 80 columns one row each, and the root help lists 
   expect(stray.stderr).not.toContain("Did you mean");
 });
 
-test("cli.ts profile mcp --help exposes the server flags; --remove rejects serve-only flags", () => {
-  const help = helpScreen("profile", "mcp", "--help");
-  expect(help.exitCode).toBe(0);
-  expect(help.output).toContain("--serve");
-  expect(help.output).toContain("--remove");
-  expect(help.output).toContain("--model");
+test("profile mcp is the server alone (--serve required, no --remove); claude mcp owns the machine-wide wiring", () => {
+  const serve = helpScreen("profile", "mcp", "--help");
+  expect(serve.exitCode).toBe(0);
+  expect(serve.output).toContain("--serve");
+  expect(serve.output).toContain("--model");
+  expect(serve.output).not.toContain("--remove");
+  const wiring = helpScreen("claude", "mcp", "--help");
+  expect(wiring.exitCode).toBe(0);
+  expect(wiring.output).toContain("--remove");
+  // The description names the server's command; the flag is not an option of this screen.
+  expect(wiring.output).not.toMatch(/^ {2}--serve/m);
 
-  const conflict = runCli(["profile", "mcp", "--remove", "--model", "x"], {
-    env: { ...process.env, CONSOLA_LEVEL: "5" },
-  });
-  expect(conflict.exitCode).not.toBe(0);
-  expect(conflict.stderr).toContain("--remove takes no --model");
+  // The registration is machine-wide, so the verb has no --remove under any name (--serve rides
+  // along so the required-option check is not what refuses; the parse fails before any server).
+  for (const args of [
+    ["profile", "work", "mcp", "--serve", "--remove"],
+    ["profile", "mcp", "--serve", "--remove"],
+  ]) {
+    const gone = runCli(args, { env: { ...process.env, CONSOLA_LEVEL: "5" } });
+    expect(gone.exitCode, args.join(" ")).not.toBe(0);
+    expect(gone.stderr, args.join(" ")).toContain("unknown option '--remove'");
+  }
 
-  // The registration is machine-global, so a named profile cannot remove it.
-  const namedRemove = runCli(["profile", "work", "mcp", "--remove"], {
-    env: { ...process.env, CONSOLA_LEVEL: "5" },
-  });
-  expect(namedRemove.exitCode).not.toBe(0);
-  expect(namedRemove.stderr).toContain("--remove takes no profile name");
-
-  const serveRemove = runCli(["profile", "mcp", "--serve", "--remove"], {
-    env: { ...process.env, CONSOLA_LEVEL: "5" },
-  });
-  expect(serveRemove.exitCode).not.toBe(0);
-  expect(serveRemove.stderr).toContain("mutually exclusive");
-
-  // Serve-only selectors without --serve must not silently print the machine-global status (or
-  // start anything): the model flag, and a profile name, whose server is the only per-profile thing.
+  // A model or a name without --serve runs nothing: the verb never prints the status.
   for (const args of [
     ["profile", "mcp", "--model", "x"],
     ["profile", "work", "mcp"],
   ]) {
     const status = runCli(args, { env: { ...process.env, CONSOLA_LEVEL: "5" } });
     expect(status.exitCode, args.join(" ")).not.toBe(0);
-    expect(status.stderr, args.join(" ")).toContain("apply to --serve");
+    expect(status.stderr, args.join(" ")).toContain("required option '--serve' not specified");
   }
 });
 
@@ -191,9 +194,9 @@ test("cli.ts config --help renders the store's CURRENT values: the same table ba
   expect(help.stdout.slice(-table.stdout.length)).toBe(table.stdout);
 });
 
-test("cli.ts profile mcp (bare) prints the wiring status and exits 0", () => {
+test("cli.ts claude mcp (bare) prints the wiring status and exits 0", () => {
   const claudeDir = tempDir("copilot-mcp-status-");
-  const status = runCli(["profile", "mcp"], { env: isolatedEnv({ CLAUDE_CONFIG_DIR: claudeDir }) });
+  const status = runCli(["claude", "mcp"], { env: isolatedEnv({ CLAUDE_CONFIG_DIR: claudeDir }) });
   const output = status.stderr;
   expect(status.exitCode).toBe(0);
   expect(output).toContain("not registered");
@@ -204,19 +207,16 @@ test("cli.ts profile mcp (bare) prints the wiring status and exits 0", () => {
 });
 
 // Commander folds --verify/--no-verify into ONE optional boolean, proven at the CLI boundary: each
-// spelling must reach parseUpdateAction as a SET flag, which the report-flag rejection exposes
-// without any network. Which value wins when both are given needs the apply path, so it is not
-// asserted.
-test("cli.ts update folds --verify/--no-verify into the verify flag", () => {
+// spelling must reach the parse as a SET flag, which the report flags' conflict exposes without any
+// network. Which value wins when both are given needs the apply path, so it is not asserted.
+test("cli.ts update folds --verify/--no-verify into the verify flag, refused beside a report flag", () => {
   for (const args of [
     ["update", "--check", "--no-verify"],
     ["update", "--verify", "--auto-status"],
   ]) {
     const run = runCli(args, { env: { ...process.env, CONSOLA_LEVEL: "5" } });
     expect(run.exitCode, args.join(" ")).not.toBe(0);
-    expect(run.stderr, args.join(" ")).toContain(
-      "--verify/--no-verify only apply to the manual update",
-    );
+    expect(run.stderr, args.join(" ")).toContain("cannot be used with option");
   }
 });
 
@@ -224,10 +224,15 @@ test("cli.ts update folds --verify/--no-verify into the verify flag", () => {
 const HELP_SURFACES: { cmd: string; needles: string[]; absent?: string[] }[] = [
   {
     // shell does not configure agents, and credentials belong to `agent auth`, so it carries no
-    // --gh-token; every remaining writer previews with --dry-run, shell included.
+    // --gh-token; the CLI-install knobs are `shell clis`'s; every remaining writer previews with
+    // --dry-run, shell included.
     cmd: "shell",
-    needles: ["--clis", "--cooldown", "--no-sudo", "--no-prereqs", "--remove", "--dry-run"],
-    absent: ["--gh-token"],
+    needles: ["clis", "--all-hosts", "--remove", "--dry-run"],
+    absent: ["--gh-token", "--clis", "--cooldown", "--no-sudo", "--no-prereqs"],
+  },
+  {
+    cmd: "shell clis",
+    needles: ["--cooldown", "--no-sudo", "--no-prereqs", "--all-hosts", "--dry-run"],
   },
   {
     // init keeps the agent-config flags; the CLI-install flag lives on shell, not init.
@@ -236,7 +241,7 @@ const HELP_SURFACES: { cmd: string; needles: string[]; absent?: string[] }[] = [
     absent: ["--clis"],
   },
   { cmd: "health", needles: ["--scope", "--json"] },
-  { cmd: "start", needles: ["--dry-run", "--port", "--record-event", "--check", "--force"] },
+  { cmd: "start", needles: ["--dry-run", "--port", "--check", "--force"] },
   {
     // "--verify " keeps its trailing space so it matches the padded option entry only; bare "--verify"
     // would also match a mention of the flag inside another option's description.
@@ -244,22 +249,103 @@ const HELP_SURFACES: { cmd: string; needles: string[]; absent?: string[] }[] = [
     needles: ["--auto-status", "--check", "--force", "--verify ", "--no-verify"],
   },
   { cmd: "profile models", needles: ["--proxy", "--direct", "--json"] },
+  { cmd: "settings export", needles: ["[file]", "--with-credentials", "--dry-run"] },
+  { cmd: "settings import", needles: ["<file>", "--force", "--no-backup", "--dry-run"] },
+  { cmd: "profile settings export", needles: ["[file]", "--with-credentials"] },
+  { cmd: "profile settings import", needles: ["<file>", "--force"] },
+  { cmd: "claude mcp", needles: ["--remove", "--dry-run"] },
+  { cmd: "codex mobile", needles: ["phone"] },
 ];
 
-// Preferences that moved into `agent config` have no imperative twin left.
-const REMOVED_FLAGS: { cmd: string; flags: string[] }[] = [
+// Flags turned config keys or subcommands, and `codex-mobile`, have no twin left on their old screen.
+const REMOVED_FLAGS: { cmd: string[]; flags: string[] }[] = [
   // "--auto " keeps its trailing space: bare "--auto" is a substring of the surviving --auto-status.
-  { cmd: "update", flags: ["--auto ", "--no-auto"] },
-  { cmd: "shell", flags: ["--launchers"] },
+  { cmd: ["update"], flags: ["--auto ", "--no-auto"] },
+  { cmd: ["shell"], flags: ["--launchers", "--clis"] },
+  { cmd: ["start"], flags: ["--record-event"] },
+  { cmd: ["settings"], flags: ["--export", "--import"] },
+  { cmd: ["profile", "mcp"], flags: ["--remove"] },
+  { cmd: [], flags: ["codex-mobile"] },
 ];
 
-test("the flags that became config keys are gone from the help screens", () => {
+test("the flags that became config keys or subcommands are gone from the help screens", () => {
   for (const { cmd, flags } of REMOVED_FLAGS) {
-    const screen = helpScreen(cmd, "--help");
+    const screen = helpScreen(...cmd, "--help");
     expect(screen.exitCode).toBe(0);
-    for (const flag of flags) expect(screen.output, `${cmd} ${flag}`).not.toContain(flag);
+    for (const flag of flags) expect(screen.output, `${cmd.join(" ")} ${flag}`).not.toContain(flag);
   }
 });
+
+// Each pair the tree forbids, and each value outside a choice list, is refused at the boundary:
+// Commander's own refusal at the parse for the pairs it can declare (so a wording there is the
+// library's), the action's for the one pair across two levels (`shell --remove clis`).
+
+const BOUNDARY_REFUSALS: { argv: string[]; needle: string }[] = [
+  { argv: ["auth", "--get", "--del"], needle: "option '--get' cannot be used with option '--del'" },
+  {
+    argv: ["auth", "--check", "--provider", "copilot"],
+    needle: "cannot be used with option '--provider",
+  },
+  { argv: ["auth", "--set", "ghu_x", "--get"], needle: "cannot be used with option '--set" },
+  { argv: ["auth", "--gh-user", "x", "--del"], needle: "cannot be used with option '--gh-user" },
+  { argv: ["auth", "--get", "--dry-run"], needle: "cannot be used with option '--dry-run'" },
+  { argv: ["identity", "--set", "x", "--get"], needle: "cannot be used with option '--get'" },
+  { argv: ["profile", "identity", "--get", "--del"], needle: "cannot be used with option '--del'" },
+  {
+    argv: ["start", "--check", "--force"],
+    needle: "option '--check' cannot be used with option '--force'",
+  },
+  {
+    argv: ["profile", "start", "--check", "--dry-run"],
+    needle: "cannot be used with option '--dry-run'",
+  },
+  {
+    argv: ["update", "--check", "--auto-status"],
+    needle: "cannot be used with option '--auto-status'",
+  },
+  { argv: ["update", "--auto-status", "--force"], needle: "cannot be used with option '--force'" },
+  {
+    argv: ["shell", "clis", "--no-sudo", "--no-prereqs"],
+    needle: "option '--no-sudo' cannot be used with option '--no-prereqs'",
+  },
+  {
+    argv: ["shell", "clis", "--cooldown", "1.5"],
+    needle: "--cooldown expects a non-negative whole number of days (got '1.5')",
+  },
+  {
+    argv: ["profile", "env", "--format", "pwsh"],
+    needle: "argument 'pwsh' is invalid. Allowed choices are posix, powershell",
+  },
+  { argv: ["profile", "work", "stop", "--all"], needle: "unknown option '--all'" },
+  {
+    argv: ["shell", "--remove", "clis"],
+    needle: "`agent shell --remove` takes the block out; `agent shell clis` installs: pass one",
+  },
+  { argv: ["update", "--check", "--dry-run"], needle: "cannot be used with option '--dry-run'" },
+  {
+    argv: ["update", "--auto-status", "--dry-run"],
+    needle: "cannot be used with option '--dry-run'",
+  },
+  {
+    argv: ["profile", "sync", "--claude", "--codex"],
+    needle: "option '--claude' cannot be used with option '--codex'",
+  },
+  // The profile verb's children refuse a second operand as the top-level subcommands do.
+  {
+    argv: ["profile", "work", "settings", "import", "first.json", "second.json", "--force"],
+    needle: "too many arguments for 'import'",
+  },
+  { argv: ["settings", "export", "a.json", "b.json"], needle: "too many arguments for 'export'" },
+];
+
+test("the flag pairs the tree forbids are refused at the boundary, before any action runs", () => {
+  for (const { argv, needle } of BOUNDARY_REFUSALS) {
+    const refused = runCli([...argv], { env: isolatedEnv() });
+    expect(refused.exitCode, argv.join(" ")).toBe(1);
+    expect(refused.stderr, argv.join(" ")).toContain(needle);
+  }
+  // Twenty-one cold CLI spawns; generous headroom for loaded Windows CI runners.
+}, 400_000);
 
 test("each command's --help exits 0 and surfaces its flags", () => {
   // Commands whose help test carries extra rejection runs stay separate from this table.
@@ -333,7 +419,7 @@ test("codex exposes and runs check mode", () => {
     env: isolatedEnv({ CODEX_HOME: codexHome }),
   });
   expect(conflicting.exitCode).toBe(1);
-  expect(conflicting.stderr).toContain("--direct, --proxy, and --auto are mutually exclusive");
+  expect(conflicting.stderr).toContain("option '--direct' cannot be used with option '--proxy'");
 });
 
 test("claude exposes and runs check mode", () => {
@@ -372,7 +458,7 @@ test("claude exposes and runs check mode", () => {
     env: isolatedEnv({ CLAUDE_CONFIG_DIR: proxyHome }),
   });
   expect(conflicting.exitCode).toBe(1);
-  expect(conflicting.stderr).toContain("--direct, --proxy, and --auto are mutually exclusive");
+  expect(conflicting.stderr).toContain("option '--direct' cannot be used with option '--proxy'");
 });
 
 test("launch --help documents the contract; bad invocations are boundary rejections", () => {
@@ -492,7 +578,7 @@ test("init configures both agents, probes with no flag exactly as with --auto, a
 
   const conflict = runCli(["init", "--auto", "--proxy"], { env: isolatedEnv() });
   expect(conflict.exitCode).toBe(1);
-  expect(conflict.stderr).toContain("--direct, --proxy, and --auto are mutually exclusive");
+  expect(conflict.stderr).toContain("option '--proxy' cannot be used with option '--auto'");
 });
 
 test("the mode conflict is rejected at the boundary on every command that takes the pair", () => {
@@ -503,18 +589,18 @@ test("the mode conflict is rejected at the boundary on every command that takes 
       argv: ["profile", "models", "--direct", "--proxy"],
       needle: "--direct and --proxy are mutually exclusive",
     },
+    // init and add declare the pair to Commander (a profile has ONE mode), so the refusal is its.
     {
       argv: ["init", "--direct", "--proxy"],
-      needle: "--direct, --proxy, and --auto are mutually exclusive",
+      needle: "option '--direct' cannot be used with option '--proxy'",
     },
     {
       argv: ["profile", "add", "--direct", "--proxy"],
-      needle: "--direct, --proxy, and --auto are mutually exclusive",
+      needle: "option '--direct' cannot be used with option '--proxy'",
     },
-    // profile add keeps its own wording: a profile is one credential + one mode.
     {
       argv: ["profile", "work", "add", "--direct", "--proxy"],
-      needle: "--direct, --proxy, and --auto are mutually exclusive (a profile has ONE mode)",
+      needle: "option '--direct' cannot be used with option '--proxy'",
     },
   ];
   for (const { argv, needle } of rows) {
@@ -525,10 +611,10 @@ test("the mode conflict is rejected at the boundary on every command that takes 
   // Four cold CLI spawns; generous headroom for loaded Windows CI runners.
 }, 90_000);
 
-test("codex-mobile refuses to run (non-TTY, or unsupported platform)", () => {
+test("codex mobile refuses to run (non-TTY, or unsupported platform)", () => {
   // Without a TTY the pairing flow must bail instead of hanging on a prompt. On macOS/Windows that
   // is the TTY guard ("interactive"); on Linux the platform gate fires first (no Codex app there).
-  const proc = runCli(["codex-mobile"], { env: isolatedEnv() });
+  const proc = runCli(["codex", "mobile"], { env: isolatedEnv() });
   expect(proc.exitCode).toBe(1);
   const err = proc.stderr;
   if (process.platform === "darwin" || process.platform === "win32") {
@@ -560,11 +646,11 @@ test("install --help surfaces the wiring flags; unknown flags are rejected", () 
   }
 
   // Commander's declaration is the argv boundary: a flag from another command
-  // (--clis lives on `shell`) must be rejected, never absorbed into an install.
-  const unknown = runCli(["install", "--clis"], { env: isolatedEnv() });
+  // (--cooldown lives on `shell clis`) must be rejected, never absorbed into an install.
+  const unknown = runCli(["install", "--cooldown"], { env: isolatedEnv() });
   expect(unknown.exitCode).toBe(1);
   expect(unknown.stderr).toContain("unknown option");
-  expect(unknown.stderr).toContain("--clis");
+  expect(unknown.stderr).toContain("--cooldown");
 }, 30_000);
 
 // In a checkout `install` builds the in-place plan (the checkout's own files are never rewritten),
@@ -610,11 +696,11 @@ test("bare install defaults to shell wiring; the negated and assets-only flags m
 // The Windows lookup asks the OS where Documents is, so no HOME override can move it:
 // COPILOT_ENV_CI_PS_DOCUMENTS_DIR is the seam. Both targets are throwaway, so the wiring runs for
 // real on every OS.
-test("shell --clis --no-prereqs verifies only and wires this platform's startup file", () => {
+test("shell clis --no-prereqs verifies only and wires this platform's startup file", () => {
   const root = tempDir("copilot-shell-clis-");
   const documents = join(root, "Documents");
   // The homedir()/$HOME fallback is covered in shell_integration.e2e.test.ts.
-  const ok = runCli(["shell", "--clis", "--no-prereqs"], {
+  const ok = runCli(["shell", "clis", "--no-prereqs"], {
     env: isolatedEnv({
       HOME: root,
       SHELL: "/bin/bash",
@@ -641,35 +727,41 @@ test("shell --clis --no-prereqs verifies only and wires this platform's startup 
   }
 }, 30_000);
 
-test("shell --clis --no-prereqs rejects --cooldown, never drops it", () => {
-  // A cooldown has nothing to steer when nothing installs, so the boundary rejects the pair. The
-  // optional-valued flag still PARSES in every spelling: the failure is the conflict, not a parse
-  // error.
+test("shell clis --no-prereqs rejects --cooldown, never drops it", () => {
+  // A cooldown has nothing to steer when nothing installs, so the boundary rejects the pair
+  // (Commander's conflicts). The optional-valued flag still PARSES in every spelling: the failure
+  // is the conflict, not a parse error.
   const root = tempDir("copilot-shell-clis-");
   for (const args of [["--cooldown"], ["--cooldown=0"], ["--cooldown", "14"]] as const) {
-    const proc = runCli(["shell", "--clis", "--no-prereqs", ...args], {
+    const proc = runCli(["shell", "clis", "--no-prereqs", ...args], {
       env: isolatedEnv({ HOME: root, SHELL: "/bin/bash" }),
     });
     expect(proc.exitCode).toBe(1);
-    expect(proc.stderr).toContain("--cooldown and --no-prereqs are mutually exclusive");
+    expect(proc.stderr).toContain(
+      "option '--cooldown [days]' cannot be used with option '--no-prereqs'",
+    );
   }
   // Three cold CLI spawns; generous headroom for loaded Windows CI runners.
 }, 90_000);
 
-test("the merged commands are gone (the per-agent spellings are unknown commands, not aliases); --gh-token is off the wiring commands", () => {
+test("the merged commands are gone; the agent commands hold their subcommands; --gh-token is off the wiring commands", () => {
   const rootOut = helpScreen("--help").output;
   // The cached root help is the reintroduction guard for the folded-in commands (the CLI has a
-  // no-hidden-commands rule): the setup-* trio and the per-agent pair. A command row starts its
-  // line; the same words inside a description do not count.
-  for (const stale of ["setup-clis", "setup-shell", "setup-launchers", "claude", "codex"]) {
+  // no-hidden-commands rule): the setup-* trio and the hyphenated pairing. A command row starts
+  // its line; the same words inside a description do not count.
+  for (const stale of ["setup-clis", "setup-shell", "setup-launchers", "codex-mobile"]) {
     expect(rootOut, stale).not.toMatch(new RegExp(`^\\s{2}${stale}\\s`, "m"));
   }
-  // Off the help screen is not enough: the spelling must be Commander's own unknown-command
-  // error (exit 1), never a hidden alias.
-  for (const cmd of ["claude", "codex"]) {
-    const gone = runCli([cmd], { env: isolatedEnv() });
-    expect(gone.exitCode, cmd).toBe(1);
-    expect(gone.stderr, cmd).toContain(`unknown command '${cmd}'`);
+  // `claude` and `codex` are the agents' own commands, each a tree of what copilot-env manages
+  // machine-wide for that app: their rows are on the root help and their subcommands on theirs.
+  for (const [cmd, sub] of [
+    ["claude", "mcp"],
+    ["codex", "mobile"],
+  ] as const) {
+    expect(rootOut, cmd).toMatch(new RegExp(`^\\s{2}${cmd}\\s`, "m"));
+    const help = helpScreen(cmd, "--help");
+    expect(help.exitCode, cmd).toBe(0);
+    expect(help.output, cmd).toMatch(new RegExp(`^\\s{2}${sub}\\s`, "m"));
   }
 
   for (const args of [["init"], ["profile", "add"], ["profile", "sync"]]) {
@@ -688,10 +780,12 @@ test("--full-help prints the overview plus every subcommand's help, the profile 
     "agent models\n",
     "agent profile add",
     "agent profile check",
-    "agent codex-mobile",
-    "agent shell",
+    "agent profile settings export\n",
+    "agent codex mobile\n",
+    "agent claude mcp\n",
+    "agent shell\n",
+    "agent shell clis\n",
     "agent start",
-    "--clis",
   ]) {
     expect(proc.stdout).toContain(needle);
   }
@@ -715,7 +809,7 @@ test("health --scope bogus exits 1 with a helpful message", () => {
   const proc = runCli(["health", "--scope", "bogus"], { env: isolatedEnv() });
   const out = proc.stdout + proc.stderr;
   expect(proc.exitCode).toBe(1);
-  expect(out).toContain("--scope must be one of");
+  expect(out).toContain("argument 'bogus' is invalid. Allowed choices are");
 });
 
 // --- profile-aware health ------------------------------------------------------

@@ -40,7 +40,7 @@ function stderrDuring(run: () => void): string {
   return captureChannelsSync(run).stderr;
 }
 
-function envLines(profile?: string, format = "posix"): string[] {
+function envLines(profile?: string, format: "posix" | "powershell" = "posix"): string[] {
   const lines: string[] = [];
   const orig = console.log;
   console.log = (...args: unknown[]) => {

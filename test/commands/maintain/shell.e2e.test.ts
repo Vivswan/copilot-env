@@ -17,6 +17,7 @@ import {
 } from "../../../src/harness/cli/clis.ts";
 import {
   type CliInstallDeps,
+  type CliSetup,
   defaultCliInstallDeps,
   type InstallerCommand,
   judgeInstallerExit,
@@ -32,31 +33,17 @@ import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
 import { captureChannels } from "../../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../../helpers/testing.ts";
 
+/** The three CLIs in registry order, each a fixture's subject. */
 const [CLAUDE, COPILOT, CODEX] = AGENT_CLIS;
 
-// runShell's flag validation throws BEFORE any install or rc wiring, so these
-// need no filesystem/network isolation.
+/** `shell clis` with no knob: every vendor's latest, the system package manager allowed. */
+const INSTALL: CliSetup = { mode: "install", cooldown: null, noSudo: false };
 
-test("shell: the CLI-install tuning flags require --clis, --no-prereqs excludes --no-sudo and --cooldown, the cooldown is a non-negative integer, and --clis never combines with --remove", () => {
-  const rows: Array<[Parameters<typeof runShell>[0], string]> = [
-    [{ cooldown: 7 }, "require --clis"],
-    [{ noSudo: true }, "require --clis"],
-    [{ noPrereqs: true }, "require --clis"],
-    [{ clis: true, noSudo: true, noPrereqs: true }, "mutually exclusive"],
-    // --no-prereqs installs nothing, so a cooldown has nothing to steer; the boundary
-    // rejects the pair instead of silently dropping the cooldown.
-    [
-      { clis: true, cooldown: 7, noPrereqs: true },
-      "--cooldown and --no-prereqs are mutually exclusive",
-    ],
-    [{ clis: true, cooldown: 1.5 }, "--cooldown"],
-    [{ clis: true, cooldown: -1 }, "--cooldown"],
-    [{ clis: true, remove: true }, "cannot be combined with --remove"],
-  ];
-  for (const [opts, message] of rows) {
-    expect(() => runShell(opts), JSON.stringify(opts)).toThrow(message);
-  }
-});
+/** `shell clis --cooldown 7`. */
+const AGED: CliSetup = { mode: "install", cooldown: 7, noSudo: false };
+
+/** `shell clis --no-prereqs`. */
+const VERIFY: CliSetup = { mode: "verify-only" };
 
 // The rc writes ride the suite's rc-dir/Documents seams, so this runs for real on every OS.
 test("runShell reports the launchers key on a plain wire and never writes it", async () => {
@@ -123,7 +110,7 @@ function host(platform: NodeJS.Platform, over: Partial<InstallHost> = {}): Insta
   };
 }
 
-/** What a POSIX `--clis` run spawns with nothing pinned: each vendor's latest installer line. */
+/** What a POSIX `shell clis` run spawns with nothing pinned: each vendor's latest installer line. */
 const LATEST_POSIX_LINES = [
   `curl -fsSL ${CLAUDE_SH} | bash`,
   `curl -fsSL ${COPILOT_SH} | bash`,
@@ -618,7 +605,7 @@ test("classifyAgentCli reads a .cmd or .bat path as an npm shim this build canno
   const shim = (path: string): ReturnType<typeof classifyAgentCli> => ({
     kind: "npm-shim",
     path,
-    note: `${path} is an npm-installed copy of codex this build cannot run; npm uninstall -g @openai/codex, then agent shell --clis`,
+    note: `${path} is an npm-installed copy of codex this build cannot run; npm uninstall -g @openai/codex, then agent shell clis`,
   });
   const rows: Array<[CommandLook, ReturnType<typeof classifyAgentCli>]> = [
     [found("C:\\npm\\codex.cmd"), shim("C:\\npm\\codex.cmd")],
@@ -644,7 +631,7 @@ test("classifyAgentCli reads a .cmd or .bat path as an npm shim this build canno
 });
 
 // winget answers 0x8A15002B (APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE, -1978335189 as the
-// int32 a spawn reports) when the package is installed and no upgrade applies: a re-run of --clis
+// int32 a spawn reports) when the package is installed and no upgrade applies: a re-run of `shell clis`
 // with the Copilot CLI current is not a failed install. Nothing on CI re-runs winget, so the code
 // is pinned here.
 test("judgeInstallerExit: exit 0 installed, winget's no-applicable-upgrade code already current, every other exit or spawn error failed with the reason", () => {
@@ -691,7 +678,7 @@ test("judgeInstallerExit: exit 0 installed, winget's no-applicable-upgrade code 
   }
 });
 
-// --- the best-effort `--clis` install run ---------------------------------------
+// --- the best-effort `shell clis` install run ---------------------------------
 //
 // POSIX-only: the installs and the `--version` proofs run real `sh` shims.
 
@@ -872,7 +859,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     name: "the plain run installs each CLI through its vendor's installer, names its writes on the ledger first, proves it with --version at the vendor's path, turns the launchers on, and wires the shell",
     opts: {},
-    args: { clis: true },
+    args: { clis: INSTALL },
     lines: (f) => [
       "Installing Claude Code CLI (latest) through its vendor's installer ...",
       `runs: curl -fsSL ${CLAUDE_SH} | bash`,
@@ -890,7 +877,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `Claude Code CLI: claude 9.9.9 (fake) (${join(f.vendorBin, "claude")}).`,
       `GitHub Copilot CLI: copilot 9.9.9 (fake) (${join(f.vendorBin, "copilot")}).`,
       `Codex CLI: codex 9.9.9 (fake) (${join(f.vendorBin, "codex")}).`,
-      "Set shell.launchers to true (--clis turns the launchers on).",
+      "Set shell.launchers to true (`shell clis` turns the launchers on).",
       "Launchers: enabled (the shell.launchers config key)",
     ],
     never: ["Could not", "shadows", "would write"],
@@ -901,7 +888,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     name: "one installer failing warns as itself; the other two still install and the wiring lands",
     opts: { fails: ["copilot"] },
-    args: { clis: true },
+    args: { clis: INSTALL },
     lines: () => [
       "Could not install GitHub Copilot CLI (the installer exited 1); continuing.",
       "Claude Code CLI: claude 9.9.9 (fake)",
@@ -916,7 +903,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     name: "--cooldown pins codex and copilot to the newest stable release old enough and puts claude on its stable channel",
     opts: { releases: { "github/copilot-cli": COPILOT_PAGES, "openai/codex": CODEX_PAGES } },
-    args: { clis: true, cooldown: 7 },
+    args: { clis: AGED },
     lines: () => [
       "Installing Claude Code CLI (the stable channel, about a week behind latest) through its vendor's installer ...",
       "Installing GitHub Copilot CLI (v1.0.95, the newest release at least 7 days old) through its vendor's installer ...",
@@ -939,7 +926,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       releases: { "github/copilot-cli": COPILOT_PAGES, "openai/codex": CODEX_PAGES },
       lands: { codex: "unversioned" },
     },
-    args: { clis: true, cooldown: 7 },
+    args: { clis: AGED },
     lines: () => [
       'Codex CLI proved "codex (fake, no version)", a line naming no version to check against the pinned 0.163.0.',
     ],
@@ -955,7 +942,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     name: "a week-old release on the second page is still the pin",
     opts: { releases: { "github/copilot-cli": COPILOT_PAGES, "openai/codex": CODEX_PAGED } },
-    args: { clis: true, cooldown: 7 },
+    args: { clis: AGED },
     lines: () => ["Installing Codex CLI (0.163.0, the newest release at least 7 days old)"],
     never: ["Could not", "skipping"],
     runs: [
@@ -969,10 +956,10 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     name: "a failed release lookup skips that CLI with its repo named; the rest still install",
     opts: { releases: { "github/copilot-cli": COPILOT_PAGES, "openai/codex": 404 } },
-    args: { clis: true, cooldown: 7 },
+    args: { clis: AGED },
     lines: () => [
       "Could not read openai/codex's releases to pick one at least 7 days old; skipping Codex CLI.",
-      "agent shell --clis  take the vendor's latest instead",
+      "agent shell clis  take the vendor's latest instead",
       "Installing GitHub Copilot CLI (v1.0.95, the newest release at least 7 days old)",
     ],
     never: ["Installing Codex CLI", "Could not install"],
@@ -991,10 +978,10 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
         "openai/codex": [[release("rust-v0.164.0", 2)]],
       },
     },
-    args: { clis: true, cooldown: 7 },
+    args: { clis: AGED },
     lines: () => [
       "No openai/codex release among its newest 500 is at least 7 days old; skipping Codex CLI.",
-      "agent shell --clis  take the vendor's latest instead",
+      "agent shell clis  take the vendor's latest instead",
     ],
     never: ["Installing Codex CLI", "0.164.0"],
     runs: [
@@ -1007,7 +994,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     name: "on a host whose PATH predates the installer's edit, the binary is proven at the vendor's path and the missing PATH entry is named",
     opts: { vendorOffPath: true },
-    args: { clis: true },
+    args: { clis: INSTALL },
     lines: (f) => [
       `Claude Code CLI: claude 9.9.9 (fake) (${join(f.vendorBin, "claude")}); ${f.vendorBin} is not on this shell's PATH: add it where the installer did not, then open a new shell.`,
     ],
@@ -1019,7 +1006,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     name: "an older copy ahead on PATH is never the one proven; it is named as shadowing the new install, with the npm uninstall line",
     opts: { preinstalled: ["claude"] },
-    args: { clis: true },
+    args: { clis: INSTALL },
     lines: (f) => [
       `Claude Code CLI: claude 9.9.9 (fake) (${join(f.vendorBin, "claude")}).`,
       `Claude Code CLI on PATH is ${join(f.pathBin, "claude")}, which shadows the new install at ${join(f.vendorBin, "claude")}.`,
@@ -1035,9 +1022,9 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     name: "an installer that lands nothing at the vendor's path fails that CLI, naming the path",
     opts: { lands: { codex: "nowhere" } },
-    args: { clis: true },
+    args: { clis: INSTALL },
     lines: (f) => [
-      `Could not install Codex CLI (the installer finished, but ${join(f.vendorBin, "codex")} is absent; rerun 'agent shell --clis'); continuing.`,
+      `Could not install Codex CLI (the installer finished, but ${join(f.vendorBin, "codex")} is absent; rerun 'agent shell clis'); continuing.`,
       "Launchers: enabled (the shell.launchers config key)",
     ],
     never: ["Codex CLI: codex"],
@@ -1048,7 +1035,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     name: "an installer that lands a binary whose --version fails has not proven the install, and the failure says what happened",
     opts: { lands: { copilot: "broken" } },
-    args: { clis: true },
+    args: { clis: INSTALL },
     lines: (f) => [
       `Could not install GitHub Copilot CLI (the installer finished, but '${join(f.vendorBin, "copilot")} --version' did not run (exit 1; stderr: boom)); continuing.`,
     ],
@@ -1065,7 +1052,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
           ? { kind: "found", path: "C:\\npm\\codex.cmd" }
           : findCommand(command, path),
     },
-    args: { clis: true },
+    args: { clis: INSTALL },
     lines: (f) => [
       `Codex CLI: codex 9.9.9 (fake) (${join(f.vendorBin, "codex")}).`,
       `Codex CLI on PATH is C:\\npm\\codex.cmd, which shadows the new install at ${join(f.vendorBin, "codex")}.`,
@@ -1079,7 +1066,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     name: "the dry run names every installer line, every write it would make, and the config write, and runs and writes nothing",
     opts: {},
-    args: { clis: true, dryRun: true },
+    args: { clis: INSTALL, dryRun: true },
     lines: (f) => [
       "Would install Claude Code CLI (latest) through its vendor's installer.",
       `runs: curl -fsSL ${CLAUDE_SH} | bash`,
@@ -1092,7 +1079,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       "Would install Codex CLI (latest) through its vendor's installer.",
       `runs: curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh`,
       `would link: ${join(f.vendorBin, "codex")} (to ${join(f.home, ".codex", "packages", "standalone", "current", "bin", "codex")})`,
-      "Would set shell.launchers to true (--clis turns the launchers on).",
+      "Would set shell.launchers to true (`shell clis` turns the launchers on).",
       "Launchers: enabled (the shell.launchers config key)",
       "DRY RUN: nothing was written.",
     ],
@@ -1104,11 +1091,11 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     name: "--no-prereqs reports each CLI as found, absent, or broken with the reason, installs nothing, and leaves the launchers off",
     opts: { preinstalled: ["claude"], brokenOnPath: ["codex"] },
-    args: { clis: true, noPrereqs: true },
+    args: { clis: VERIFY },
     lines: (f) => [
       `Claude Code CLI: claude 9.9.9 (fake) (${join(f.pathBin, "claude")}).`,
       // The basic reporter (NO_COLOR, pinned for the suite) keeps the backticks CI sees too.
-      "GitHub Copilot CLI ('copilot') is not installed; `agent shell --clis` installs it.",
+      "GitHub Copilot CLI ('copilot') is not installed; `agent shell clis` installs it.",
       `Codex CLI: ${join(f.pathBin, "codex")} is installed, but 'codex --version' did not run (exit 1; stderr: boom).`,
       "Launchers: disabled (the shell.launchers config key)",
     ],
@@ -1126,9 +1113,9 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
           ? { kind: "found", path: "C:\\npm\\codex.cmd" }
           : findCommand(command, path),
     },
-    args: { clis: true, noPrereqs: true },
+    args: { clis: VERIFY },
     lines: () => [
-      "Codex CLI: C:\\npm\\codex.cmd is installed, but 'codex --version' did not run (C:\\npm\\codex.cmd is an npm-installed copy of codex this build cannot run; npm uninstall -g @openai/codex, then agent shell --clis).",
+      "Codex CLI: C:\\npm\\codex.cmd is installed, but 'codex --version' did not run (C:\\npm\\codex.cmd is an npm-installed copy of codex this build cannot run; npm uninstall -g @openai/codex, then agent shell clis).",
     ],
     never: ["Installing", "spawn failed", "EINVAL"],
     runs: [],
@@ -1138,7 +1125,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
 ];
 
 test.skipIf(process.platform === "win32")(
-  "shell --clis: every vendor installer runs as documented, its writes are on the ledger, each outcome is reported as itself, the other CLIs still install, the launchers turn on, and the wiring lands",
+  "shell clis: every vendor installer runs as documented, its writes are on the ledger, each outcome is reported as itself, the other CLIs still install, the launchers turn on, and the wiring lands",
   async () => {
     for (const row of CLI_INSTALL_ROWS) {
       const restore = envSnapshot(CLI_ENV_EXTRAS);

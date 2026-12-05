@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { runMcp } from "../../../src/commands/agents/claude.ts";
+import { runClaudeMcp } from "../../../src/commands/agents/claude.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   setIntegrationProbeFetch,
@@ -1111,13 +1111,13 @@ test("syncDefaultWebSearch strips a claimed deny with no recorded mode; a foreig
   expect(denyOf(readSettings(home))).toEqual([WEBSEARCH_DENY_RULE]);
 });
 
-test("runMcp --remove takes back the pair and stores a durable wire-mcp opt-out", async () => {
+test("claude mcp --remove takes back the pair and stores a durable wire-mcp opt-out", async () => {
   const home = tmpHome();
   configureClaudeConfig(home, { mode: "direct", direct: null, credential: COMMAND });
   directDefault();
   expect(denyOf(readSettings(home))).toEqual([WEBSEARCH_DENY_RULE]);
 
-  const removed = await captureChannels(() => runMcp({ remove: true }));
+  const removed = await captureChannels(() => runClaudeMcp({ remove: true }));
   expect(denyOf(readSettings(home))).toBeUndefined();
   expect(readClaudeJson().mcpServers).toBeUndefined();
   expect(new CopilotEnvConfig().read().global["claude.wire-mcp"]).toBe(false);
@@ -1143,7 +1143,7 @@ test("runMcp --remove takes back the pair and stores a durable wire-mcp opt-out"
       mcpServers: { "copilot-env": { type: "stdio", command: "npx", args: ["other"] } },
     })}\n`,
   );
-  const kept = await captureChannels(() => runMcp({ remove: true }));
+  const kept = await captureChannels(() => runClaudeMcp({ remove: true }));
   expect(kept.all).toContain(`the 'copilot-env' entry in ${claudeJsonPath()} was not removed.\n`);
   expect(kept.all).toMatch(/ {2}`?claude\.wire-mcp false`? stored\n/);
   expect(kept.all).toContain(

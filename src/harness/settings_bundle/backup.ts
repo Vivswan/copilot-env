@@ -16,7 +16,7 @@ import {
 export function rollbackCommand(backupPath: string): string {
   const quoted =
     process.platform === "win32" ? quotePowerShell(backupPath) : quotePosix(backupPath);
-  return `agent settings --import ${quoted}`;
+  return `agent settings import ${quoted}`;
 }
 
 /** Directory (under the ROOT home) holding the pre-import settings backups. */

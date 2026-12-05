@@ -306,7 +306,7 @@ async function probeThroughEndpoint(
   const look = cliLook.kind === "absent" ? `${descriptor.cli} CLI not found` : cliLook.note;
   const advice =
     cliLook.kind === "absent"
-      ? " (install it with `agent shell --clis` and re-run to auto-detect Direct, or pass --direct)"
+      ? " (install it with `agent shell clis` and re-run to auto-detect Direct, or pass --direct)"
       : "";
   if (smoke === null) {
     logger.log(`    • ${look} → using the local proxy${advice}`);

@@ -25,7 +25,7 @@ Claude-3p/, Claude/
 | --------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------- |
 | `~/.codex/config.toml`                        | the Codex wiring passes, below                     | below                                                                  |
 | `~/.codex/<name>.config.toml`                 | the named-profile wiring passes, below             | below                                                                  |
-| `~/.codex/config.toml.copilot-env-mobile.bak` | `agent codex-mobile`                               | the same command, on a clean finish                                    |
+| `~/.codex/config.toml.copilot-env-mobile.bak` | `agent codex mobile`                               | the same command, on a clean finish                                    |
 | `~/.codex/.env`, in every known Codex home    | the 4.0.0 migration, through `agent update`        | never                                                                  |
 | `~/.codex/hosts/<hostname>/`                  | every default Codex wiring pass under `codex.host` | the next default pass after `codex.host` is `false`; `agent uninstall` |
 | the shared `~/.codex` root                    | the same farm build                                | never                                                                  |
@@ -41,9 +41,9 @@ What each holds:
 
 The `config.toml` writers:
 
-- **The Codex wiring passes:** `agent profile [<name>] add` / `sync`, `agent sync`, `agent profile launch` (`cl` / `cx`) when the default is proxy or unwired, `cx --profile`, `agent settings --import`, `agent profile [<name>] settings --import`.
+- **The Codex wiring passes:** `agent profile [<name>] add` / `sync`, `agent sync`, `agent profile launch` (`cl` / `cx`) when the default is proxy or unwired, `cx --profile`, `agent settings import`, `agent profile [<name>] settings import`.
 - **A default-profile launch** (`cl` / `cx` on a proxy default, or a direct `cx`, never `cx --profile <name>`) keeps the catalog line in step with [`codex.model-catalog`](../agents/codex.md#codex-model-catalog).
-- **`agent codex-mobile`** strips the provider and restores it.
+- **`agent codex mobile`** strips the provider and restores it.
 - **The 4.0.0 migration** rewrites old wiring.
 - **The 4.0.9 migration** moves the `[profiles.<name>]` tables copilot-env wrote out of the file. Foreign ones are reported, never moved.
 
@@ -54,7 +54,7 @@ The `config.toml` removers:
 
 The `<name>.config.toml` writers and removers:
 
-- **Written by** `agent profile <name> add` / `sync`, `agent sync`, `cx --profile`, `agent settings --import`, `agent profile <name> settings --import`.
+- **Written by** `agent profile <name> add` / `sync`, `agent sync`, `cx --profile`, `agent settings import`, `agent profile <name> settings import`.
 - **The 4.0.9 migration,** through `agent update`, moves each `[profiles.<name>]` table copilot-env wrote into it. Your own keys in the file win, except `model_provider`, which becomes the selector either way.
 - **Removed:** `agent profile <name> del` and `agent uninstall` drop the selector, and the file when nothing else remains in it.
 
@@ -76,17 +76,17 @@ What each holds:
 
 The `settings.json` writers and removers:
 
-- **The default Claude wiring passes:** `agent profile add` / `sync`, `agent profile launch` (`cl`) when the default is proxy or unwired, `agent settings --import`, `agent profile settings --import`.
-- **`agent profile mcp --remove`** drops the deny; **the 4.0.0 migration** inlines the helper.
-- **Removed:** `agent uninstall` strips the wiring; it and `agent profile mcp --remove` remove the file when nothing else is in it.
+- **The default Claude wiring passes:** `agent profile add` / `sync`, `agent profile launch` (`cl`) when the default is proxy or unwired, `agent settings import`, `agent profile settings import`.
+- **`agent claude mcp --remove`** drops the deny; **the 4.0.0 migration** inlines the helper.
+- **Removed:** `agent uninstall` strips the wiring; it and `agent claude mcp --remove` remove the file when nothing else is in it.
 
-The `settings-<name>.json` writers: `agent profile <name> add` / `sync`, `agent sync`, `cl --profile` / `cx --profile`, `agent settings --import`, `agent profile <name> settings --import`, the 4.0.0 migration.
+The `settings-<name>.json` writers: `agent profile <name> add` / `sync`, `agent sync`, `cl --profile` / `cx --profile`, `agent settings import`, `agent profile <name> settings import`, the 4.0.0 migration.
 
 The `~/.claude.json` registration:
 
-- **Added by** direct Claude wiring while `claude.wire-mcp` is on: `agent profile add`, `agent profile sync`, `agent settings --import`, `agent profile settings --import`.
-- **Removed by** proxy wiring (`agent profile add`, `agent profile sync`, `cl` rewiring a proxy default, `agent settings --import`, `agent profile settings --import`).
-- **Removed too by** direct wiring with `claude.wire-mcp` off, `agent profile mcp --remove`, and `agent uninstall`.
+- **Added by** direct Claude wiring while `claude.wire-mcp` is on: `agent profile add`, `agent profile sync`, `agent settings import`, `agent profile settings import`.
+- **Removed by** proxy wiring (`agent profile add`, `agent profile sync`, `cl` rewiring a proxy default, `agent settings import`, `agent profile settings import`).
+- **Removed too by** direct wiring with `claude.wire-mcp` off, `agent claude mcp --remove`, and `agent uninstall`.
 
 ## Claude Desktop
 
@@ -101,12 +101,12 @@ Claude/
 `-- developer_settings.json        }
 ```
 
-- **Written by** every Claude wiring pass while [`claude.desktop`](../agents/claude.md#claude-desktop) is on and the app is installed: `agent profile [<name>] add` / `sync`, `agent sync`, `cl` when the default is proxy or unwired, `cl --profile` / `cx --profile`, `agent settings --import`, `agent profile [<name>] settings --import`. The 5.0.2 migration runs a pass.
+- **Written by** every Claude wiring pass while [`claude.desktop`](../agents/claude.md#claude-desktop) is on and the app is installed: `agent profile [<name>] add` / `sync`, `agent sync`, `cl` when the default is proxy or unwired, `cl --profile` / `cx --profile`, `agent settings import`, `agent profile [<name>] settings import`. The 5.0.2 migration runs a pass.
 - **Removed:** owned entries, by the triggers below. The three app files are never removed.
 
 What removes an entry:
 
-- **A default wiring pass** (`agent profile add` / `sync`, `agent sync`, `agent settings --import`) **and the 5.0.2 migration** remove owned entries that are orphaned or unlisted and rewrite `_meta.json`.
+- **A default wiring pass** (`agent profile add` / `sync`, `agent sync`, `agent settings import`) **and the 5.0.2 migration** remove owned entries that are orphaned or unlisted and rewrite `_meta.json`.
 - **With `claude.desktop` off,** wiring a named profile (`agent profile <name> add` / `sync`, `cl --profile` / `cx --profile`) removes that profile's entry, and a default wiring pass removes every profile entry.
 - **`agent profile <name> del`** removes its entry whatever the key says.
 - **`agent uninstall`** removes every owned entry.
@@ -128,9 +128,9 @@ Windows, under <Documents>/
 
 ## Exports
 
-- **The path you pass** to `agent settings --export [file]` or `agent profile [<name>] settings --export [file]` holds the settings bundle (stdout without a path).
+- **The path you pass** to `agent settings export [file]` or `agent profile [<name>] settings export [file]` holds the settings bundle (stdout without a path).
 - **Removed by** nothing.
 
 ## The agent CLIs
 
-What `agent shell --clis` writes through each vendor's installer, per OS, is on the [installing the CLIs page](../install/clis.md#what-each-installer-writes). Nothing removes them: `agent uninstall` leaves the CLIs alone.
+What `agent shell clis` writes through each vendor's installer, per OS, is on the [installing the CLIs page](../install/clis.md#what-each-installer-writes). Nothing removes them: `agent uninstall` leaves the CLIs alone.

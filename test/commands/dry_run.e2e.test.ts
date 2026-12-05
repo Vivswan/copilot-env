@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { runMcp } from "../../src/commands/agents/claude.ts";
+import { runClaudeMcp } from "../../src/commands/agents/claude.ts";
 import { runAuth } from "../../src/commands/auth/auth.ts";
 import { acquireCredential } from "../../src/commands/auth/sign_in.ts";
 import { runDryRun } from "../../src/commands/dry_run.ts";
@@ -611,7 +611,7 @@ for (const key of ["cost.pricing-url", "cost.github-pricing-url"] as const) {
 // The import previews the bundle's changes, the pre-import backup, and the prune that backup
 // triggers, with no confirmation or write; the plan's rows on the pile equal the real run's change
 // set there.
-test("`agent settings --import --dry-run` plans the pre-import backup and its prune as the real run lands them: a full pile loses its oldest, a future-dated pile loses the new backup itself", async () => {
+test("`agent settings import --dry-run` plans the pre-import backup and its prune as the real run lands them: a full pile loses its oldest, a future-dated pile loses the new backup itself", async () => {
   const { dir } = scratch();
   const set = (value: string) =>
     runConfig({
@@ -623,7 +623,7 @@ test("`agent settings --import --dry-run` plans the pre-import backup and its pr
     });
   set("45");
   const bundle = join(dir, "bundle.json");
-  await captureChannels(() => runSettings({ exportTo: bundle }));
+  await captureChannels(() => runSettings({ kind: "export", target: bundle }));
   const backups = settingsBackupDir();
   const pile = (): string[] => readdirSync(backups).sort();
   // The backup's name carries the moment it is written, so the two runs' names are compared by
@@ -661,12 +661,12 @@ test("`agent settings --import --dry-run` plans the pre-import backup and its pr
       writeFileSync(join(backups, `settings-${year}-01-0${i + 1}T00-00-00-000Z-001.json`), "{}\n");
     }
     const before = pile();
-    const out = await dryRun(() => runSettings({ importFrom: bundle, dryRun: true }));
+    const out = await dryRun(() => runSettings({ kind: "import", file: bundle, dryRun: true }));
     expect(out, name).toContain('global."daemon.idle-timeout"  60 -> 45');
     expect(new CopilotEnvConfig().read().global["daemon.idle-timeout"], name).toBe(60);
     expect(planned(out), name).toEqual(changes(before).sort());
     // The real import lands exactly that change set on the pile.
-    await captureChannels(() => runSettings({ importFrom: bundle, force: true }));
+    await captureChannels(() => runSettings({ kind: "import", file: bundle, force: true }));
     const after = pile();
     const landed = [
       ...after.filter((entry) => !before.includes(entry)).map((entry) => `create ${shape(entry)}`),
@@ -886,7 +886,7 @@ test("a directory where a writer would remove a file takes the real decision in 
   }
 });
 
-test("`agent profile mcp --remove --dry-run` names the registration, the deny, and the opt-out key it would take back", async () => {
+test("`agent claude mcp --remove --dry-run` names the registration, the deny, and the opt-out key it would take back", async () => {
   const { claudeHome } = scratch();
   storeCredential();
   // A Direct default wiring registers the MCP server and denies the builtin WebSearch.
@@ -897,7 +897,7 @@ test("`agent profile mcp --remove --dry-run` names the registration, the deny, a
   >;
   expect(Object.keys(registration.mcpServers as Record<string, unknown>)).toEqual(["copilot-env"]);
 
-  const out = await dryRun(() => runMcp({ remove: true, dryRun: true }));
+  const out = await dryRun(() => runClaudeMcp({ remove: true, dryRun: true }));
   expect(out).toContain(`rewrite ${claudeJsonPath()}`);
   expect(out).toMatch(/mcpServers\.copilot-env\.command {2}"[^"]+" -> \(absent\)/);
   expect(out).toContain(`rewrite ${settingsPathFor(claudeHome)}`);

@@ -6,7 +6,7 @@ order: 2
 
 # Installing the CLIs
 
-`agent shell --clis` runs each vendor's own installer, proves the result with `<cli> --version`, and turns `shell.launchers` on ([launchers](../use/launchers.md#launchers)).
+`agent shell clis` runs each vendor's own installer, proves the result with `<cli> --version`, and turns `shell.launchers` on ([launchers](../use/launchers.md#launchers)).
 
 ```bash
 # Linux / macOS
@@ -45,7 +45,7 @@ What `--cooldown N` selects:
 
 ## What each installer writes
 
-Written by `agent shell --clis`, through each vendor's installer. Removed by nothing: `agent uninstall` leaves the CLIs alone.
+Written by `agent shell clis`, through each vendor's installer. Removed by nothing: `agent uninstall` leaves the CLIs alone.
 
 ```text
 Linux / macOS (or the XDG_* homes you set)

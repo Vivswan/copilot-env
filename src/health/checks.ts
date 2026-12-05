@@ -648,7 +648,7 @@ export function checkCli(c: CliFacts): CheckResult {
         value: { ...value, resolved: null },
         status: "warn",
         detail: "not installed (optional)",
-        fix: "agent shell --clis",
+        fix: "agent shell clis",
       };
     default:
       return assertNever(c.look);

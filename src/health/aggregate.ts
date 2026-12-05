@@ -1,17 +1,7 @@
 import type { ProfileMode } from "../store/env_state.ts";
 import type { Profile } from "../store/profile.ts";
 import type { HealthFacts } from "./facts.ts";
-import {
-  type CheckResult,
-  type CheckStatus,
-  HEALTH_SCOPES,
-  type HealthJson,
-  type HealthScope,
-} from "./types.ts";
-
-export function isHealthScope(s: string): s is HealthScope {
-  return (HEALTH_SCOPES as readonly string[]).includes(s);
-}
+import type { CheckResult, CheckStatus, HealthJson, HealthScope } from "./types.ts";
 
 export function filterByScope(results: CheckResult[], scope: HealthScope): CheckResult[] {
   return results.filter((r) => r.scopes.includes(scope));

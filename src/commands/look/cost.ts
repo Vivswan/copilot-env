@@ -4,7 +4,7 @@ import type { Command } from "commander";
 import { redirectConsolaToStderr } from "../../lib/terminal/logger.ts";
 import { runCost } from "../../usage/cost.ts";
 import { type DaysWindow, parseDaysWindow } from "../../usage/day_metrics.ts";
-import type { Opts } from "../registration.ts";
+import { HELP_GROUPS, type Opts } from "../registration.ts";
 
 /** The window `agent cost` prices, from its two flags; neither is all time. */
 export function parseWindowFlags(days: string | undefined, month: boolean): DaysWindow | undefined {
@@ -18,7 +18,7 @@ export function parseWindowFlags(days: string | undefined, month: boolean): Days
 export function registerCostCommand(program: Command): void {
   program
     .command("cost")
-    .helpGroup("Daemon:")
+    .helpGroup(HELP_GROUPS.look)
     .summary("Estimate token spend from proxy and agent logs")
     .description(
       "Estimate your token spend from the proxy's usage databases and the agents' session " +

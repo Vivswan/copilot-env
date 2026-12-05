@@ -4,12 +4,11 @@
 // profile's daemon under `agent health`, one daemon under `agent profile [<name>] health`), whose
 // exit code is a contract for scripts that branch on it (src/health/aggregate.ts, exitCodeFor).
 
-import type { Command } from "commander";
+import { type Command, Option } from "commander";
 import {
   buildHealthJson,
   exitCodeFor,
   foldProfileRows,
-  isHealthScope,
   profileModes,
 } from "../../health/aggregate.ts";
 import { evaluateAll } from "../../health/checks.ts";
@@ -19,21 +18,14 @@ import type { CheckResult } from "../../health/types.ts";
 import { HEALTH_SCOPES, type HealthScope } from "../../health/types.ts";
 import { allProfileNames, knownProfile, type ProfileMode } from "../../store/env_state.ts";
 import type { Profile } from "../../store/profile.ts";
-import { type Opts, valueList } from "../registration.ts";
+import { HELP_GROUPS, type Opts, valueList } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 
 interface HealthArgs {
-  scope: string;
+  scope: HealthScope;
   json: boolean;
   live?: boolean;
   profile?: string;
-}
-
-function parseScope(scope: string): HealthScope {
-  if (!isHealthScope(scope)) {
-    throw new Error(`--scope must be one of: ${HEALTH_SCOPES.join(", ")}`);
-  }
-  return scope;
 }
 
 /** `profile` is the narrowed run's, for the JSON header; the every-profile run passes null, the
@@ -59,7 +51,7 @@ function report(
  *  is that profile's business); a named profile's run is its daemon, consistency, credential
  *  slot, and per-agent wiring alone. */
 async function runHealth(args: HealthArgs): Promise<void> {
-  const scope = parseScope(args.scope);
+  const { scope } = args;
   // Before anything is probed: a typo'd name must error naming the known profiles, never
   // diagnose the default wiring under the wrong name.
   const profile: Profile = knownProfile(args.profile);
@@ -71,7 +63,7 @@ async function runHealth(args: HealthArgs): Promise<void> {
  *  budget, so ten profiles cost one, not ten. The fold (foldProfileRows) keeps the report's own
  *  order: runtime rows together, each profile's other rows (its credential, its wiring) after. */
 async function runHealthEverywhere(args: Omit<HealthArgs, "profile">): Promise<void> {
-  const scope = parseScope(args.scope);
+  const { scope } = args;
   const live = Boolean(args.live);
   const [facts, ...named] = await Promise.all([
     gatherFacts(scope, { live }),
@@ -91,25 +83,28 @@ async function runHealthEverywhere(args: Omit<HealthArgs, "profile">): Promise<v
 
 function addHealthOptions(cmd: Command): Command {
   return cmd
-    .option(
-      "--scope <scope>",
-      valueList("Which checks to run (no flag: full):", [
-        ["full", "everything"],
-        ["runtime", "is the proxy ready"],
-        ["proxy", "bootstrap, proxy, runtime"],
-        ["setup", "shell, CLIs, Codex, Claude"],
-        ["auth", "the GitHub credential"],
-        ["codex", "Codex wiring"],
-        ["claude", "Claude wiring"],
-      ]),
+    .addOption(
+      new Option(
+        "--scope <scope>",
+        valueList("Which checks to run (no flag: full):", [
+          ["full", "everything"],
+          ["runtime", "is the proxy ready"],
+          ["proxy", "bootstrap, proxy, runtime"],
+          ["setup", "shell, CLIs, Codex, Claude"],
+          ["auth", "the GitHub credential"],
+          ["codex", "Codex wiring"],
+          ["claude", "Claude wiring"],
+        ]),
+      ).choices([...HEALTH_SCOPES]),
     )
     .option("--json", "Print the report as JSON.")
     .option("--live", "Also run a live prompt (full, codex, claude scopes).");
 }
 
-function healthFlags(opts: Opts): { scope: string; json: boolean; live: boolean } {
+function healthFlags(opts: Opts): { scope: HealthScope; json: boolean; live: boolean } {
   return {
-    scope: String(opts.scope ?? "full"),
+    // Commander's choices admit HEALTH_SCOPES alone, so the cast names what the parse proved.
+    scope: (opts.scope ?? "full") as HealthScope,
     json: Boolean(opts.json),
     live: Boolean(opts.live),
   };
@@ -123,6 +118,7 @@ export function registerHealthVerb({
   const profile = rawProfile ?? undefined;
   addHealthOptions(
     verb(
+      HELP_GROUPS.look,
       "health",
       "Diagnose its daemon, credential, and wiring",
       "Check this profile's daemon, credential, and Codex and Claude wiring; exit 1 on any " +
@@ -139,7 +135,7 @@ export function registerHealthCommand(program: Command): void {
   addHealthOptions(
     program
       .command("health")
-      .helpGroup("Daemon:")
+      .helpGroup(HELP_GROUPS.look)
       .summary("Diagnose the whole setup and every profile")
       .description(
         "Check the whole setup: shell, CLIs, and credential, then every profile's daemon and " +

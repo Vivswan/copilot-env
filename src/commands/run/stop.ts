@@ -14,29 +14,36 @@ import {
   profileLabel,
 } from "../../store/profile.ts";
 import { runDryRun } from "../dry_run.ts";
-import { DRY_RUN_HELP, type Opts } from "../registration.ts";
+import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 
 /** A status word in its tone, the edge's colorEnabled() resolved once here. */
 const status = (word: string): string => statusPaint(word, colorEnabled());
 
-interface StopArgs {
-  /** The daemon to stop; unset is the default profile, and --all takes none. */
-  profile?: string;
+/** `--all` is the nameless `agent stop --all` alone (the profile verb has no such flag), so the
+ *  two reaches are two arms: every profile's daemon, or one. */
+type StopArgs =
+  | {
+      /** Every profile's daemon. */
+      all: true;
 
-  /** Stop every profile's daemon; refused together with a profile name. */
-  all?: boolean;
+      /** Print each daemon the stop would signal and the tracking rows it would clear; signal nothing. */
+      dryRun?: boolean;
+    }
+  | {
+      /** One daemon, never every one. */
+      all?: false;
 
-  /** Print the daemon the stop would signal and the tracking rows it would clear; signal nothing. */
-  dryRun?: boolean;
-}
+      /** The daemon to stop; unset is the default profile. */
+      profile?: string;
+
+      /** Print the daemon the stop would signal and the tracking rows it would clear; signal nothing. */
+      dryRun?: boolean;
+    };
 
 type StopAction = { kind: "all" } | { kind: "profile"; name: ProfileName } | { kind: "default" };
 
 function parseStopAction(args: StopArgs): StopAction {
-  if (args.all && args.profile !== undefined) {
-    throw new Error("--all stops every daemon; it takes no profile name (`agent stop --all`)");
-  }
   if (args.all) return { kind: "all" };
   const named = parseProfileFlag(args.profile);
   return named === null ? { kind: "default" } : { kind: "profile", name: named };
@@ -116,40 +123,35 @@ export async function runStop(args: StopArgs = {}): Promise<void> {
 
 // --- the flags the alias and the verb share, in one wording ---------------------------------------
 
-function addStopOptions(cmd: Command): Command {
-  return cmd
-    .option("--all", "Stop every profile's daemon (no name).")
-    .option("--dry-run", DRY_RUN_HELP);
-}
-
-function stopAction(opts: Opts, profile: string | undefined): Promise<void> {
-  return runStop({ profile, all: Boolean(opts.all), dryRun: Boolean(opts.dryRun) });
-}
-
 export function registerStopVerb({ rawProfile, verb, refuseStrayWords }: ProfileVerbContext): void {
   const profile = rawProfile ?? undefined;
-  addStopOptions(
-    verb(
-      "stop",
-      "Stop its proxy daemon; --all stops them all",
-      "Stop this profile's proxy daemon on this host.",
-    ),
-  ).action((opts: Opts, cmd: Command) => {
-    refuseStrayWords(cmd, "stop");
-    return stopAction(opts, profile);
-  });
+  verb(
+    HELP_GROUPS.run,
+    "stop",
+    "Stop its proxy daemon",
+    "Stop this profile's proxy daemon on this host.",
+  )
+    .option("--dry-run", DRY_RUN_HELP)
+    .action((opts: Opts, cmd: Command) => {
+      refuseStrayWords(cmd, "stop");
+      return runStop({ profile, dryRun: Boolean(opts.dryRun) });
+    });
 }
 
-/** `agent stop`: the default's `agent profile stop`, as its own command. */
+/** `agent stop`: the default's `agent profile stop`, as its own command; `--all` stops every profile's. */
 export function registerStopCommand(program: Command): void {
-  addStopOptions(
-    program
-      .command("stop")
-      .helpGroup("Daemon:")
-      .summary("Stop the default profile's proxy daemon")
-      .description(
-        "Stop the default profile's proxy daemon on this host. " +
-          "Named profile: `agent profile <name> stop`.",
-      ),
-  ).action((opts: Opts) => stopAction(opts, undefined));
+  program
+    .command("stop")
+    .helpGroup(HELP_GROUPS.run)
+    .summary("Stop the default profile's proxy daemon")
+    .description(
+      "Stop the default profile's proxy daemon on this host; --all stops every profile's. " +
+        "Named profile: `agent profile <name> stop`.",
+    )
+    .option("--all", "Stop every profile's daemon.")
+    .option("--dry-run", DRY_RUN_HELP)
+    .action((opts: Opts) => {
+      const dryRun = Boolean(opts.dryRun);
+      return opts.all ? runStop({ all: true, dryRun }) : runStop({ dryRun });
+    });
 }

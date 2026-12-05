@@ -6,7 +6,7 @@ import { deleteProfileEverywhere } from "../../harness/wiring/named.ts";
 import { profileExists } from "../../store/env_state.ts";
 import { type ProfileName, parseProfileName, profileLabel } from "../../store/profile.ts";
 import { type Narration, runDryRun } from "../dry_run.ts";
-import { confirmOrRefuse, DRY_RUN_HELP, type Opts } from "../registration.ts";
+import { confirmOrRefuse, DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "./profile.ts";
 
 /** `agent profile <name> del`: a NAMED profile everywhere; the default is not deletable (the CLI
@@ -30,6 +30,7 @@ export async function delProfile(name: ProfileName, dryRun: boolean): Promise<vo
 
 export function registerDelVerb({ rawProfile, verb, refuseStrayWords }: ProfileVerbContext): void {
   verb(
+    HELP_GROUPS.wire,
     "del",
     "Delete the named profile everywhere",
     "Delete the named profile everywhere: its daemon, credential, both agents' wiring, and " +

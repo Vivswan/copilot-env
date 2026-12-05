@@ -2,7 +2,7 @@
 // when the profile has none. The store's profile slot (credential + mode, src/store/env_state.ts) is
 // the source of truth; the agent files are derived from it. The flags are validated and the
 // questions asked here; the named landing itself is src/harness/wiring/named.ts.
-import type { Command } from "commander";
+import { type Command, Option } from "commander";
 import {
   Credential,
   type ResolvedProvisioned,
@@ -52,7 +52,7 @@ import {
   parseAcquisition,
 } from "../auth/sign_in.ts";
 import { type Narration, runDryRun } from "../dry_run.ts";
-import { confirmOrRefuse, DRY_RUN_HELP, type Opts } from "../registration.ts";
+import { confirmOrRefuse, DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
 import { launcherList } from "./list.ts";
 import { type ProfileVerbContext, reservedWordError } from "./profile.ts";
 
@@ -580,13 +580,11 @@ async function landNamed(
 
 // --- the flags ---------------------------------------------------------------------------------
 
-const ONE_MODE = "--direct, --proxy, and --auto are mutually exclusive (a profile has ONE mode)";
-
-/** `unflagged` for no mode flag: parseModeFlags answers `auto` to none. */
+/** `unflagged` for no mode flag: parseModeFlags answers `auto` to none. The CLI admits one mode
+ *  flag (Commander's conflicts: a profile has ONE mode). */
 function parseAddMode(opts: Opts): AddMode {
-  if ([opts.direct, opts.proxy, opts.auto].filter(Boolean).length > 1) throw new Error(ONE_MODE);
   if (opts.auto) return "auto";
-  const mode = parseModeFlags(opts, ONE_MODE);
+  const mode = parseModeFlags(opts);
   return mode === "auto" ? "unflagged" : mode;
 }
 
@@ -624,14 +622,21 @@ export function registerAddVerb({
   refuseStrayWords,
 }: ProfileVerbContext): void {
   verb(
+    HELP_GROUPS.wire,
     "add",
     "Create or re-wire the profile, both agents",
     "Create or re-wire this profile: one mode for both Codex and Claude, plus the sign-in step " +
       "if needed (a mode change asks first). A fresh named profile needs --direct, --proxy, or --auto; " +
       "with no flag a named profile keeps its recorded mode and the default profile probes.",
   )
-    .option("--direct", "Wire to GitHub Copilot Direct.")
-    .option("--proxy", "Wire to the local proxy (a named profile: its own daemon).")
+    .addOption(
+      new Option("--direct", "Wire to GitHub Copilot Direct.").conflicts(["proxy", "auto"]),
+    )
+    .addOption(
+      new Option("--proxy", "Wire to the local proxy (a named profile: its own daemon).").conflicts(
+        ["auto"],
+      ),
+    )
     .option("--auto", AUTO_HELP)
     .option("--yes", "Switch a recorded mode without asking.")
     .option("--no-auth", "Skip the sign-in; with no credential pass --direct or --proxy.")
@@ -651,15 +656,22 @@ export function registerAddVerb({
 export function registerInitCommand(program: Command): void {
   program
     .command("init")
-    .helpGroup("Setup:")
+    .helpGroup(HELP_GROUPS.wire)
     .summary("Set up Codex and Claude for the default profile")
     .description(
       "Set up Codex and Claude for the default profile: sign in if needed, probe whether Direct " +
         "or the local proxy works, and wire every agent (a mode change asks first). " +
         "Any profile: `agent profile [<name>] add`.",
     )
-    .option("--direct", "Wire both agents to GitHub Copilot Direct; no probe.")
-    .option("--proxy", "Wire both agents to the local proxy; no probe.")
+    .addOption(
+      new Option("--direct", "Wire both agents to GitHub Copilot Direct; no probe.").conflicts([
+        "proxy",
+        "auto",
+      ]),
+    )
+    .addOption(
+      new Option("--proxy", "Wire both agents to the local proxy; no probe.").conflicts(["auto"]),
+    )
     .option("--auto", AUTO_HELP)
     .option("--yes", "Switch a recorded mode without asking.")
     .option("--no-auth", "Skip the sign-in; with no credential pass --direct or --proxy.")

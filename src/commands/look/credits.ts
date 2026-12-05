@@ -14,7 +14,7 @@ import {
   renderCredits,
   resolveCreditsTarget,
 } from "../../usage/credits.ts";
-import type { Opts } from "../registration.ts";
+import { HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 
 // Narration to stderr, so the block and the `--json` payload own stdout.
@@ -123,6 +123,7 @@ export function registerCreditsVerb({
   const profile = rawProfile ?? undefined;
   addCreditsOptions(
     verb(
+      HELP_GROUPS.look,
       "credits",
       "Show its Copilot credits for this month",
       "Show this month's Copilot credits of this profile's account: spent, projected, and " +
@@ -139,7 +140,7 @@ export function registerCreditsCommand(program: Command): void {
   addCreditsOptions(
     program
       .command("credits")
-      .helpGroup("Daemon:")
+      .helpGroup(HELP_GROUPS.look)
       .summary("Show this month's Copilot credits per account")
       .description(
         "Show this month's Copilot credits for every account across your profiles: spent, " +

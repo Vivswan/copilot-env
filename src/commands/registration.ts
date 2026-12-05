@@ -7,6 +7,19 @@ export type Opts = Record<string, unknown>;
 /** The one wording of `--dry-run` on every writing command (the plan is src/commands/dry_run.ts). */
 export const DRY_RUN_HELP = "Show what would change and write nothing.";
 
+/** The help groups in the order `agent --help` prints them; each is a folder of src/commands. */
+export const HELP_GROUPS = {
+  wire: "Wire:",
+  auth: "Auth:",
+  run: "Run:",
+  look: "Look:",
+  settings: "Settings:",
+  agents: "Agents:",
+  maintain: "Maintain:",
+} as const;
+
+export type HelpGroup = (typeof HELP_GROUPS)[keyof typeof HELP_GROUPS];
+
 /** Commander indents every row to the description column as long as none starts with whitespace
  *  (that would make it print the text verbatim). */
 export function valueList(lead: string, values: readonly (readonly [string, string])[]): string {

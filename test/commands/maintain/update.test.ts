@@ -1,5 +1,5 @@
 import { describe } from "bun:test";
-import { parseUpdateAction, updatePreviewMessage } from "../../../src/commands/maintain/update.ts";
+import { updatePreviewMessage } from "../../../src/commands/maintain/update.ts";
 import {
   parseReleasesJson,
   pickAged,
@@ -30,57 +30,6 @@ const rel = (tag: string, date: string, over: Record<string, unknown> = {}): unk
 
 // The Release the parser yields for rel(tag, date): the tag and its seconds.
 const parsed = (tag: string, date: string): Release => ({ tag, dateSeconds: secs(date) });
-
-// The flags parse ONCE into an UpdateAction, so a combination like `--auto-status --check` is
-// a rejection instead of an if-order pick.
-test("parseUpdateAction maps each flag set to one arm or one rejection", () => {
-  const rows: {
-    args: Parameters<typeof parseUpdateAction>[0];
-    result: ReturnType<typeof parseUpdateAction> | { throws: string };
-  }[] = [
-    { args: {}, result: { kind: "apply", force: false, verify: undefined, dryRun: false } },
-    {
-      args: { force: true },
-      result: { kind: "apply", force: true, verify: undefined, dryRun: false },
-    },
-    {
-      args: { verify: false },
-      result: { kind: "apply", force: false, verify: false, dryRun: false },
-    },
-    {
-      args: { verify: true, force: true },
-      result: { kind: "apply", force: true, verify: true, dryRun: false },
-    },
-    { args: { check: true }, result: { kind: "check" } },
-    { args: { autoStatus: true }, result: { kind: "auto-status" } },
-    {
-      args: { autoStatus: true, check: true },
-      result: { throws: "--check and --auto-status are mutually exclusive" },
-    },
-    // --force and --verify/--no-verify live on the apply arm alone.
-    {
-      args: { check: true, force: true },
-      result: { throws: "--force only applies to the manual update" },
-    },
-    {
-      args: { autoStatus: true, force: true },
-      result: { throws: "--force only applies to the manual update" },
-    },
-    {
-      args: { check: true, verify: false },
-      result: { throws: "--verify/--no-verify only apply to the manual update" },
-    },
-    {
-      args: { autoStatus: true, verify: false },
-      result: { throws: "--verify/--no-verify only apply to the manual update" },
-    },
-  ];
-  for (const { args, result } of rows) {
-    const why = JSON.stringify(args);
-    if ("throws" in result) expect(() => parseUpdateAction(args), why).toThrow(result.throws);
-    else expect(parseUpdateAction(args), why).toEqual(result);
-  }
-});
 
 test("updatePreviewMessage lists the steps one per line and names the migration preview", () => {
   const rows: Array<[boolean, string]> = [

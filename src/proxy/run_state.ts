@@ -17,7 +17,7 @@ interface CopilotEnvRunStateData {
   /** The per-host Codex farm, recorded by the `codex.host` derivation (src/codex/host.ts). */
   codexHome?: string;
 
-  /** Epoch ms of the last `start --record-event` heartbeat, which the in-daemon idle watchdog counts as activity. */
+  /** Epoch ms of the last heartbeat (`agent profile [<name>] proxy-token`), which the in-daemon idle watchdog counts as activity. */
   lastEnsureAt?: number;
 }
 

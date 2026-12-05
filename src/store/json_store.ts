@@ -55,7 +55,7 @@ export const JSON_PARSE_DIAGNOSTIC =
 // update()'s read-modify-write holds `<file>.lock` (lib/fs/file_lock.ts): the CLI, the daemon shims, and
 // several shells write the SAME store. A holder still there after BOUNDED_LOCK_POLICY's wait is an error
 // (LockBusyError), never an unlocked write.
-//   `start --record-event` heartbeat vs a fresh pid/port  -> without it, the heartbeat clobbers them
+//   the proxy-token heartbeat vs a fresh pid/port  -> without it, the heartbeat clobbers them
 //   two ensureApiKey callers                              -> without it, two keys minted
 
 /**

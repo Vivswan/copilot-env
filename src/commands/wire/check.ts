@@ -9,7 +9,7 @@ import { assertNever } from "../../lib/errors/assert.ts";
 import { printKeyValue, printWrapped, scannable } from "../../lib/terminal/message.ts";
 import { CopilotEnvState, partialSlotGap } from "../../store/env_state.ts";
 import { type Profile, profileLabel } from "../../store/profile.ts";
-import type { Opts } from "../registration.ts";
+import { HELP_GROUPS, type Opts } from "../registration.ts";
 import { agentFlag, type ProfileVerbContext, withAgentOptions } from "./profile.ts";
 
 /** The launcher contract, driven by the store slot. A missing or partial profile exits as "other"
@@ -62,6 +62,7 @@ export async function checkProfile(profile: Profile, agent: HarnessId | null): P
 export function registerCheckVerb({ minted, verb, refuseStrayWords }: ProfileVerbContext): void {
   withAgentOptions(
     verb(
+      HELP_GROUPS.wire,
       "check",
       "Report its recorded mode by exit code",
       "Report this profile's recorded mode by exit code: 0 Direct, 2 proxy, 1 none or partial.",

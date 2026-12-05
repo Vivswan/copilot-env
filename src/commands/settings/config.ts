@@ -43,7 +43,7 @@ import {
 } from "../../store/profile.ts";
 import { setIdentity } from "../auth/auth.ts";
 import { runDryRun } from "../dry_run.ts";
-import { DRY_RUN_HELP, type Opts } from "../registration.ts";
+import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 import { type ConfigView, configTableOutput, viewProfile } from "./config_table.ts";
 
@@ -154,7 +154,7 @@ function proxyRestartHint(profile: Profile): ScannableMessage {
   });
 }
 
-/** Shared with `agent settings --import`, whose bundle may touch every profile's knobs. */
+/** Shared with `agent settings import`, whose bundle may touch every profile's knobs. */
 export function proxyRestartHintAll(): ScannableMessage {
   return scannable({
     headline: "Applies on the next proxy start.",
@@ -305,6 +305,7 @@ export function registerSetVerb({
   refuseStrayWords,
 }: ProfileVerbContext): void {
   verb(
+    HELP_GROUPS.settings,
     "set",
     "Set one of its preferences",
     "Set one of this profile's preferences: a profile key, or a named profile's override of a " +
@@ -332,6 +333,7 @@ export function registerSetVerb({
 
 export function registerUnsetVerb({ minted, verb, refuseStrayWords }: ProfileVerbContext): void {
   verb(
+    HELP_GROUPS.settings,
     "unset",
     "Drop one of its preferences",
     "Drop one of this profile's preferences, back to the shared or built-in default. " +
@@ -349,6 +351,7 @@ export function registerUnsetVerb({ minted, verb, refuseStrayWords }: ProfileVer
 
 export function registerGetVerb({ minted, verb, refuseStrayWords }: ProfileVerbContext): void {
   verb(
+    HELP_GROUPS.settings,
     "get",
     "Show a preference in effect, and its origin",
     "Show a preference as it resolves: the value on stdout, its origin on stderr. " +
@@ -371,7 +374,7 @@ export function registerGetVerb({ minted, verb, refuseStrayWords }: ProfileVerbC
 export function registerConfigCommand(program: Command): void {
   const config = program
     .command("config")
-    .helpGroup("Settings:")
+    .helpGroup(HELP_GROUPS.settings)
     .usage("<verb> [options]")
     .summary("Set, get, or unset this machine's preferences")
     .description(

@@ -10,13 +10,17 @@ Every `agent` subcommand, with its flags, and how the output fits the terminal. 
 
 ```text
 agent
-|-- profile [<name>]   add  del  show  auth  identity  set  unset  get  sync  check
-|                      launch  env  proxy-token  mcp  start  stop  health  models  credits  settings
-|-- init  auth  identity  models  start  stop    = agent profile <verb> for the default profile
-|-- list  sync                                    every profile
-|-- config  settings                              the store
-|-- health  credits  cost  codex-mobile
-|-- update  shell  uninstall                      copilot-env itself
+|-- Wire:      init | profile [<name>] add    profile <name> del    profile [<name>] show sync check
+|              sync (every profile)    list | profile (bare)
+|-- Auth:      auth | profile [<name>] auth    identity | profile [<name>] identity
+|-- Run:       start | profile [<name>] start    stop [--all] | profile [<name>] stop
+|              profile [<name>] launch  env  proxy-token
+|-- Look:      health  credits (every profile) | profile [<name>] health credits
+|              models | profile [<name>] models    cost
+|-- Settings:  config set|get|unset    profile [<name>] set|get|unset
+|              settings export|import | profile [<name>] settings export|import
+|-- Agents:    codex mobile    claude mcp [--remove]    profile [<name>] mcp --serve
+|-- Maintain:  shell [clis]  update  install  uninstall  migrate
 |-- --dry-run                                     on the commands listed below
 `-- --full-help                                   agent alone
 ```
@@ -25,28 +29,28 @@ agent
 
 Everything about ONE profile; no name = the default profile. The reserved words, never a new profile's name: the verbs, `help`, and `list`.
 
-| Verb                     | What it does                                                                | Flags                                                                                                       |
-| ------------------------ | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `add`                    | its mode (both agents), then the credential step unless `--no-auth`         | `--direct\|--proxy\|--auto`, `--yes`, `--no-auth`, `--gh-user <login\|auto>`                                |
-| `del`                    | delete the named profile everywhere (asks first)                            | `--yes`                                                                                                     |
-| `show`                   | mode, provider, daemon                                                      |                                                                                                             |
-| `auth`                   | its credential; a new named profile is wired here                           | below                                                                                                       |
-| `identity`               | the client identity survey                                                  | `--set <id\|auto>` = set identity, `--get` = get identity, `--del` = unset identity                         |
-| `set <key> <value>`      | its preference; `identity <id\|auto>` pins the client identity              | no name: `agent config set`, for a shared `proxy.*` / `probe.*` key                                         |
-| `unset <key>`            | drop one                                                                    | no name: `agent config unset`, for a shared `proxy.*` / `probe.*` key                                       |
-| `get [<key>]`            | the value in effect for it and its origin, or every key of the profile      |                                                                                                             |
-| `sync`                   | re-render its agent files from the store: both agents, or one               | `--claude\|--codex`                                                                                         |
-| `check`                  | its recorded mode; exits 0 direct, 2 proxy, 1 none or partial               | `--claude\|--codex`: that agent's file; exits 0 direct, 2 proxy or none, 1 other                            |
-| `launch <cli> [-- args]` | run `claude\|codex\|copilot` under its wiring (what `cl` / `co` / `cx` run) | `--relaxed`                                                                                                 |
-| `env`                    | its shell directives (what the shell wrapper evals for the default)         | `--format powershell`                                                                                       |
-| `proxy-token`            | its proxy daemon's API key (auto-starts under `daemon.auto-start`)          | `--yes` never prompts: exit 1 when it is down and auto-start is off                                         |
-| `mcp`                    | MCP wiring status                                                           | `--serve` runs the server on its credential; `--remove` (no name: the wiring is machine-global) unregisters |
-| `start`                  | its proxy daemon                                                            | `--dry-run`, `--port`, `--check`, `--force`                                                                 |
-| `stop`                   | its proxy daemon                                                            | `--all` (no name) = every profile's                                                                         |
-| `health`                 | its checks                                                                  | `--scope`, `--json`, `--live`                                                                               |
-| `models`                 | the models its credential reaches                                           | `--proxy\|--direct`, `--json`                                                                               |
-| `credits`                | its account's Copilot credits this month                                    | `--target N`, `--json`                                                                                      |
-| `settings`               | a bundle of this profile alone                                              | `--export\|--import`, the same flags as `agent settings`                                                    |
+| Verb                      | What it does                                                                   | Flags                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `add`                     | its mode (both agents), then the credential step unless `--no-auth`            | `--direct\|--proxy\|--auto`, `--yes`, `--no-auth`, `--gh-user <login\|auto>`        |
+| `del`                     | delete the named profile everywhere (asks first)                               | `--yes`                                                                             |
+| `show`                    | mode, provider, daemon                                                         |                                                                                     |
+| `auth`                    | its credential; a new named profile is wired here                              | below                                                                               |
+| `identity`                | the client identity survey                                                     | `--set <id\|auto>` = set identity, `--get` = get identity, `--del` = unset identity |
+| `set <key> <value>`       | its preference; `identity <id\|auto>` pins the client identity                 | no name: `agent config set`, for a shared `proxy.*` / `probe.*` key                 |
+| `unset <key>`             | drop one                                                                       | no name: `agent config unset`, for a shared `proxy.*` / `probe.*` key               |
+| `get [<key>]`             | the value in effect for it and its origin, or every key of the profile         |                                                                                     |
+| `sync`                    | re-render its agent files from the store: both agents, or one                  | `--claude\|--codex`                                                                 |
+| `check`                   | its recorded mode; exits 0 direct, 2 proxy, 1 none or partial                  | `--claude\|--codex`: that agent's file; exits 0 direct, 2 proxy or none, 1 other    |
+| `launch <cli> [-- args]`  | run `claude\|codex\|copilot` under its wiring (what `cl` / `co` / `cx` run)    | `--relaxed`                                                                         |
+| `env`                     | its shell directives (what the shell wrapper evals for the default)            | `--format powershell`                                                               |
+| `proxy-token`             | its proxy daemon's API key (auto-starts under `daemon.auto-start`)             | `--yes` never prompts: exit 1 when it is down and auto-start is off                 |
+| `mcp --serve`             | run the web-search MCP server on its credential (what the registration spawns) | `--model <id>`; the machine-wide status and removal: `agent claude mcp`             |
+| `start`                   | its proxy daemon                                                               | `--dry-run`, `--port`, `--check`, `--force`                                         |
+| `stop`                    | its proxy daemon                                                               | every profile's: `agent stop --all`                                                 |
+| `health`                  | its checks                                                                     | `--scope`, `--json`, `--live`                                                       |
+| `models`                  | the models its credential reaches                                              | `--proxy\|--direct`, `--json`                                                       |
+| `credits`                 | its account's Copilot credits this month                                       | `--target N`, `--json`                                                              |
+| `settings export\|import` | a bundle of this profile alone                                                 | the same flags as `agent settings`                                                  |
 
 The `auth` flags: `--provider <copilot|gh-cli|gh-token|gh-env>`, `--set <token>`, `--get`, `--del`, `--check`, `--gh-user <login|auto>`.
 
@@ -65,25 +69,26 @@ How `add` picks a mode: `--auto` signs in first and probes direct vs proxy under
 
 ## Every profile, the store, and copilot-env itself
 
-| Command              | What it does                                                                                       | Flags                                                                                              |
-| -------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `agent list`         | every profile: `NAME  MODE  PROVIDER  DAEMON` (also bare `agent profile`)                          |                                                                                                    |
-| `agent sync`         | every profile's `sync`, the default's included                                                     |                                                                                                    |
-| `agent config`       | this machine's preferences and the shared `proxy.*` / `probe.*` defaults                           | `set <key> <value>`, `get [<key>]`, `unset <key>`                                                  |
-| `agent settings`     | export/import the WHOLE store as one JSON bundle                                                   | `--export [file]`, `--import <file>`, `--with-credentials`, `--force`, `--no-backup`               |
-| `agent health`       | every profile's diagnosis: the account-wide checks, then each profile ([health checks](health.md)) | `--scope full\|runtime\|proxy\|setup\|auth\|codex\|claude`, `--json`, `--live`                     |
-| `agent credits`      | every distinct account's Copilot AI credits this month ([credits](cost.md#credits))                | `--json`, `--target N`                                                                             |
-| `agent codex-mobile` | pair the Codex desktop app with the phone remote-control flow                                      |                                                                                                    |
-| `agent cost`         | estimated token spend across proxy DBs + Codex/Claude logs ([cost reporting](cost.md))             | `--days N`, `--json`, `--per-day`, `--sources`, `--no-index`, `--month`                            |
-| `agent update`       | update to the latest release ([updating](../install/update.md))                                    | `--check`, `--auto-status`, `--no-verify`                                                          |
-| `agent shell`        | wire rc / `$PROFILE` ([shell integration](launchers.md))                                           | `--clis` installs/updates the CLIs ([installing the CLIs](../install/clis.md)), `--remove` unwires |
-| `agent uninstall`    | remove copilot-env entirely ([uninstall](../install/uninstall.md))                                 | `--yes` headless, `--dry-run`, `--force`                                                           |
-| `agent --full-help`  | help for `agent` and every subcommand, every flag included                                         |                                                                                                    |
+| Command              | What it does                                                                                       | Flags                                                                                                  |
+| -------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `agent list`         | every profile: `NAME  MODE  PROVIDER  DAEMON` (also bare `agent profile`)                          |                                                                                                        |
+| `agent sync`         | every profile's `sync`, the default's included                                                     |                                                                                                        |
+| `agent config`       | this machine's preferences and the shared `proxy.*` / `probe.*` defaults                           | `set <key> <value>`, `get [<key>]`, `unset <key>`                                                      |
+| `agent settings`     | export/import the WHOLE store as one JSON bundle                                                   | `export [file] [--with-credentials]`, `import <file> [--force] [--no-backup]`                          |
+| `agent health`       | every profile's diagnosis: the account-wide checks, then each profile ([health checks](health.md)) | `--scope full\|runtime\|proxy\|setup\|auth\|codex\|claude`, `--json`, `--live`                         |
+| `agent credits`      | every distinct account's Copilot AI credits this month ([credits](cost.md#credits))                | `--json`, `--target N`                                                                                 |
+| `agent codex mobile` | pair the Codex desktop app with the phone remote-control flow                                      |                                                                                                        |
+| `agent claude mcp`   | the web-search MCP server's machine-wide wiring in Claude Code ([Claude](../agents/claude.md))     | `--remove` unregisters and opts out, `--dry-run`                                                       |
+| `agent cost`         | estimated token spend across proxy DBs + Codex/Claude logs ([cost reporting](cost.md))             | `--days N`, `--json`, `--per-day`, `--sources`, `--no-index`, `--month`                                |
+| `agent update`       | update to the latest release ([updating](../install/update.md))                                    | `--check`, `--auto-status`, `--no-verify`                                                              |
+| `agent shell`        | wire rc / `$PROFILE` ([shell integration](launchers.md))                                           | `clis` installs/updates the CLIs first ([installing the CLIs](../install/clis.md)), `--remove` unwires |
+| `agent uninstall`    | remove copilot-env entirely ([uninstall](../install/uninstall.md))                                 | `--yes` headless, `--dry-run`, `--force`                                                               |
+| `agent --full-help`  | help for `agent` and every subcommand, every flag included                                         |                                                                                                        |
 
 - **`agent config`'s keys,** their scopes and defaults, are the [configuration page](../reference/configuration.md).
 - **`agent cost --month`** is this month from 00:00 UTC on the 1st, the period `agent credits` meters.
 - **`agent install` and `agent migrate <from> <to>`** are run for you by the installer and `agent update`. You run one by hand only when a message tells you to: `agent migrate <from> <to>` after a migration step did not complete, or `agent install` to refresh the current version in place.
-- **`agent settings --export`** redacts every token unless `--with-credentials`. `agent settings --import` is non-destructive: preferences are full-replace, credentials are preserve-if-absent, and the stores are backed up first. A rollback re-imports the backup but never deletes profiles.
+- **`agent settings export`** redacts every token unless `--with-credentials`. `agent settings import` is non-destructive: preferences are full-replace, credentials are preserve-if-absent, and the stores are backed up first. A rollback re-imports the backup but never deletes profiles.
 - **On Windows** the same commands run via `agent` once the profile is wired, or directly:
 
 ```powershell
@@ -95,9 +100,9 @@ powershell -ExecutionPolicy Bypass -File bin\agent.ps1 <cmd>
 `agent <cmd> --dry-run` prints every file and store key a write would change, old -> new, and writes nothing. The commands that take it:
 
 ```text
-profile add|del|auth|set|unset|sync|launch|proxy-token|start|stop|settings
-profile mcp --remove
-sync  config  settings  shell  migrate  update  install
+profile add|del|auth|set|unset|sync|launch|proxy-token|start|stop|settings import|settings export <file>
+claude mcp --remove
+sync  config  settings import|export <file>  shell [clis]  migrate  update  install
 ```
 
 ## Terminal width

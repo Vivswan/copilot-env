@@ -12,7 +12,7 @@ import { CopilotEnvState, partialSlotGap } from "../../store/env_state.ts";
 import { type Profile, type ProfileName, profileLabel } from "../../store/profile.ts";
 import { ensureAuthenticated } from "../auth/sign_in.ts";
 import { type Narration, runDryRun } from "../dry_run.ts";
-import { DRY_RUN_HELP, type Opts } from "../registration.ts";
+import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
 import { agentFlag, type ProfileVerbContext, withAgentOptions } from "./profile.ts";
 
 // Narration to stderr, so a verb whose stdout is a payload keeps it clean.
@@ -96,6 +96,7 @@ async function syncEveryProfile(dryRun: boolean): Promise<void> {
 export function registerSyncVerb({ minted, verb, refuseStrayWords }: ProfileVerbContext): void {
   withAgentOptions(
     verb(
+      HELP_GROUPS.wire,
       "sync",
       "Rewrite its agent files",
       "Rewrite this profile's agent files from its recorded mode, every agent or one. " +
@@ -114,7 +115,7 @@ export function registerSyncVerb({ minted, verb, refuseStrayWords }: ProfileVerb
 export function registerSyncCommand(program: Command): void {
   program
     .command("sync")
-    .helpGroup("Settings:")
+    .helpGroup(HELP_GROUPS.wire)
     .summary("Rewrite every profile's Codex and Claude files")
     .description(
       "Rewrite every profile's Codex and Claude config files from the recorded modes. " +

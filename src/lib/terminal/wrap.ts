@@ -66,7 +66,7 @@ export function wrapMessage(text: string, width: number | null, lead = 0): strin
     .join("\n");
 }
 
-/** A `key: value` status line (`agent profile mcp`, the `--check` reports): the key cyan, a status word in
+/** A `key: value` status line (`agent claude mcp`, the `--check` reports): the key cyan, a status word in
  *  its tone. Defaults to the command edge's colorEnabled(); the argument is the test override. */
 export function keyValueLine(key: string, value: string, color = colorEnabled()): string {
   return `${paintFor(color).cyan(key)}: ${statusPaint(value, color)}`;

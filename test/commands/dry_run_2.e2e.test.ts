@@ -344,7 +344,7 @@ test("auth --del --dry-run plans the slot's clearing and keeps the credential", 
   expect(new CopilotEnvState().readCredential(null).kind).toBe("none");
 });
 
-test("settings --export <file> --dry-run names the file it would write, prints no key or token, and writes nothing", async () => {
+test("settings export <file> --dry-run names the file it would write, prints no key or token, and writes nothing", async () => {
   dir = isolateProxyHome("copilot-dry2-export-");
   new CopilotEnvState().setCredential(null, {
     kind: "stored",
@@ -353,18 +353,22 @@ test("settings --export <file> --dry-run names the file it would write, prints n
   });
   const target = join(dir, "bundle.json");
   const before = fingerprintTree(dir);
-  const { stdout } = await captureChannels(() => runSettings({ exportTo: target, dryRun: true }));
+  const { stdout } = await captureChannels(() =>
+    runSettings({ kind: "export", target: target, dryRun: true }),
+  );
   expect(fingerprintTree(dir)).toEqual(before);
   expect(stdout).toContain(`create ${target}`);
   // Neither side of the bundle prints: the file it replaces may hold real tokens.
   expect(stdout).not.toContain("githubToken");
   expect(stdout).not.toContain("ghu_x");
-  await captureChannels(() => runSettings({ exportTo: target }));
+  await captureChannels(() => runSettings({ kind: "export", target: target }));
   expect(existsSync(target)).toBe(true);
   // The control: an earlier export with real tokens on disk, previewed again, prints none of it.
-  await captureChannels(() => runSettings({ exportTo: target, withCredentials: true }));
+  await captureChannels(() =>
+    runSettings({ kind: "export", target: target, withCredentials: true }),
+  );
   const { stdout: again } = await captureChannels(() =>
-    runSettings({ exportTo: target, dryRun: true }),
+    runSettings({ kind: "export", target: target, dryRun: true }),
   );
   expect(again).toContain(`rewrite ${target}`);
   expect(again).not.toContain("ghu_x");
@@ -384,7 +388,7 @@ async function realRefusal(body: () => Promise<unknown>): Promise<string> {
 // plans a rewrite where the real open, mkdir, or rename fails. Symlink fixtures are POSIX semantics
 // (a dangling link, a link cycle, a link to a directory), which Windows junctions and file links do
 // not reproduce, so those rows skip there.
-test("settings --export refuses in the dry run where the real write refuses: a missing parent, a directory, and every symlink shape", async () => {
+test("settings export refuses in the dry run where the real write refuses: a missing parent, a directory, and every symlink shape", async () => {
   dir = isolateProxyHome("copilot-dry2-export-refusals-");
   const posix = process.platform !== "win32";
   const dangling = join(dir, "dangling.json");
@@ -408,7 +412,7 @@ test("settings --export refuses in the dry run where the real write refuses: a m
     posixOnly?: boolean;
 
     /** runSettings's arguments; the dry run adds `dryRun: true` to the same. */
-    args: { exportTo: string; withCredentials?: boolean };
+    args: { target: string; withCredentials?: boolean };
 
     /** The real run's refusal, matched on its message; the dry run must refuse identically. */
     refusal: RegExp;
@@ -418,41 +422,41 @@ test("settings --export refuses in the dry run where the real write refuses: a m
   }[] = [
     {
       name: "a missing parent",
-      args: { exportTo: join(dir, "missing", "bundle.json") },
+      args: { target: join(dir, "missing", "bundle.json") },
       refusal: enoent,
       stillAbsent: join(dir, "missing"),
     },
     // The plain export: EISDIR everywhere (bun's Windows write says it too, where node's open said
     // EINVAL); the dry run says what the runtime says.
-    { name: "onto a directory", args: { exportTo: dir }, refusal: /^EISDIR: / },
+    { name: "onto a directory", args: { target: dir }, refusal: /^EISDIR: / },
     // The credential export lands by rename: EISDIR on POSIX. Windows reshapes its refusal through
     // the rename retry (RenameRefusedError), a code this test does not pin.
     {
       name: "onto a directory, with credentials",
       posixOnly: true,
-      args: { exportTo: dir, withCredentials: true },
+      args: { target: dir, withCredentials: true },
       refusal: /^EISDIR: illegal operation on a directory, rename /,
     },
     // A dangling link whose target's parent is missing, and a link to that link: the open follows
     // the chain into the same ENOENT. A dangling DIRECTORY link as the parent is ENOENT too.
-    { name: "a dangling link", posixOnly: true, args: { exportTo: dangling }, refusal: enoent },
+    { name: "a dangling link", posixOnly: true, args: { target: dangling }, refusal: enoent },
     {
       name: "a link to a dangling link",
       posixOnly: true,
-      args: { exportTo: chained },
+      args: { target: chained },
       refusal: enoent,
     },
     {
       name: "under a dangling directory link",
       posixOnly: true,
-      args: { exportTo: join(alias, "export.json") },
+      args: { target: join(alias, "export.json") },
       refusal: enoent,
     },
     // A link to itself is the open's ELOOP.
     {
       name: "a link cycle",
       posixOnly: true,
-      args: { exportTo: loop },
+      args: { target: loop },
       refusal: /ELOOP: too many symbolic links encountered, open '/,
     },
     // The credential export mkdirs the parent: over a dangling link that is mkdir's ENOENT (node
@@ -460,7 +464,7 @@ test("settings --export refuses in the dry run where the real write refuses: a m
     {
       name: "under a dangling directory link, with credentials",
       posixOnly: true,
-      args: { exportTo: join(alias, "bundle.json"), withCredentials: true },
+      args: { target: join(alias, "bundle.json"), withCredentials: true },
       refusal: /ENOENT: no such file or directory, mkdir '/,
       stillAbsent: alias,
     },
@@ -468,21 +472,24 @@ test("settings --export refuses in the dry run where the real write refuses: a m
     {
       name: "a link to a directory",
       posixOnly: true,
-      args: { exportTo: linkToDir },
+      args: { target: linkToDir },
       refusal: /EISDIR: illegal operation on a directory, open '/,
     },
   ];
   for (const { name, posixOnly, args, refusal, stillAbsent } of rows) {
     if (posixOnly && !posix) continue;
-    const real = await realRefusal(() => runSettings(args));
+    const real = await realRefusal(() => runSettings({ kind: "export", ...args }));
     expect(real, name).toMatch(refusal);
-    expect(await realRefusal(() => runSettings({ ...args, dryRun: true })), name).toBe(real);
+    expect(
+      await realRefusal(() => runSettings({ kind: "export", ...args, dryRun: true })),
+      name,
+    ).toBe(real);
     if (stillAbsent !== undefined) expect(existsSync(stillAbsent), name).toBe(false);
   }
   // The one link shape neither run refuses: the credential export's rename replaces a link to a
   // directory with the file (a rewrite both ways), and the dry run leaves the link in place.
   if (posix) {
-    const credentials = { exportTo: linkToDir, withCredentials: true };
+    const credentials = { kind: "export", target: linkToDir, withCredentials: true } as const;
     const { stdout } = await captureChannels(() => runSettings({ ...credentials, dryRun: true }));
     expect(stdout).toContain(`rewrite ${linkToDir}`);
     expect(lstatSync(linkToDir).isSymbolicLink()).toBe(true);

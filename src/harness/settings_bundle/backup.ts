@@ -6,7 +6,6 @@ import { quotePosix, quotePowerShell } from "../../lib/text/shell_quote.ts";
 import { resolveRootHome } from "../../store/paths.ts";
 import {
   buildExportBundle,
-  bundleIsEmpty,
   CREDENTIAL_BEARING_PREFS,
   type SettingsBundle,
   serializeSettingsBundle,
@@ -63,6 +62,23 @@ function backupSecretKeys(bundle: SettingsBundle): string[] {
     ...Object.keys(bundle.profiles).map((name) => `profiles.${name}.githubToken`),
     ...CREDENTIAL_BEARING_PREFS.map((key) => `config.global."${key}"`),
   ];
+}
+
+/** The keys with a value: a lenient read leaves absent keys undefined, and undefined is "unset". */
+function setKeys(section: Record<string, unknown>): string[] {
+  return Object.keys(section).filter((key) => section[key] !== undefined);
+}
+
+/** Deliberately silent about `modes`: wiring is derived state, so it matters to the import
+ *  confirmation (checked separately) but not to a backup (nothing to roll back). */
+function bundleIsEmpty(bundle: SettingsBundle): boolean {
+  return (
+    setKeys(bundle.config.global).length === 0 &&
+    Object.values(bundle.config.profiles).every((section) => setKeys(section).length === 0) &&
+    bundle.credential.githubToken === null &&
+    bundle.credential.authProvider === null &&
+    Object.keys(bundle.profiles).length === 0
+  );
 }
 
 /**

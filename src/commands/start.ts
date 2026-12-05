@@ -37,14 +37,16 @@ import {
 } from "../copilot_api/profile.ts";
 import { CopilotEnvRunState } from "../copilot_api/run_state.ts";
 import { PROXY_PACKAGE_NAME } from "../copilot_api/version.ts";
-import type { FetchLike, ProxyFloatDeps } from "../proxy_float.ts";
-import { colorEnabled, paintFor, statusPaint } from "../utils/ansi.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { createStderrLogger, withConsolaOnStderr } from "../utils/logger.ts";
-import { caught, scannable } from "../utils/message.ts";
-import { PROJECT_ROOT } from "../utils/root.ts";
-import { formatTable, terminalWidth } from "../utils/table.ts";
-import { formatDuration } from "../utils/time.ts";
+import * as fs from "../lib/fs/facade.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
+import { PROJECT_ROOT } from "../lib/self/root.ts";
+import { colorEnabled, paintFor, statusPaint } from "../lib/terminal/ansi.ts";
+import { createStderrLogger, withConsolaOnStderr } from "../lib/terminal/logger.ts";
+import { caught, scannable } from "../lib/terminal/message.ts";
+import { formatTable } from "../lib/terminal/table.ts";
+import { terminalWidth } from "../lib/terminal/wrap.ts";
+import { formatDuration } from "../lib/time/time.ts";
+import type { ProxyFloatDeps } from "../proxy_float.ts";
 import { runDryRun } from "./dry_run.ts";
 
 export interface StartFlags {
@@ -230,7 +232,7 @@ function reportManagedLifecycle(state: CopilotEnvRunState): void {
  *  would put its icon in front of the first row and read a hard-split path chunk as markup. The
  *  publish-date lookup goes through the float's fetch seam, so a test's offline float stays
  *  offline through the summary. */
-async function proxyLine(entry: CopilotApiEntry, fetchLike: FetchLike): Promise<string> {
+async function proxyLine(entry: CopilotApiEntry, fetchLike: Fetch): Promise<string> {
   if (entry.kind === "file") return `   Proxy: ${entry.path} (COPILOT_API_ENTRY)`;
   const version = entryProxyVersion(entry);
   if (version === null) return `   Proxy: ${PROXY_PACKAGE_NAME} (version unknown)`;
@@ -279,7 +281,7 @@ async function reportStartSummary(
   paths: CopilotApiPaths,
   logFile: string,
   entry: CopilotApiEntry,
-  fetchLike: FetchLike,
+  fetchLike: Fetch,
 ): Promise<void> {
   consola.info(await proxyLine(entry, fetchLike));
   console.log(
@@ -331,7 +333,7 @@ async function reportCheckProbe(profile: Profile): Promise<void> {
 export type PreflightRunner = (opts: PreflightOptions) => Promise<void>;
 
 /**
- * Runs inside the start lock because PROJECT_ROOT names the `current` link (src/utils/root.ts): a
+ * Runs inside the start lock because PROJECT_ROOT names the `current` link (src/lib/self/root.ts): a
  * daemon spawned after the flip would run the new release's preloads under this binary's launch
  * logic. Best-effort by contract: a failed check or update is a stderr warning, never a failed
  * `start`, and consola rides stderr for this scope so the installer's narration cannot reach stdout.

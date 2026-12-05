@@ -2,7 +2,7 @@
 // evidence and the request trace, scrub, then print the one summary line and exit.
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
-import { findCommand } from "../../../src/utils/command.ts";
+import { findCommand } from "../../../src/lib/os/command.ts";
 import { registry } from "./children.ts";
 import { type ClaudeIds, claudeEvidenceFailures, recordClaude } from "./claude.ts";
 import { die, ledger, log, parseArgs, writeFile } from "./cli.ts";

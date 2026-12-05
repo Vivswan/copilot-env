@@ -1,6 +1,6 @@
 import * as net from "node:net";
 
-import { BOUNDED_LOCK_POLICY, withRequiredFileLockSync } from "../utils/file_lock.ts";
+import { BOUNDED_LOCK_POLICY, withRequiredFileLockSync } from "../lib/fs/file_lock.ts";
 import { isLoopbackHostname } from "./config_registry.ts";
 import { CopilotEnvConfig, configSetCommand } from "./env_config.ts";
 import { allProfileNames } from "./env_state.ts";

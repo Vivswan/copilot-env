@@ -10,7 +10,6 @@ import {
   type IdentityVerdict,
   INTEGRATION_ID_HEADER,
   identityCandidates,
-  type ProbeFetch,
   probeIntegrationIdentity,
   resetIntegrationIdentityCache,
   selectDirectIdentityAndHost,
@@ -18,7 +17,8 @@ import {
   surveyIntegrationIdentities,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../src/copilot_api/integration_identity.ts";
-import { withNarrationMuted } from "../../src/utils/logger.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
+import { withNarrationMuted } from "../../src/lib/terminal/logger.ts";
 import { requestUrl } from "../helpers/fetch_input.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, test } from "../helpers/testing.ts";
@@ -26,7 +26,7 @@ import { expect, test } from "../helpers/testing.ts";
 /** THE candidate list, as every mode probes it. */
 const CANDIDATES = identityCandidates("codex_exec/1");
 
-function stubFetch(opts: { accept: (id: string | null) => boolean; seen?: string[] }): ProbeFetch {
+function stubFetch(opts: { accept: (id: string | null) => boolean; seen?: string[] }): Fetch {
   return (_input, init) => {
     const headers = new Headers(init?.headers);
     const id = headers.get(INTEGRATION_ID_HEADER);
@@ -99,7 +99,7 @@ test("surveyIntegrationIdentities: every candidate on every host that matters, n
         status: 200,
       },
     );
-  const fetchImpl: ProbeFetch = (input, init) => {
+  const fetchImpl: Fetch = (input, init) => {
     const url = requestUrl(input);
     if (url.includes("/copilot_internal/user")) {
       return Promise.resolve(
@@ -192,7 +192,7 @@ test("surveyIntegrationIdentities: every candidate on every host that matters, n
 
 test("surveyIntegrationIdentities: the designated and configured columns appear only when they add a host", async () => {
   const stub =
-    (lookup: Response): ProbeFetch =>
+    (lookup: Response): Fetch =>
     (input) => {
       const url = requestUrl(input);
       return Promise.resolve(
@@ -236,7 +236,7 @@ test("host rule: 2xx/400/401 keep the generic host; 403/404/5xx/network move to 
   ): Promise<{ host: string; lookedUp: boolean; probedAs: string | null }> => {
     let lookedUp = false;
     let probedAs: string | null = null;
-    const fetchImpl: ProbeFetch = (input, init) => {
+    const fetchImpl: Fetch = (input, init) => {
       const url = requestUrl(input);
       if (url.includes("/copilot_internal/user")) {
         lookedUp = true;
@@ -283,7 +283,7 @@ test("host rule: 2xx/400/401 keep the generic host; 403/404/5xx/network move to 
   });
   // A literal and a missing token both skip every probe; so does any pin, a custom id included.
   let called = false;
-  const never: ProbeFetch = () => {
+  const never: Fetch = () => {
     called = true;
     return Promise.reject(new Error("should not be called"));
   };
@@ -342,7 +342,7 @@ test("selectDirectIdentityAndHost: every credential is probed through the one ca
   // The daemon launch rides the transient rows: a 5xx on the generic host is inconclusive for
   // every candidate (the codex identity stands) and moves the host rule to the account lookup,
   // whose own failure stays put.
-  const lookupOk: ProbeFetch = (input) => {
+  const lookupOk: Fetch = (input) => {
     const url = requestUrl(input);
     return Promise.resolve(
       url.includes("/copilot_internal/user")
@@ -355,7 +355,7 @@ test("selectDirectIdentityAndHost: every credential is probed through the one ca
     name: string;
     token: string;
     fixedHost?: string;
-    fetchImpl: ProbeFetch;
+    fetchImpl: Fetch;
     seen?: string[];
     genericOnly?: true;
     expected: { integrationId: string | null; apiBase: string } | RegExp;
@@ -400,7 +400,7 @@ test("selectDirectIdentityAndHost: every credential is probed through the one ca
     resetIntegrationIdentityCache();
     const seen: string[] = [];
     const urls: string[] = [];
-    const fetchImpl: ProbeFetch = (input, init) => {
+    const fetchImpl: Fetch = (input, init) => {
       urls.push(requestUrl(input));
       seen.push(new Headers(init?.headers).get(INTEGRATION_ID_HEADER) ?? "<none>");
       return c.fetchImpl(input, init);
@@ -523,7 +523,7 @@ test("fetchRawModels(direct): a host `auto` moved to re-selects the identity the
   // moves, and the GET must carry the id the MOVED host accepts, not the generic host's answer.
   const { fetchRawModels } = await import("../../src/copilot_api/catalog.ts");
   const enterprise = "https://api.enterprise.githubcopilot.com";
-  const stub: ProbeFetch = (input, init) => {
+  const stub: Fetch = (input, init) => {
     const url = requestUrl(input);
     if (url.includes("/copilot_internal/user")) {
       return Promise.resolve(

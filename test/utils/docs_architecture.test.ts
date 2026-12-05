@@ -7,7 +7,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { exportedNames } from "../helpers/syntax.ts";
 import { expect, test } from "../helpers/testing.ts";
 import {

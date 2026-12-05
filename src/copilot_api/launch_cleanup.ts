@@ -3,11 +3,11 @@
 // every target's identity at its own signal boundary.
 import { setTimeout as sleep } from "node:timers/promises";
 import { consola } from "consola";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { assertNever } from "../utils/assert.ts";
-import { killCommand } from "../utils/kill_command.ts";
-import { scannable } from "../utils/message.ts";
-import { pidAlive } from "../utils/pid.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { killCommand } from "../lib/os/kill_command.ts";
+import { pidAlive } from "../lib/os/pid.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { scannable } from "../lib/terminal/message.ts";
 import { daemonLockHold, daemonLockHolderPid, daemonLockVerdict } from "./daemon_lock.ts";
 import { allDaemonHomes, CopilotApiPaths, profileHomeNames } from "./paths.ts";
 import { daemonPolicy } from "./port.ts";

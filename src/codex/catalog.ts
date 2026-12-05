@@ -21,16 +21,16 @@ import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { CopilotEnvState } from "../copilot_api/env_state.ts";
 import { ONE_M_SUFFIX, RESPONSES_ENDPOINT } from "../copilot_api/models.ts";
 import { CopilotApiPaths } from "../copilot_api/paths.ts";
-import { childEnv } from "../utils/command.ts";
-import { errMessage } from "../utils/error.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { removeScratchDir, type ScratchDir, scratchDir } from "../utils/fs_facade.ts";
-import { isRecord } from "../utils/json.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { caught } from "../utils/message.ts";
-import { byCodeUnit } from "../utils/order.ts";
-import { isDue } from "../utils/time.ts";
-import { stringifyToml } from "../utils/toml.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { removeScratchDir, type ScratchDir, scratchDir } from "../lib/fs/facade.ts";
+import { childEnv } from "../lib/os/command.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isRecord } from "../lib/text/json.ts";
+import { byCodeUnit } from "../lib/text/order.ts";
+import { stringifyToml } from "../lib/text/toml.ts";
+import { isDue } from "../lib/time/time.ts";
 import { codexConfigPath } from "./paths.ts";
 import {
   CODEX_VERSION_TIMEOUT_MS,

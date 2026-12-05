@@ -5,14 +5,14 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
+import { must } from "../../src/lib/errors/assert.ts";
+import { byCodeUnit } from "../../src/lib/text/order.ts";
+import { MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
 import { discoverClaudeSessionRoots, readClaudeSessions } from "../../src/usage/claude_sessions.ts";
 import { discoverCodexSessionRoots, readCodexSessions } from "../../src/usage/codex_sessions.ts";
 import { parseEveryCandidate } from "../../src/usage/contribution.ts";
 import { canonicalModelName } from "../../src/usage/pricing.ts";
 import type { ModelUsage, ReadonlyUsageTotals } from "../../src/usage/usage.ts";
-import { must } from "../../src/utils/assert.ts";
-import { byCodeUnit } from "../../src/utils/order.ts";
-import { MILLISECONDS_PER_DAY } from "../../src/utils/time.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 import {
   type ExpectedReport,

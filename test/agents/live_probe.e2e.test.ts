@@ -14,7 +14,7 @@ import {
 } from "../../src/agents/live_probe.ts";
 import type { DirectSmoke, SmokeModelOutcome } from "../../src/copilot_api/endpoint_smoke.ts";
 import { ghAuthVerdict, ghTokenFromEnv } from "../../src/copilot_api/gh_cli.ts";
-import type { CommandLook } from "../../src/utils/command.ts";
+import type { CommandLook } from "../../src/lib/os/command.ts";
 import { envSnapshot } from "../helpers/env.ts";
 import { captureAllWrites, captureChannels } from "../helpers/output.ts";
 import { expect, step, test } from "../helpers/testing.ts";

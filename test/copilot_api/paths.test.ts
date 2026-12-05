@@ -12,7 +12,7 @@ import {
   usageDbsUnderHome,
 } from "../../src/copilot_api/paths.ts";
 import { type Profile, parseProfileName } from "../../src/copilot_api/profile.ts";
-import { getSanitizedHostname } from "../../src/utils/hostname.ts";
+import { getSanitizedHostname } from "../../src/lib/os/hostname.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 

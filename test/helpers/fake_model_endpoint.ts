@@ -32,7 +32,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import { join } from "node:path";
-import { isRecord } from "../../src/utils/json.ts";
+import { isRecord } from "../../src/lib/text/json.ts";
 import { bunRunArgs, ROOT, resolvePackageDir, spawnChild } from "./run.ts";
 
 /** The header aimock matches a fixture's `context` against, exact string match. */

@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { canonicalPricingUrl } from "../../src/copilot_api/config_registry.ts";
-import type { ProbeFetch } from "../../src/copilot_api/integration_identity.ts";
+import { must } from "../../src/lib/errors/assert.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
 import type { GitHubRateCard, RateCardSource } from "../../src/usage/github_rate_card.ts";
 import {
   canonicalModelName,
@@ -17,7 +18,6 @@ import {
   type UsageTokens,
   withGitHubRates,
 } from "../../src/usage/pricing.ts";
-import { must } from "../../src/utils/assert.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
 // The ONE serialized-USD precision: 4 decimal places, half-up, applied only at
@@ -549,10 +549,7 @@ function openRouterBody(id: string, promptPerToken: string): unknown {
 
 /** A fetch stub serving `body` and counting its calls; `fail` makes every call
  *  throw the way the real transport does, with the requested URL in the message. */
-function fakeFetch(
-  body: unknown,
-  opts: { fail?: boolean } = {},
-): { fetch: ProbeFetch; calls: number } {
+function fakeFetch(body: unknown, opts: { fail?: boolean } = {}): { fetch: Fetch; calls: number } {
   const state = {
     calls: 0,
     fetch: ((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -567,7 +564,7 @@ function fakeFetch(
           headers: { "Content-Type": "application/json" },
         }),
       );
-    }) as ProbeFetch,
+    }) as Fetch,
   };
   return state;
 }
@@ -937,10 +934,10 @@ test("the flag and the stored key share one URL rule: https only, canonical befo
 
     // fetchPricing itself accepts the loud spelling and requests the canonical one.
     let requested = "";
-    const recording = ((input: string | URL | Request) => {
-      requested = String(input);
+    const recording = ((input: string) => {
+      requested = input;
       return net.fetch(input);
-    }) as ProbeFetch;
+    }) as Fetch;
     await fetchPricing(loud, recording);
     expect(requested).toBe(quiet);
 
@@ -994,7 +991,7 @@ test("loadPricing never echoes the URL in its errors", () =>
       const e = new Error(`boom ${secretUrl}`);
       e.name = secretUrl;
       return Promise.reject(e);
-    }) as ProbeFetch;
+    }) as Fetch;
     await expect(
       loadPricing(secretUrl, { cacheDir, nowMs: now, fetchImpl: named.fetch }),
     ).rejects.toThrow(/^pricing request failed$/);
@@ -1005,12 +1002,12 @@ test("loadPricing never echoes the URL in its errors", () =>
     denied.fetch = (() =>
       Promise.resolve(
         new Response("nope", { status: 401, statusText: `Unauthorized ${secretUrl}` }),
-      )) as ProbeFetch;
+      )) as Fetch;
     await expect(
       loadPricing(secretUrl, { cacheDir, nowMs: now, fetchImpl: denied.fetch }),
     ).rejects.toThrow(/^pricing request returned HTTP 401$/);
     const html = fakeFetch(null);
-    html.fetch = (() => Promise.resolve(new Response("<html>", { status: 200 }))) as ProbeFetch;
+    html.fetch = (() => Promise.resolve(new Response("<html>", { status: 200 }))) as Fetch;
     await expect(
       loadPricing(secretUrl, { cacheDir, nowMs: now, fetchImpl: html.fetch }),
     ).rejects.toThrow("pricing response was not valid JSON");

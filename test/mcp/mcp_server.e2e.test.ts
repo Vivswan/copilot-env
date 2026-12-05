@@ -1,6 +1,6 @@
 import { afterEach } from "bun:test";
 import { consola } from "consola";
-import { redirectConsolaToStderr } from "../../src/utils/logger.ts";
+import { redirectConsolaToStderr } from "../../src/lib/terminal/logger.ts";
 import { cleanupTmpDirs, type JsonRpcMessage, McpClient } from "../helpers/mcp.ts";
 import { captureChannelsSync } from "../helpers/output.ts";
 import { expect, test } from "../helpers/testing.ts";

@@ -7,7 +7,7 @@
 // OPENROUTER_MODELS_URL is here rather than in src/usage/pricing.ts for the same reason.
 import * as path from "node:path";
 import * as v from "valibot";
-import { SECONDS_PER_DAY } from "../utils/time.ts";
+import { SECONDS_PER_DAY } from "../lib/time/time.ts";
 
 type PassthroughPref = "auto" | "on" | "off";
 

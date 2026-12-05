@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { greaterThan, parse } from "@std/semver";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { expect, test } from "../helpers/testing.ts";
 
 test("release-please-config.json carries no stale release-as pin", () => {

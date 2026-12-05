@@ -19,7 +19,6 @@ import {
   DEFAULT_COPILOT_API_BASE,
   daemonClientHeaders,
   INTEGRATION_ID_HEADER,
-  type ProbeFetch,
   resetIntegrationIdentityCache,
   type selectDirectIdentityAndHost,
   setIntegrationProbeFetch,
@@ -45,10 +44,11 @@ import { CopilotApiPaths, profileHome } from "../../src/copilot_api/paths.ts";
 import { classifyOwnedDaemonPid, isCopilotApiPid } from "../../src/copilot_api/process.ts";
 import { type Profile, parseProfileName } from "../../src/copilot_api/profile.ts";
 import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
+import { errMessage } from "../../src/lib/errors/error.ts";
+import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
+import { pidAlive } from "../../src/lib/os/pid.ts";
 import { proxyHome } from "../../src/proxy_float.ts";
-import { errMessage } from "../../src/utils/error.ts";
-import { releaseFileLock } from "../../src/utils/file_lock.ts";
-import { pidAlive } from "../../src/utils/pid.ts";
 import { withColumns } from "../helpers/columns.ts";
 import {
   killAndAwaitExit,
@@ -392,7 +392,7 @@ test("resolveLaunchCredential: PAT + real probe -- the injected fetch's accepted
   tmpHome();
   new Credential().store("gh-token", "github_pat_finegrained");
   // Mirrors the live endpoint: a PAT under the codex identity draws the 400 below, the CLI id is accepted.
-  const stub: ProbeFetch = (input, init) => {
+  const stub: Fetch = (input, init) => {
     const url = requestUrl(input);
     if (url.includes("/copilot_internal/user")) {
       return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
@@ -851,7 +851,7 @@ posixTest(
       `import { writeFileSync } from "node:fs";\n` +
         `import { acquireDaemonLockForLife, daemonLockPath } from ${DAEMON_LOCK_SPECIFIER};\n` +
         `import { releaseFileLock } from ${importSpecifier(
-          join(ROOT, "src", "utils", "file_lock.ts"),
+          join(ROOT, "src", "lib", "fs", "file_lock.ts"),
         )};\n` +
         `if (!acquireDaemonLockForLife(${CHILD_VALUES}.home)) process.exit(1);\n` +
         `process.on("SIGTERM", () => releaseFileLock(daemonLockPath(${CHILD_VALUES}.home)));\n` +
@@ -1134,7 +1134,7 @@ test("awaitReadiness: an unpinned bind race retries on a different port and tail
 // --- the unprovable-liveness posture (probe cannot run: every pid reads "unproven") ------
 
 // Only a PROVEN death may enter the failed-to-start or bind-race branch (the real NotCapable
-// probe shape is pinned in test/utils/pid.test.ts). An unprovable read defers to the log's
+// probe shape is pinned in test/lib/os/pid.test.ts). An unprovable read defers to the log's
 // "Listening on:" verdict; reading it as dead threw "the proxy failed to start" over a live
 // daemon and left it running untracked.
 test("awaitReadiness: an unprovable liveness read defers to the log's readiness verdict", async () => {

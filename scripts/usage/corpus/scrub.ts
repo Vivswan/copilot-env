@@ -3,8 +3,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { must } from "../../../src/utils/assert.ts";
-import { isRecord } from "../../../src/utils/json.ts";
+import { must } from "../../../src/lib/errors/assert.ts";
+import { isRecord } from "../../../src/lib/text/json.ts";
 import { writeFile } from "./cli.ts";
 import {
   CONTAINER_KEYS,

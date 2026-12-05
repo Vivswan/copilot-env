@@ -7,10 +7,10 @@ import {
   parseProfileFlag,
   profileLabel,
 } from "../copilot_api/profile.ts";
-import { colorEnabled, statusPaint } from "../utils/ansi.ts";
-import { assertNever } from "../utils/assert.ts";
-import { dryRunActive } from "../utils/fs_facade.ts";
-import { PROJECT_ROOT } from "../utils/root.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { dryRunActive } from "../lib/fs/facade.ts";
+import { PROJECT_ROOT } from "../lib/self/root.ts";
+import { colorEnabled, statusPaint } from "../lib/terminal/ansi.ts";
 import { runDryRun } from "./dry_run.ts";
 
 /** A status word in its tone, the edge's colorEnabled() resolved once here. */

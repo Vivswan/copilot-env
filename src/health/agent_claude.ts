@@ -7,8 +7,8 @@ import { type ClaudeDesktopStatus, renderClaudeDesktopStatus } from "../claude/d
 import { settingsPathFor } from "../claude/paths.ts";
 import { isDirectBaseUrl } from "../copilot_api/integration_identity.ts";
 import { agentStartCommand, type Profile } from "../copilot_api/profile.ts";
-import { assertNever } from "../utils/assert.ts";
-import * as fs from "../utils/fs_facade.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import * as fs from "../lib/fs/facade.ts";
 import type { AgentHealth } from "./agents.ts";
 import {
   bakedCredentialClause,

@@ -2,11 +2,11 @@
 // POLICY (throw, skip, seed a default) stays a small visible switch. "unparseable" is distinct so
 // write paths can refuse to clobber a config that exists but could not be read: a hand-edit typo
 // must never cost the user their config.toml.
-import { errMessage } from "../utils/error.ts";
-import { isEnoent } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { dottedKey, isRecord } from "../utils/json.ts";
-import { isTomlTable, parseToml, stringifyToml } from "../utils/toml.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import { isEnoent } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { dottedKey, isRecord } from "../lib/text/json.ts";
+import { isTomlTable, parseToml, stringifyToml } from "../lib/text/toml.ts";
 
 export type CodexTomlRead =
   | { kind: "absent" }

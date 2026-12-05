@@ -6,7 +6,7 @@
 import { afterEach } from "bun:test";
 import { appendFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { ProbeFetch } from "../../src/copilot_api/integration_identity.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { readClaudeSessions } from "../../src/usage/claude_sessions.ts";
 import { readCodexSessions } from "../../src/usage/codex_sessions.ts";
 import {
@@ -257,7 +257,7 @@ const pricedFetch = ((): Promise<Response> =>
       }),
       { status: 200, headers: { "Content-Type": "application/json" } },
     ),
-  )) as ProbeFetch;
+  )) as Fetch;
 
 async function costJson(
   args: { noIndex?: boolean },

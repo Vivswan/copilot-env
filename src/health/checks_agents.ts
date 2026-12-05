@@ -5,7 +5,7 @@
 import type { HarnessId } from "../agents/harness.ts";
 import type { AuthProvider, ProfileMode } from "../copilot_api/env_state.ts";
 import { agentAuthCommand, type Profile } from "../copilot_api/profile.ts";
-import { assertNever } from "../utils/assert.ts";
+import { assertNever } from "../lib/errors/assert.ts";
 import type { BakedCredentialFreshness, CodexDirectAuthFacts, LiveProbeFacts } from "./facts.ts";
 import { type CheckResult, meta, profileAddFix } from "./types.ts";
 

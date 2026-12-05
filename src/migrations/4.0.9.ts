@@ -12,6 +12,12 @@
 import { join } from "node:path";
 import { consola } from "consola";
 import { runAgentConfig } from "../agents/configure_defaults.ts";
+import {
+  agentAuthGetArgs,
+  agentLauncherCommand,
+  proxyTokenArgs,
+  proxyTokenCommand,
+} from "../agents/launcher.ts";
 import { wireManagedAgents } from "../agents/profile_wiring.ts";
 import { harnesses } from "../agents/registry.ts";
 import { AUTOUPDATE_FILENAME, autoupdateDir } from "../autoupdate/state.ts";
@@ -82,20 +88,14 @@ import {
   profileLabel,
 } from "../copilot_api/profile.ts";
 import { rootStateStore } from "../copilot_api/state_store.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { getSanitizedHostname } from "../lib/os/hostname.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isRecord, parseJsonRecord, sameStrings } from "../lib/text/json.ts";
+import { isTomlTable } from "../lib/text/toml.ts";
 import { shellTargetFiles } from "../shell/integration.ts";
-import { assertNever } from "../utils/assert.ts";
-import { isEnoentOrNotdir } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { getSanitizedHostname } from "../utils/hostname.ts";
-import { isRecord, parseJsonRecord, sameStrings } from "../utils/json.ts";
-import { caught } from "../utils/message.ts";
-import {
-  agentAuthGetArgs,
-  agentLauncherCommand,
-  proxyTokenArgs,
-  proxyTokenCommand,
-} from "../utils/root.ts";
-import { isTomlTable } from "../utils/toml.ts";
 import { FENCE_LINES, failIfAny, LAUNCHERS_MARKER, LAUNCHERS_MARKER_END } from "./4.0.0.ts";
 import type { Migration } from "./index.ts";
 import { foreignHolderWarning, stopLockedDaemon } from "./legacy_daemon.ts";

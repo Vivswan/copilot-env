@@ -7,8 +7,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "@std/yaml";
-import { isRecord } from "../../src/utils/json.ts";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
+import { isRecord } from "../../src/lib/text/json.ts";
 import { expect, test } from "../helpers/testing.ts";
 
 const WORKFLOWS = join(PROJECT_ROOT, ".github", "workflows");

@@ -5,9 +5,9 @@
 // credential applies whichever host runs an agent. The settings keys sharing those maps are
 // CopilotEnvConfig's; this reader picks its own keys out and preserves the rest.
 import * as v from "valibot";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { isRecord } from "../utils/json.ts";
-import { ScannableError } from "../utils/message.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { ScannableError } from "../lib/terminal/message.ts";
+import { isRecord } from "../lib/text/json.ts";
 import { type CopilotApiConfig, ensureDict } from "./config.ts";
 import {
   CODEX_IDENTITY_NAME,

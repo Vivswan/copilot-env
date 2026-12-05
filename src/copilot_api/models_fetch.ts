@@ -3,8 +3,7 @@
 // so the URL, the bearer, the timeout, the body drain, and the parse are decided once. The
 // identity headers ride in from THE header builder (directClientHeaders): this module never
 // chooses a client identity, so each consumer's bytes stay its own.
-import { defaultFetch } from "../utils/fetch.ts";
-import type { ProbeFetch } from "./integration_identity.ts";
+import { defaultFetch, type Fetch } from "../lib/net/fetch.ts";
 import { type ModelListEntry, parseModelList } from "./models.ts";
 
 const MODELS_TIMEOUT_MS = 5000;
@@ -20,7 +19,7 @@ interface FetchModelCatalogOptions {
   headers: Record<string, string>;
 
   /** Injection seam for tests; absent = the shared default fetch. */
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
 
   /** Absent = MODELS_TIMEOUT_MS; a caller's `signal` adds to it rather than replacing it. */
   timeoutMs?: number;
@@ -45,7 +44,7 @@ export type ModelCatalogOutcome =
 export async function fetchModelCatalog(
   opts: FetchModelCatalogOptions,
 ): Promise<ModelCatalogOutcome> {
-  const fetchImpl: ProbeFetch = opts.fetchImpl ?? defaultFetch;
+  const fetchImpl: Fetch = opts.fetchImpl ?? defaultFetch;
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? MODELS_TIMEOUT_MS);
   let res: Response;
   try {

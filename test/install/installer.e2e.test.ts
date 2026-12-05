@@ -32,16 +32,12 @@ import {
   versionDirName,
   writeTopLevelShims,
 } from "../../src/install/installer.ts";
+import { INSTALL_MANIFEST_FILE, INSTALL_ROOT_MARKERS } from "../../src/install/manifest.ts";
+import { installedBinaryName } from "../../src/install/targets.ts";
+import { deferWriteReports, flushWriteReports } from "../../src/lib/fs/report_write.ts";
+import { CURRENT_LINK, VERSIONS_DIR } from "../../src/lib/self/root.ts";
+import { packageVersion } from "../../src/lib/self/version.ts";
 import { CI_PS_DOCUMENTS_DIR_ENV, CI_RC_DIR_ENV } from "../../src/shell/integration.ts";
-import { deferWriteReports, flushWriteReports } from "../../src/utils/report_write.ts";
-import {
-  CURRENT_LINK,
-  INSTALL_MANIFEST_FILE,
-  INSTALL_ROOT_MARKERS,
-  VERSIONS_DIR,
-} from "../../src/utils/root.ts";
-import { installedBinaryName } from "../../src/utils/targets.ts";
-import { packageVersion } from "../../src/utils/version.ts";
 import { envSnapshot } from "../helpers/env.ts";
 import { runSync } from "../helpers/run.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
@@ -155,7 +151,7 @@ describe("buildInstallPlan", () => {
   test("refuses a binary whose embedded assets are incomplete, naming the missing one", () => {
     // Anything the plan expects to find in the VFS but that compile.ts never
     // embedded has to fail loudly here, not produce a half-built install.
-    const missing = ["shell", "bunfig.toml", "src/utils/json.ts", "copilot-env.config"];
+    const missing = ["shell", "bunfig.toml", "src/lib/text/json.ts", "copilot-env.config"];
     for (const asset of missing) {
       writeAssetSource(source);
       rmSync(join(source, asset), { recursive: true, force: true });

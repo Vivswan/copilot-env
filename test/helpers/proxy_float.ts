@@ -2,11 +2,13 @@
 // the `bun install` it runs. A test seeds a registry of versions by publish age and an installer
 // that materializes what the manifest names (or fails as told), so a float runs end to end with
 // no network and no bun on the path, from a unit of the float up to a whole `agent start`.
+
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROXY_PACKAGE_NAME } from "../../src/copilot_api/version.ts";
-import type { FetchLike, InstallRunner } from "../../src/proxy_float.ts";
-import { MILLISECONDS_PER_DAY } from "../../src/utils/time.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
+import { MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
+import type { InstallRunner } from "../../src/proxy_float.ts";
 
 /** The float's clock in every fixture, so publish ages and record ages agree. */
 export const NOW_MS = Date.parse("2026-06-10T00:00:00.000Z");
@@ -39,7 +41,7 @@ export function registryDoc(
   return { "dist-tags": opts.distTags ?? {}, versions: versions, time: time };
 }
 
-export function docFetch(doc: unknown): { calls: string[]; fetchLike: FetchLike } {
+export function docFetch(doc: unknown): { calls: string[]; fetchLike: Fetch } {
   const calls: string[] = [];
   return {
     calls,

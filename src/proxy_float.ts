@@ -8,11 +8,12 @@
 // (COPILOT_API_VERSION, `daemon.version`) installs it with a warning. The cooldown is the proxy
 // home's bunfig `[install] minimumReleaseAge`, so transitive deps get the window too.
 
-import "./utils/dotenv.ts";
+import "./lib/self/dotenv.ts";
 import { spawnSync } from "node:child_process";
 import { basename, join } from "node:path";
 import { createConsola } from "consola";
 import * as v from "valibot";
+import pkg from "../package.json" with { type: "json" };
 import { type HarnessHomes, proxyUnusedEverywhere } from "./agents/wiring.ts";
 import { daemonLockHold } from "./copilot_api/daemon_lock.ts";
 import { CopilotEnvConfig, configSetCommand } from "./copilot_api/env_config.ts";
@@ -31,18 +32,18 @@ import {
   proxyVersionBoundsStatus,
   proxyVersionFloorStatus,
 } from "./copilot_api/version.ts";
-import { assertNever } from "./utils/assert.ts";
-import { readInstallMinimumReleaseAge } from "./utils/bunfig.ts";
-import { errMessage } from "./utils/error.ts";
-import { readTextOrNull } from "./utils/fs.ts";
-import * as fs from "./utils/fs_facade.ts";
-import { type ConsolaCreateOptions, wrapToTerminal } from "./utils/logger.ts";
-import { caught, rethrown, scannable } from "./utils/message.ts";
-import { type ProjectConfig, readProjectConfig } from "./utils/project_config.ts";
-import { pickAgedVersion, toSemverString, versionLessThan } from "./utils/semver.ts";
-import { SECONDS_PER_DAY } from "./utils/time.ts";
-import { stringifyToml } from "./utils/toml.ts";
-import { packageDependencies } from "./utils/version.ts";
+import { assertNever } from "./lib/errors/assert.ts";
+import { errMessage } from "./lib/errors/error.ts";
+import * as fs from "./lib/fs/facade.ts";
+import { readTextOrNull } from "./lib/fs/facade.ts";
+import type { Fetch } from "./lib/net/fetch.ts";
+import { readInstallMinimumReleaseAge } from "./lib/self/bunfig.ts";
+import { type ProjectConfig, readProjectConfig } from "./lib/self/project_config.ts";
+import { type ConsolaCreateOptions, wrapToTerminal } from "./lib/terminal/logger.ts";
+import { caught, rethrown, scannable } from "./lib/terminal/message.ts";
+import { toSemverString, versionLessThan } from "./lib/text/semver.ts";
+import { stringifyToml } from "./lib/text/toml.ts";
+import { SECONDS_PER_DAY } from "./lib/time/time.ts";
 
 const PROXY_PKG = PROXY_PACKAGE_NAME;
 const PROXY_VERSION_ENV = "COPILOT_API_VERSION";
@@ -149,11 +150,7 @@ export function parseRegistryDoc(raw: unknown): ProxyRegistryDoc {
   return { releases: releases, distTags: parsed.output["dist-tags"] };
 }
 
-/** fetch's shape, narrowed to what the float and the start summary call: the one seam a test
- *  replaces to keep every registry read offline. */
-export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
-
-async function fetchRegistryDoc(fetchLike: FetchLike = fetch): Promise<ProxyRegistryDoc> {
+async function fetchRegistryDoc(fetchLike: Fetch = fetch): Promise<ProxyRegistryDoc> {
   let response: Response;
   try {
     response = await fetchLike(PROXY_REGISTRY_URL);
@@ -182,6 +179,28 @@ type ProxySelection =
   | { kind: "unavailable"; reason: string };
 
 type RegistrySelection = Exclude<ProxySelection, { kind: "pinned" }>;
+
+/** A plain `x.y.z` release: no `v`, no prerelease or build suffix. */
+function isStableVersion(v: string): boolean {
+  return /^\d+\.\d+\.\d+$/.test(v);
+}
+
+/** The newest stable version published at or before `nowMs - minimumAgeMs`; isStableVersion skips
+ *  prereleases and the packument's bookkeeping keys. */
+export function pickAgedVersion(
+  publishedAtMs: ReadonlyMap<string, number>,
+  minimumAgeMs: number,
+  nowMs: number,
+): string | null {
+  const cutoff = nowMs - minimumAgeMs;
+  let best: string | null = null;
+  for (const [version, published] of publishedAtMs) {
+    if (!isStableVersion(version)) continue;
+    if (published > cutoff) continue;
+    if (best === null || versionLessThan(best, version)) best = version;
+  }
+  return best;
+}
 
 /** A candidate that declares lifecycle scripts is `refused`, never silently swapped for an older
  *  one: the window or a reviewed pin is the escape hatch, not an implicit downgrade. */
@@ -325,6 +344,14 @@ function renderDaemonBunfig(cooldownSeconds: number): string {
   });
 }
 
+/** `dependencies` alone: the proxy daemon's import map (src/proxy_float.ts) is rendered from these
+ *  ranges, so a package the preload shims import at run time must be a runtime dependency. */
+function packageDependencies(): Record<string, string> {
+  // The import is typed from the manifest's current text; the read is of the field by name.
+  const manifest = pkg as unknown as { dependencies?: Record<string, string> };
+  return { ...manifest.dependencies };
+}
+
 /** The proxy home's package.json: the proxy at one EXACT version (none for a daemon whose entry
  *  is a file of its own, which still needs the shims' packages), plus the preload shims'
  *  dependencies at this build's ranges (`dependencies` is the test seam; the default is the
@@ -406,7 +433,7 @@ function defaultInstallRunner(
 interface FloatContext {
   rootHome: string;
   config: ProjectConfig;
-  fetchLike: FetchLike;
+  fetchLike: Fetch;
   runner: InstallRunner;
   nowMs: number;
 }
@@ -422,7 +449,7 @@ export interface ProxyFloatDeps {
   cooldownSeconds?: number;
 
   /** Defaults to the global fetch; a test answers the registry document from a stub. */
-  fetchLike?: FetchLike;
+  fetchLike?: Fetch;
 
   /** Defaults to the real `bun install` runner; a test records the calls instead. */
   runner?: InstallRunner;

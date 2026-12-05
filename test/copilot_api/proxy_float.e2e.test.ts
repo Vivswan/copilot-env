@@ -24,10 +24,13 @@ import {
 } from "../../src/copilot_api/process.ts";
 import { DAEMON_SHIM_DEPENDENCIES } from "../../src/copilot_api/shims.ts";
 import { installedProxyPackage, PROXY_PACKAGE_NAME } from "../../src/copilot_api/version.ts";
+import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
+import type { ProjectConfig } from "../../src/lib/self/project_config.ts";
+import { MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
 import {
   daemonBunfigFile,
   ensureShimDependencies,
-  type FetchLike,
   floatedProxyEntry,
   floatProxy,
   type InstallRunner,
@@ -48,9 +51,6 @@ import {
   selectProxyVersion,
   writeResolvedVersionRecord,
 } from "../../src/proxy_float.ts";
-import { releaseFileLock } from "../../src/utils/file_lock.ts";
-import type { ProjectConfig } from "../../src/utils/project_config.ts";
-import { MILLISECONDS_PER_DAY } from "../../src/utils/time.ts";
 import { plantProxyInstall } from "../helpers/daemon.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { captureAllWrites } from "../helpers/output.ts";
@@ -79,7 +79,7 @@ const ENTRY_ENV = "COPILOT_API_ENTRY";
 let dir = "";
 const restoreEnv = envSnapshot([MIN_RELEASE_AGE_ENV, VERSION_ENV, ENTRY_ENV]);
 
-function offlineFetch(): { calls: string[]; fetchLike: FetchLike } {
+function offlineFetch(): { calls: string[]; fetchLike: Fetch } {
   const calls: string[] = [];
   return {
     calls,
@@ -120,7 +120,7 @@ function manifestProxyVersion(): string | undefined {
   return manifest.dependencies[PROXY_PKG];
 }
 
-function deps(fetchLike: FetchLike, runner: InstallRunner, cooldownSeconds?: number) {
+function deps(fetchLike: Fetch, runner: InstallRunner, cooldownSeconds?: number) {
   return {
     rootHome: dir,
     config: CONFIG,

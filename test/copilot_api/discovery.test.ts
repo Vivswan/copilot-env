@@ -4,11 +4,9 @@ import {
   forgetDiscoveryAnswers,
 } from "../../src/copilot_api/discovery.ts";
 import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
-import {
-  DEFAULT_COPILOT_API_BASE,
-  type ProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
-import { withDryRun } from "../../src/utils/dry_run.ts";
+import { DEFAULT_COPILOT_API_BASE } from "../../src/copilot_api/integration_identity.ts";
+import { withDryRun } from "../../src/lib/fs/dry_run.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { expect, test } from "../helpers/testing.ts";
 
@@ -113,7 +111,7 @@ function pingAnswer(
   });
 }
 
-function stubFetch(opts: StubOptions): ProbeFetch {
+function stubFetch(opts: StubOptions): Fetch {
   return (input, init) => {
     const url = String(input);
     const headers = new Headers(init?.headers as HeadersInit | undefined);

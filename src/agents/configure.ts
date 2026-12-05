@@ -13,10 +13,10 @@ import {
   type ProfileName,
   profileLabel,
 } from "../copilot_api/profile.ts";
-import { bold } from "../utils/ansi.ts";
-import { assertNever } from "../utils/assert.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { caught, ScannableError } from "../utils/message.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { bold } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { caught, ScannableError } from "../lib/terminal/message.ts";
 import type { HarnessId } from "./harness.ts";
 import type { ManagedAgentMode, RequestedMode } from "./provider_mode.ts";
 

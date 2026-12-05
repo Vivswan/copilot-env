@@ -32,9 +32,9 @@ import {
   resolveCopilotApiEntry,
 } from "../../src/copilot_api/process.ts";
 import { installedProxyPackage } from "../../src/copilot_api/version.ts";
+import { INSTALLED_BINARY_POSIX } from "../../src/install/targets.ts";
+import { pidAlive } from "../../src/lib/os/pid.ts";
 import { proxyHome, proxyInstallDir, writeResolvedVersionRecord } from "../../src/proxy_float.ts";
-import { pidAlive } from "../../src/utils/pid.ts";
-import { INSTALLED_BINARY_POSIX } from "../../src/utils/targets.ts";
 import {
   FAKE_DAEMON_CREDENTIAL,
   FAKE_DAEMON_HOST,

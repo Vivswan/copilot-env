@@ -17,8 +17,8 @@ import {
 } from "../../src/agents/cli_install.ts";
 import { launcherFunctionLines } from "../../src/commands/env.ts";
 import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
-import { isRecord } from "../../src/utils/json.ts";
-import { installedBinaryName } from "../../src/utils/targets.ts";
+import { installedBinaryName } from "../../src/install/targets.ts";
+import { isRecord } from "../../src/lib/text/json.ts";
 
 const step = process.argv[2];
 const isWindows = process.platform === "win32";
@@ -390,7 +390,7 @@ function verifyDaemonSpawn(launcher: string): void {
   console.log(`compiled daemon spawned from the installed binary itself (${runtime})`);
 }
 
-/** Held to the reader's FULL contract (readInstallManifest in src/utils/root.ts), so a writer
+/** Held to the reader's FULL contract (readInstallManifest in src/install/manifest.ts), so a writer
  *  regression fails here. Layout first: a missing link and a missing manifest must read as
  *  different failures in CI. */
 function verifyInstallManifest(): void {

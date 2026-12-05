@@ -4,7 +4,7 @@
 // plus one line in HARNESS_IDS and one in the registry. The per-agent mechanics stay in src/<id>/.
 import type { ProfileMode } from "../copilot_api/env_state.ts";
 import type { Profile, ProfileName } from "../copilot_api/profile.ts";
-import type { ManagedEnvValue } from "../utils/shell_quote.ts";
+
 import type { CliCommand } from "./cli_install.ts";
 import type { AgentAdapter } from "./configure.ts";
 
@@ -14,6 +14,10 @@ import type { AgentAdapter } from "./configure.ts";
 export const HARNESS_IDS = ["claude", "codex"] as const;
 
 export type HarnessId = (typeof HARNESS_IDS)[number];
+
+/** A directive `agent profile env` prints for one variable: set it, clear it, or (null) leave what
+ *  the shell has. Read by both agents' managed-value readers and rendered by the env command. */
+export type ManagedEnvValue = { value: string } | { unset: true } | null;
 
 /** Pure data, so tests assert a launch's composition without spawning an agent. */
 export interface LaunchPlan {

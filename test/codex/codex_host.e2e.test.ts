@@ -18,14 +18,15 @@ import {
   staleCodexHomeExportLine,
   withCodexHostFarm,
 } from "../../src/codex/host.ts";
+import { codexFarmHostsDir } from "../../src/codex/paths.ts";
 import { runConfig } from "../../src/commands/config.ts";
 import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
 import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
 import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
-import { codexFarmHostsDir, getSanitizedHostname } from "../../src/utils/hostname.ts";
-import { withNarrationMuted } from "../../src/utils/logger.ts";
-import { deferWriteReports, flushWriteReports } from "../../src/utils/report_write.ts";
+import { deferWriteReports, flushWriteReports } from "../../src/lib/fs/report_write.ts";
+import { getSanitizedHostname } from "../../src/lib/os/hostname.ts";
+import { withNarrationMuted } from "../../src/lib/terminal/logger.ts";
 import { linesNaming } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
 import { writeClaudeSettings, writeCodexConfigToml, writeRunState } from "../helpers/fixtures.ts";
@@ -84,7 +85,7 @@ interface Farm {
 }
 
 // No codex on PATH makes the prime step a no-op. The disabled catalog sync inside applyCodexConfig
-// sweeps the plain Codex home, which userHomeDir() (src/utils/home.ts) reads from the HOME and
+// sweeps the plain Codex home, which userHomeDir() (src/lib/os/home.ts) reads from the HOME and
 // USERPROFILE isolateAgentHomes just set, so that sweep stays inside the temp tree too.
 function isolate(): Farm {
   const homes = isolateAgentHomes("copilot-codex-host-");

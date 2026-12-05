@@ -4,7 +4,7 @@ import { directWiringFor } from "../codex/config.ts";
 import { type DirectOverlay, directOverlay, renderDirectPair } from "../copilot_api/direct_pair.ts";
 import type { ProfileMode } from "../copilot_api/env_state.ts";
 import { type Profile, type ProfileName, profileLabel } from "../copilot_api/profile.ts";
-import { caught, type Message, ScannableError } from "../utils/message.ts";
+import { caught, type Message, ScannableError } from "../lib/terminal/message.ts";
 import {
   type AgentAdapter,
   type CredentialWiring,

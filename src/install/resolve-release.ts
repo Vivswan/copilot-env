@@ -6,10 +6,11 @@
 // The lookup is anonymous on purpose: the stored credential exists to reach Copilot, and a token
 // exported in the shell may belong to another account. The anonymous limit (60/hour/IP) covers a
 // lookup that runs once per `--check`, per autoupdate cooldown, or per CLI install.
+
 import { retry } from "@std/async";
-import type { ProbeFetch } from "../copilot_api/integration_identity.ts";
-import { SECONDS_PER_DAY } from "../utils/time.ts";
-import { COPILOT_ENV_USER_AGENT } from "../utils/user_agent.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
+import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
+import { SECONDS_PER_DAY } from "../lib/time/time.ts";
 
 /** A repository whose releases are read. `repo` is `owner/name`; `tagPattern` admits its stable
  *  tags alone (a vendor marks prereleases, but a tag shape such as `rust-vX.Y.Z-alpha.N` is
@@ -45,7 +46,7 @@ const GH = {
 } as const;
 
 /** The tag picks the release and the running platform picks the asset within it
- *  (releaseAssetName, src/utils/targets.ts), so nothing else from the API row is needed. */
+ *  (releaseAssetName, src/install/targets.ts), so nothing else from the API row is needed. */
 export interface Release {
   tag: string;
   dateSeconds: number;
@@ -110,7 +111,7 @@ const MAX_FETCH_ATTEMPTS = 4;
 const RETRY_BASE_MS = 400;
 
 export interface ResolveOptions {
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
   retryBaseMs?: number;
 }
 
@@ -119,7 +120,7 @@ export interface ResolveOptions {
  *  release found". */
 async function fetchReleasesText(
   url: string,
-  fetchImpl: ProbeFetch,
+  fetchImpl: Fetch,
   base: number,
 ): Promise<string | null> {
   // A non-retryable status returns null from the callback: to `retry` that is a success, so it

@@ -8,11 +8,13 @@
 // The launcher functions ride here rather than in an rc block, so enabling `shell.launchers` takes effect
 // on the next `agent` command, whose wrapper evals this output; redefining a function is
 // idempotent. Disabling emits nothing, so functions a shell already defined live until it exits.
+
+import type { ManagedEnvValue } from "../agents/harness.ts";
 import { harnesses, launchers } from "../agents/registry.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { assertKnownProfile } from "../copilot_api/env_state.ts";
 import { type Profile, parseProfileFlag } from "../copilot_api/profile.ts";
-import { type ManagedEnvValue, quotePosix, quotePowerShell } from "../utils/shell_quote.ts";
+import { quotePosix, quotePowerShell } from "../lib/text/shell_quote.ts";
 
 interface EnvArgs {
   format?: string;

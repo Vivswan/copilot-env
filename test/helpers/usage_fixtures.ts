@@ -20,10 +20,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { zstdCompressSync } from "node:zlib";
 import * as v from "valibot";
+import { must } from "../../src/lib/errors/assert.ts";
+import { isRecord } from "../../src/lib/text/json.ts";
+import { MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
 import type { ModelUsage, ReadonlyUsageTotals } from "../../src/usage/usage.ts";
-import { must } from "../../src/utils/assert.ts";
-import { isRecord } from "../../src/utils/json.ts";
-import { MILLISECONDS_PER_DAY } from "../../src/utils/time.ts";
 import {
   type ModelProfile,
   type Profile,

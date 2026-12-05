@@ -1,4 +1,4 @@
-// Runtime code reaches the filesystem through the one seam (src/utils/fs_facade.ts), never around
+// Runtime code reaches the filesystem through the one seam (src/lib/fs/facade.ts), never around
 // it: the seam names every write outside copilot-env's own homes on stderr and answers every read
 // from a dry run's planned state. So the ban is on REACHING node:fs or Bun at all, not on
 // the call that mutates: a raw call is a write the seam never sees or a read behind the plan.
@@ -37,11 +37,11 @@ const FS_MODULES = new Set(["node:fs", "node:fs/promises"]);
 /** Repo-relative files that may write raw; each row says why. */
 const ALLOWED = new Set([
   // the seam's disk side
-  "src/utils/fs_disk.ts",
+  "src/lib/fs/disk.ts",
   // the marker a child process probes under a held lock, so it must be real
-  "src/utils/dry_run.ts",
+  "src/lib/fs/dry_run.ts",
   // the lock protocol's per-acquisition marker, a transient the seam documents
-  "src/utils/file_lock.ts",
+  "src/lib/fs/file_lock.ts",
   // patches the PROXY's own createWriteStream, no write of ours
   "src/scripts/log_mute_preload.ts",
 ]);
@@ -62,7 +62,7 @@ const BUN_FILE_READ_ALLOWED = new Set(["src/scripts/client_headers_preload.ts"])
 const BUN_FILE_READ_METHODS = new Set(["text", "json", "arrayBuffer", "bytes", "stream", "exists"]);
 
 /** The one file writing a descriptor rather than a path: the seam's own report line, to fd 2 through `writeSync`. */
-const STDERR_WRITE_ALLOWED = new Set(["src/utils/report_write.ts"]);
+const STDERR_WRITE_ALLOWED = new Set(["src/lib/fs/report_write.ts"]);
 
 /** The descriptor writes; in STDERR_WRITE_ALLOWED they are console output, not a mutation, so they pass. */
 const FD_WRITE_NAMES = new Set(["write", "writeSync"]);
@@ -267,22 +267,22 @@ function readGuarded(path: string): boolean {
 }
 
 const WRITE_MESSAGE =
-  "mutate the filesystem through src/utils/fs_facade.ts (writeText, rm, ...) " +
+  "mutate the filesystem through src/lib/fs/facade.ts (writeText, rm, ...) " +
   "so a write outside copilot-env's own homes is named on stderr -- a raw write here is one the " +
   "seam never sees";
 
 const READ_MESSAGE =
-  "read the filesystem through src/utils/fs_facade.ts (readText, stat, " +
+  "read the filesystem through src/lib/fs/facade.ts (readText, stat, " +
   "readdir, exists, ...) so a dry run answers from its planned state -- a raw read " +
   "here looks behind the plan";
 
 const HANDLE_MESSAGE =
-  "open a file for writing through src/utils/fs_facade.ts (openWritable, " +
+  "open a file for writing through src/lib/fs/facade.ts (openWritable, " +
   "openWriteFd): a write handle opened here is a mutation the seam never sees";
 
 const SPAWN_MESSAGE =
   "a child process that mutates the filesystem (rm, mv, cp, del, ...) is a " +
-  "write the seam never sees; do it through src/utils/fs_facade.ts";
+  "write the seam never sees; do it through src/lib/fs/facade.ts";
 
 type Node =
   | Expression

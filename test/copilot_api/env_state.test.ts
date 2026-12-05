@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { assertKnownProfile, CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
 import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
-import { errMessage } from "../../src/utils/error.ts";
+import { errMessage } from "../../src/lib/errors/error.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { expect, removeDir, test } from "../helpers/testing.ts";

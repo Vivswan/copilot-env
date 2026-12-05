@@ -22,13 +22,13 @@ import { fileURLToPath } from "node:url";
 import { zstdDecompressSync } from "node:zlib";
 import { resolveClaudeHome } from "../../src/claude/paths.ts";
 import { knownCodexHomes } from "../../src/codex/host.ts";
+import { must } from "../../src/lib/errors/assert.ts";
+import { isEnoentOrNotdir } from "../../src/lib/fs/errno.ts";
+import { isRecord } from "../../src/lib/text/json.ts";
+import { byCodeUnit } from "../../src/lib/text/order.ts";
 import { SYNTHETIC_MODEL } from "../../src/usage/claude_sessions.ts";
 import { ROLLOUT_FILE } from "../../src/usage/codex_sessions.ts";
-import { must } from "../../src/utils/assert.ts";
-import { isEnoentOrNotdir } from "../../src/utils/fs.ts";
-import { isRecord } from "../../src/utils/json.ts";
-import { byCodeUnit } from "../../src/utils/order.ts";
-import { localDayKey } from "../../src/utils/time.ts";
+import { localDayKey } from "../../src/usage/day_key.ts";
 import { mulberry32, type Rng } from "../../test/helpers/usage_fixtures.ts";
 import {
   claudeLineType,

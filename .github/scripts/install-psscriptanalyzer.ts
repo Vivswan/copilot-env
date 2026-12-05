@@ -4,7 +4,7 @@
 // step, is never retried.
 import { spawnSync } from "node:child_process";
 import { RetryError, retry } from "@std/async";
-import { errMessage } from "../../src/utils/error.ts";
+import { errMessage } from "../../src/lib/errors/error.ts";
 
 /** Two attempts, ten seconds apart: the second is for the gallery failure the header names. */
 const RETRY = { maxAttempts: 2, minTimeout: 10_000, jitter: 0 };

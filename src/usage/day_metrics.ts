@@ -2,7 +2,8 @@
 // the day grouping, and the coverage statistics. Pure functions over a folded UsageReport; cost.ts
 // renders.
 
-import { formatDuration, MILLISECONDS_PER_DAY, startOfLocalDay } from "../utils/time.ts";
+import { formatDuration, MILLISECONDS_PER_DAY } from "../lib/time/time.ts";
+import { startOfLocalDay } from "./day_key.ts";
 import { type CostEstimate, estimateCost, type PricingTier } from "./pricing.ts";
 import { type ModelUsage, type ReadonlyUsageReport, undatedUsage } from "./usage.ts";
 

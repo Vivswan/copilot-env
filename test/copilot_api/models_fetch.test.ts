@@ -16,13 +16,13 @@ import {
   DEFAULT_COPILOT_API_BASE,
   directClientHeaders,
   directIdentity,
-  type ProbeFetch,
   probeIntegrationIdentity,
   selectDirectIdentityAndHost,
   surveyIntegrationIdentities,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../src/copilot_api/integration_identity.ts";
 import { parseModelList } from "../../src/copilot_api/models.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { requestUrl } from "../helpers/fetch_input.ts";
 import { expect, test } from "../helpers/testing.ts";
@@ -43,7 +43,7 @@ interface SeenRequest {
 }
 
 /** Answers every /models with SEAM_BODY and the account lookup with no designated host. */
-function recordingFetch(seen: SeenRequest[]): ProbeFetch {
+function recordingFetch(seen: SeenRequest[]): Fetch {
   return (input, init) => {
     const url = requestUrl(input);
     if (url.includes("/copilot_internal/user")) {

@@ -1,6 +1,6 @@
 // The gh-token env vars and the ONE recipe for probing gh's login, kept apart from credential.ts so the
 // CLI help strings and the Direct probes name the same contract without importing the live-probe machinery.
-import { childEnv } from "../utils/command.ts";
+import { childEnv } from "../lib/os/command.ts";
 
 /** Most specific first; reading a token from the environment keeps the secret out of argv and shell history. */
 const GH_TOKEN_ENV_VARS = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"] as const;

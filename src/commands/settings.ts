@@ -36,14 +36,14 @@ import {
   profileKey,
   profileLabel,
 } from "../copilot_api/profile.ts";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import type { FileChange } from "../utils/dry_run.ts";
-import { renderDryRun } from "../utils/dry_run_report.ts";
-import { errMessage } from "../utils/error.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { rethrown, ScannableError, type ScannableMessage } from "../utils/message.ts";
-import { prompt } from "../utils/prompt.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import type { FileChange } from "../lib/fs/dry_run.ts";
+import { renderDryRun } from "../lib/fs/dry_run_report.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { rethrown, ScannableError, type ScannableMessage } from "../lib/terminal/message.ts";
+import { prompt } from "../lib/terminal/prompt.ts";
 import { proxyRestartHintAll } from "./config.ts";
 import { runDryRun } from "./dry_run.ts";
 

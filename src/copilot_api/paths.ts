@@ -1,9 +1,9 @@
 import { join } from "node:path";
-import { isEnoentOrNotdir } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { userHomeDir } from "../utils/home.ts";
-import { getSanitizedHostname } from "../utils/hostname.ts";
-import { hideWritesUnder } from "../utils/report_write.ts";
+import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { hideWritesUnder } from "../lib/fs/report_write.ts";
+import { userHomeDir } from "../lib/os/home.ts";
+import { getSanitizedHostname } from "../lib/os/hostname.ts";
 import {
   DEFAULT_PROFILE_NAME,
   isValidProfileName,

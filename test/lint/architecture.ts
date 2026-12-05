@@ -10,15 +10,14 @@
 // so an edge is every specifier a file names: static, type-only, re-export, side-effect, and
 // string-literal dynamic imports alike. Imports inside one layer are not edges. Layers nest: a file
 // belongs to the layer with the longest owning path, so `src/a/b/` is a layer inside `src/a/`.
+// A folder under src/ or test/ holding more files than the cap directly (subfolders not counted)
+// is read as a layer that wants splitting: an allow-list entry goes when its folder is split by
+// concept, the lint fails if the folder grows back, and fails now if an entry names one under the cap.
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
 /** The declaration, read from the `root` readArchitecture is given. */
 const ARCHITECTURE_FILE = "architecture.json";
-
-// A folder under src/ or test/ holding more files than the cap directly (subfolders not counted) is
-// read as a layer that wants splitting. An allow-list entry goes when its folder is split by concept;
-// the lint then fails if the folder grows back, and fails now if an entry names one under the cap.
 
 /** Files directly in one folder under src/ or test/, subfolders not counted. */
 export const FOLDER_WIDTH_CAP = 12;
@@ -28,7 +27,6 @@ const WIDE_FOLDERS: readonly string[] = [
   "src/commands",
   "src/copilot_api",
   "src/usage",
-  "src/utils",
   "test/commands",
   "test/copilot_api",
   "test/helpers",
@@ -39,7 +37,7 @@ const WIDE_FOLDERS: readonly string[] = [
 /** A package one module wraps for the rest of src/: package -> the one file that may import it. */
 const CONFINED_PACKAGES: Readonly<Record<string, string>> = {
   // Every question draws through prompt.ts: it owns the output stream, the cancel mapping, and the closed-stdin answer.
-  "@clack/prompts": "src/utils/prompt.ts",
+  "@clack/prompts": "src/lib/terminal/prompt.ts",
 };
 
 interface Architecture {

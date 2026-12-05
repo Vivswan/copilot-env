@@ -14,8 +14,8 @@ import {
   type ModelListEntry,
   parseModelList,
 } from "../../src/copilot_api/models.ts";
-import { releaseFileLock } from "../../src/utils/file_lock.ts";
-import { ScannableError } from "../../src/utils/message.ts";
+import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
+import { ScannableError } from "../../src/lib/terminal/message.ts";
 import { defaultHomeDir, envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { writeRunState } from "../helpers/fixtures.ts";
 import { closeServer, listenEphemeral } from "../helpers/net.ts";

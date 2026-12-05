@@ -4,8 +4,8 @@
 import { HARNESS_IDS, type HarnessId } from "../agents/harness.ts";
 import { harnessFor } from "../agents/registry.ts";
 import type { ProfileMode } from "../copilot_api/env_state.ts";
-import { colorEnabled, paintFor, statusPaint, type Tone } from "../utils/ansi.ts";
-import { printWrapped } from "../utils/message.ts";
+import { colorEnabled, paintFor, statusPaint, type Tone } from "../lib/terminal/ansi.ts";
+import { printWrapped } from "../lib/terminal/message.ts";
 import { worstStatus } from "./aggregate.ts";
 import type { CheckGroup, CheckResult, CheckStatus, HealthScope } from "./types.ts";
 

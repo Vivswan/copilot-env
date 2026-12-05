@@ -2,7 +2,7 @@
 // fingerprint, the recorded plan of a `--dry-run` body, and the one-line-per-path narration.
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { type FileChange, withDryRun } from "../../src/utils/dry_run.ts";
+import { type FileChange, withDryRun } from "../../src/lib/fs/dry_run.ts";
 
 /** Every entry under and including `dir`: a file by identity, size, mode, and mtime, a directory
  *  by identity, mode, and mtime, so a write, a create, a delete, a chmod, or a file created and

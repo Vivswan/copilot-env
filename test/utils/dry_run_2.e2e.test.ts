@@ -49,6 +49,16 @@ import {
   readCurrentVersionName,
   versionDirName,
 } from "../../src/install/installer.ts";
+import {
+  currentReleaseTarget,
+  installedBinaryName,
+  releaseAssetName,
+} from "../../src/install/targets.ts";
+import { errMessage } from "../../src/lib/errors/error.ts";
+import { renderDryRun, textDiffLines } from "../../src/lib/fs/dry_run_report.ts";
+import * as fs from "../../src/lib/fs/facade.ts";
+import { pidAlive } from "../../src/lib/os/pid.ts";
+import { VERSIONS_DIR } from "../../src/lib/self/root.ts";
 import { removeEnvKey } from "../../src/migrations/4.0.0.ts";
 import {
   foldRootStores,
@@ -57,16 +67,6 @@ import {
 } from "../../src/migrations/4.0.9.ts";
 import { runMigrations } from "../../src/migrations/index.ts";
 import { CI_PS_DOCUMENTS_DIR_ENV, CI_RC_DIR_ENV } from "../../src/shell/integration.ts";
-import { renderDryRun, textDiffLines } from "../../src/utils/dry_run_report.ts";
-import { errMessage } from "../../src/utils/error.ts";
-import * as fs from "../../src/utils/fs_facade.ts";
-import { pidAlive } from "../../src/utils/pid.ts";
-import { VERSIONS_DIR } from "../../src/utils/root.ts";
-import {
-  currentReleaseTarget,
-  installedBinaryName,
-  releaseAssetName,
-} from "../../src/utils/targets.ts";
 import { killAndAwaitExit, launchFakeDaemon, until } from "../helpers/daemon.ts";
 import { changedPaths, dryRunChanges, fingerprintTree } from "../helpers/dry_run.ts";
 import {

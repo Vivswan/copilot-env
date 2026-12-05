@@ -19,15 +19,15 @@ import {
   MATERIALIZED_ASSET_DIRS,
   MATERIALIZED_ASSET_FILES,
 } from "../../src/install/installer.ts";
-import { readInstallMinimumReleaseAge } from "../../src/utils/bunfig.ts";
-import { withPowershellChildEnv } from "../../src/utils/command.ts";
-import { readProjectConfig } from "../../src/utils/project_config.ts";
 import {
   currentReleaseTarget,
   installedBinaryName,
   RELEASE_TARGETS,
   releaseAssetName,
-} from "../../src/utils/targets.ts";
+} from "../../src/install/targets.ts";
+import { withPowershellChildEnv } from "../../src/lib/os/powershell.ts";
+import { readInstallMinimumReleaseAge } from "../../src/lib/self/bunfig.ts";
+import { readProjectConfig } from "../../src/lib/self/project_config.ts";
 import { pathLedBy } from "../helpers/env.ts";
 import { ROOT, runScript, runSync, spawnChild } from "../helpers/run.ts";
 import { moduleSpecifiers, parseModule, resolveRelative, visit } from "../helpers/syntax.ts";

@@ -9,7 +9,7 @@ import type { TrustedRoot } from "@sigstore/protobuf-specs";
 import { getTrustedRoot } from "@sigstore/tuf";
 import { toSignedEntity, toTrustMaterial, Verifier } from "@sigstore/verify";
 import { resolveRootHome } from "../copilot_api/paths.ts";
-import { rethrown } from "../utils/message.ts";
+import { rethrown } from "../lib/terminal/message.ts";
 import {
   ATTESTATION_NAME,
   type AttestedSubject,

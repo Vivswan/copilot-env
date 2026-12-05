@@ -12,10 +12,10 @@ import path from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import { consola } from "consola";
 import { knownCodexHomes } from "../codex/host.ts";
-import { isDir } from "../utils/fs.ts";
-import { isRecord, parseJsonRecord } from "../utils/json.ts";
-import { caught } from "../utils/message.ts";
-import { type DayKey, dayKeyIn, MILLISECONDS_PER_DAY } from "../utils/time.ts";
+import { isDir } from "../lib/fs/facade.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
+import { MILLISECONDS_PER_DAY } from "../lib/time/time.ts";
 import {
   CONTRIBUTION_VERSION,
   type CodexContribution,
@@ -28,6 +28,7 @@ import {
   type Reconcile,
   type WalkedFile,
 } from "./contribution.ts";
+import { type DayKey, dayKeyIn } from "./day_key.ts";
 import { canonicalModelNames, LONG_CONTEXT_PROMPT_TOKENS } from "./pricing.ts";
 import { scanBytes, scanLines } from "./scan.ts";
 import {

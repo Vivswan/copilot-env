@@ -32,7 +32,7 @@ import {
 } from "../../src/copilot_api/gh_cli.ts";
 import { setGithubLoginFetch } from "../../src/copilot_api/github_login.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
-import { errMessage } from "../../src/utils/error.ts";
+import { errMessage } from "../../src/lib/errors/error.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
 import { stubGithubLogins } from "../helpers/fixtures.ts";

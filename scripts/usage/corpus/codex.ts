@@ -2,7 +2,7 @@
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isRecord, parseJsonRecord } from "../../../src/utils/json.ts";
+import { isRecord, parseJsonRecord } from "../../../src/lib/text/json.ts";
 import { registry, runTurn } from "./children.ts";
 import { ledger, writeFile } from "./cli.ts";
 import type { MinuteStraddle } from "./fake.ts";

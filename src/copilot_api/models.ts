@@ -2,7 +2,7 @@
 // own normalizer already maps `claude-opus-4-8` -> `claude-opus-4.8`, so aliases cover only what it
 // cannot parse: the `[1m]` suffix, reasoning-effort qualifiers, and the friendly shorthands.
 
-import { isRecord } from "../utils/json.ts";
+import { isRecord } from "../lib/text/json.ts";
 import type { CatalogWire } from "./config_registry.ts";
 
 /** Copilot's display-only suffix on a 1M-context sibling; parseCatalogModels folds it into `is1m`, listings keep it. */

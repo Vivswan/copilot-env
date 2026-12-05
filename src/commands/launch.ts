@@ -21,9 +21,9 @@ import {
   parseProfileFlag,
   parseProfileName,
 } from "../copilot_api/profile.ts";
-import { childEnv } from "../utils/command.ts";
-import { caught, printWrappedToStderr } from "../utils/message.ts";
-import { deferWriteReports, flushWriteReports } from "../utils/report_write.ts";
+import { deferWriteReports, flushWriteReports } from "../lib/fs/report_write.ts";
+import { childEnv } from "../lib/os/command.ts";
+import { caught, printWrappedToStderr } from "../lib/terminal/message.ts";
 import { runDryRun } from "./dry_run.ts";
 import { proxyTokenDeps, resolveProxyToken } from "./proxy_token.ts";
 

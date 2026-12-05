@@ -14,7 +14,7 @@
 // Both are armed as this module evaluates: bun runs a preload to completion before the entry, and
 // neither watch holds the event loop (the stdin read ends with the pipe; the poll is unref'd), so
 // aimock's own start is never waited on.
-import { pidLiveness } from "../../src/utils/pid.ts";
+import { pidLiveness } from "../../src/lib/os/pid.ts";
 
 const PARENT_POLL_MS = 1_000;
 const parent = process.ppid;

@@ -26,8 +26,8 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { isRecord, stableStringify } from "../../src/utils/json.ts";
-import { byCodeUnit } from "../../src/utils/order.ts";
+import { isRecord, stableStringify } from "../../src/lib/text/json.ts";
+import { byCodeUnit } from "../../src/lib/text/order.ts";
 
 /** Leads both the comment body and the failure summary, so either is recognizable as this script's. */
 const COMMENT_MARKER = "<!-- cost-metrics -->";

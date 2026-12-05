@@ -22,31 +22,34 @@ import { type StdioOptions, spawnSync } from "node:child_process";
 import { basename, dirname, join, resolve } from "node:path";
 import { consola } from "consola";
 import { configSetCommand } from "../copilot_api/env_config.ts";
-
-import { runShellIntegration } from "../shell/integration.ts";
-import { RenameRefusedError } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { userHomeDir } from "../utils/home.ts";
-import { caught, printWrapped, ScannableError, type ScannableMessage } from "../utils/message.ts";
+import { RenameRefusedError } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { userHomeDir } from "../lib/os/home.ts";
 import {
   ASSET_ROOT,
   CURRENT_LINK,
-  INSTALL_MANIFEST_FILE,
-  type InstallManifest,
   installStateRoot,
   isStandaloneBinary,
   PROJECT_ROOT,
   stripExtendedLengthPrefix,
   VERSIONS_DIR,
-} from "../utils/root.ts";
-import { stripV } from "../utils/semver.ts";
-import { quotePowerShell } from "../utils/shell_quote.ts";
+} from "../lib/self/root.ts";
+import { packageVersion } from "../lib/self/version.ts";
+import {
+  caught,
+  printWrapped,
+  ScannableError,
+  type ScannableMessage,
+} from "../lib/terminal/message.ts";
+import { stripV } from "../lib/text/semver.ts";
+import { quotePowerShell } from "../lib/text/shell_quote.ts";
+import { runShellIntegration } from "../shell/integration.ts";
+import { INSTALL_MANIFEST_FILE, type InstallManifest } from "./manifest.ts";
 import {
   INSTALLED_BINARY_POSIX,
   INSTALLED_BINARY_WINDOWS,
   installedBinaryName,
-} from "../utils/targets.ts";
-import { packageVersion } from "../utils/version.ts";
+} from "./targets.ts";
 
 /** Embedded AND materialized whole: something outside this process opens them by path. */
 export const MATERIALIZED_ASSET_DIRS = [
@@ -69,22 +72,23 @@ export const MATERIALIZED_ASSET_FILES = [
   "src/copilot_api/profile.ts",
   "src/copilot_api/run_state.ts",
   "src/copilot_api/state_store.ts",
-  "src/utils/ansi.ts",
-  "src/utils/error.ts",
-  "src/utils/file_lock.ts",
-  "src/utils/fs.ts",
-  "src/utils/fs_disk.ts",
-  "src/utils/fs_facade.ts",
-  "src/utils/fs_overlay.ts",
-  "src/utils/home.ts",
-  "src/utils/hostname.ts",
-  "src/utils/json.ts",
-  "src/utils/logger.ts",
-  "src/utils/message.ts",
-  "src/utils/pid.ts",
-  "src/utils/report_write.ts",
-  "src/utils/table.ts",
-  "src/utils/time.ts",
+  "src/lib/terminal/ansi.ts",
+  "src/lib/errors/error.ts",
+  "src/lib/fs/file_lock.ts",
+  "src/lib/fs/errno.ts",
+  "src/lib/fs/disk.ts",
+  "src/lib/fs/facade.ts",
+  "src/lib/fs/overlay.ts",
+  "src/lib/os/home.ts",
+  "src/lib/os/hostname.ts",
+  "src/lib/text/json.ts",
+  "src/lib/terminal/logger.ts",
+  "src/lib/terminal/message.ts",
+  "src/lib/os/pid.ts",
+  "src/lib/fs/report_write.ts",
+  "src/lib/terminal/table.ts",
+  "src/lib/terminal/wrap.ts",
+  "src/lib/time/time.ts",
 ] as const;
 
 /** NEVER materialized: read in-process through ASSET_ROOT; a copy would drift from the binary. */
@@ -380,7 +384,7 @@ interface FileWrite<Body extends string | Uint8Array = string | Uint8Array> {
 
 /** The complete materialization of ONE version root, in landing order: every embedded asset,
  *  the per-version launcher shims, and LAST the per-version install manifest, the sentinel root
- *  detection reads (src/utils/root.ts), so a half-laid root never reads as installed. */
+ *  detection reads (src/install/manifest.ts), so a half-laid root never reads as installed. */
 interface Materialization {
   writes: FileWrite[];
 }

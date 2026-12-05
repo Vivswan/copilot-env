@@ -1,13 +1,13 @@
 // The lock around the autoupdate preflight, so two shells racing at the same
 // moment do not both download and apply one release. A parameterization of the shared advisory
-// file lock (utils/file_lock.ts, which also carries the no-flock rationale); tests lock a hermetic
+// file lock (lib/fs/file_lock.ts, which also carries the no-flock rationale); tests lock a hermetic
 // path under the same policy.
 //
 //   best-effort, a once-a-day personal self-update -> not a distributed mutex
 //   the 30-minute stale window dwarfs any update  -> a second scope in THIS process never
 //                                                     refresh-acquires a live update's lock
-import type { LockOutcome } from "../utils/file_lock.ts";
-import { withFileLock } from "../utils/file_lock.ts";
+import type { LockOutcome } from "../lib/fs/file_lock.ts";
+import { withFileLock } from "../lib/fs/file_lock.ts";
 import { autoupdateLockFile } from "./state.ts";
 
 /** One attempt, never a retry; 30 minutes stale, chosen to dwarf any real update (the header's invariant). */

@@ -8,7 +8,7 @@
 // store's load-mutate-save is not atomic across processes. Importing patches nothing;
 // daemon_runtime_preload.ts installs the observer.
 
-import * as fs from "../utils/fs_facade.ts";
+import * as fs from "../lib/fs/facade.ts";
 import { CopilotApiConfig } from "./config.ts";
 import { recordDaemonServer } from "./daemon_shutdown.ts";
 import { CopilotApiPaths } from "./paths.ts";

@@ -55,20 +55,21 @@ import {
   type ProfileName,
   profileLabel,
 } from "../copilot_api/profile.ts";
-import { bold, colorEnabled, dim, paintFor, statusPaint } from "../utils/ansi.ts";
-import { assertNever } from "../utils/assert.ts";
-import { isEnoentOrNotdir } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { createStderrLogger } from "../utils/logger.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { bold, colorEnabled, dim, paintFor, statusPaint } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
 import {
   caught,
   printKeyValue,
   printWrapped,
   type ScannableMessage,
   scannable,
-} from "../utils/message.ts";
-import { prompt } from "../utils/prompt.ts";
-import { formatTable, terminalWidth } from "../utils/table.ts";
+} from "../lib/terminal/message.ts";
+import { prompt } from "../lib/terminal/prompt.ts";
+import { formatTable } from "../lib/terminal/table.ts";
+import { terminalWidth } from "../lib/terminal/wrap.ts";
 import {
   acquireCredential,
   type CredentialAcquisition,

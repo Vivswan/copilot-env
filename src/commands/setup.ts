@@ -1,9 +1,9 @@
 import { consola } from "consola";
 import { type CliInstallDeps, type CliSetup, installAgentClis } from "../agents/cli_install.ts";
 import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
+import { dryRunActive } from "../lib/fs/facade.ts";
 import { runShellIntegration } from "../shell/integration.ts";
-import { dryRunActive } from "../utils/fs_facade.ts";
-import { assertNonNegativeDays } from "../utils/time.ts";
+import { assertNonNegativeDays } from "./days.ts";
 import { runDryRun } from "./dry_run.ts";
 
 /** Distinct from the autoupdate release cooldown, which happens to share the number. */

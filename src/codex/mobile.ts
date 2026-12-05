@@ -2,6 +2,7 @@
 // temporarily removes the managed `model_provider`, walks the user through pairing in the app, then
 // restores it. There is no Linux Codex app, so it is gated to macOS/Windows.
 import { setTimeout as sleep } from "node:timers/promises";
+import * as fs from "../lib/fs/facade.ts";
 import {
   type AppScan,
   appRunning,
@@ -9,19 +10,18 @@ import {
   appScanVerdict,
   PROCESS_SCAN_TIMEOUT_MS,
   processScanScript,
-  runPowershell,
-} from "../utils/app_scan.ts";
+} from "../lib/os/app_scan.ts";
+import { runCaptured } from "../lib/os/command.ts";
 import {
   POWERSHELL_COMMAND_TIMEOUT_MS,
-  runCaptured,
+  runPowershell,
   withPowershellChildEnv,
-} from "../utils/command.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { isRecord } from "../utils/json.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { ScannableError } from "../utils/message.ts";
-import { prompt } from "../utils/prompt.ts";
-import { parseToml, stringifyToml } from "../utils/toml.ts";
+} from "../lib/os/powershell.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { ScannableError } from "../lib/terminal/message.ts";
+import { prompt } from "../lib/terminal/prompt.ts";
+import { isRecord } from "../lib/text/json.ts";
+import { parseToml, stringifyToml } from "../lib/text/toml.ts";
 import { inspectCatalogFile } from "./catalog.ts";
 import { effectiveCodexHome } from "./host.ts";
 import { CODEX_PROVIDER_ID, codexConfigPath } from "./paths.ts";

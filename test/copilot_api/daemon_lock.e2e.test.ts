@@ -16,8 +16,8 @@ import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
 import { launchDaemon } from "../../src/copilot_api/process.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
 import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
-import { releaseFileLock } from "../../src/utils/file_lock.ts";
-import { pidAlive } from "../../src/utils/pid.ts";
+import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
+import { pidAlive } from "../../src/lib/os/pid.ts";
 import { withColumns } from "../helpers/columns.ts";
 import {
   FAKE_DAEMON_CREDENTIAL,
@@ -43,7 +43,7 @@ import { expect, tempDir, test } from "../helpers/testing.ts";
 
 // The daemon holds `<home>/daemon.lock` for life (acquired by daemon_lock_preload), and the
 // liveness consults judge it BEFORE the pid table. The lock is the marker file naming the
-// holder's pid (src/utils/file_lock.ts): SIGKILL leaves the file behind with a dead pid in it,
+// holder's pid (src/lib/fs/file_lock.ts): SIGKILL leaves the file behind with a dead pid in it,
 // which reads as dead with no unlock code running; that is the whole point.
 
 // A pid no real process holds (far above any OS pid ceiling we run on).
@@ -416,7 +416,7 @@ test("stopTrackedProxy: a lock-dead tracked pid is never signalled, and tracking
 
 // With no lock to consult and an unprovable pid-table read, the identity scan and the port
 // probe own the verdict: a live daemon-shaped tracked pid whose recorded port answers reads
-// UP (the real NotCapable probe shape is pinned in test/utils/pid.test.ts).
+// UP (the real NotCapable probe shape is pinned in test/lib/os/pid.test.ts).
 test("proxyStatus: an unprovable liveness read defers to identity + port probe, not DOWN", async () => {
   dir = isolateProxyHome("copilot-daemon-lock-");
   // The real classification must answer "yes" for the status to survive the pid-reuse guard.

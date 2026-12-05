@@ -15,20 +15,15 @@ import { allProfileNames } from "../copilot_api/env_state.ts";
 import { resolveRootHome } from "../copilot_api/paths.ts";
 import { DAEMON_SIGKILL_GRACE_MS } from "../copilot_api/process.ts";
 import { type ProfileName, profileLabel } from "../copilot_api/profile.ts";
+import { looksLikeInstallRoot } from "../install/manifest.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { userHomeDir } from "../lib/os/home.ts";
+import { installStateRoot, isProtectedRoot, type RootMode, rootMode } from "../lib/self/root.ts";
+import { caught, scannable } from "../lib/terminal/message.ts";
+import { prompt } from "../lib/terminal/prompt.ts";
+import { quotePosix, quotePowerShell } from "../lib/text/shell_quote.ts";
 import { proxyFloatArtifactPaths, removeProxyFloatArtifacts } from "../proxy_float.ts";
 import { ownedShellTargets, removeShellIntegrationFrom } from "../shell/integration.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { userHomeDir } from "../utils/home.ts";
-import { caught, scannable } from "../utils/message.ts";
-import { prompt } from "../utils/prompt.ts";
-import {
-  installStateRoot,
-  isProtectedRoot,
-  looksLikeInstallRoot,
-  type RootMode,
-  rootMode,
-} from "../utils/root.ts";
-import { quotePosix, quotePowerShell } from "../utils/shell_quote.ts";
 import { runDryRun } from "./dry_run.ts";
 import { deleteProfileEverywhere } from "./profile.ts";
 

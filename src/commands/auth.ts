@@ -45,18 +45,18 @@ import {
   parseProfileFlag,
   profileLabel,
 } from "../copilot_api/profile.ts";
-import { colorEnabled, cyan, paintFor } from "../utils/ansi.ts";
-import { assertNever } from "../utils/assert.ts";
-import { PLANNED_SECRET } from "../utils/dry_run.ts";
-import { dryRunActive } from "../utils/fs_facade.ts";
-import { createStderrLogger } from "../utils/logger.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { PLANNED_SECRET } from "../lib/fs/dry_run.ts";
+import { dryRunActive } from "../lib/fs/facade.ts";
+import { colorEnabled, cyan, paintFor } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
 import {
   printWrapped,
   ScannableError,
   type ScannableMessage,
   scannable,
-} from "../utils/message.ts";
-import { prompt, promptSecret } from "../utils/prompt.ts";
+} from "../lib/terminal/message.ts";
+import { prompt, promptSecret } from "../lib/terminal/prompt.ts";
 import { runDryRun } from "./dry_run.ts";
 import {
   chooseIdentity,

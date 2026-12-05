@@ -5,9 +5,9 @@ import { UPDATE_LOCK_POLICY } from "../../src/autoupdate/lock.ts";
 import { runPreflight } from "../../src/autoupdate/preflight.ts";
 import { AutoupdateState, autoupdateDir, autoupdateStateFile } from "../../src/autoupdate/state.ts";
 import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { type LockOutcome, withFileLock } from "../../src/utils/file_lock.ts";
-import { isDue, MILLISECONDS_PER_DAY } from "../../src/utils/time.ts";
-import { packageVersion } from "../../src/utils/version.ts";
+import { type LockOutcome, withFileLock } from "../../src/lib/fs/file_lock.ts";
+import { packageVersion } from "../../src/lib/self/version.ts";
+import { isDue, MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
 import { envSnapshot } from "../helpers/env.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 

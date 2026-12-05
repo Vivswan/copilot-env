@@ -22,9 +22,9 @@ import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { CopilotEnvState } from "../copilot_api/env_state.ts";
 import { CopilotApiPaths } from "../copilot_api/paths.ts";
 import { type ProfileName, profileLabel } from "../copilot_api/profile.ts";
-import { errMessage } from "../utils/error.ts";
-import { createStderrLogger, narrationMuted } from "../utils/logger.ts";
-import { caught, printKeyValue, printWrapped, scannable } from "../utils/message.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import { createStderrLogger, narrationMuted } from "../lib/terminal/logger.ts";
+import { caught, printKeyValue, printWrapped, scannable } from "../lib/terminal/message.ts";
 import { type ManagedWrite, resolveCredentialWiring, resolvedDirectToken } from "./configure.ts";
 import { renderDirectWiring } from "./profile_wiring.ts";
 

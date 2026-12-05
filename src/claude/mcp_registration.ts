@@ -4,18 +4,26 @@
 // about and left alone, never clobbered.
 //   machine-global file, `agent profile mcp --serve` -> the default profile's credential only; a
 //                                                      named profile registers by hand
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { agentLauncherCommand } from "../agents/launcher.ts";
+
+import * as fs from "../lib/fs/facade.ts";
+import { resolveCommand } from "../lib/os/command.ts";
+import { userHomeDir } from "../lib/os/home.ts";
+import { taggedLogger } from "../lib/terminal/logger.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isRecord, sameStrings } from "../lib/text/json.ts";
 import { MCP_SERVER_NAME } from "../mcp/server.ts";
-import { resolveExecutablePath } from "../utils/command.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { userHomeDir } from "../utils/home.ts";
-import { isRecord, sameStrings } from "../utils/json.ts";
-import { taggedLogger } from "../utils/logger.ts";
-import { caught } from "../utils/message.ts";
-import { agentLauncherCommand } from "../utils/root.ts";
 import { claudeConfigDirOverride } from "./paths.ts";
 
 const logger = taggedLogger("claude.mcp");
+
+/** Only an absolute answer is a stable binary for another process to spawn: a relative PATH entry
+ *  answers relative on Windows. Null never renders a verdict. */
+export function resolveExecutablePath(command: string): string | null {
+  const path = resolveCommand(command);
+  return path !== null && isAbsolute(path) ? path : null;
+}
 
 /** Whose entry sits under our name in `mcpServers`.
  *    absent        -> no entry

@@ -1,29 +1,32 @@
 // The agent CLIs copilot-env installs (`agent shell --clis`) and probes (`agent health`), each
 // through its vendor's own installer, run as the vendor documents it: the vendor owns PATH,
 // checksums, and self-update.
+
 import { spawnSync } from "node:child_process";
 import { posix, win32 } from "node:path";
 import { consola } from "consola";
-import type { ProbeFetch } from "../copilot_api/integration_identity.ts";
 import { AGED_RELEASE_HORIZON, type ReleaseRepo, resolveAged } from "../install/resolve-release.ts";
-import { assertNever } from "../utils/assert.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { reportValueWrite, reportWrite } from "../lib/fs/report_write.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
 import {
   type CommandLook,
   childEnv,
   currentPath,
   findCommand,
   LOOK_KILL_SIGNAL,
+} from "../lib/os/command.ts";
+import { userHomeDir } from "../lib/os/home.ts";
+import {
   POWERSHELL_COMMAND_TIMEOUT_MS,
   scratchPowershellProfile,
   withPowershellChildEnv,
-} from "../utils/command.ts";
-import { errMessage } from "../utils/error.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { userHomeDir } from "../utils/home.ts";
-import { caught, type ScannableMessage, scannable } from "../utils/message.ts";
-import { reportValueWrite, reportWrite } from "../utils/report_write.ts";
-import { sameVersion } from "../utils/semver.ts";
-import { quotePowerShell } from "../utils/shell_quote.ts";
+} from "../lib/os/powershell.ts";
+import { caught, type ScannableMessage, scannable } from "../lib/terminal/message.ts";
+import { sameVersion } from "../lib/text/semver.ts";
+import { quotePowerShell } from "../lib/text/shell_quote.ts";
 
 export const AGENT_CLIS = [
   { command: "claude", name: "Claude Code CLI" },
@@ -191,7 +194,7 @@ export interface CliInstallDeps {
   run(command: InstallerCommand): InstallerResult;
 
   /** The GitHub Releases read behind `--cooldown`. */
-  fetch: ProbeFetch;
+  fetch: Fetch;
 
   /** The PATH walk over `path`, the PATH an installer may just have changed. */
   look(command: string, path: string): CommandLook;

@@ -4,28 +4,29 @@
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { consola } from "consola";
-import {
-  ensureShimDependencies,
-  floatProxy,
-  type ProxyFloatDeps,
-  proxyFloatVerifyStatus,
-} from "../proxy_float.ts";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { assertNever } from "../utils/assert.ts";
-import { withFileLock } from "../utils/file_lock.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { isRecord } from "../utils/json.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { withFileLock } from "../lib/fs/file_lock.ts";
+import { pidAlive } from "../lib/os/pid.ts";
+import { type ProjectConfig, readProjectConfig } from "../lib/self/project_config.ts";
+import { rootMode } from "../lib/self/root.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
 import {
   caught,
   rethrown,
   ScannableError,
   type ScannableMessage,
   scannable,
-} from "../utils/message.ts";
-import { pidAlive } from "../utils/pid.ts";
-import { type ProjectConfig, readProjectConfig } from "../utils/project_config.ts";
-import { rootMode } from "../utils/root.ts";
-import { formatTable, terminalWidth } from "../utils/table.ts";
+} from "../lib/terminal/message.ts";
+import { formatTable } from "../lib/terminal/table.ts";
+import { terminalWidth } from "../lib/terminal/wrap.ts";
+import { isRecord } from "../lib/text/json.ts";
+import {
+  ensureShimDependencies,
+  floatProxy,
+  type ProxyFloatDeps,
+  proxyFloatVerifyStatus,
+} from "../proxy_float.ts";
 import { CopilotAdminClient } from "./admin.ts";
 import { CopilotApiConfig, ensureDict } from "./config.ts";
 import {

@@ -3,7 +3,7 @@
 // the global value > the built-in default. The store holds a global map and one section per
 // profile; the type keeps a profile-scoped key out of the global map.
 import * as v from "valibot";
-import { isRecord } from "../utils/json.ts";
+import { isRecord } from "../lib/text/json.ts";
 import { type CopilotApiConfig, ensureDict } from "./config.ts";
 import {
   CONFIG_REGISTRY,

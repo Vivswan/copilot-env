@@ -2,7 +2,7 @@
 // citty so unknown flags are rejected (`error: unknown option '--x'`, exit 1) instead of silently
 // accepted, and so help wraps to the terminal width natively. Every command registers from
 // src/commands/ (profile_verbs.ts, profile_ops.ts, machine.ts); this file owns the program alone.
-import "./utils/dotenv.ts";
+import "./lib/self/dotenv.ts";
 import { Command, Help, type Option } from "commander";
 import { consola } from "consola";
 import { registerMachineCommands } from "./commands/machine.ts";
@@ -20,12 +20,12 @@ import {
   registerSyncCommand,
   splitProfileInvocation,
 } from "./commands/profile_verbs.ts";
-import { bold, cyan, dim } from "./utils/ansi.ts";
-import { spawnedByDryRun, withDryRun } from "./utils/dry_run.ts";
-import { configureConsolaOutput } from "./utils/logger.ts";
-import { caught } from "./utils/message.ts";
-import { terminalWidth } from "./utils/table.ts";
-import { packageVersion } from "./utils/version.ts";
+import { spawnedByDryRun, withDryRun } from "./lib/fs/dry_run.ts";
+import { packageVersion } from "./lib/self/version.ts";
+import { bold, cyan, dim } from "./lib/terminal/ansi.ts";
+import { configureConsolaOutput } from "./lib/terminal/logger.ts";
+import { caught } from "./lib/terminal/message.ts";
+import { terminalWidth } from "./lib/terminal/wrap.ts";
 
 configureConsolaOutput();
 

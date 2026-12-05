@@ -28,12 +28,13 @@ import {
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../copilot_api/integration_identity.ts";
 import { agentStartCommand, agentStopCommand, type Profile } from "../copilot_api/profile.ts";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { assertNever } from "../utils/assert.ts";
-import { dryRunActive } from "../utils/fs_facade.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { prompt } from "../utils/prompt.ts";
-import { formatTable, terminalWidth, wrapLine } from "../utils/table.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { dryRunActive } from "../lib/fs/facade.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { prompt } from "../lib/terminal/prompt.ts";
+import { formatTable } from "../lib/terminal/table.ts";
+import { terminalWidth, wrapLine } from "../lib/terminal/wrap.ts";
 
 // Narration to stderr; the table is the stdout.
 const logger = createStderrLogger();

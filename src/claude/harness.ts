@@ -13,8 +13,8 @@ import { providerModeDetail, providerModeExitCode } from "../agents/provider_mod
 import { isDirectBaseUrl } from "../copilot_api/integration_identity.ts";
 import { copilotApiResolvePort } from "../copilot_api/port.ts";
 import type { ProfileName } from "../copilot_api/profile.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { caught, printKeyValue, scannable } from "../utils/message.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { caught, printKeyValue, scannable } from "../lib/terminal/message.ts";
 import {
   BASE_URL_ENV,
   claudeAdapter,

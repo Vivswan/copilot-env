@@ -23,7 +23,7 @@ flowchart TD
   store["src/copilot_api/env_state.ts<br>CopilotEnvState StoredCredential ProvisionedCredential"]
   cred["src/copilot_api/credential.ts<br>Credential"]
   wiring["src/agents/configure.ts<br>resolveCredentialWiring() CredentialWiring ManagedMode ManagedWrite"]
-  resolver["src/utils/root.ts<br>agentAuthGetArgs() proxyTokenCommand()"]
+  resolver["src/agents/launcher.ts<br>agentAuthGetArgs() proxyTokenCommand()"]
   direct["Direct: the agent config names the Copilot host and a resolver command"]
   proxy["proxy: the agent config names the local daemon, which holds the token in memory"]
   daemon["src/copilot_api/launch.ts<br>resolveLaunchCredential() DaemonLaunchAuth"]
@@ -218,7 +218,7 @@ flowchart TD
   tuf[["https://tuf-repo-cdn.sigstore.dev: the Sigstore trust root"]]
   prefs[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)")]
   autostatein[("{top}/.autoupdate/autoupdate.json<br>as stored (read at the start)")]
-  root["src/utils/root.ts<br>rootMode() RootMode isProtectedRoot() looksLikeInstallRoot()"]
+  root["src/lib/self/root.ts<br>rootMode() RootMode isProtectedRoot()<br>src/install/manifest.ts looksLikeInstallRoot()"]
   install["src/install/installer.ts<br>buildInstallPlan() applyInstallPlan() runInstall() pointCurrentAt()"]
   update["src/commands/update.ts<br>runUpdate() recheckVerdict()"]
   preflight["src/autoupdate/preflight.ts<br>runPreflight()"]
@@ -362,9 +362,9 @@ graph TD
   mcp["src/mcp/"]
   migrations["src/migrations/"]
   scripts["src/scripts/"]
-  utils["src/utils/"]
+  lib["src/lib/"]
   cli --> commands
-  cli --> utils
+  cli --> lib
   commands --> agents
   commands --> autoupdate
   commands --> claude
@@ -377,25 +377,25 @@ graph TD
   commands --> proxy_float
   commands --> shell
   commands --> usage
-  commands --> utils
+  commands --> lib
   agents --> claude
   agents --> codex
   agents --> copilot_api
   agents --> install
-  agents --> utils
+  agents --> lib
   claude --> agents
   claude --> codex
   claude --> copilot_api
   claude --> mcp
-  claude --> utils
+  claude --> lib
   codex --> agents
   codex --> copilot_api
-  codex --> utils
+  codex --> lib
   copilot_api --> proxy_float
-  copilot_api --> utils
+  copilot_api --> lib
   proxy_float --> agents
   proxy_float --> copilot_api
-  proxy_float --> utils
+  proxy_float --> lib
   health --> agents
   health --> autoupdate
   health --> claude
@@ -403,30 +403,29 @@ graph TD
   health --> copilot_api
   health --> proxy_float
   health --> shell
-  health --> utils
+  health --> lib
   install --> copilot_api
   install --> shell
-  install --> utils
+  install --> lib
   autoupdate --> copilot_api
   autoupdate --> install
-  autoupdate --> utils
+  autoupdate --> lib
   usage --> agents
   usage --> claude
   usage --> codex
   usage --> copilot_api
-  usage --> utils
-  shell --> utils
+  usage --> lib
+  shell --> lib
   mcp --> copilot_api
-  mcp --> utils
+  mcp --> lib
   migrations --> agents
   migrations --> autoupdate
   migrations --> claude
   migrations --> codex
   migrations --> copilot_api
   migrations --> shell
-  migrations --> utils
+  migrations --> lib
   scripts --> copilot_api
-  utils --> copilot_api
 ```
 
 <!-- END GENERATED: architecture-map -->

@@ -23,6 +23,7 @@ import {
 } from "../../src/agents/claude_desktop.ts";
 import { directWiring } from "../../src/agents/configure.ts";
 import { runHarness } from "../../src/agents/configure_defaults.ts";
+import { agentLauncherCommand } from "../../src/agents/launcher.ts";
 import { harnessFor } from "../../src/agents/registry.ts";
 import {
   type DesktopWireOptions,
@@ -62,7 +63,6 @@ import { rewireNamedProfile } from "../../src/commands/launch.ts";
 import { addProfile, syncNamedProfiles } from "../../src/commands/profile.ts";
 import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
 import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
-import type { ProbeFetch } from "../../src/copilot_api/integration_identity.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   setIntegrationProbeFetch,
@@ -71,8 +71,8 @@ import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
 import { CopilotApiPaths, resolveRootHome } from "../../src/copilot_api/paths.ts";
 import type { Profile } from "../../src/copilot_api/profile.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
-import { must } from "../../src/utils/assert.ts";
-import { agentLauncherCommand } from "../../src/utils/root.ts";
+import { must } from "../../src/lib/errors/assert.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { dryRunChanges, linesNaming } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
 import { captureChannels } from "../helpers/output.ts";
@@ -120,7 +120,7 @@ function isolateWithDesktop(): { library: string } {
   return { library: desktopLibraryDirUnder(dataDir) };
 }
 
-function catalogFetch(ids: { id: string; window?: number; name?: string }[]): ProbeFetch {
+function catalogFetch(ids: { id: string; window?: number; name?: string }[]): Fetch {
   const body = {
     data: ids.map((m) => ({
       id: m.id,
@@ -149,7 +149,7 @@ function stubDiscoveryFetch(): string[] {
     const url = String(input);
     seen.push(url);
     return url.startsWith("https://")
-      ? catalogFetch(CATALOG)(input)
+      ? catalogFetch(CATALOG)(url)
       : Promise.reject(new Error("offline"));
   }) as unknown as typeof fetch;
   return seen;

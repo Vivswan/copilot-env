@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { BOUNDED_LOCK_POLICY, withRequiredFileLockSync } from "../utils/file_lock.ts";
-import { isEnoentOrNotdir } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { dottedKey, isRecord, stableStringify } from "../utils/json.ts";
-import { taggedLogger } from "../utils/logger.ts";
-import { ScannableError } from "../utils/message.ts";
+import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { BOUNDED_LOCK_POLICY, withRequiredFileLockSync } from "../lib/fs/file_lock.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { taggedLogger } from "../lib/terminal/logger.ts";
+import { ScannableError } from "../lib/terminal/message.ts";
+import { dottedKey, isRecord, stableStringify } from "../lib/text/json.ts";
 import { CopilotApiPaths } from "./paths.ts";
 import type { Profile } from "./profile.ts";
 
@@ -55,7 +55,7 @@ function dataOrDegrade(
 export const JSON_PARSE_DIAGNOSTIC =
   "SyntaxError; the parser's message is withheld, the file may hold keys";
 
-// update()'s read-modify-write holds `<file>.lock` (utils/file_lock.ts): the CLI, the daemon shims, and
+// update()'s read-modify-write holds `<file>.lock` (lib/fs/file_lock.ts): the CLI, the daemon shims, and
 // several shells write the SAME store. A holder still there after BOUNDED_LOCK_POLICY's wait is an error
 // (LockBusyError), never an unlocked write.
 //   `start --record-event` heartbeat vs a fresh pid/port  -> without it, the heartbeat clobbers them

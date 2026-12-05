@@ -2,8 +2,8 @@
 // (usage_fixtures.ts): the strict schema, the closed label sets its record keys may carry, and
 // the quantile table both sides speak. Nothing here reads a file or draws a random number.
 import * as v from "valibot";
-import { must } from "../../src/utils/assert.ts";
-import { isRecord } from "../../src/utils/json.ts";
+import { must } from "../../src/lib/errors/assert.ts";
+import { isRecord } from "../../src/lib/text/json.ts";
 
 export type UsageSource = "codex" | "claude";
 

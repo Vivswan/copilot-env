@@ -4,7 +4,8 @@
 //   proxy  -> the running local daemon's GET /models
 //   direct -> the resolved Copilot host under the identity the CONSUMER names (DirectCatalogIdentity)
 
-import { createStderrLogger } from "../utils/logger.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { CopilotAdminClient } from "./admin.ts";
 import { CopilotApiConfig } from "./config.ts";
 import { Credential } from "./credential.ts";
@@ -14,7 +15,6 @@ import {
   directClientHeaders,
   type HostNarrator,
   type IdentityAndHost,
-  type ProbeFetch,
   selectDirectIdentityAndHost,
 } from "./integration_identity.ts";
 import { fetchModelCatalog } from "./models_fetch.ts";
@@ -45,7 +45,7 @@ export interface FetchRawModelsOptions {
   profile?: Profile;
 
   /** Injection seam for tests (direct source only: the identity probe and the GET). */
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
 
   /** A deadline over the whole direct fetch, identity probe included (each request keeps its own timeout too). */
   signal?: AbortSignal;
@@ -55,7 +55,7 @@ export interface FetchRawModelsOptions {
 }
 
 export interface DirectRequestIdentityOptions {
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
   signal?: AbortSignal;
   narrator?: HostNarrator;
 }

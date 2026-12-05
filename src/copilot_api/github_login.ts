@@ -4,12 +4,11 @@
 // the token lands in our store and never in a file of the proxy's, whose layout floats with its version.
 import { createOAuthDeviceAuth } from "@octokit/auth-oauth-device";
 import { request as octokitRequest } from "@octokit/request";
-import { errMessage } from "../utils/error.ts";
-import { defaultFetch } from "../utils/fetch.ts";
-import { isRecord } from "../utils/json.ts";
-import { rethrown } from "../utils/message.ts";
-import { COPILOT_ENV_USER_AGENT } from "../utils/user_agent.ts";
-import type { ProbeFetch } from "./integration_identity.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import { defaultFetch, type Fetch } from "../lib/net/fetch.ts";
+import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
+import { rethrown } from "../lib/terminal/message.ts";
+import { isRecord } from "../lib/text/json.ts";
 
 /** Where the viewer lookup goes; one GraphQL query reads the same for every token kind. */
 export const GITHUB_GRAPHQL_URL = "https://api.github.com/graphql";
@@ -28,10 +27,10 @@ const LOOKUP_TIMEOUT_MS = 5000;
 
 // A module-level seam so `runAuth` and `addProfile` stay hermetic in tests without threading a fetch through
 // every layer; the interactive pickers reach this through several calls.
-let defaultLoginFetch: ProbeFetch = defaultFetch;
+let defaultLoginFetch: Fetch = defaultFetch;
 
 /** Test hook. */
-export function setGithubLoginFetch(fetchImpl: ProbeFetch | null): void {
+export function setGithubLoginFetch(fetchImpl: Fetch | null): void {
   defaultLoginFetch = fetchImpl ?? defaultFetch;
 }
 
@@ -54,7 +53,7 @@ function parseViewerLogin(body: unknown): GithubLoginLook {
 
 export async function githubLoginLook(
   token: string,
-  fetchImpl: ProbeFetch = defaultLoginFetch,
+  fetchImpl: Fetch = defaultLoginFetch,
 ): Promise<GithubLoginLook> {
   let res: Response;
   try {
@@ -93,7 +92,7 @@ interface DeviceCode {
 
 interface DeviceFlowDeps {
   /** Absent = the module seam (setGithubLoginFetch). */
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
 
   /** Tells the user where to go and what to type; runs once, before polling starts. */
   announce: (code: DeviceCode) => void;

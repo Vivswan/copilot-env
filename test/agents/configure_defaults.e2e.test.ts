@@ -11,6 +11,7 @@ import {
   type ManagedAgentId,
 } from "../../src/agents/configure.ts";
 import { configureDefaultAgents, runAgentConfig } from "../../src/agents/configure_defaults.ts";
+import { proxyTokenCommand } from "../../src/agents/launcher.ts";
 import { CLAUDE_PROBE, CliTooOldError } from "../../src/agents/live_probe.ts";
 import { managedAgents } from "../../src/agents/registry.ts";
 import { AUTH_TOKEN_ENV, claudeAdapter, proxyHelperCommand } from "../../src/claude/config.ts";
@@ -21,8 +22,11 @@ import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
 import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import { setIntegrationProbeFetch } from "../../src/copilot_api/integration_identity.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
-import { ScannableError, ScannableMessage, type ScannableParts } from "../../src/utils/message.ts";
-import { proxyTokenCommand } from "../../src/utils/root.ts";
+import {
+  ScannableError,
+  ScannableMessage,
+  type ScannableParts,
+} from "../../src/lib/terminal/message.ts";
 import { agentHomeEnv, envSnapshot, isolateAgentHomes, isolateProxyHome } from "../helpers/env.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import { runCli } from "../helpers/run.ts";

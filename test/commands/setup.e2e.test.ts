@@ -25,8 +25,8 @@ import {
 } from "../../src/agents/cli_install.ts";
 import { runShell } from "../../src/commands/setup.ts";
 import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
+import { type CommandLook, findCommand } from "../../src/lib/os/command.ts";
 import { CI_RC_DIR_ENV, MARKER } from "../../src/shell/integration.ts";
-import { type CommandLook, findCommand } from "../../src/utils/command.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
@@ -837,7 +837,7 @@ function stageFixture(opts: {
       return { status: 0 };
     },
     fetch: (input) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
+      const url = new URL(input);
       const repo = Object.keys(releases).find((name) => url.pathname.includes(`/repos/${name}/`));
       const answer = repo === undefined ? 404 : (releases[repo] ?? 404);
       if (typeof answer === "number") return Promise.resolve(new Response("", { status: answer }));

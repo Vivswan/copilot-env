@@ -1,7 +1,7 @@
 // The two sources' transcript trees: the roster, JSONL reading, and which files a session owns.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseJsonRecord } from "../../../src/utils/json.ts";
+import { parseJsonRecord } from "../../../src/lib/text/json.ts";
 
 export const SUMMARY_SOURCES = ["claude", "codex"] as const;
 export type Source = (typeof SUMMARY_SOURCES)[number];

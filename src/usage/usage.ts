@@ -12,12 +12,12 @@ import {
   usageDbsUnderHome,
 } from "../copilot_api/paths.ts";
 import { isValidProfileName } from "../copilot_api/profile.ts";
-import { must } from "../utils/assert.ts";
-import { isEnoentOrNotdir } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { isRecord } from "../utils/json.ts";
-import { caught } from "../utils/message.ts";
-import { type DayKey, dayKeyIn } from "../utils/time.ts";
+import { must } from "../lib/errors/assert.ts";
+import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isRecord } from "../lib/text/json.ts";
+import { type DayKey, dayKeyIn } from "./day_key.ts";
 import { canonicalModelName } from "./pricing.ts";
 
 /** The four priced token buckets every usage source reduces one event to. */

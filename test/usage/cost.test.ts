@@ -12,6 +12,11 @@ import { consola } from "consola";
 import { GITHUB_RATE_CARD_URL } from "../../src/copilot_api/config_registry.ts";
 import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
 import { USAGE_INDEX_DIR_NAME } from "../../src/copilot_api/paths.ts";
+import { must } from "../../src/lib/errors/assert.ts";
+import { errMessage } from "../../src/lib/errors/error.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
+import { wrapToTerminal } from "../../src/lib/terminal/logger.ts";
+import { MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
 import {
   type IndexStats,
   parseEveryCandidate,
@@ -29,6 +34,7 @@ import {
   type SessionRootDiscovery,
   sumDayTotals,
 } from "../../src/usage/cost.ts";
+import { localDayKey } from "../../src/usage/day_key.ts";
 import {
   activeDayCoverage,
   computeDayMetrics,
@@ -48,11 +54,6 @@ import {
   type PricingTier,
 } from "../../src/usage/pricing.ts";
 import { type ModelUsage, record, type UsageReport, usageReport } from "../../src/usage/usage.ts";
-import { must } from "../../src/utils/assert.ts";
-import { errMessage } from "../../src/utils/error.ts";
-import { wrapToTerminal } from "../../src/utils/logger.ts";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
-import { localDayKey, MILLISECONDS_PER_DAY } from "../../src/utils/time.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { captureAllWrites, captureChannels } from "../helpers/output.ts";
 import {

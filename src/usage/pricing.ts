@@ -9,15 +9,15 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import * as v from "valibot";
 import { canonicalPricingUrl, OPENROUTER_MODELS_URL } from "../copilot_api/config_registry.ts";
-import type { ProbeFetch } from "../copilot_api/integration_identity.ts";
 import { ONE_M_SUFFIX } from "../copilot_api/models.ts";
 import { usageIndexDir } from "../copilot_api/paths.ts";
-import { errMessage } from "../utils/error.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { isRecord, parseJsonRecord } from "../utils/json.ts";
-import { byCodeUnit } from "../utils/order.ts";
-import { MILLISECONDS_PER_DAY } from "../utils/time.ts";
-import { COPILOT_ENV_USER_AGENT } from "../utils/user_agent.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import * as fs from "../lib/fs/facade.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
+import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
+import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
+import { byCodeUnit } from "../lib/text/order.ts";
+import { MILLISECONDS_PER_DAY } from "../lib/time/time.ts";
 import type { GitHubRateCard, RateCardSource } from "./github_rate_card.ts";
 
 const FETCH_TIMEOUT_MS = 10_000;
@@ -128,7 +128,7 @@ export function nanoAiuToUsd(nanoAiu: number): number {
  *  transport's, because a custom --pricing-url may carry credentials. */
 export async function fetchPricing(
   url: string = OPENROUTER_MODELS_URL,
-  fetchImpl: ProbeFetch = fetch,
+  fetchImpl: Fetch = fetch,
 ): Promise<Map<string, PricingTier>> {
   const canonical = canonicalPricingUrl(url);
   const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
@@ -207,7 +207,7 @@ export async function loadPricing(
     cacheDir?: string;
     nowMs?: number;
     ttlMs?: number;
-    fetchImpl?: ProbeFetch;
+    fetchImpl?: Fetch;
   } = {},
 ): Promise<LoadedPricing> {
   const nowMs = opts.nowMs ?? Date.now();

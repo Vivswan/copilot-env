@@ -17,6 +17,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { must } from "../../src/lib/errors/assert.ts";
+import { releaseFileLock, tryAcquireFileLock } from "../../src/lib/fs/file_lock.ts";
 import {
   type ClaudeContribution,
   type ClaudeOccurrence,
@@ -39,8 +41,6 @@ import {
   USAGE_INDEX_LOCK_NAME,
   type UsageIndex,
 } from "../../src/usage/index.ts";
-import { must } from "../../src/utils/assert.ts";
-import { releaseFileLock, tryAcquireFileLock } from "../../src/utils/file_lock.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { indexBytesOnDisk } from "../helpers/usage_index.ts";

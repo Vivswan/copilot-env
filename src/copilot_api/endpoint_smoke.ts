@@ -11,9 +11,9 @@
 //   POST <agent's wire> -> a minimal capped call when no CLI ran; 200 is the Direct verdict,
 //                          anything else the proxy
 //   a probe.*-model key -> that model, as-is: one hop, no catalog fetch (the user chose it)
-import { errMessage } from "../utils/error.ts";
-import { defaultFetch } from "../utils/fetch.ts";
-import { directClientHeaders, type ProbeFetch } from "./integration_identity.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import { defaultFetch, type Fetch } from "../lib/net/fetch.ts";
+import { directClientHeaders } from "./integration_identity.ts";
 import { fetchModelCatalog } from "./models_fetch.ts";
 
 /** The two Copilot wires the managed agents speak (Claude: Anthropic messages, Codex: responses). */
@@ -84,9 +84,9 @@ export function directSmoke(
   userAgent: string,
   integrationId: string | null,
   apiBase: string,
-  opts: { fetchImpl?: ProbeFetch; pinnedModel?: string | null } = {},
+  opts: { fetchImpl?: Fetch; pinnedModel?: string | null } = {},
 ): DirectSmoke {
-  const fetchImpl: ProbeFetch = opts.fetchImpl ?? defaultFetch;
+  const fetchImpl: Fetch = opts.fetchImpl ?? defaultFetch;
   const pinned = opts.pinnedModel ?? null;
   const identity = directClientHeaders(userAgent, integrationId);
   const headers = { ...identity, Authorization: `Bearer ${token}` };

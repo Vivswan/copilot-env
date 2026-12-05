@@ -10,14 +10,14 @@ import { join } from "node:path";
 import { parse as parseYaml } from "@std/yaml";
 import * as v from "valibot";
 import { canonicalPricingUrl } from "../copilot_api/config_registry.ts";
-import type { ProbeFetch } from "../copilot_api/integration_identity.ts";
 import { usageIndexDir } from "../copilot_api/paths.ts";
-import { errMessage } from "../utils/error.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { parseJsonRecord } from "../utils/json.ts";
-import { rethrown } from "../utils/message.ts";
-import { MILLISECONDS_PER_DAY } from "../utils/time.ts";
-import { COPILOT_ENV_USER_AGENT } from "../utils/user_agent.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import * as fs from "../lib/fs/facade.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
+import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
+import { rethrown } from "../lib/terminal/message.ts";
+import { parseJsonRecord } from "../lib/text/json.ts";
+import { MILLISECONDS_PER_DAY } from "../lib/time/time.ts";
 import type { PricingTier } from "./pricing.ts";
 
 /** Per request; a timeout is a failed fetch, and the last good cached card prices the run. */
@@ -276,7 +276,7 @@ export function parseRateCard(text: string): GitHubRateCard {
 
 /** Errors are fixed text (plus a numeric HTTP status), never the transport's: a custom URL may carry
  *  credentials. */
-async function fetchRateCardText(url: string, fetchImpl: ProbeFetch): Promise<string> {
+async function fetchRateCardText(url: string, fetchImpl: Fetch): Promise<string> {
   const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
   let res: Response;
   try {
@@ -313,7 +313,7 @@ export async function loadGitHubRateCard(
     cacheDir?: string;
     nowMs?: number;
     ttlMs?: number;
-    fetchImpl?: ProbeFetch;
+    fetchImpl?: Fetch;
   } = {},
 ): Promise<LoadedRateCard> {
   const nowMs = opts.nowMs ?? Date.now();

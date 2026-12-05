@@ -5,7 +5,7 @@
 // the proxy home at this build's ranges and the daemon resolves them from there through NODE_PATH;
 // test/install/installer_pinning.e2e.test.ts pins the list to the shims' import closure.
 import { join } from "node:path";
-import { PROJECT_ROOT } from "../utils/root.ts";
+import { PROJECT_ROOT } from "../lib/self/root.ts";
 
 const DAEMON_SHIM_FILES = [
   "daemon_lock_preload.ts",

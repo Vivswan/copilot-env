@@ -1,11 +1,11 @@
 // Status, liveness, heartbeat, and teardown for the proxy daemon, kept out of the command files so
 // models, profile, auth, and uninstall never import another command.
 import { consola } from "consola";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { assertNever } from "../utils/assert.ts";
-import { dryRunActive } from "../utils/fs_facade.ts";
-import { scannable } from "../utils/message.ts";
-import { pidAlive } from "../utils/pid.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { dryRunActive } from "../lib/fs/facade.ts";
+import { pidAlive } from "../lib/os/pid.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { scannable } from "../lib/terminal/message.ts";
 import { daemonLockVerdict } from "./daemon_lock.ts";
 import { CopilotEnvConfig } from "./env_config.ts";
 import { clearPersistedInferenceActivity } from "./inference_activity.ts";

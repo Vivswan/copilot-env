@@ -45,12 +45,13 @@ import {
   versionRootPath,
   writeTopLevelShims,
 } from "../install/installer.ts";
+import { readInstallManifest } from "../install/manifest.ts";
 import type { Release } from "../install/resolve-release.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { rethrown } from "../utils/message.ts";
-import { installStateRoot, PROJECT_ROOT, readInstallManifest } from "../utils/root.ts";
-import { currentReleaseTarget, installedBinaryName, releaseAssetName } from "../utils/targets.ts";
-import { COPILOT_ENV_USER_AGENT } from "../utils/user_agent.ts";
+import { currentReleaseTarget, installedBinaryName, releaseAssetName } from "../install/targets.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
+import { installStateRoot, PROJECT_ROOT } from "../lib/self/root.ts";
+import { rethrown } from "../lib/terminal/message.ts";
 
 /** Where the releases are fetched from when DOWNLOAD_BASE_ENV is unset. */
 const REPO = "Vivswan/copilot-env";

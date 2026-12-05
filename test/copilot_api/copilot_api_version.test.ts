@@ -7,7 +7,7 @@ import {
   proxyVersionBoundsStatus,
   proxyVersionFloorStatus,
 } from "../../src/copilot_api/version.ts";
-import type { ProjectConfig } from "../../src/utils/project_config.ts";
+import type { ProjectConfig } from "../../src/lib/self/project_config.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
 let dir = "";

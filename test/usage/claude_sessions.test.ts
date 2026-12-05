@@ -7,6 +7,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { must } from "../../src/lib/errors/assert.ts";
+import { errMessage } from "../../src/lib/errors/error.ts";
 import {
   discoverClaudeSessionRoots,
   parseClaudeTail,
@@ -15,8 +17,6 @@ import {
   walkClaudeSessions,
 } from "../../src/usage/claude_sessions.ts";
 import { parseEveryCandidate, type WalkedFile } from "../../src/usage/contribution.ts";
-import { must } from "../../src/utils/assert.ts";
-import { errMessage } from "../../src/utils/error.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import {
   assistantLine,

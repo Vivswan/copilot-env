@@ -28,9 +28,9 @@
       "!.github/workflows/auto-assign.yml",
       "!.github/workflows/ci.yml",
       "!.github/workflows/pr-title.yml",
-      "!test/fixtures/provenance/v4.0.0/attestation.json",
-      "!test/fixtures/provenance/v4.0.0/trusted_root.json",
-      "!test/fixtures/github-rate-card.yml"
+      "!test/install/fixtures/provenance/v4.0.0/attestation.json",
+      "!test/install/fixtures/provenance/v4.0.0/trusted_root.json",
+      "!test/usage/pricing/fixtures/github-rate-card.yml"
     ]
   },
   "formatter": {
@@ -111,13 +111,13 @@
         "!test/helpers/testing.ts",
         "!test/helpers/run.ts",
         "!test/helpers/net.ts",
-        "!test/helpers/fake_model_endpoint.ts",
+        "!test/helpers/fakes/model_endpoint.ts",
         "!test/helpers/fake_codex.ts",
-        "!test/helpers/usage_goldens.ts",
-        "!test/helpers/biome_plugin.ts",
-        "!test/helpers/daemon.ts",
-        "!test/helpers/fake_endpoint.ts",
-        "!test/helpers/mcp.ts",
+        "!test/usage/generator/goldens.ts",
+        "!test/lint/biome/biome_plugin.ts",
+        "!test/helpers/fakes/daemon.ts",
+        "!test/helpers/fakes/model_endpoint_cli.ts",
+        "!test/mcp/mcp.ts",
         "!test/helpers/scratch_home.ts"
       ],
       "plugins": ["./biome/no_e2e_helper_imports.grit"]

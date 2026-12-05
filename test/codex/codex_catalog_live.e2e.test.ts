@@ -39,7 +39,7 @@ type Model = Record<string, unknown>;
 
 // The checked-in Copilot `/models` body; the live test overlays one of THIS Codex's bundled models on it.
 const FIXTURE_BODY = JSON.parse(
-  readFileSync(join(PROJECT_ROOT, "test", "fixtures", "copilot-models.json"), "utf8"),
+  readFileSync(join(PROJECT_ROOT, "test", "codex", "fixtures", "copilot-models.json"), "utf8"),
 ) as { data: Model[] };
 
 // The fixture's Copilot-only model: a numbered gpt slug no Codex release bundles.

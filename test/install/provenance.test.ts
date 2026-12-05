@@ -20,7 +20,7 @@ import { verifyReleaseProvenance } from "../../src/install/provenance.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
 /** The v4.0.0 bundle, checksums, and trust root; the header says why they never expire. */
-const FIXTURES = join(import.meta.dirname, "..", "fixtures", "provenance", "v4.0.0");
+const FIXTURES = join(import.meta.dirname, "fixtures", "provenance", "v4.0.0");
 
 /** The release's Sigstore bundle (ATTESTATION_NAME), the text verifyReleaseProvenance parses. */
 const BUNDLE = readFileSync(join(FIXTURES, ATTESTATION_NAME), "utf8");

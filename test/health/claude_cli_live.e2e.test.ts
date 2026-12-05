@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { CLAUDE_PROBE, PROBE_PROMPT } from "../../src/agents/live_probe.ts";
 import { claudeLiveLaunch } from "../../src/health/live_launch.ts";
 import { resolveCommand } from "../../src/lib/os/command.ts";
+import type { FakeModelEndpoint } from "../helpers/fakes/model_endpoint.ts";
 import {
   FAKE_CLAUDE_MODEL,
   FAKE_USER_AGENT,
@@ -22,8 +23,7 @@ import {
   type ScenarioName,
   startFakeEndpoint,
   writeClaudeFakeSettings,
-} from "../helpers/fake_endpoint.ts";
-import type { FakeModelEndpoint } from "../helpers/fake_model_endpoint.ts";
+} from "../helpers/fakes/model_endpoint_cli.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
 const LIVE_ENV = "COPILOT_ENV_LIVE_CLIS";

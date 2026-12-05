@@ -4,7 +4,7 @@
 # CI release staging area (built by .github/scripts/release-assets.ts).
 release-assets/
 
-# Floated-proxy test fixture (built by scripts/warm-proxy-cache.ts).
+# Floated-proxy test fixture (built by scripts/suite/warm_proxy_cache.ts).
 .proxy-cache/
 
 # BEGIN REPO-PLATFORM MANAGED

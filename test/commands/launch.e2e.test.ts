@@ -24,10 +24,14 @@ import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { CopilotApiPaths } from "../../src/store/paths.ts";
 import { parseProfileName } from "../../src/store/profile.ts";
-import { spawnDaemonShapedChild } from "../helpers/daemon.ts";
+import {
+  writeClaudeSettings,
+  writeCodexConfigToml,
+  writeRunState,
+} from "../helpers/agent_files.ts";
 import { dryRunChanges } from "../helpers/dry_run.ts";
 import { type AgentHomes, agentHomeEnv, envSnapshot, isolateAgentHomes } from "../helpers/env.ts";
-import { writeClaudeSettings, writeCodexConfigToml, writeRunState } from "../helpers/fixtures.ts";
+import { spawnDaemonShapedChild } from "../helpers/fakes/daemon.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { runCli } from "../helpers/run.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";

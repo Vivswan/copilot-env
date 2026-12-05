@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { runWithPreload } from "../../helpers/daemon.ts";
+import { runWithPreload } from "../../helpers/fakes/daemon.ts";
 import { CHILD_VALUES, childValuesEnv, ROOT } from "../../helpers/run.ts";
 import { expect, test } from "../../helpers/testing.ts";
 

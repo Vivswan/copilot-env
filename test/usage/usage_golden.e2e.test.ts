@@ -1,4 +1,4 @@
-// The current `agent cost` reproduces the pre-index goldens (test/helpers/usage_goldens.ts)
+// The current `agent cost` reproduces the pre-index goldens (test/usage/generator/goldens.ts)
 // through runCost and through the index cold and warm. In process throughout; no child runs.
 import { join } from "node:path";
 import { must } from "../../src/lib/errors/assert.ts";
@@ -6,7 +6,7 @@ import { buildSourceJson, type CostRuntime } from "../../src/usage/cost.ts";
 import { estimateCost, type PricingTier } from "../../src/usage/pricing.ts";
 import type { ReadonlyUsageReport } from "../../src/usage/usage.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
-import type { GeneratedTree } from "../helpers/usage_fixtures.ts";
+import type { GeneratedTree } from "./generator/generator.ts";
 import {
   canonicalLedger,
   describeMismatch,
@@ -25,7 +25,7 @@ import {
   sourceEventCounts,
   treeSha256,
   utcPinnable,
-} from "../helpers/usage_goldens.ts";
+} from "./generator/goldens.ts";
 
 /** runCost cuts days in the system zone: pin UTC, or skip (a Windows host outside UTC cannot). */
 const UTC = utcPinnable();

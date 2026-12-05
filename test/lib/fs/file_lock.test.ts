@@ -12,7 +12,7 @@ import {
 import type { PidLiveness } from "../../../src/lib/os/pid.ts";
 import { PROJECT_ROOT } from "../../../src/lib/self/root.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
-import { tsFilesUnder } from "../../helpers/tree.ts";
+import { tsFilesUnder } from "../../lint/tree.ts";
 
 // The multi-process mutual-exclusion proof is config_lock.e2e.test.ts. Here every judgment is
 // deterministic: probes use an injected clock or staleMs=Infinity, so a suspended test

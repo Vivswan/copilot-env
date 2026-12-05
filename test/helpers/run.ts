@@ -13,7 +13,7 @@ import { ISOLATE_ROOT, TEST_ROOT_ENV, testAbortSignal } from "./testing.ts";
 /** The checkout: the default cwd of every runSync child, whose NODE_PATH is its node_modules. */
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** What the `agent` binary runs (scripts/compile.ts compiles this module). */
+/** What the `agent` binary runs (scripts/build/compile.ts compiles this module). */
 export const CLI_ENTRY = join(ROOT, "src", "cli.ts");
 
 /**
@@ -129,6 +129,16 @@ export interface SpawnChildOptions<
   terminal?: Bun.Terminal;
 }
 
+/** What a piped child printed and how it ended, in one await: bun's Subprocess hands out the two
+ *  streams and the exit separately, and a reader that awaits the exit first can deadlock on a
+ *  child blocked writing to an unread pipe. */
+export interface ChildOutput {
+  exitCode: number;
+  signalCode: Bun.Subprocess["signalCode"];
+  stdout: string;
+  stderr: string;
+}
+
 /** The one async child spawn under test/: reaching a child-process API anywhere else is a lint
  *  error. The test's abort signal is the spawn's own, so the deadline teardown kills the child,
  *  and the harness keys mean it leaves nothing behind. A piped stream is a ReadableStream
@@ -142,6 +152,20 @@ export function spawnChild<
   const { args = [], clearEnv = false, env: given = {}, ...stdio } = options;
   const env = childEnv(clearEnv ? {} : process.env, given);
   return Bun.spawn([cmd, ...args], { ...stdio, env, signal, killSignal: "SIGKILL" });
+}
+
+async function drain(stream: Bun.Subprocess["stdout"]): Promise<string> {
+  if (!(stream instanceof ReadableStream)) return "";
+  return await new Response(stream).text();
+}
+
+export async function outputOf(child: Bun.Subprocess): Promise<ChildOutput> {
+  const [stdout, stderr, exitCode] = await Promise.all([
+    drain(child.stdout),
+    drain(child.stderr),
+    child.exited,
+  ]);
+  return { exitCode, signalCode: child.signalCode, stdout, stderr };
 }
 
 /**

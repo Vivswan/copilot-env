@@ -26,6 +26,6 @@ COPY --chown=bun:bun . .
 
 # The floated-spawn test launches the proxy from a real float under --network=none, so the float
 # (the proxy's own install, resolved from the registry) must run while there is a network.
-RUN bun scripts/warm-proxy-cache.ts
+RUN bun scripts/suite/warm_proxy_cache.ts
 
 CMD ["bun", "run", "test", "--e2e"]

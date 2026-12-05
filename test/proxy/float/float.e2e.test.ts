@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { parse as parseToml } from "smol-toml";
-import { PROXY_CACHE_FIXTURE } from "../../../scripts/warm-proxy-cache.ts";
+import { PROXY_CACHE_FIXTURE } from "../../../scripts/suite/warm_proxy_cache.ts";
 import { releaseFileLock } from "../../../src/lib/fs/file_lock.ts";
 import type { Fetch } from "../../../src/lib/net/fetch.ts";
 import { MILLISECONDS_PER_DAY } from "../../../src/lib/time/time.ts";
@@ -50,16 +50,16 @@ import { BUN_CLI_ENV } from "../../../src/proxy/spawn.ts";
 import { registryEntry } from "../../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { allDaemonHomes, CopilotApiPaths } from "../../../src/store/paths.ts";
-import { plantProxyInstall } from "../../helpers/daemon.ts";
 import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
-import { captureAllWrites } from "../../helpers/output.ts";
+import { plantProxyInstall } from "../../helpers/fakes/daemon.ts";
 import {
   docFetch,
   fakeInstall,
   installCalls,
   NOW_MS,
   registryDoc,
-} from "../../helpers/proxy_float.ts";
+} from "../../helpers/fakes/proxy_float.ts";
+import { captureAllWrites } from "../../helpers/output.ts";
 import { ROOT, runSync } from "../../helpers/run.ts";
 import { expect, removeDir, test } from "../../helpers/testing.ts";
 
@@ -1076,10 +1076,10 @@ describe("removeProxyFloatArtifacts", () => {
 describe("the floated spawn executes", () => {
   // Every other test here asserts the SHAPE of the install, and a well-shaped proxy home no bun
   // would run (a bin the package does not ship, a shim dependency outside the manifest) passes
-  // them. The fixture is genuine float output built by scripts/warm-proxy-cache.ts while the
+  // them. The fixture is genuine float output built by scripts/suite/warm_proxy_cache.ts while the
   // container image still has a network, which keeps this offline and deterministic. In CI and
   // the container the fixture always exists; a checkout without it (build one with
-  // `bun scripts/warm-proxy-cache.ts`) reports this test ignored, never passed.
+  // `bun scripts/suite/warm_proxy_cache.ts`) reports this test ignored, never passed.
   const record = readResolvedVersionRecord(PROXY_CACHE_FIXTURE);
   test.skipIf(record === null)(
     "a real floated install actually launches the proxy, with no node_modules of its own",

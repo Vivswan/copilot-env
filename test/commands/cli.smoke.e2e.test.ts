@@ -12,8 +12,8 @@ import {
 import { USAGE_INDEX_DIR_NAME } from "../../src/store/paths.ts";
 import { PROFILE_VERBS } from "../../src/store/profile.ts";
 import { loadPricing } from "../../src/usage/pricing.ts";
+import { writeClaudeSettings, writeCodexConfigToml } from "../helpers/agent_files.ts";
 import { agentHomeEnv } from "../helpers/env.ts";
-import { writeClaudeSettings, writeCodexConfigToml } from "../helpers/fixtures.ts";
 import { runCli } from "../helpers/run.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 

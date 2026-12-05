@@ -85,7 +85,7 @@ import {
   RUN_STATE_FILENAME,
 } from "../../src/store/paths.ts";
 import { type ProfileName, parseProfileName } from "../../src/store/profile.ts";
-import { killAndAwaitExit, until } from "../helpers/daemon.ts";
+import { writeRunState } from "../helpers/agent_files.ts";
 import { dryRunChanges, fingerprintTree } from "../helpers/dry_run.ts";
 import {
   type AgentHomes,
@@ -93,7 +93,7 @@ import {
   isolateAgentHomes,
   isolateProxyHome,
 } from "../helpers/env.ts";
-import { writeRunState } from "../helpers/fixtures.ts";
+import { killAndAwaitExit, until } from "../helpers/fakes/daemon.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { bunRunArgs, runCli, spawnChild } from "../helpers/run.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";

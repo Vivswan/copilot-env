@@ -16,8 +16,8 @@ import {
 import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
 import { ScannableError } from "../../src/lib/terminal/message.ts";
 import { acquireDaemonLockForLife, daemonLockPath } from "../../src/proxy/daemon/daemon_lock.ts";
+import { writeRunState } from "../helpers/agent_files.ts";
 import { defaultHomeDir, envSnapshot, isolateProxyHome } from "../helpers/env.ts";
-import { writeRunState } from "../helpers/fixtures.ts";
 import { closeServer, listenEphemeral } from "../helpers/net.ts";
 import { runCli } from "../helpers/run.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";

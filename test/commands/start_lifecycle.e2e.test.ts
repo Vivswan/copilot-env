@@ -40,25 +40,25 @@ import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { CopilotApiPaths, resolveRootHome } from "../../src/store/paths.ts";
 import { parseProfileName } from "../../src/store/profile.ts";
+import { writeRunState } from "../helpers/agent_files.ts";
+import { fingerprintTree } from "../helpers/dry_run.ts";
+import { defaultHomeDir, envSnapshot, isolateProxyHome, resetExitCode } from "../helpers/env.ts";
 import {
   killAndAwaitExit,
   launchFakeDaemon,
   plantProxyInstall,
   stageRefusedStop,
   until,
-} from "../helpers/daemon.ts";
-import { fingerprintTree } from "../helpers/dry_run.ts";
-import { defaultHomeDir, envSnapshot, isolateProxyHome, resetExitCode } from "../helpers/env.ts";
-import { writeRunState } from "../helpers/fixtures.ts";
-import { closeServer, freePort, listenEphemeral } from "../helpers/net.ts";
-import { captureChannels } from "../helpers/output.ts";
+} from "../helpers/fakes/daemon.ts";
 import {
   docFetch,
   fakeInstall,
   installCalls,
   NOW_MS,
   registryDoc,
-} from "../helpers/proxy_float.ts";
+} from "../helpers/fakes/proxy_float.ts";
+import { closeServer, freePort, listenEphemeral } from "../helpers/net.ts";
+import { captureChannels } from "../helpers/output.ts";
 import { ROOT } from "../helpers/run.ts";
 import { expect, step, test } from "../helpers/testing.ts";
 
@@ -164,7 +164,7 @@ test("start --dry-run runs the launch's credential gate: no credential is the re
   expect(refused.stdout).not.toContain("integrationIdentity");
   // The live start reaches the config refusal only after its floor gate, which would float the
   // proxy from the registry; the fake entry is the file entry that gate takes as resolved.
-  process.env.COPILOT_API_ENTRY = join(ROOT, "test", "copilot-api-fake.mjs");
+  process.env.COPILOT_API_ENTRY = join(ROOT, "test", "helpers", "fakes", "copilot-api.mjs");
   step("live start over a config.json that is not JSON: the floor gate, then the refusal");
   await expect(
     captureChannels(() =>
@@ -230,7 +230,7 @@ function updateToB(): {
 } {
   const { fetchLike } = docFetch(registryDoc({ [FLOATED_A]: 40, [FLOATED_B]: 8 }));
   const install = fakeInstall({
-    entrySource: readFileSync(join(ROOT, "test", "copilot-api-fake.mjs"), "utf8"),
+    entrySource: readFileSync(join(ROOT, "test", "helpers", "fakes", "copilot-api.mjs"), "utf8"),
   });
   let entries = 0;
   return {
@@ -587,7 +587,7 @@ test("start runs the self-update preflight after a live launch's outcome, gated 
     await until(() => daemonLockHolderPid(home) === daemonPid);
     await until(() => portListening(port));
     writeRunState({ pid: daemonPid, port });
-    process.env.COPILOT_API_ENTRY = join(ROOT, "test", "copilot-api-fake.mjs");
+    process.env.COPILOT_API_ENTRY = join(ROOT, "test", "helpers", "fakes", "copilot-api.mjs");
     const config = new CopilotEnvConfig();
     config.set({ "daemon.auto-start": true, "update.cooldown": 0 });
     // The refusal gate runs before the managed no-op (a refusal precedes every side effect, the
@@ -712,7 +712,7 @@ test("start --check stays DOWN for a live pid + listening port that is not a cop
 // login of its own (a token it minted would live in its files, outside the store).
 test("start with no stored credential refuses with the `agent auth` hint and spawns no daemon", async () => {
   const home = tmpHome();
-  process.env.COPILOT_API_ENTRY = join(ROOT, "test", "copilot-api-fake.mjs");
+  process.env.COPILOT_API_ENTRY = join(ROOT, "test", "helpers", "fakes", "copilot-api.mjs");
   const preflight = () => Promise.resolve();
   const launch = {
     kind: "launch",
@@ -794,7 +794,7 @@ test("start --force with no stored credential refuses before any side effect: no
     // The daemon's one log line has landed, so the log cannot change under the fingerprint.
     await until(() => readFileSync(join(home, "daemon.log"), "utf8").includes("Listening on:"));
     writeRunState({ pid: daemonPid, port });
-    process.env.COPILOT_API_ENTRY = join(ROOT, "test", "copilot-api-fake.mjs");
+    process.env.COPILOT_API_ENTRY = join(ROOT, "test", "helpers", "fakes", "copilot-api.mjs");
     const codex = fakeCodexOnPath();
     const before = fingerprint(dir);
 

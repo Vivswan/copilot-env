@@ -29,13 +29,13 @@ import { readInstallMinimumReleaseAge, readProjectConfig } from "../../src/proxy
 import { DAEMON_SHIM_DEPENDENCIES } from "../../src/proxy/float/shims.ts";
 import { pathLedBy } from "../helpers/env.ts";
 import { ROOT, runScript, runSync, spawnChild } from "../helpers/run.ts";
-import { moduleSpecifiers, parseModule, resolveRelative, visit } from "../helpers/syntax.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
-import { tsFilesUnder as srcFiles } from "../helpers/tree.ts";
+import { moduleSpecifiers, parseModule, resolveRelative, visit } from "../lint/syntax.ts";
+import { tsFilesUnder as srcFiles } from "../lint/tree.ts";
 
 // Shell cannot import TS, so the installers hand-roll lists TypeScript modules own; each guard
 // parses a list back out of the script text and pins it to its source of truth.
-// scripts/compile.ts imports RELEASE_TARGETS directly and needs no guard.
+// scripts/build/compile.ts imports RELEASE_TARGETS directly and needs no guard.
 
 const installSh = readFileSync(join(ROOT, "install.sh"), "utf8");
 const installPs1 = readFileSync(join(ROOT, "install.ps1"), "utf8");
@@ -101,7 +101,7 @@ describe("compile targets match the installers", () => {
 });
 
 describe("the embedded assets' fates", () => {
-  // scripts/compile.ts embeds the three fate lists themselves, so the only way an asset can be
+  // scripts/build/compile.ts embeds the three fate lists themselves, so the only way an asset can be
   // wrong is to sit in two of them.
   //   MATERIALIZED_*  -> written to the install root; something outside this process opens it by path
   //   BUNDLED_ONLY_*  -> read in-process through ASSET_ROOT, never written
@@ -122,7 +122,7 @@ describe("the embedded assets' fates", () => {
     // A module on the graph that throws at import fails every release build at "Compile this
     // tree's host binary", after the PR merged green. `--help` loads every module and exits before
     // anything is compiled.
-    const res = runScript(join(ROOT, "scripts", "compile.ts"), ["--help"]);
+    const res = runScript(join(ROOT, "scripts", "build", "compile.ts"), ["--help"]);
     expect(res.stdout, res.stderr).toContain("Usage: bun run build");
     expect(res.exitCode).toBe(0);
   });
@@ -811,7 +811,7 @@ winWithPwsh7("install.ps1 shields itself from a pwsh-poisoned PSModulePath", () 
 // POSIX only: the stand-ins are shell scripts found through PATH, which Windows' spawn does not
 // honour for `bun` and `powershell`.
 describe("the install script's arguments", () => {
-  const task = join(ROOT, "scripts", "install_local.ts");
+  const task = join(ROOT, "scripts", "build", "install_local.ts");
 
   /** Stand-ins for the script's two spawns, first on PATH: `bun` (the build) and `bash` (the
    *  installer) each record their argv, one per line, instead of building or installing. */

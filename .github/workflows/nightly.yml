@@ -1,7 +1,7 @@
 # Nightly CI: written once from repo-platform's starter (files/nightly/.github/workflows/nightly.yml
 # at `stable`), repo-owned from then on and never overwritten by a sync. Two jobs are this
 # repository's. `checks`: the CURRENT claude and codex releases against the fake model endpoint
-# (test/helpers/fake_model_endpoint.ts), no credential and no network past the installs.
+# (test/helpers/fakes/model_endpoint.ts), no credential and no network past the installs.
 # `release-gate`: release-gate.yml, the checks required before a release that run nowhere on PRs
 # or main, so a break there shows the next morning instead of on the release PR.
 #

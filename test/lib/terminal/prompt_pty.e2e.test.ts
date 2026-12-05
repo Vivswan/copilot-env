@@ -7,7 +7,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Terminal } from "@xterm/headless";
-import { until } from "../../helpers/daemon.ts";
+import { until } from "../../helpers/fakes/daemon.ts";
 import {
   bunRunArgs,
   CHILD_VALUES,

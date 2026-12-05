@@ -68,7 +68,7 @@ The seam is synchronous and node:fs-shaped: the codes on the thrown errors (`ENO
 
 Demonstrated by: [test/lib/fs/facade.test.ts](../../test/lib/fs/facade.test.ts).
 
-Two rules in `test/lint/no_unreported_fs_writes.ts`, run over `src/` by `test/utils/fs_write_lint.test.ts`, keep it the one seam:
+Two rules in `test/lint/no_unreported_fs_writes.ts`, run over `src/` by `test/lint/no_unreported_fs_writes.test.ts`, keep it the one seam:
 
 - **`no-unreported-fs-writes`** refuses a raw node:fs write anywhere else in `src/`.
 - **`no-raw-fs-reads`** refuses a raw read (a file handle included, whatever its flags).

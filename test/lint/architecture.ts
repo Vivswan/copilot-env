@@ -1,12 +1,12 @@
 // One layering declaration (architecture.json at the repo root), two readers: the lint
-// (test/utils/architecture.test.ts) and the module map (scripts/docs_arch.ts, spliced into
+// (test/lint/architecture.test.ts) and the module map (scripts/dev/docs_arch.ts, spliced into
 // docs/internals/architecture.md). The lint fails in both directions so the declaration cannot rot:
 //   an import between layers with no declared edge  -> "forbidden import"
 //   a declared edge no file draws                   -> "stale allowance"
 //   a graph file no layer owns                      -> "belongs to no layer"
 //   a package confined to one module imported elsewhere -> "only ... may import"
 //   a folder past the width cap, or an allowance under it -> "too wide" / "stale width allowance"
-// The import graph itself is read from syntax (test/helpers/syntax.ts, by test/utils/architecture.test.ts),
+// The import graph itself is read from syntax (test/lint/syntax.ts, by test/lint/architecture.test.ts),
 // so an edge is every specifier a file names: static, type-only, re-export, side-effect, and
 // string-literal dynamic imports alike. Imports inside one layer are not edges. Layers nest: a file
 // belongs to the layer with the longest owning path, so `src/a/b/` is a layer inside `src/a/`.
@@ -29,9 +29,10 @@ const WIDE_FOLDERS: readonly string[] = [
   "src/commands",
   "src/usage",
   "test/commands",
+  // 15 while fake_codex.ts, fake_codex_cli.mjs, and scratch_home.ts wait to sit beside their tests.
   "test/helpers",
+  // 13 until the session, pricing, and index tests join the helpers already in those subfolders.
   "test/usage",
-  "test/utils",
 ];
 
 /** A package one module wraps for the rest of src/: package -> the one file that may import it. */

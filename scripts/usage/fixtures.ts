@@ -1,8 +1,12 @@
-// CLI over generateUsageTree (test/helpers/usage_fixtures.ts); prints one JSON summary line.
+// CLI over generateUsageTree (test/usage/generator/generator.ts); prints one JSON summary line.
 // `firstDay`/`lastDay` are the UTC calendar days the tree's events span, inclusive, so a
 // consumer can size `agent cost --days` (a host west of UTC allows one extra day).
 import { localDayKey } from "../../src/usage/day_key.ts";
-import { DEFAULT_DAYS, DEFAULT_END, generateUsageTree } from "../../test/helpers/usage_fixtures.ts";
+import {
+  DEFAULT_DAYS,
+  DEFAULT_END,
+  generateUsageTree,
+} from "../../test/usage/generator/generator.ts";
 
 function usage(): string {
   return `Usage: bun scripts/usage/fixtures.ts --out DIR --mb N --seed N [--days N] [--end ISO] [--no-adversarial]

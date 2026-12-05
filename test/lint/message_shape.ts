@@ -4,12 +4,12 @@
 // every placeholder at its label maximum, and a literal `lead` sits exactly where a literal
 // `actions` array has a row. Anything the scanner cannot read as a literal is skipped: a
 // headline from a call or a member, a parts object from a helper, a spread, a `let`. Run over
-// src/ by test/utils/message_shape_lint.test.ts, which fails on any finding.
+// src/ by test/lint/message_shape.test.ts, which fails on any finding.
 import type { Expression, ObjectExpression } from "oxc-parser";
 import stringWidth from "string-width";
-import { parseModule, visit } from "../helpers/syntax.ts";
+import { parseModule, visit } from "./syntax.ts";
 
-/** A headline at this many columns fails, one fewer passes; test/utils/message_shape_lint.test.ts pins the edge. */
+/** A headline at this many columns fails, one fewer passes; test/lint/message_shape.test.ts pins the edge. */
 const HEADLINE_COLUMNS = 72;
 
 /** The widest value a placeholder so named takes: a profile name, a GitHub login, a port, a version, a count. */

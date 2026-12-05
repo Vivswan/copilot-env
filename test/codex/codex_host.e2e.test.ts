@@ -27,9 +27,13 @@ import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { CopilotApiPaths } from "../../src/store/paths.ts";
+import {
+  writeClaudeSettings,
+  writeCodexConfigToml,
+  writeRunState,
+} from "../helpers/agent_files.ts";
 import { linesNaming } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
-import { writeClaudeSettings, writeCodexConfigToml, writeRunState } from "../helpers/fixtures.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, removeDir, test } from "../helpers/testing.ts";
 

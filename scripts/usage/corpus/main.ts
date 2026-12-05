@@ -227,3 +227,5 @@ export async function main(): Promise<void> {
   }
   finalize(run, 0);
 }
+
+if (import.meta.main) await main();

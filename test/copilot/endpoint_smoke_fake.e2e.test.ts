@@ -11,8 +11,8 @@ import { CLAUDE_ENDPOINT_SMOKE } from "../../src/claude/config.ts";
 import { CODEX_ENDPOINT_SMOKE } from "../../src/codex/config.ts";
 import { directSmoke } from "../../src/copilot/endpoint_smoke.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
-import { type ScenarioName, startFakeEndpoint } from "../helpers/fake_endpoint.ts";
-import { type FakeModelEndpoint, SCENARIO_HEADER } from "../helpers/fake_model_endpoint.ts";
+import { type FakeModelEndpoint, SCENARIO_HEADER } from "../helpers/fakes/model_endpoint.ts";
+import { type ScenarioName, startFakeEndpoint } from "../helpers/fakes/model_endpoint_cli.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
 let fake: FakeModelEndpoint;

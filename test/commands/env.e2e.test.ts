@@ -8,8 +8,8 @@ import { CI_PS_DOCUMENTS_DIR_ENV, CI_RC_DIR_ENV } from "../../src/shell/integrat
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { parseProfileName } from "../../src/store/profile.ts";
+import { claudeSettingsJson, writeClaudeSettings, writeRunState } from "../helpers/agent_files.ts";
 import { envSnapshot } from "../helpers/env.ts";
-import { claudeSettingsJson, writeClaudeSettings, writeRunState } from "../helpers/fixtures.ts";
 import { captureChannelsSync } from "../helpers/output.ts";
 import {
   CHILD_VALUES,

@@ -1,11 +1,11 @@
 // Measure this machine's Codex and Claude session logs, read-only, into the DISTRIBUTIONS the
-// generator (test/helpers/usage_fixtures.ts) samples from: quantile tables, shares and schema
+// generator (test/usage/generator/generator.ts) samples from: quantile tables, shares and schema
 // words only, never text, ids or paths. Invoked as `bun run usage:profile --out FILE`. Only what
 // each reader would price is measured: a file the readers skip never shapes the profile.
 //
 // The output is personal data (one machine's usage fingerprint), so `--out` is required and
 // must point outside the repository: a path inside this checkout is refused before any log is
-// read. The committed profile (test/fixtures/usage/profile.json) is hand-authored, never this
+// read. The committed profile (test/usage/fixtures/profile.json) is hand-authored, never this
 // script's output.
 import { Buffer } from "node:buffer";
 import {
@@ -29,7 +29,7 @@ import { byCodeUnit } from "../../src/lib/text/order.ts";
 import { SYNTHETIC_MODEL } from "../../src/usage/claude_sessions.ts";
 import { ROLLOUT_FILE } from "../../src/usage/codex_sessions.ts";
 import { localDayKey } from "../../src/usage/day_key.ts";
-import { mulberry32, type Rng } from "../../test/helpers/usage_fixtures.ts";
+import { mulberry32, type Rng } from "../../test/usage/generator/generator.ts";
 import {
   claudeLineType,
   codexLineType,
@@ -44,7 +44,7 @@ import {
   type SourceProfile,
   TORN_LINE_TYPE,
   type UsageSource,
-} from "../../test/helpers/usage_profile_contract.ts";
+} from "../../test/usage/generator/profile_contract.ts";
 
 /** Samples a distribution keeps (Algorithm R past it), so quantiles come from a bounded sample. */
 const RESERVOIR_SIZE = 200_000;

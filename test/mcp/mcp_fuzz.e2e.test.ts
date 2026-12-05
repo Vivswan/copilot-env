@@ -11,13 +11,8 @@
 // ~1MB request (under the transport's 10MB buffer)                        -> answered normally
 
 import { afterEach } from "bun:test";
-import {
-  cleanupTmpDirs,
-  expectStdoutPurity,
-  type JsonRpcMessage,
-  McpClient,
-} from "../helpers/mcp.ts";
 import { expect, test } from "../helpers/testing.ts";
+import { cleanupTmpDirs, expectStdoutPurity, type JsonRpcMessage, McpClient } from "./mcp.ts";
 
 afterEach(cleanupTmpDirs);
 

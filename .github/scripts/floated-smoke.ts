@@ -1,6 +1,6 @@
 // The one run that floats the REAL @jeffreycao/copilot-api against the live registry and runs
 // the daemon; the container suite launches the real proxy too, but offline from the warmed
-// fixture, and the lifecycle smoke uses test/copilot-api-fake.mjs. The credential is a fake
+// fixture, and the lifecycle smoke uses test/helpers/fakes/copilot-api.mjs. The credential is a fake
 // (`agent start` refuses without one; the identity pin and host literal keep the launch from
 // probing Copilot with it), so the daemon dying at upstream auth is the expected end state, not
 // a failure.
@@ -27,7 +27,7 @@ export interface FloatedSmokeEvidence {
 }
 
 /**
- * Why the non-obvious checks exist; test/proxy/smoke_scripts.e2e.test.ts drives the function.
+ * Why the non-obvious checks exist; test/github/smoke_scripts.e2e.test.ts drives the function.
  *
  *   legacy home recreated    -> the spawn stopped pinning COPILOT_API_HOME
  *   unresolved import logged -> THE regression this job exists for: the real proxy and the shims

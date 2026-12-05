@@ -11,7 +11,7 @@
 #                     present at a real size, the host's binary running --help
 #
 # The caller's contract: workflow_call only, no inputs, no secrets, contents: read, every job
-# bounded by timeout-minutes (test/utils/release_gate.test.ts).
+# bounded by timeout-minutes (test/github/release_gate.test.ts).
 
 name: Release Gate
 

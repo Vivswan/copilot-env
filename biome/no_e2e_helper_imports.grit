@@ -1,7 +1,7 @@
 // A unit test file may not reach what makes a test realistic: a process, a listener, or a
 // home-shaped sandbox. The unit files are what the pre-commit hook runs on a developer's machine,
 // so a module that spawns or listens is reached from a *.e2e.test.ts file, which the launcher
-// (scripts/run_tests.ts) runs in CI or under --e2e only. The fix for a hit is the rename, never an
+// (scripts/suite/run_tests.ts) runs in CI or under --e2e only. The fix for a hit is the rename, never an
 // exemption.
 //
 // biome.local.jsonc scopes the rule to every .ts under test/ except the *.e2e.test.ts files, the banned
@@ -10,10 +10,10 @@
 // banned, and the child-spawn rule's scope fixture pins its finding count, which this rule would
 // change. The banned set is the helpers that spawn, listen, or point HOME somewhere, closed under
 // import:
-//   run (node:child_process), net (node:net), fake_model_endpoint (node:http)  -> the roots
-//   fake_codex (plants a codex the code under test spawns), usage_goldens
+//   run (node:child_process), net (node:net), model_endpoint (node:http)       -> the roots
+//   fake_codex (plants a codex the code under test spawns), goldens
 //   (points HOME at a generated tree)                                          -> roots by effect
-//   biome_plugin, daemon, fake_endpoint, mcp, scratch_home                      -> import a root
+//   biome_plugin, daemon, model_endpoint_cli, mcp, scratch_home                -> import a root
 //
 // The ban is on the import, under every form (a value import, a side-effect import, a re-export,
 // a dynamic import) and under any relative path spelling (`../helpers/run.ts`,
@@ -31,7 +31,7 @@
 // A banned helper is told by its basename alone, wherever it sits under test/: a helper lives
 // beside the tests that share it, so the folder proves nothing. A path through src/ is exempt:
 // src/proxy/daemon.ts and src/commands/mcp.ts share a basename with a helper and are what
-// a unit test is for. Teeth pinned by test/utils/e2e_imports_lint.e2e.test.ts.
+// a unit test is for. Teeth pinned by test/lint/biome/no_e2e_helper_imports.e2e.test.ts.
 language js(typescript)
 
 // Quoted either way, or a substitution-free template literal: `import(\`../helpers/run.ts\`)`
@@ -41,7 +41,7 @@ language js(typescript)
 // so `../../src/../test/helpers/run.ts` climbs back out and stays banned while `src/./x.ts` is
 // the src module it names.
 pattern banned_source() {
-  and { r"^[\"'`](?:\.{1,2}/(?:[^\"'`]*/)?(?:run|daemon|mcp|scratch_home|fake_codex|fake_endpoint|fake_model_endpoint|net|biome_plugin|usage_goldens)(?:\.[cm]?[jt]s)?|(?:node:)?(?:child_process|net|http|https|http2|dgram))[\"'`]$",
+  and { r"^[\"'`](?:\.{1,2}/(?:[^\"'`]*/)?(?:run|daemon|mcp|scratch_home|fake_codex|model_endpoint_cli|model_endpoint|net|biome_plugin|goldens)(?:\.[cm]?[jt]s)?|(?:node:)?(?:child_process|net|http|https|http2|dgram))[\"'`]$",
   not r".*/src/(?:(?:\.|[^/.][^/]*)/)*[^/.][^/]*[\"'`]" }
 }
 

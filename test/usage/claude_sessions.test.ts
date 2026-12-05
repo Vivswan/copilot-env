@@ -18,13 +18,9 @@ import {
 } from "../../src/usage/claude_sessions.ts";
 import { parseEveryCandidate, type WalkedFile } from "../../src/usage/contribution.ts";
 import { captureAllWrites } from "../helpers/output.ts";
-import {
-  assistantLine,
-  claudeUsage as usage,
-  writeTranscript,
-} from "../helpers/session_fixtures.ts";
-import { CLAUDE_SCENARIOS, scenarioNamed } from "../helpers/session_scenarios.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
+import { assistantLine, claudeUsage as usage, writeTranscript } from "./sessions/session_lines.ts";
+import { CLAUDE_SCENARIOS, scenarioNamed } from "./sessions/session_scenarios.ts";
 
 test("readClaudeSessions counts an unterminated final line once its LF lands", async () => {
   const scenario = scenarioNamed(CLAUDE_SCENARIOS, "does not count an unterminated final line");

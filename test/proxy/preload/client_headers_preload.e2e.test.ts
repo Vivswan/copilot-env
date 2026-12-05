@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { daemonClientHeaders } from "../../../src/proxy/launch_credential.ts";
 import { isCopilotApiHost } from "../../../src/proxy/preload/client_headers_preload.ts";
-import { runWithPreload } from "../../helpers/daemon.ts";
+import { runWithPreload } from "../../helpers/fakes/daemon.ts";
 import { freePort } from "../../helpers/net.ts";
 import { CHILD_VALUES, childValuesEnv, ROOT } from "../../helpers/run.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";

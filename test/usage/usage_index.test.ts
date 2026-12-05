@@ -43,7 +43,7 @@ import {
 } from "../../src/usage/index.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
-import { indexBytesOnDisk } from "../helpers/usage_index.ts";
+import { indexBytesOnDisk } from "./index/index_db.ts";
 
 let root = "";
 let logs = "";

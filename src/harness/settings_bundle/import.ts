@@ -29,10 +29,9 @@ import {
 } from "../../store/env_state.ts";
 import { type Profile, type ProfileName, parseProfileName } from "../../store/profile.ts";
 import type { DirectCapableAgentId } from "../adapter.ts";
-import { reconcileClaudeDesktopWiring } from "../claude/desktop/reconcile.ts";
 import { configureDefaultAgents } from "../landing.ts";
 import type { AgentProviderMode, ManagedAgentMode } from "../provider_mode.ts";
-import { managedAgents } from "../registry.ts";
+import { harnesses, managedAgents } from "../registry.ts";
 import { directPairIncomplete } from "../wiring/direct.ts";
 import { wireManagedAgents } from "../wiring/named.ts";
 import {
@@ -441,17 +440,24 @@ export async function applyImportPlan(
     outcome.failures.push(...failures);
   }
   await importProfiles(plan, outcome);
+  await syncDerivedSurfaces(plan, scope);
+  return outcome;
+}
+
+/** The import can land a slot or a preference that no adapter write follows (a re-auth with no
+ *  mode, a baked static-key), so each harness re-derives what it renders from them (Claude's
+ *  Desktop entries) after every import: the default's whole, a named bundle its profile's entry
+ *  alone, since what it landed reaches there and nowhere else. */
+async function syncDerivedSurfaces(plan: ImportPlan, scope: ImportScope): Promise<void> {
   if (scope.defaultWiring) {
     // The imported `claude.desktop` preference lands even when no wiring was re-derived.
-    await reconcileClaudeDesktopWiring();
-  } else {
-    // A named bundle reaches its profile's entry alone: a re-auth with no mode, or a preference
-    // its entry bakes (static-key), lands there and nowhere else.
-    for (const { name, landing } of plan.profiles) {
-      if (landing.action !== "skip") await reconcileClaudeDesktopWiring({ only: name });
-    }
+    for (const harness of harnesses()) await harness.afterDefaultSync?.();
+    return;
   }
-  return outcome;
+  for (const { name, landing } of plan.profiles) {
+    if (landing.action === "skip") continue;
+    for (const harness of harnesses()) await harness.afterNamedSync?.(name);
+  }
 }
 
 /** The files the import would create or rewrite: the apply itself, run on the fs seam's overlay

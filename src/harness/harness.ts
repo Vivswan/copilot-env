@@ -129,6 +129,11 @@ export interface Harness {
    *  discovery (Claude's quiet Desktop reconcile). */
   afterNamedSweep?(): Promise<void>;
 
+  /** After an import landed a named profile's slot, whether or not an adapter wrote its files (a
+   *  re-auth with no mode, or a preference its derived surface bakes, writes none): that profile's
+   *  entry alone (Claude's one-entry Desktop reconcile). */
+  afterNamedSync?(name: ProfileName): Promise<void>;
+
   /** Tails the default's `check --<id>` report (Claude's Desktop status). */
   afterDefaultCheck?(): void;
 }

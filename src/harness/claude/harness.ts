@@ -188,6 +188,7 @@ export function claudeHarness(): Harness {
     // The default's Desktop entry rode on the write itself; the reconcile covers the named profiles.
     afterDefaultSync: () => reconcileClaudeDesktopWiring(),
     afterNamedSweep: () => reconcileClaudeDesktopWiring({ quiet: true }),
+    afterNamedSync: (name) => reconcileClaudeDesktopWiring({ only: name }),
     afterDefaultCheck: printClaudeDesktopCheck,
   };
 }

@@ -10,7 +10,6 @@ import {
   configuringLine,
   type RemoveProfileOptions,
 } from "../harness/adapter.ts";
-import { reconcileClaudeDesktopWiring } from "../harness/claude/desktop/reconcile.ts";
 import type { Harness, HarnessId } from "../harness/harness.ts";
 import {
   configureDefaultAgents,
@@ -407,7 +406,7 @@ async function addDefault(
     );
     // configureDefaultAgents wrote only the default's Desktop entry; this covers the named
     // profiles.
-    await reconcileClaudeDesktopWiring();
+    for (const harness of harnesses()) await harness.afterDefaultSync?.();
     return outcome;
   };
   // The record, the step, and the landing in one sequence, so a dry run plans all three on one

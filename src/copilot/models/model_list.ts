@@ -1,6 +1,7 @@
 // The listing behind `agent profile models` and the Claude Desktop model list: ids kept verbatim,
 // duplicates merged field-wise, and the Direct rows joined with what discovery found.
 import { isRecord } from "../../lib/text/json.ts";
+import { byCodeUnit } from "../../lib/text/order.ts";
 import { bareId, type CatalogModel, parseCatalogModels, toEntry } from "./models.ts";
 
 export interface ModelListEntry {
@@ -136,7 +137,7 @@ export function mergeDiscoveredModels(
     if (verified) row.unlisted = true;
     row.identities = identitiesListing(bare, listed, discovered.identity, verified);
   }
-  return [...rows.values()].sort((a, b) => a.id.localeCompare(b.id));
+  return [...rows.values()].sort((a, b) => byCodeUnit(a.id, b.id));
 }
 
 /**
@@ -169,5 +170,5 @@ export function parseModelList(body: unknown): ModelListEntry[] {
     // preview has no "missing" state (absent parses as false), so any-true wins.
     existing.preview ||= entry.preview;
   }
-  return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  return [...byId.values()].sort((a, b) => byCodeUnit(a.id, b.id));
 }

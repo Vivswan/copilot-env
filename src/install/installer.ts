@@ -40,6 +40,7 @@ import {
   ScannableError,
   type ScannableMessage,
 } from "../lib/terminal/message.ts";
+import { byCodeUnit } from "../lib/text/order.ts";
 import { stripV } from "../lib/text/semver.ts";
 import { quotePowerShell } from "../lib/text/shell_quote.ts";
 import { runShellIntegration } from "../shell/integration.ts";
@@ -496,7 +497,7 @@ function assetWrite(sourceRoot: string, root: string, rel: string): FileWrite {
 function collectAssetCopies(sourceRoot: string, root: string, dir: string): FileWrite[] {
   const copies: FileWrite[] = [];
   const walk = (rel: string): void => {
-    const names = fs.readdir(join(sourceRoot, rel)).sort((a, b) => a.localeCompare(b));
+    const names = fs.readdir(join(sourceRoot, rel)).sort(byCodeUnit);
     for (const name of names) {
       const entryRel = join(rel, name);
       if (fs.stat(join(sourceRoot, entryRel)).isDirectory()) walk(entryRel);

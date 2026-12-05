@@ -15,6 +15,7 @@ import { knownCodexHomes } from "../../harness/codex/home.ts";
 import { isDir } from "../../lib/fs/facade.ts";
 import { caught } from "../../lib/terminal/message.ts";
 import { isRecord, parseJsonRecord } from "../../lib/text/json.ts";
+import { byCodeUnit } from "../../lib/text/order.ts";
 import { MILLISECONDS_PER_DAY } from "../../lib/time/time.ts";
 import {
   CONTRIBUTION_VERSION,
@@ -117,7 +118,7 @@ export function walkCodexSessions(roots: string[], sinceMs: number | undefined):
   for (const root of roots) {
     collectRolloutFiles(root, 1, sinceMs, files);
   }
-  files.sort((a, b) => path.basename(a.path).localeCompare(path.basename(b.path)));
+  files.sort((a, b) => byCodeUnit(path.basename(a.path), path.basename(b.path)));
   const bySession = new Map<string, WalkedFile>();
   for (const file of files) {
     if (!file.candidate) {

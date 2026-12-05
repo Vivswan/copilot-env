@@ -10,6 +10,7 @@ import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
 import { blue, cyan, green, red } from "../lib/terminal/ansi.ts";
 import { rethrown } from "../lib/terminal/message.ts";
 import { isRecord } from "../lib/text/json.ts";
+import { byCodeUnit } from "../lib/text/order.ts";
 import { MILLISECONDS_PER_DAY as DAY_MS } from "../lib/time/time.ts";
 import { configKeyDef } from "../store/config_registry.ts";
 import { CopilotEnvConfig } from "../store/env_config.ts";
@@ -437,7 +438,7 @@ export interface AccountMeter {
 function byProfileOrder(a: string, b: string): number {
   if (a === DEFAULT_PROFILE_NAME) return -1;
   if (b === DEFAULT_PROFILE_NAME) return 1;
-  return a.localeCompare(b);
+  return byCodeUnit(a, b);
 }
 
 /** One meter per distinct account across `credentials`, naming the profiles on it. Profiles

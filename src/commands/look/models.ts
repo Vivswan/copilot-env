@@ -121,6 +121,7 @@ function refusedInForce(entry: DirectModelRow, column: IdentityColumn): boolean 
 /** The vendor headings and their rows, "Other" for a vendor-less row and sorted last. */
 function vendorGroups<T extends ModelListEntry>(models: T[]): [string, T[]][] {
   const byVendor = Map.groupBy(models, (model) => model.vendor ?? "Other");
+  // Locale-aware on purpose: vendor names are mixed-case words a reader scans.
   return [...byVendor.entries()].sort(
     ([a], [b]) => Number(a === "Other") - Number(b === "Other") || a.localeCompare(b),
   );
@@ -131,6 +132,7 @@ function vendorGroups<T extends ModelListEntry>(models: T[]): [string, T[]][] {
 function orderWithinVendor<T extends ModelListEntry>(group: T[], refused: (e: T) => boolean): T[] {
   const refusedLast = (e: T): number => (refused(e) ? 1 : 0);
   const chatFirst = (e: T): number => (e.type === null || e.type === "chat" ? 0 : 1);
+  // Locale-aware on purpose: the ids are read as names here, whatever case the catalog uses.
   return [...group].sort(
     (a, b) =>
       refusedLast(a) - refusedLast(b) || chatFirst(a) - chatFirst(b) || a.id.localeCompare(b.id),

@@ -2,6 +2,7 @@
 // the day grouping, and the coverage statistics. Pure functions over a folded UsageReport; cost.ts
 // renders.
 
+import { byCodeUnit } from "../lib/text/order.ts";
 import { formatDuration, MILLISECONDS_PER_DAY } from "../lib/time/time.ts";
 import { startOfLocalDay } from "./day_key.ts";
 import { type CostEstimate, estimateCost, type PricingTier } from "./pricing.ts";
@@ -196,7 +197,7 @@ export function perDayRows(
   estimate: CostEstimate,
 ): PerDayRow[] {
   const rows: PerDayRow[] = computeDayMetrics(report, pricing, estimate)
-    .sort((a, b) => a.day.localeCompare(b.day))
+    .sort((a, b) => byCodeUnit(a.day, b.day))
     .map((d) => ({ kind: "dated", ...d }));
   const undated = undatedTotals(report, pricing, estimate);
   if (undated !== null) {

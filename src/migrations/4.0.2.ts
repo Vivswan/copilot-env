@@ -23,7 +23,7 @@ import type { Migration } from "./index.ts";
  *  never pinned over it. A login seen only broken could never verify its pin. */
 function soleGhLogin(look: () => GhAccountsLook): string | null {
   const listing = look();
-  if (listing.kind === "unproven") return null;
+  if (listing.kind !== "listed") return null;
   const github = listing.accounts.filter((a) => a.host === GH_COPILOT_HOST);
   const logins = [...new Set(github.map((a) => a.login))];
   if (logins.length !== 1) return null;

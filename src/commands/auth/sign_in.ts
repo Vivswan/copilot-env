@@ -224,10 +224,12 @@ export async function chooseGhAccount(
   mode: GhAccountChooserMode = process.stdin.isTTY ? "interactive" : "headless",
 ): Promise<GhAccountSelection> {
   const listing = look();
-  if (listing.kind === "unproven") {
+  if (listing.kind !== "listed") {
     throw new ScannableError({
       headline: "could not list gh accounts.",
-      evidence: ["`gh auth status` did not run to completion"],
+      evidence: [
+        listing.kind === "unproven" ? "`gh auth status` did not run to completion" : listing.detail,
+      ],
       lead: "Pick one:",
       actions: [
         [retry, "run it again"],

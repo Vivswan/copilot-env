@@ -4,7 +4,7 @@
 // pages, so the control at the end feeds them a broken tree and watches each one fail.
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
 /** The root every page is read from; the index sits directly under it. */

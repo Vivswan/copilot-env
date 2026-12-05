@@ -4,10 +4,10 @@
 // `web_search` tool; it lives here, not in the MCP server, so that server stays a thin protocol adapter.
 
 import { abortable } from "@std/async/abortable";
-import { defaultFetch } from "../utils/fetch.ts";
-import { isRecord } from "../utils/json.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { caught } from "../utils/message.ts";
+import { defaultFetch, type Fetch } from "../lib/net/fetch.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isRecord } from "../lib/text/json.ts";
 import { directRequestIdentity, fetchRawModels } from "./catalog.ts";
 import { Credential } from "./credential.ts";
 import { CopilotEnvConfig } from "./env_config.ts";
@@ -16,7 +16,6 @@ import {
   CODEX_EXEC_USER_AGENT,
   directClientHeaders,
   type IdentityAndHost,
-  type ProbeFetch,
 } from "./integration_identity.ts";
 import {
   type AvailableModel,
@@ -62,7 +61,7 @@ interface WebSearchOptions {
   model?: string;
 
   /** Test seam for both the identity probe and the POST. */
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
 
   /** Absent = WEB_SEARCH_TIMEOUT_MS; bounds the POST alone, not the identity probe. */
   timeoutMs?: number;
@@ -102,7 +101,7 @@ function catalogView(
   profile: Profile,
   token: string,
   pair: IdentityAndHost,
-  fetchImpl?: ProbeFetch,
+  fetchImpl?: Fetch,
 ): Promise<CatalogView> {
   const { apiBase, integrationId } = pair;
   const build = async () =>
@@ -151,7 +150,7 @@ async function resolveWebSearchModel(
   profile: Profile,
   token: string,
   pair: IdentityAndHost,
-  fetchImpl?: ProbeFetch,
+  fetchImpl?: Fetch,
 ): Promise<string> {
   const requested = configured ?? DEFAULT_WEB_SEARCH_MODEL;
   let view: CatalogView;
@@ -224,7 +223,7 @@ export async function webSearch(query: string, opts: WebSearchOptions = {}): Pro
     ...clientHeaders,
   };
   const url = `${apiBase}/responses`;
-  const fetchImpl: ProbeFetch = opts.fetchImpl ?? defaultFetch;
+  const fetchImpl: Fetch = opts.fetchImpl ?? defaultFetch;
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? WEB_SEARCH_TIMEOUT_MS);
   const res = await fetchImpl(url, {
     method: "POST",

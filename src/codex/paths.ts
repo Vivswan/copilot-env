@@ -1,10 +1,11 @@
 // Dependency-light on purpose (node builtins only) so any layer names the same files without
 // importing the config writer in src/codex/config.ts.
+import os from "node:os";
 import * as path from "node:path";
 import type { Profile, ProfileName } from "../copilot_api/profile.ts";
-import { userHomeDir } from "../utils/home.ts";
+import { userHomeDir } from "../lib/os/home.ts";
 
-/** The home is userHomeDir's (src/utils/home.ts): %USERPROFILE% on Windows, where Codex reads,
+/** The home is userHomeDir's (src/lib/os/home.ts): %USERPROFILE% on Windows, where Codex reads,
  *  never a Git-for-Windows/MSYS HOME. path.join, not string concat, so every writer and checker
  *  produces byte-identical paths; `||` (not `??`) treats an empty CODEX_HOME as unset. */
 export function defaultCodexHome(): string {
@@ -36,4 +37,17 @@ export function codexConfigPath(codexHome: string): string {
  *  config.toml. */
 export function codexProfileConfigPath(codexHome: string, name: ProfileName): string {
   return path.join(codexHome, `${name}.config.toml`);
+}
+
+/** HOME before os.homedir(), the per-host Codex farm's contract; resolved per call so a retargeted
+ *  HOME sees the live value. */
+function homeDir(): string {
+  return process.env.HOME || os.homedir();
+}
+
+/** The one spelling of the hosts subdirectory: the builder (src/codex/host.ts) and the cleanup
+ *  sweeps (knownCodexHomes) both derive from it, so a move can never leave a sweep deleting from
+ *  the old directory. `root` is the `codex.home` key's path when set, else ~/.codex. */
+export function codexFarmHostsDir(root: string = path.join(homeDir(), ".codex")): string {
+  return path.join(root, "hosts");
 }

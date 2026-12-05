@@ -13,9 +13,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { CopilotApiConfig } from "../../src/copilot_api/config.ts";
-import { renameWithRetry } from "../../src/utils/fs_disk.ts";
-import { readProjectConfig } from "../../src/utils/project_config.ts";
-import { versionLessThan } from "../../src/utils/semver.ts";
+import { renameWithRetry } from "../../src/lib/fs/disk.ts";
+import { readProjectConfig } from "../../src/lib/self/project_config.ts";
+import { versionLessThan } from "../../src/lib/text/semver.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 

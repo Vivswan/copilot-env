@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { expect, test } from "../helpers/testing.ts";
 import { tsFilesUnder } from "../helpers/tree.ts";
 import { READS_RULE, scanFsReach, WRITES_RULE } from "../lint/no_unreported_fs_writes.ts";
@@ -134,9 +134,9 @@ test("scoped to src/, minus each rule's own exemptions", () => {
   const read = 'import { readFileSync } from "node:fs";';
   // Both directions: the disk side, the marker, the lock layer, the log preload, and migrations.
   for (const exempt of [
-    "src/utils/fs_disk.ts",
-    "src/utils/dry_run.ts",
-    "src/utils/file_lock.ts",
+    "src/lib/fs/disk.ts",
+    "src/lib/fs/dry_run.ts",
+    "src/lib/fs/file_lock.ts",
     "src/scripts/log_mute_preload.ts",
     "src/migrations/4.0.0.ts",
   ]) {
@@ -176,14 +176,14 @@ test("scoped to src/, minus each rule's own exemptions", () => {
   expect(lint(writeOpen, preload)).toEqual({ writes: 1, reads: 1 });
   // The report writes its line to fd 2 raw; a path write there is still a write.
   const fdWrite = 'import { writeSync } from "node:fs"; writeSync(2, "x");';
-  expect(lint(fdWrite, "src/utils/report_write.ts")).toEqual({ writes: 0, reads: 0 });
+  expect(lint(fdWrite, "src/lib/fs/report_write.ts")).toEqual({ writes: 0, reads: 0 });
   expect(lint(fdWrite, "src/commands/example.ts")).toEqual({ writes: 1, reads: 0 });
-  // The seam's overlay and report read the disk through fs_disk.ts, not around it.
+  // The seam's overlay and report read the disk through disk.ts, not around it.
   for (const seam of [
-    "src/utils/fs_facade.ts",
-    "src/utils/fs_overlay.ts",
-    "src/utils/dry_run_report.ts",
-    "src/utils/report_write.ts",
+    "src/lib/fs/facade.ts",
+    "src/lib/fs/overlay.ts",
+    "src/lib/fs/dry_run_report.ts",
+    "src/lib/fs/report_write.ts",
   ]) {
     expect(lint(write + read, seam), seam).toEqual({ writes: 1, reads: 1 });
   }

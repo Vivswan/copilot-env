@@ -36,7 +36,6 @@ import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import { setGithubLoginFetch } from "../../src/copilot_api/github_login.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
-  type ProbeFetch,
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../src/copilot_api/integration_identity.ts";
@@ -48,8 +47,9 @@ import {
 } from "../../src/copilot_api/port.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
 import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
-import { isRecord } from "../../src/utils/json.ts";
-import { ScannableError, ScannableMessage } from "../../src/utils/message.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
+import { ScannableError, ScannableMessage } from "../../src/lib/terminal/message.ts";
+import { isRecord } from "../../src/lib/text/json.ts";
 import { stageRefusedStop } from "../helpers/daemon.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
 import { requestUrl } from "../helpers/fetch_input.ts";
@@ -122,7 +122,7 @@ function tmpCodexHome(): string {
 
 /** A probe stub accepting one identity: 200 for `accepted()`'s id, the PAT rejection for every
  *  other, and an account lookup naming no host; `onProbe` sees each /models round. */
-function acceptOnly(accepted: () => string, onProbe: () => void = () => {}): ProbeFetch {
+function acceptOnly(accepted: () => string, onProbe: () => void = () => {}): Fetch {
   return (input, init) => {
     if (requestUrl(input).includes("/copilot_internal/user")) {
       return Promise.resolve(new Response("{}", { status: 200 }));

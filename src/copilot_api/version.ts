@@ -1,10 +1,10 @@
 import { join } from "node:path";
 
-import * as fs from "../utils/fs_facade.ts";
-import { parseJsonRecord } from "../utils/json.ts";
-import type { ProjectConfig } from "../utils/project_config.ts";
-import { PROJECT_ROOT } from "../utils/root.ts";
-import { versionLessThan } from "../utils/semver.ts";
+import * as fs from "../lib/fs/facade.ts";
+import type { ProjectConfig } from "../lib/self/project_config.ts";
+import { PROJECT_ROOT } from "../lib/self/root.ts";
+import { parseJsonRecord } from "../lib/text/json.ts";
+import { versionLessThan } from "../lib/text/semver.ts";
 
 export const PROXY_PACKAGE_NAME = "@jeffreycao/copilot-api";
 

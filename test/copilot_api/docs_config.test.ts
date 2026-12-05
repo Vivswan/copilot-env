@@ -12,7 +12,7 @@ import {
   configDefaultValue,
 } from "../../src/copilot_api/config_registry.ts";
 import { formatConfigValue } from "../../src/copilot_api/env_config.ts";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { expect, test } from "../helpers/testing.ts";
 
 /** Keys whose Default cell is prose instead of a value: allowed ONLY for a key with no built-in default. */

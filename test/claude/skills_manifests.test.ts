@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { classifyMcpEntry } from "../../src/claude/mcp_registration.ts";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { expect, test } from "../helpers/testing.ts";
 
 // The skills and plugin folder is plain content, so only the invariants an install depends on

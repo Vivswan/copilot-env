@@ -17,9 +17,9 @@ import {
   type Profile,
 } from "../copilot_api/profile.ts";
 import { PROXY_PACKAGE_NAME, type ProxyVersionStatus } from "../copilot_api/version.ts";
-import { assertNever } from "../utils/assert.ts";
-import { byCodeUnit } from "../utils/order.ts";
-import { formatDuration, SECONDS_PER_DAY } from "../utils/time.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { byCodeUnit } from "../lib/text/order.ts";
+import { formatDuration, SECONDS_PER_DAY } from "../lib/time/time.ts";
 import { AGENT_HEALTH } from "./agents.ts";
 import { filterByScope } from "./aggregate.ts";
 import { ghAccountClause, ghCouldNotCheck } from "./checks_agents.ts";

@@ -3,8 +3,8 @@
 import { appendFileSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
+import { localDayKey } from "../../src/usage/day_key.ts";
 import type { UsageReport } from "../../src/usage/usage.ts";
-import { localDayKey } from "../../src/utils/time.ts";
 import {
   assistantLine,
   claudeUsage,

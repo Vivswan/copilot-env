@@ -2,7 +2,7 @@
 // so the agent config writers, health, and the daemon never import the `commands/` layer; the
 // interactive surface (provider prompt, device flow, `runAuth`) is src/commands/auth.ts on top.
 import { spawn, spawnSync } from "node:child_process";
-import { findCommand } from "../utils/command.ts";
+import { findCommand } from "../lib/os/command.ts";
 import {
   type AuthProvider,
   CopilotEnvState,

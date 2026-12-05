@@ -9,12 +9,12 @@ import { withUpdateLock } from "../autoupdate/lock.ts";
 import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { type Release, resolveTarget } from "../install/resolve-release.ts";
-import { assertNever } from "../utils/assert.ts";
-import { type ScannableMessage, scannable } from "../utils/message.ts";
-import { isProtectedRoot } from "../utils/root.ts";
-import { isUpToDate, stripV } from "../utils/semver.ts";
-import { assertNonNegativeDays } from "../utils/time.ts";
-import { packageVersion } from "../utils/version.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { isProtectedRoot } from "../lib/self/root.ts";
+import { packageVersion } from "../lib/self/version.ts";
+import { type ScannableMessage, scannable } from "../lib/terminal/message.ts";
+import { isUpToDate, stripV } from "../lib/text/semver.ts";
+import { assertNonNegativeDays } from "./days.ts";
 import { runDryRun } from "./dry_run.ts";
 
 // resolveTarget is shared with the autoupdate preflight so the release-pick logic has one home.

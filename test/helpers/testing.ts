@@ -4,7 +4,7 @@
 //                        still lands (the per-file temp-dir harnesses absorb it)
 //   runSync in flight -> cannot be interrupted: spawnSync blocks the thread the deadline timer
 //                        runs on (RunOptions.timeoutMs)
-//   TZ_PINNABLE       -> guards one test, test/utils/time.test.ts's "the DEFAULT zone honors the
+//   TZ_PINNABLE       -> guards one test, test/usage/day_key.test.ts's "the DEFAULT zone honors the
 //                        process TZ"; every other day computation names its IANA zone instead
 
 import { afterAll, expect as bunExpect, it, type Matchers } from "bun:test";
@@ -56,7 +56,7 @@ export function tempDir(prefix: string): string {
 
 /**
  * Success is the path being GONE (lstat says ENOENT), never rmSync returning. A transient
- * failure retries after a pause, as renameWithRetry does (src/utils/fs_disk.ts); the last
+ * failure retries after a pause, as renameWithRetry does (src/lib/fs/disk.ts); the last
  * attempt throws.
  *   an entry a live child renamed away mid-walk (a cache's temp files)  -> `force` reads it as
  *                                                                        removed; the walk stops early

@@ -9,8 +9,9 @@ import {
   profileKey,
   profileLabel,
 } from "../copilot_api/profile.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
 import {
-  type CreditsFetch,
   type CreditsPace,
   creditsJson,
   creditsPace,
@@ -19,7 +20,6 @@ import {
   renderCredits,
   resolveCreditsTarget,
 } from "../usage/credits.ts";
-import { createStderrLogger } from "../utils/logger.ts";
 
 // Narration to stderr, so the block and the `--json` payload own stdout.
 const logger = createStderrLogger();
@@ -38,7 +38,7 @@ interface CreditsArgs {
 /** Test seams; production takes every default. */
 interface CreditsDeps {
   /** The Copilot fetch; production uses the global fetch. */
-  fetchImpl?: CreditsFetch;
+  fetchImpl?: Fetch;
 
   /** The credential look for one profile (the default is null). */
   credential?: (profile: Profile) => ReturnType<Credential["resolveWithReason"]>;

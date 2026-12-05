@@ -20,6 +20,7 @@
 //   a provider env var in the shell        -> dropped, so a leaked export cannot hijack auth
 //   the caller's cwd                       -> replaced by the temp home, so a project's own
 //                                             .claude/settings.json or codex trust never colours it
+
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
@@ -28,13 +29,13 @@ import type { Readable } from "node:stream";
 import { deadline } from "@std/async/deadline";
 import { settingsPathFor } from "../claude/paths.ts";
 import type { DirectSmoke } from "../copilot_api/endpoint_smoke.ts";
-import type { ProbeFetch } from "../copilot_api/integration_identity.ts";
-import { type CommandLook, childEnv, findCommand } from "../utils/command.ts";
-import { errMessage } from "../utils/error.ts";
-import { removeScratchDir, type ScratchDir, scratchDir } from "../utils/fs_facade.ts";
-import { isRecord, parseJsonRecord } from "../utils/json.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { caught } from "../utils/message.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import { removeScratchDir, type ScratchDir, scratchDir } from "../lib/fs/facade.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
+import { type CommandLook, childEnv, findCommand } from "../lib/os/command.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
 import { type AgentCliLook, type CliCommand, classifyAgentCli } from "./cli_install.ts";
 import { harnesses } from "./registry.ts";
 
@@ -184,7 +185,7 @@ export interface DirectProbeDeps {
   ) => ProbeOutcome | Promise<ProbeOutcome>;
 
   /** Threaded to the Copilot smoke (endpoint_smoke.ts), never read here, so tests fetch nothing. */
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
 }
 
 /** Codex's model-catalog dump in probe output is noise, never the failure reason. */

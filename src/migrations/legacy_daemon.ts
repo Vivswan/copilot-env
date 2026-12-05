@@ -11,10 +11,10 @@ import {
   type TerminateVerdict,
   terminatePid,
 } from "../copilot_api/process.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { killCommand } from "../utils/kill_command.ts";
-import { pidAlive } from "../utils/pid.ts";
-import { sleepSync } from "../utils/time.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { killCommand } from "../lib/os/kill_command.ts";
+import { pidAlive } from "../lib/os/pid.ts";
+import { sleepSync } from "../lib/time/time.ts";
 
 export type LockedDaemonOutcome =
   /** The lock is free (absent, or a marker a dead holder left). */

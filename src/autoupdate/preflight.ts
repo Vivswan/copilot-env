@@ -5,13 +5,13 @@
 
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { resolveTarget } from "../install/resolve-release.ts";
-import { errMessage } from "../utils/error.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { caught } from "../utils/message.ts";
-import { isProtectedRoot } from "../utils/root.ts";
-import { isUpToDate } from "../utils/semver.ts";
-import { isDue } from "../utils/time.ts";
-import { packageVersion } from "../utils/version.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import { isProtectedRoot } from "../lib/self/root.ts";
+import { packageVersion } from "../lib/self/version.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isUpToDate } from "../lib/text/semver.ts";
+import { isDue } from "../lib/time/time.ts";
 import { applyUpdate, resolveProvenanceDecision } from "./apply.ts";
 import { withUpdateLock } from "./lock.ts";
 import { AutoupdateState, effectiveUpdateCooldownDays } from "./state.ts";

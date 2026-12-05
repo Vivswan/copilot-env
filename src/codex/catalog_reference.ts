@@ -8,12 +8,12 @@ import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { CopilotEnvState } from "../copilot_api/env_state.ts";
 import { OwnershipLedger } from "../copilot_api/ownership.ts";
 import { CopilotApiPaths } from "../copilot_api/paths.ts";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { isEnoent } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { caught, scannable } from "../utils/message.ts";
-import { parseToml, stringifyToml } from "../utils/toml.ts";
+import { isEnoent } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { caught, scannable } from "../lib/terminal/message.ts";
+import { parseToml, stringifyToml } from "../lib/text/toml.ts";
 import {
   catalogBookkeepingAllowed,
   inspectCatalogFile,

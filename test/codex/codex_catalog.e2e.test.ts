@@ -26,8 +26,8 @@ import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import { directClientHeaders } from "../../src/copilot_api/integration_identity.ts";
 import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
 import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
-import { withDryRun } from "../../src/utils/dry_run.ts";
-import { MILLISECONDS_PER_DAY } from "../../src/utils/time.ts";
+import { withDryRun } from "../../src/lib/fs/dry_run.ts";
+import { MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
 import { linesNaming } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import {

@@ -1,17 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { consola } from "consola";
-import {
-  LOOK_KILL_SIGNAL,
-  POWERSHELL_COMMAND_TIMEOUT_MS,
-  withPowershellChildEnv,
-} from "../utils/command.ts";
-import { isEnoent } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { userHomeDir } from "../utils/home.ts";
-import { scannable } from "../utils/message.ts";
-import { PROJECT_ROOT } from "../utils/root.ts";
-import { quotePosix, quotePowerShell } from "../utils/shell_quote.ts";
+import { isEnoent } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { LOOK_KILL_SIGNAL } from "../lib/os/command.ts";
+import { userHomeDir } from "../lib/os/home.ts";
+import { POWERSHELL_COMMAND_TIMEOUT_MS, withPowershellChildEnv } from "../lib/os/powershell.ts";
+import { PROJECT_ROOT } from "../lib/self/root.ts";
+import { scannable } from "../lib/terminal/message.ts";
+import { quotePosix, quotePowerShell } from "../lib/text/shell_quote.ts";
 
 // `agent shell` owns wiring the copilot-env integration into the user's shell startup.
 // File wiring is done here in TS for BOTH platforms; we only shell out to tiny

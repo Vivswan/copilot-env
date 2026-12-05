@@ -13,8 +13,8 @@ import { afterEach, beforeEach } from "bun:test";
 import { join } from "node:path";
 import { CODEX_PROBE, PROBE_PROMPT, summarizeProbeFailure } from "../../src/agents/live_probe.ts";
 import { codexLiveLaunch } from "../../src/health/live_launch.ts";
-import { resolveCommand } from "../../src/utils/command.ts";
-import { isRecord } from "../../src/utils/json.ts";
+import { resolveCommand } from "../../src/lib/os/command.ts";
+import { isRecord } from "../../src/lib/text/json.ts";
 import {
   FAKE_CODEX_MODEL,
   FAKE_USER_AGENT,

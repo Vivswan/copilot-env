@@ -17,9 +17,9 @@ import {
 import { activeGhLogin, ghAuthStatusSpawnSpec } from "../copilot_api/gh_cli.ts";
 import { classifyOwnedDaemonPid } from "../copilot_api/process.ts";
 import type { Profile } from "../copilot_api/profile.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { type CommandLook, childEnv, findCommand } from "../lib/os/command.ts";
 import { shellTargetFiles } from "../shell/integration.ts";
-import { assertNever } from "../utils/assert.ts";
-import { type CommandLook, childEnv, findCommand } from "../utils/command.ts";
 import type { CodexDirectAuthFacts, LiveProbeFacts } from "./facts.ts";
 import { claudeLiveLaunch, codexLiveLaunch, type LiveLaunch } from "./live_launch.ts";
 

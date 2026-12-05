@@ -3,8 +3,8 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { resolveCommand } from "../../../src/utils/command.ts";
-import { isRecord } from "../../../src/utils/json.ts";
+import { resolveCommand } from "../../../src/lib/os/command.ts";
+import { isRecord } from "../../../src/lib/text/json.ts";
 import { log, writeFile } from "./cli.ts";
 
 /** The deadline for one scripted turn; past it the child tree is killed and the turn fails. */

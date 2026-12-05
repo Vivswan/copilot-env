@@ -14,7 +14,7 @@ import { join } from "node:path";
 import * as v from "valibot";
 import { CopilotApiConfig } from "../copilot_api/config.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import { installStateRoot, PROJECT_ROOT } from "../utils/root.ts";
+import { installStateRoot, PROJECT_ROOT } from "../lib/self/root.ts";
 
 export function autoupdateDir(root: string = PROJECT_ROOT): string {
   return join(installStateRoot(root), ".autoupdate");

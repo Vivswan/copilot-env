@@ -10,7 +10,7 @@ import {
   isCodexUsageLine,
   scrubJsonl,
 } from "../../scripts/usage/corpus/scrub.ts";
-import { must } from "../../src/utils/assert.ts";
+import { must } from "../../src/lib/errors/assert.ts";
 import { agentHomeEnv } from "../helpers/env.ts";
 import { ROOT, runCli, runScript } from "../helpers/run.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";

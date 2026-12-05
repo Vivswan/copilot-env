@@ -45,13 +45,13 @@ import {
   type ProfileName,
   parseProfileName,
 } from "../copilot_api/profile.ts";
-import { type FileChange, underDryRunMarker, withDryRun } from "../utils/dry_run.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { isRecord } from "../utils/json.ts";
-import { withNarrationMuted } from "../utils/logger.ts";
-import { caught, type Message, scannable } from "../utils/message.ts";
-import { underInternalRoot } from "../utils/report_write.ts";
-import { quotePosix, quotePowerShell } from "../utils/shell_quote.ts";
+import { type FileChange, underDryRunMarker, withDryRun } from "../lib/fs/dry_run.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { underInternalRoot } from "../lib/fs/report_write.ts";
+import { withNarrationMuted } from "../lib/terminal/logger.ts";
+import { caught, type Message, scannable } from "../lib/terminal/message.ts";
+import { isRecord } from "../lib/text/json.ts";
+import { quotePosix, quotePowerShell } from "../lib/text/shell_quote.ts";
 import { reconcileClaudeDesktopWiring } from "./claude_desktop.ts";
 import { configureDefaultAgents } from "./configure_defaults.ts";
 import { directPairIncomplete, wireManagedAgents } from "./profile_wiring.ts";

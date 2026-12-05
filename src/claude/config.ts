@@ -16,6 +16,13 @@ import {
   reservePlannedPort,
   resolvedDirectToken,
 } from "../agents/configure.ts";
+import type { ManagedEnvValue } from "../agents/harness.ts";
+import {
+  agentAuthGetArgs,
+  agentLauncherCommand,
+  proxyTokenArgs,
+  proxyTokenCommand,
+} from "../agents/launcher.ts";
 import { CLAUDE_PROBE, type DirectProbeDeps, probeDirectWorks } from "../agents/live_probe.ts";
 import {
   type AgentProviderMode,
@@ -54,22 +61,15 @@ import {
   type ProfileName,
   profileLabel,
 } from "../copilot_api/profile.ts";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { assertNever } from "../utils/assert.ts";
-import { isEnoentOrNotdir, WIN } from "../utils/fs.ts";
-import type { TextReadResult } from "../utils/fs_facade.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { isRecord, parseJsonRecord, readStringField } from "../utils/json.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { printKeyValue, rethrown, ScannableError, scannable } from "../utils/message.ts";
-import { escapeRegExp } from "../utils/regexp.ts";
-import {
-  agentAuthGetArgs,
-  agentLauncherCommand,
-  proxyTokenArgs,
-  proxyTokenCommand,
-} from "../utils/root.ts";
-import { type ManagedEnvValue, quotePosix } from "../utils/shell_quote.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
+import type { TextReadResult } from "../lib/fs/facade.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { printKeyValue, rethrown, ScannableError, scannable } from "../lib/terminal/message.ts";
+import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
+import { quotePosix } from "../lib/text/shell_quote.ts";
 import { removeClaudeDesktopEntry, syncClaudeDesktopWiring } from "./desktop.ts";
 import {
   claudeJsonPath,
@@ -118,9 +118,9 @@ const WIN_LAUNCHER_SHAPE = String.raw`powershell -NoProfile -ExecutionPolicy Byp
 export function managedHelperShape(
   helperValue: string,
   subArgs: readonly string[],
-  win: boolean = WIN,
+  win: boolean = process.platform === "win32",
 ): boolean {
-  const argsLine = escapeRegExp(subArgs.map(win ? winQuote : shToken).join(" "));
+  const argsLine = RegExp.escape(subArgs.map(win ? winQuote : shToken).join(" "));
   const launcher = win ? WIN_LAUNCHER_SHAPE : POSIX_LAUNCHER_SHAPE;
   // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- our shapes, escaped args, our config value
   return new RegExp(`^${launcher} ${argsLine}$`).test(helperValue);
@@ -128,7 +128,7 @@ export function managedHelperShape(
 
 /** Claude runs apiKeyHelper through sh on POSIX and cmd on Windows, hence the two quoters. */
 function helperCommandLine({ command, args }: { command: string; args: string[] }): string {
-  return [command, ...args].map(WIN ? winQuote : shToken).join(" ");
+  return [command, ...args].map(process.platform === "win32" ? winQuote : shToken).join(" ");
 }
 
 export function directHelperCommand(profile: Profile = null): string {
@@ -201,6 +201,13 @@ function directHeadersShape(customHeaders: string | null): boolean {
       ?.split("\n")
       .some((line) => line.startsWith(`User-Agent: ${CODEX_EXEC_USER_AGENT}/`)) === true
   );
+}
+
+/** Reads through a key parameter rather than `doc.someName` so name-based secret scanners never
+ *  flag a benign `*Key*`-named field at the read site. */
+function readStringField(doc: Record<string, unknown>, key: string): string | null {
+  const value = doc[key];
+  return typeof value === "string" ? value : null;
 }
 
 /** The baked ANTHROPIC_AUTH_TOKEN of a settings file, for the health freshness compare only: the

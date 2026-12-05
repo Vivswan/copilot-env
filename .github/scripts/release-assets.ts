@@ -8,7 +8,7 @@ import {
   currentReleaseTarget,
   RELEASE_TARGETS,
   releaseAssetName,
-} from "../../src/utils/targets.ts";
+} from "../../src/install/targets.ts";
 
 const OUT_DIR = process.env.RELEASE_ASSETS_DIR ?? "release-assets";
 
@@ -86,7 +86,7 @@ const COMPILED_BINARY_SIZE_FLOOR = 10_000_000;
 /** scripts/compile.ts already fails `bun run build` when a target does not compile. What only this
  *  catches is a zero-exit compile that left a stub or a truncated artifact (a bun runtime that
  *  failed to embed, a download cut short): the size floor and the host's --help run expose both.
- *  The expected names come from the targets' one source of truth (src/utils/targets.ts), since
+ *  The expected names come from the targets' one source of truth (src/install/targets.ts), since
  *  checksums.txt lists only what compile wrote. */
 function assertAssets(): void {
   for (const target of RELEASE_TARGETS) {

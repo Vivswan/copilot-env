@@ -9,10 +9,10 @@
 //   1m probe  -> a >200k-token prompt; Copilot bills per REQUEST, so it costs the same as the ping
 // Verdicts are identity-exact: meaningful only for the header set the consumer will actually send.
 
-import { defaultFetch } from "../utils/fetch.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { caught } from "../utils/message.ts";
-import { isDue } from "../utils/time.ts";
+import { defaultFetch, type Fetch } from "../lib/net/fetch.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isDue } from "../lib/time/time.ts";
 import { CODEX_IDENTITY_NAME } from "./config_registry.ts";
 import { PING_TIMEOUT_MS, RESPONSES_MIN_OUTPUT_TOKENS } from "./endpoint_smoke.ts";
 import { CopilotEnvState, type ModelVerdict } from "./env_state.ts";
@@ -20,7 +20,6 @@ import {
   directClientHeaders,
   INTEGRATION_ID_HEADER,
   identityCandidates,
-  type ProbeFetch,
 } from "./integration_identity.ts";
 import {
   type CatalogModel,
@@ -66,7 +65,7 @@ const ORACLE_ATTEMPTS = 3;
 
 interface DiscoveryOptions {
   /** Test seam for EVERY request this module makes. */
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
 
   /** Clock seam for the verdict-cache TTL. */
   nowMs?: () => number;
@@ -92,7 +91,7 @@ interface DiscoveredClaudeModels {
 /** What every request of one discovery goes out with. */
 interface DiscoveryWire {
   /** The test seam for EVERY request this module makes. */
-  fetchImpl: ProbeFetch;
+  fetchImpl: Fetch;
 
   /** The host the wiring bakes (selectDirectIdentityAndHost). */
   apiBase: string;

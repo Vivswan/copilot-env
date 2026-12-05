@@ -12,7 +12,7 @@ import {
   runningState,
   stripModelProvider,
 } from "../../src/codex/mobile.ts";
-import { type AppScan, appScanFromExit, appScanVerdict } from "../../src/utils/app_scan.ts";
+import { type AppScan, appScanFromExit, appScanVerdict } from "../../src/lib/os/app_scan.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
 function asRecord(value: unknown): Record<string, unknown> {

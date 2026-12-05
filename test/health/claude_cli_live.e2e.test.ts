@@ -13,7 +13,7 @@ import { afterEach, beforeEach } from "bun:test";
 import { join } from "node:path";
 import { CLAUDE_PROBE, PROBE_PROMPT } from "../../src/agents/live_probe.ts";
 import { claudeLiveLaunch } from "../../src/health/live_launch.ts";
-import { resolveCommand } from "../../src/utils/command.ts";
+import { resolveCommand } from "../../src/lib/os/command.ts";
 import {
   FAKE_CLAUDE_MODEL,
   FAKE_USER_AGENT,

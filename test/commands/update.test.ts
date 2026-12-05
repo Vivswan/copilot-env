@@ -12,7 +12,7 @@ import {
   resolveAged,
   resolveTarget,
 } from "../../src/install/resolve-release.ts";
-import { must } from "../../src/utils/assert.ts";
+import { must } from "../../src/lib/errors/assert.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { expect, removeDir, test } from "../helpers/testing.ts";
 

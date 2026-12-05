@@ -1,6 +1,6 @@
 // Away from 5.0.1, two fix-ups.
 //
-// The file lock (src/utils/file_lock.ts) held an OS advisory lock on a permanent `<lock>.oslock`
+// The file lock (src/lib/fs/file_lock.ts) held an OS advisory lock on a permanent `<lock>.oslock`
 // sidecar beside every marker, never unlinked by design. The lock is the marker file itself now,
 // so every sidecar is debris: swept out of the root home (the store locks, each profile home's
 // daemon.lock, the run dirs' start locks, the usage index) and the install's `.autoupdate/`, each
@@ -21,9 +21,9 @@ import { autoupdateDir } from "../autoupdate/state.ts";
 import { clearDeadDaemonLock, daemonLockHold, daemonLockPath } from "../copilot_api/daemon_lock.ts";
 import { allDaemonHomes, resolveRootHome } from "../copilot_api/paths.ts";
 import { classifyDaemonPid } from "../copilot_api/process.ts";
-import { assertNever } from "../utils/assert.ts";
-import { readTextOrNull } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { readTextOrNull } from "../lib/fs/facade.ts";
 import type { Migration } from "./index.ts";
 import {
   foreignHolderWarning,

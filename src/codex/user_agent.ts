@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { resolveAgentCli } from "../agents/cli_install.ts";
 import { CODEX_EXEC_USER_AGENT } from "../copilot_api/integration_identity.ts";
-import { createStderrLogger, narrationMuted } from "../utils/logger.ts";
+import { createStderrLogger, narrationMuted } from "../lib/terminal/logger.ts";
 
 // Warns on stderr, once per process, when codex resolves to an npm shim (sayShimNote).
 const logger = createStderrLogger();

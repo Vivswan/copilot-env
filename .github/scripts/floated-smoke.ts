@@ -11,7 +11,7 @@
 // On a developer machine: bun run test:docker --floated-lifecycle
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isDir } from "../../src/utils/fs.ts";
+import { isDir } from "../../src/lib/fs/facade.ts";
 import { cli, fail, requireDisposableHome, runnerOs } from "./smoke-support.ts";
 
 /** What the smoke observed, gathered before any verdict is drawn. */

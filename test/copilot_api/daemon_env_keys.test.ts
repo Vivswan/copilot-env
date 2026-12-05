@@ -5,7 +5,7 @@ import {
   DAEMON_COPILOT_HOST_ENV,
 } from "../../src/copilot_api/integration_identity.ts";
 import { DAEMON_GH_TOKEN_ENV } from "../../src/copilot_api/process.ts";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { parseModule, visit } from "../helpers/syntax.ts";
 import { expect, test } from "../helpers/testing.ts";
 import { tsFilesUnder } from "../helpers/tree.ts";

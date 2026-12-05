@@ -36,6 +36,12 @@ import { CopilotApiPaths, profileHome, resolveRootHome } from "../../src/copilot
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
 import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
 import { pointCurrentAt } from "../../src/install/installer.ts";
+import { INSTALL_MANIFEST_FILE } from "../../src/install/manifest.ts";
+import type { FileChange } from "../../src/lib/fs/dry_run.ts";
+import { deferWriteReports, flushWriteReports } from "../../src/lib/fs/report_write.ts";
+import type { RootMode } from "../../src/lib/self/root.ts";
+import { isRecord } from "../../src/lib/text/json.ts";
+import { quotePosix, quotePowerShell } from "../../src/lib/text/shell_quote.ts";
 import { proxyBunCacheDir, writeResolvedVersionRecord } from "../../src/proxy_float.ts";
 import {
   CI_PS_DOCUMENTS_DIR_ENV,
@@ -44,11 +50,6 @@ import {
   MARKER as SHELL_MARKER,
   shellTargetFiles,
 } from "../../src/shell/integration.ts";
-import type { FileChange } from "../../src/utils/dry_run.ts";
-import { isRecord } from "../../src/utils/json.ts";
-import { deferWriteReports, flushWriteReports } from "../../src/utils/report_write.ts";
-import { INSTALL_MANIFEST_FILE, type RootMode } from "../../src/utils/root.ts";
-import { quotePosix, quotePowerShell } from "../../src/utils/shell_quote.ts";
 import { stageRefusedStop } from "../helpers/daemon.ts";
 import { dryRunChanges } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";

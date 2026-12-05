@@ -47,12 +47,12 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # Read through the repository's one version owner (src/utils/version.ts), not a second
+      # Read through the repository's one version owner (src/lib/self/version.ts), not a second
       # package.json reader.
       - name: Name the synthetic release tag
         id: tag
         run: |
-          version="$(bun -e 'import { packageVersion } from "./src/utils/version.ts"; console.log(packageVersion())')"
+          version="$(bun -e 'import { packageVersion } from "./src/lib/self/version.ts"; console.log(packageVersion())')"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
       - name: Create installer assets

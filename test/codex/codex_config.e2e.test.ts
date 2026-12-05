@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { parse, stringify } from "smol-toml";
 import { directWiring } from "../../src/agents/configure.ts";
 import { runHarness } from "../../src/agents/configure_defaults.ts";
+import { agentLauncherCommand, proxyTokenCommand } from "../../src/agents/launcher.ts";
 import { CATALOG_PATCH_VERSION } from "../../src/codex/catalog.ts";
 import {
   refreshCodexCatalogAndSync,
@@ -26,8 +27,7 @@ import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import { DEFAULT_COPILOT_API_BASE } from "../../src/copilot_api/integration_identity.ts";
 import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
 import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
-import type { CommandLook } from "../../src/utils/command.ts";
-import { agentLauncherCommand, proxyTokenCommand } from "../../src/utils/root.ts";
+import type { CommandLook } from "../../src/lib/os/command.ts";
 import { linesNaming } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes } from "../helpers/env.ts";
 import { type FakeCodex, type FakeCodexProbe, fakeCodexOnPath } from "../helpers/fake_codex.ts";

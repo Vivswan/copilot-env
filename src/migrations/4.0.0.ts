@@ -22,11 +22,11 @@ import {
   type ProfileName,
   parseProfileName,
 } from "../copilot_api/profile.ts";
+import { isEnoent } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
 import { MARKER, MARKER_END, shellTargetFiles } from "../shell/integration.ts";
-import { isEnoent, WIN } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { isRecord, parseJsonRecord } from "../utils/json.ts";
-import { caught } from "../utils/message.ts";
 import type { Migration } from "./index.ts";
 
 /** Each file converts independently, but any file left unconverted fails the whole step, so
@@ -318,7 +318,7 @@ function legacyHelperPaths(
   claudeHome: string,
   profile: Profile,
 ): { direct: string; proxy: string } {
-  const ext = WIN ? "cmd" : "sh";
+  const ext = process.platform === "win32" ? "cmd" : "sh";
   const suffix = profile === null ? "" : `-${profile}`;
   return {
     direct: join(claudeHome, `copilot-token${suffix}.${ext}`),
@@ -350,11 +350,11 @@ function releasedHelperBodies(mode: "direct" | "proxy", profile: Profile): RegEx
   const script = String.raw`/src/scripts/proxy-token\.sh`;
   const scriptPs1 = String.raw`\\src\\scripts\\proxy-token\.ps1`;
   if (mode === "direct") {
-    return WIN
+    return process.platform === "win32"
       ? [cmd(agentPs1, `auth --get${cmdProfile}`)]
       : [sh(agent, `'auth' '--get'${shProfile}`)];
   }
-  return WIN
+  return process.platform === "win32"
     ? [cmd(scriptPs1, `--yes${cmdProfile}`)]
     : [sh(script, `'--yes'${shProfile}`), ...(profile === null ? [sh(script, "--yes")] : [])];
 }

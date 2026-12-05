@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { stableStringify } from "../../src/utils/json.ts";
+import { stableStringify } from "../../src/lib/text/json.ts";
 import { FIXTURES_DIR } from "../../test/helpers/usage_fixtures.ts";
 import {
   describeMismatch,

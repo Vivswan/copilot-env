@@ -37,8 +37,8 @@ import {
 import { gatherFacts } from "../../src/health/probe.ts";
 import { type ProbeDeps, runLiveCli } from "../../src/health/probe_deps.ts";
 import type { CheckId, CheckResult, CheckStatus } from "../../src/health/types.ts";
-import { must } from "../../src/utils/assert.ts";
-import type { CommandLook } from "../../src/utils/command.ts";
+import { must } from "../../src/lib/errors/assert.ts";
+import type { CommandLook } from "../../src/lib/os/command.ts";
 import { dryRunChanges } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, isolateProxyHome } from "../helpers/env.ts";
 import { writeRunState } from "../helpers/fixtures.ts";

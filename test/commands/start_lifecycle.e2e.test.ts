@@ -31,16 +31,16 @@ import { classifyDaemonPid } from "../../src/copilot_api/process.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
 import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
 import { installedProxyVersion, PROXY_PACKAGE_NAME } from "../../src/copilot_api/version.ts";
+import { probeFileLock, withFileLock } from "../../src/lib/fs/file_lock.ts";
+import { pidAlive } from "../../src/lib/os/pid.ts";
+import { packageVersion } from "../../src/lib/self/version.ts";
+import { MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
 import {
   proxyHome,
   proxyInstallDir,
   readResolvedVersionRecord,
   writeResolvedVersionRecord,
 } from "../../src/proxy_float.ts";
-import { probeFileLock, withFileLock } from "../../src/utils/file_lock.ts";
-import { pidAlive } from "../../src/utils/pid.ts";
-import { MILLISECONDS_PER_DAY } from "../../src/utils/time.ts";
-import { packageVersion } from "../../src/utils/version.ts";
 import {
   killAndAwaitExit,
   launchFakeDaemon,

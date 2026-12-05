@@ -16,9 +16,9 @@ Before the facade, every managed write was a plan: a writer computed a `WritePla
 
 A dry run recorded the plans, shadowed their content for the run's later readers, and one renderer folded and printed them. Every writer carried the plan vocabulary, and a read that forgot the shadows saw the disk.
 
-With the facade, a writer reads, computes, and writes, every filesystem call going through `src/utils/fs_facade.ts`.
+With the facade, a writer reads, computes, and writes, every filesystem call going through `src/lib/fs/facade.ts`.
 
-A dry run routes reads and writes alike to an overlay (`src/utils/fs_overlay.ts`), a memfs volume unioned with the disk, and prints a tree diff of the overlay against the disk at the end. No plan objects, no shadows, no second code path.
+A dry run routes reads and writes alike to an overlay (`src/lib/fs/overlay.ts`), a memfs volume unioned with the disk, and prints a tree diff of the overlay against the disk at the end. No plan objects, no shadows, no second code path.
 
 The Claude settings writer in both eras:
 
@@ -48,11 +48,11 @@ with the facade:
 ```mermaid
 flowchart LR
   writer["a writer<br>writeText / mkdir / rm / readText ..."]
-  seam["src/utils/fs_facade.ts<br>dryRunActive()"]
-  real["real run: src/utils/fs_disk.ts<br>reads and writes (each write named on stderr<br>through src/utils/report_write.ts)"]
-  overlay["dry run: src/utils/fs_overlay.ts<br>memfs Volume + the union (tombstones, fresh dirs, links, secrets)"]
+  seam["src/lib/fs/facade.ts<br>dryRunActive()"]
+  real["real run: src/lib/fs/disk.ts<br>reads and writes (each write named on stderr<br>through src/lib/fs/report_write.ts)"]
+  overlay["dry run: src/lib/fs/overlay.ts<br>memfs Volume + the union (tombstones, fresh dirs, links, secrets)"]
   disk[("the disk")]
-  report["src/utils/dry_run.ts withDryRun()<br>src/utils/dry_run_report.ts<br>diffOverlay() renderDryRun()"]
+  report["src/lib/fs/dry_run.ts withDryRun()<br>src/lib/fs/dry_run_report.ts<br>diffOverlay() renderDryRun()"]
   writer --> seam
   seam -->|"no dry run"| real --> disk
   seam -->|"inside withDryRun"| overlay
@@ -60,26 +60,26 @@ flowchart LR
   overlay -->|"at the end of the run"| report
 ```
 
-`src/utils/fs_disk.ts` is the one file in `src/` that touches the disk, reads included; the overlay and the report read the disk through it.
+`src/lib/fs/disk.ts` is the one file in `src/` that touches the disk, reads included; the overlay and the report read the disk through it.
 
-It names each write on stderr through `src/utils/report_write.ts`: once per path (a delete re-arms it), and silent inside copilot-env's own homes and under a scratch directory.
+It names each write on stderr through `src/lib/fs/report_write.ts`: once per path (a delete re-arms it), and silent inside copilot-env's own homes and under a scratch directory.
 
 The seam is synchronous and node:fs-shaped: the codes on the thrown errors (`ENOENT`, `EEXIST`, `EISDIR`, `ENOTDIR`, `ENOTEMPTY`, `ERR_FS_EISDIR`) are the platform's own, so a caller's catch logic reads the same in both modes.
 
-Demonstrated by: [test/utils/fs_facade.test.ts](../../test/utils/fs_facade.test.ts).
+Demonstrated by: [test/lib/fs/facade.test.ts](../../test/lib/fs/facade.test.ts).
 
 Two rules in `test/lint/no_unreported_fs_writes.ts`, run over `src/` by `test/utils/fs_write_lint.test.ts`, keep it the one seam:
 
 - **`no-unreported-fs-writes`** refuses a raw node:fs write anywhere else in `src/`.
 - **`no-raw-fs-reads`** refuses a raw read (a file handle included, whatever its flags).
 
-Both rules exempt `fs_disk.ts`, the dry-run marker, the lock protocol, the preload that patches the proxy's stream, and `src/migrations/`.
+Both rules exempt `disk.ts`, the dry-run marker, the lock protocol, the preload that patches the proxy's stream, and `src/migrations/`.
 
 The read rule also exempts `src/usage/` (partial reads through a fd on the `agent cost` hot path, over inputs no dry run touches) and the preload that runs before the seam exists.
 
 ## The API
 
-Every module under `src/` reads and writes files through `import * as fs from "../utils/fs_facade.ts"`. The API is its export list: [src/utils/fs_facade.ts](../../src/utils/fs_facade.ts).
+Every module under `src/` reads and writes files through `import * as fs from "../lib/fs/facade.ts"`. The API is its export list: [src/lib/fs/facade.ts](../../src/lib/fs/facade.ts).
 
 Secrets are declared at the write. `secretKeys` names the dotted leaves of a JSON or TOML file whose values print as `<redacted>` for the path's whole run.
 
@@ -87,15 +87,15 @@ Secrets are declared at the write. `secretKeys` names the dotted leaves of a JSO
 
 A declaration travels with the file through `rename` and `copyFile`, and outlives a deletion of the path within the run. Nothing is redacted at read time.
 
-The stderr ledger stays in `src/utils/report_write.ts`: `reportWrite` (a mutation made through another API), `hideWritesUnder`, `deferWriteReports`, `flushWriteReports`.
+The stderr ledger stays in `src/lib/fs/report_write.ts`: `reportWrite` (a mutation made through another API), `hideWritesUnder`, `deferWriteReports`, `flushWriteReports`.
 
-The marker a dry run hands its children (`COPILOT_ENV_DRY_RUN`, `underDryRunMarker`, `spawnedByDryRun`) lives in `src/utils/dry_run.ts` beside `withDryRun`, with `PLANNED_SECRET` (the stand-in a dry run lands for a login it never runs) and `promptRefusedInDryRun`.
+The marker a dry run hands its children (`COPILOT_ENV_DRY_RUN`, `underDryRunMarker`, `spawnedByDryRun`) lives in `src/lib/fs/dry_run.ts` beside `withDryRun`, with `PLANNED_SECRET` (the stand-in a dry run lands for a login it never runs) and `promptRefusedInDryRun`.
 
 ## The overlay
 
 A dry run writes into a memfs `Volume` (npm `memfs`, Apache-2.0): the planned bytes, links, directories and listings are its.
 
-Everything that joins the volume to the disk is ours, in `src/utils/fs_overlay.ts`, because memfs knows nothing of the disk: the walk that resolves a path one component at a time against planned links and disk links, the tombstones, the fresh-directory shadowing, the modes, and the per-platform errno table.
+Everything that joins the volume to the disk is ours, in `src/lib/fs/overlay.ts`, because memfs knows nothing of the disk: the walk that resolves a path one component at a time against planned links and disk links, the tombstones, the fresh-directory shadowing, the modes, and the per-platform errno table.
 
 | The run did               | A later read sees                                                                                          |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------- |

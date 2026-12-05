@@ -16,11 +16,11 @@ import {
   COPILOT_SANDBOX_INTEGRATION_ID,
   DEFAULT_COPILOT_API_BASE,
   INTEGRATION_ID_HEADER,
-  type ProbeFetch,
   setIntegrationProbeFetch,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../src/copilot_api/integration_identity.ts";
 import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
 import { requestUrl } from "../helpers/fetch_input.ts";
@@ -62,7 +62,7 @@ const FOREIGN_MARKED_ROW = new RegExp(
 );
 
 /** The stub the identities tests install (stubIdentitySurvey), kept so a test can wrap it. */
-let stubbedSurveyFetch: ProbeFetch = () => Promise.reject(new Error("no survey stub installed"));
+let stubbedSurveyFetch: Fetch = () => Promise.reject(new Error("no survey stub installed"));
 
 /** The probe answers for a PAT: the CLI identity is accepted on both hosts (a 5-model generic
  *  catalog, 37 on the account host), the sandbox on the generic host only (2 models), and the
@@ -106,7 +106,7 @@ async function expectFreshSurvey(): Promise<void> {
   // One header set for every mode, so every (host, identity) is asked ONCE; the survey selects
   // nothing and writes nothing.
   const requests = new Map<string, number>();
-  const surveyFetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  const surveyFetch = (input: string, init?: RequestInit): Promise<Response> => {
     const headers = new Headers(init?.headers);
     const key = `${requestUrl(input)} ${headers.get(INTEGRATION_ID_HEADER) ?? "-"} ${
       headers.get("User-Agent") ?? "-"

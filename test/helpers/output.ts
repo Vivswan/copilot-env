@@ -2,7 +2,7 @@
 // write to its own streams (bun and deno alike bypass process.stdout.write), so a capture must
 // patch both layers.
 import { consola } from "consola";
-import { deferWriteReports, flushWriteReports } from "../../src/utils/report_write.ts";
+import { deferWriteReports, flushWriteReports } from "../../src/lib/fs/report_write.ts";
 
 interface CapturedOutput {
   /** The process.stdout writes and the console.log output, in order. */
@@ -15,7 +15,7 @@ interface CapturedOutput {
   all: string;
 }
 
-/** The seam's write reports (src/utils/report_write.ts) bypass process.stderr, so a capture that
+/** The seam's write reports (src/lib/fs/report_write.ts) bypass process.stderr, so a capture that
  *  wants them in the narration must ask with `writeReports`. */
 interface CaptureOptions {
   /** Hold the seam's write reports for the span and append them to stderr at the end, one per line. */

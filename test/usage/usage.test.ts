@@ -4,6 +4,8 @@ import { Database } from "bun:sqlite";
 import { afterEach } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { must } from "../../src/lib/errors/assert.ts";
+import { dayKeyIn, localDayKey } from "../../src/usage/day_key.ts";
 import {
   discoverUsageDbs,
   foldUsageRequests,
@@ -15,8 +17,6 @@ import {
   undatedUsage,
   usageReport,
 } from "../../src/usage/usage.ts";
-import { must } from "../../src/utils/assert.ts";
-import { dayKeyIn, localDayKey } from "../../src/utils/time.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 
 // Same-day timestamps share one instant; distinct days sit a full day apart in every runner zone.

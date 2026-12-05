@@ -10,6 +10,7 @@
 //   child stdin   -> ignored on the managed branch: nothing in `agent start` reads it (with no stored
 //                    credential the child refuses and names `agent auth`; nothing prompts)
 import { spawnSync } from "node:child_process";
+import { agentLauncherCommand } from "../agents/launcher.ts";
 import { CopilotApiConfig } from "../copilot_api/config.ts";
 import { proxyStatus, recordHeartbeat } from "../copilot_api/daemon.ts";
 import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
@@ -19,13 +20,12 @@ import {
   type Profile,
   parseProfileFlag,
 } from "../copilot_api/profile.ts";
-import { assertNever } from "../utils/assert.ts";
-import { withPowershellChildEnv } from "../utils/command.ts";
-import { promptRefusedInDryRun } from "../utils/dry_run.ts";
-import { dryRunActive } from "../utils/fs_facade.ts";
-import { caught, printWrappedToStderr, type ScannableMessage } from "../utils/message.ts";
-import { prompt } from "../utils/prompt.ts";
-import { agentLauncherCommand } from "../utils/root.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { promptRefusedInDryRun } from "../lib/fs/dry_run.ts";
+import { dryRunActive } from "../lib/fs/facade.ts";
+import { withPowershellChildEnv } from "../lib/os/powershell.ts";
+import { caught, printWrappedToStderr, type ScannableMessage } from "../lib/terminal/message.ts";
+import { prompt } from "../lib/terminal/prompt.ts";
 import { runDryRun } from "./dry_run.ts";
 import { runStart } from "./start.ts";
 

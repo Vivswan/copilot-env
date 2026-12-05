@@ -21,9 +21,10 @@ import {
   parseModelList,
 } from "../copilot_api/models.ts";
 import { agentAuthCommand, agentStartCommand, type Profile } from "../copilot_api/profile.ts";
-import { colorEnabled, palette } from "../utils/ansi.ts";
-import { rethrown } from "../utils/message.ts";
-import { formatTable, type TableRow, terminalWidth } from "../utils/table.ts";
+import { colorEnabled, palette } from "../lib/terminal/ansi.ts";
+import { rethrown } from "../lib/terminal/message.ts";
+import { formatTable, type TableRow } from "../lib/terminal/table.ts";
+import { terminalWidth } from "../lib/terminal/wrap.ts";
 
 /** The slot letter of each known identity; a pinned identity outside the table shows PINNED_LETTER. */
 const IDENTITY_LETTERS = new Map([

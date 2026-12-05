@@ -14,8 +14,8 @@ import {
 import { CI_NO_LIVE_LOOKUPS_ENV } from "../../src/codex/user_agent.ts";
 import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
 import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
-import { childEnv, resolveCommand } from "../../src/utils/command.ts";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
+import { childEnv, resolveCommand } from "../../src/lib/os/command.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { envSnapshot, isolateAgentHomes } from "../helpers/env.ts";
 import { runSync } from "../helpers/run.ts";
 import { expect, test } from "../helpers/testing.ts";

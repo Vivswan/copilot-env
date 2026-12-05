@@ -1,17 +1,17 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { directHelperCommand, proxyHelperCommand } from "../../src/claude/config.ts";
-import type { ProbeFetch } from "../../src/copilot_api/integration_identity.ts";
 import { USAGE_INDEX_DIR_NAME } from "../../src/copilot_api/paths.ts";
 import { PROFILE_VERBS } from "../../src/copilot_api/profile.ts";
+import { must } from "../../src/lib/errors/assert.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
+import { getSanitizedHostname } from "../../src/lib/os/hostname.ts";
 import {
   CI_PS_DOCUMENTS_DIR_ENV,
   CI_RC_DIR_ENV,
   MARKER as SHELL_MARKER,
 } from "../../src/shell/integration.ts";
 import { loadPricing } from "../../src/usage/pricing.ts";
-import { must } from "../../src/utils/assert.ts";
-import { getSanitizedHostname } from "../../src/utils/hostname.ts";
 import { agentHomeEnv } from "../helpers/env.ts";
 import { writeClaudeSettings, writeCodexConfigToml } from "../helpers/fixtures.ts";
 import { runCli } from "../helpers/run.ts";
@@ -1118,7 +1118,7 @@ test("cli.ts cost prices at the stored pricing-url when the flag is omitted and 
   );
   // Stamped now: today's memo answers without the network (a dead port would otherwise leave
   // the run unpriced); the two URLs carry different prompt rates.
-  const priced = (prompt: string): ProbeFetch =>
+  const priced = (prompt: string): Fetch =>
     (() =>
       Promise.resolve(
         new Response(
@@ -1132,7 +1132,7 @@ test("cli.ts cost prices at the stored pricing-url when the flag is omitted and 
           }),
           { status: 200 },
         ),
-      )) as ProbeFetch;
+      )) as Fetch;
   const seed = {
     cacheDir: join(home, USAGE_INDEX_DIR_NAME),
     nowMs: Date.now(),

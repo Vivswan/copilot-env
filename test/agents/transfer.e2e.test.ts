@@ -58,8 +58,8 @@ import {
 import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
 import { resolveRootHome } from "../../src/copilot_api/paths.ts";
 import { type ProfileName, parseProfileName } from "../../src/copilot_api/profile.ts";
-import type { FileChange } from "../../src/utils/dry_run.ts";
-import { renderDryRun } from "../../src/utils/dry_run_report.ts";
+import type { FileChange } from "../../src/lib/fs/dry_run.ts";
+import { renderDryRun } from "../../src/lib/fs/dry_run_report.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { changedPaths, fingerprintTree } from "../helpers/dry_run.ts";
 import { type AgentHomes, envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";

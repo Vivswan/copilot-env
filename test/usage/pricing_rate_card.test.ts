@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import {
   type GitHubRateCard,
   type LoadedRateCard,
@@ -9,7 +10,6 @@ import {
   rateCardCachePath,
 } from "../../src/usage/github_rate_card.ts";
 import { estimateCost, type PricingTier, withGitHubRates } from "../../src/usage/pricing.ts";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
 /** GitHub's public data file behind the models-and-pricing docs page, as published. */

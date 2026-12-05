@@ -1,10 +1,10 @@
 // The current `agent cost` reproduces the pre-index goldens (test/helpers/usage_goldens.ts)
 // through runCost and through the index cold and warm. In process throughout; no child runs.
 import { join } from "node:path";
+import { must } from "../../src/lib/errors/assert.ts";
 import { buildSourceJson, type CostRuntime } from "../../src/usage/cost.ts";
 import { estimateCost, type PricingTier } from "../../src/usage/pricing.ts";
 import type { ReadonlyUsageReport } from "../../src/usage/usage.ts";
-import { must } from "../../src/utils/assert.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 import type { GeneratedTree } from "../helpers/usage_fixtures.ts";
 import {

@@ -4,7 +4,7 @@
 
 import { readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { moduleSpecifiers, parseModule, resolveRelative } from "../helpers/syntax.ts";
 import { expect, outcomeOf, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { tsFilesUnder } from "../helpers/tree.ts";
@@ -79,19 +79,19 @@ test("the imports under src/ match architecture.json exactly", () => {
 test("a confined package is imported by its one wrapper module and nowhere else under src/", () => {
   expect(lintConfinedPackages(packages())).toEqual([]);
   // Both derivations must find the owner, or the planted rows below would pin an empty graph.
-  expect(packages().get("src/utils/prompt.ts")).toContain("@clack/prompts");
+  expect(packages().get("src/lib/terminal/prompt.ts")).toContain("@clack/prompts");
   const planted = new Map([
-    ["src/utils/prompt.ts", ["@clack/prompts"]],
+    ["src/lib/terminal/prompt.ts", ["@clack/prompts"]],
     ["src/commands/auth.ts", ["@clack/prompts", "node:readline"]],
     ["src/commands/profile.ts", ["@clack/prompts/dist/index.mjs"]],
   ]);
   expect(lintConfinedPackages(planted)).toEqual([
-    "src/commands/auth.ts imports @clack/prompts, which only src/utils/prompt.ts may import; call its wrapper instead",
-    "src/commands/profile.ts imports @clack/prompts/dist/index.mjs, which only src/utils/prompt.ts may import; call its wrapper instead",
+    "src/commands/auth.ts imports @clack/prompts, which only src/lib/terminal/prompt.ts may import; call its wrapper instead",
+    "src/commands/profile.ts imports @clack/prompts/dist/index.mjs, which only src/lib/terminal/prompt.ts may import; call its wrapper instead",
   ]);
   const ownerless = new Map([["src/commands/auth.ts", ["node:readline"]]]);
   expect(lintConfinedPackages(ownerless)).toEqual([
-    "src/utils/prompt.ts no longer imports @clack/prompts; drop it from CONFINED_PACKAGES",
+    "src/lib/terminal/prompt.ts no longer imports @clack/prompts; drop it from CONFINED_PACKAGES",
   ]);
 });
 
@@ -125,11 +125,9 @@ test("a forbidden import, a stale allowance, and a file no layer owns are each n
       name: "a declared edge no file draws fails as a stale allowance",
       edit: (arch) => ({
         ...arch,
-        edges: { ...arch.edges, utils: [...(arch.edges.utils ?? []), "cli"] },
+        edges: { ...arch.edges, lib: [...(arch.edges.lib ?? []), "cli"] },
       }),
-      problems: [
-        "stale allowance utils -> cli: no file draws it; remove it from architecture.json",
-      ],
+      problems: ["stale allowance lib -> cli: no file draws it; remove it from architecture.json"],
     },
     {
       name: "a src file outside every layer is reported, as a source and as a target",

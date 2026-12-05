@@ -8,11 +8,11 @@ import {
 import { resolveClaudeHome } from "../claude/paths.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { type Profile, parseProfileFlag } from "../copilot_api/profile.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { scannable } from "../lib/terminal/message.ts";
+import { keyValueLine } from "../lib/terminal/wrap.ts";
 import { runMcpServer } from "../mcp/server.ts";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { scannable } from "../utils/message.ts";
-import { keyValueLine } from "../utils/table.ts";
 import { runDryRun } from "./dry_run.ts";
 
 const logger = createStderrLogger();

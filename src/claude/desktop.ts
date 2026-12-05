@@ -2,6 +2,7 @@
 // every pass from the `claude.desktop` key and the ownership ledger; a sweep never removes an entry
 // it does not own. The files themselves are desktop_library.ts, the entry document
 // desktop_payload.ts.
+
 import { isAbsolute, join, relative, sep } from "node:path";
 import { type ManagedMode, type ManagedWrite, reservePlannedPort } from "../agents/configure.ts";
 import { codexUserAgent } from "../codex/user_agent.ts";
@@ -10,7 +11,7 @@ import { Credential } from "../copilot_api/credential.ts";
 import { staticKeyDetail } from "../copilot_api/credential_detail.ts";
 import { discoverServableClaudeModels } from "../copilot_api/discovery.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import { DEFAULT_COPILOT_API_BASE, type ProbeFetch } from "../copilot_api/integration_identity.ts";
+import { DEFAULT_COPILOT_API_BASE } from "../copilot_api/integration_identity.ts";
 import {
   claudeCatalogRows,
   ONE_M_SUFFIX,
@@ -21,10 +22,11 @@ import { OwnershipLedger } from "../copilot_api/ownership.ts";
 import { CopilotApiPaths } from "../copilot_api/paths.ts";
 import { copilotApiResolvePort, proxyLoopbackOrigin } from "../copilot_api/port.ts";
 import { type Profile, profileKey, profileLabel } from "../copilot_api/profile.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { isRecord, parseJsonRecord } from "../utils/json.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { caught, scannable } from "../utils/message.ts";
+import * as fs from "../lib/fs/facade.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { caught, scannable } from "../lib/terminal/message.ts";
+import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
 import {
   claudeDesktopInstalled,
   type DesktopMeta,
@@ -80,7 +82,7 @@ export type DesktopWireOptions = ManagedWrite & {
   quiet?: boolean;
 
   /** Test seam, threaded to fetchRawModels. */
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
 };
 
 /** The same parse `agent profile models` renders: one pipeline for both surfaces. */

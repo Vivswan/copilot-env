@@ -45,10 +45,15 @@ import {
   profileKey,
   profileLabel,
 } from "../copilot_api/profile.ts";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { assertNever } from "../utils/assert.ts";
-import { rethrown, ScannableError, type ScannableMessage, scannable } from "../utils/message.ts";
-import { terminalWidth, wrapMessage } from "../utils/table.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import {
+  rethrown,
+  ScannableError,
+  type ScannableMessage,
+  scannable,
+} from "../lib/terminal/message.ts";
+import { terminalWidth, wrapMessage } from "../lib/terminal/wrap.ts";
 import { runDryRun } from "./dry_run.ts";
 
 /** Which face called: `agent config` (the machine's keys and the shared default of every

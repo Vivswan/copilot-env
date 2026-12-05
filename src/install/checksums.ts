@@ -1,8 +1,8 @@
 // The release's checksums.txt: the `shasum -a 256`-form manifest scripts/compile.ts emits next
 // to the binaries. install.sh / install.ps1 verify the same file with the platform's own sha256
 // tool before the binary lands; this module is the in-process twin `agent update` uses.
-import { sha256Hex } from "../utils/digest.ts";
-import * as fs from "../utils/fs_facade.ts";
+import { createHash } from "node:crypto";
+import * as fs from "../lib/fs/facade.ts";
 
 export type Checksums = ReadonlyMap<string, string>;
 
@@ -23,6 +23,14 @@ export function expectedDigest(checksums: Checksums, name: string): string {
   const digest = checksums.get(name);
   if (!digest) throw new Error(`checksums.txt has no entry for ${name}`);
   return digest;
+}
+
+/** SHA-256 of a stream as lowercase hex, hashed as the bytes pass: release binaries run to tens
+ *  of megabytes. */
+async function sha256Hex(stream: ReadableStream<Uint8Array>): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of stream) hash.update(chunk);
+  return hash.digest("hex");
 }
 
 /** The disk's in every mode: no run plans the file it streams. */

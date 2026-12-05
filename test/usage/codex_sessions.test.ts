@@ -8,6 +8,8 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
+import { must } from "../../src/lib/errors/assert.ts";
+import { errMessage } from "../../src/lib/errors/error.ts";
 import {
   discoverCodexSessionRoots,
   foldCodex,
@@ -17,10 +19,8 @@ import {
   walkCodexSessions,
 } from "../../src/usage/codex_sessions.ts";
 import { dedupKey, parseEveryCandidate, type WalkedFile } from "../../src/usage/contribution.ts";
+import { dayKeyIn } from "../../src/usage/day_key.ts";
 import { estimateCost, type PricingTier, withGitHubRates } from "../../src/usage/pricing.ts";
-import { must } from "../../src/utils/assert.ts";
-import { errMessage } from "../../src/utils/error.ts";
-import { dayKeyIn } from "../../src/utils/time.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import {
   rolloutLine,

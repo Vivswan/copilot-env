@@ -8,6 +8,7 @@
 // Listings never write. `agent profile models --direct` and the web-search catalog probe a slot holding no
 // pair on every call and store nothing: a transient answer there can never overwrite the stored
 // pair, and the no-pair state lasts only until the first launch or wiring lands it here.
+import type { Fetch } from "../lib/net/fetch.ts";
 import {
   CopilotEnvConfig,
   type CopilotEnvConfigData,
@@ -18,7 +19,6 @@ import { CopilotEnvState } from "./env_state.ts";
 import {
   type HostNarrator,
   type IdentityAndHost,
-  type ProbeFetch,
   selectDirectIdentityAndHost,
 } from "./integration_identity.ts";
 import type { Profile } from "./profile.ts";
@@ -59,7 +59,7 @@ export function renderDirectPair(
 
 interface LandDirectPairOptions extends DirectOverlay {
   /** Injection seam for tests: the probe's requests go through it. */
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
 
   /** A deadline over the whole probe; each request keeps its own timeout too. */
   signal?: AbortSignal;

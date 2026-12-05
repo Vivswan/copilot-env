@@ -14,7 +14,7 @@ import { CopilotEnvState } from "../copilot_api/env_state.ts";
 import { GH_COPILOT_HOST, GH_LOGIN_RE } from "../copilot_api/gh_cli.ts";
 import { resolveRootHome } from "../copilot_api/paths.ts";
 import type { Profile } from "../copilot_api/profile.ts";
-import * as fs from "../utils/fs_facade.ts";
+import * as fs from "../lib/fs/facade.ts";
 import type { Migration } from "./index.ts";
 
 /** The same pin-or-ask rule the auth flow settles with. An unproven look pins nothing, and so

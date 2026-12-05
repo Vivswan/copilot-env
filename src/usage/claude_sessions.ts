@@ -15,11 +15,11 @@ import { type Dirent, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { consola } from "consola";
 import { resolveClaudeHome } from "../claude/paths.ts";
-import { isDir } from "../utils/fs.ts";
-import { isRecord, parseJsonRecord } from "../utils/json.ts";
-import { caught } from "../utils/message.ts";
-import { byCodeUnit } from "../utils/order.ts";
-import { type DayKey, dayKeyIn, MILLISECONDS_PER_DAY } from "../utils/time.ts";
+import { isDir } from "../lib/fs/facade.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
+import { byCodeUnit } from "../lib/text/order.ts";
+import { MILLISECONDS_PER_DAY } from "../lib/time/time.ts";
 import {
   type ClaudeContribution,
   type ClaudeOccurrence,
@@ -32,6 +32,7 @@ import {
   type Reconcile,
   type WalkedFile,
 } from "./contribution.ts";
+import { type DayKey, dayKeyIn } from "./day_key.ts";
 import { canonicalModelNames } from "./pricing.ts";
 import { scanLines } from "./scan.ts";
 import {

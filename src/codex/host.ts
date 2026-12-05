@@ -5,20 +5,27 @@ import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import * as path from "node:path";
 import { resolveAgentCli } from "../agents/cli_install.ts";
+import type { ManagedEnvValue } from "../agents/harness.ts";
 import type { CodexHomePrefs } from "../copilot_api/config_registry.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { CopilotEnvRunState } from "../copilot_api/run_state.ts";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { errMessage } from "../utils/error.ts";
-import { isDir, isEnoentOrNotdir, isFile } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { codexFarmHostsDir, getSanitizedHostname } from "../utils/hostname.ts";
-import { isRecord } from "../utils/json.ts";
-import { createStderrLogger, narrationMuted } from "../utils/logger.ts";
-import { rethrown, scannable } from "../utils/message.ts";
-import { reportWrite } from "../utils/report_write.ts";
-import type { ManagedEnvValue } from "../utils/shell_quote.ts";
-import { CODEX_PROVIDER_ID, codexConfigPath, defaultCodexHome, plainCodexHome } from "./paths.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { isDir, isFile } from "../lib/fs/facade.ts";
+import { reportWrite } from "../lib/fs/report_write.ts";
+import { getSanitizedHostname } from "../lib/os/hostname.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { createStderrLogger, narrationMuted } from "../lib/terminal/logger.ts";
+import { rethrown, scannable } from "../lib/terminal/message.ts";
+import { isRecord } from "../lib/text/json.ts";
+import {
+  CODEX_PROVIDER_ID,
+  codexConfigPath,
+  codexFarmHostsDir,
+  defaultCodexHome,
+  plainCodexHome,
+} from "./paths.ts";
 import { readCodexToml } from "./toml_io.ts";
 
 const logger = createStderrLogger();
@@ -703,7 +710,7 @@ export async function withCodexHostFarm(
 }
 
 /** The effective home (resolveCodexHome), the default ~/.codex, and each per-host farm home,
- *  enumerated through the layout's owner (codexFarmHostsDir, src/utils/hostname.ts). `complete` is
+ *  enumerated through the layout's owner (codexFarmHostsDir, src/codex/paths.ts). `complete` is
  *  false when the farm directory exists but cannot be enumerated: unseen homes may still hold
  *  state. */
 export function knownCodexHomes(): { homes: string[]; complete: boolean } {

@@ -10,16 +10,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
+import { agentLauncherCommand } from "../../src/agents/launcher.ts";
 import {
   classifyMcpEntry,
   claudeJsonPath,
   inspectMcpRegistration,
   registerClaudeMcpServer,
   removeClaudeMcpRegistration,
+  resolveExecutablePath,
   serverPathEnv,
 } from "../../src/claude/mcp_registration.ts";
-import { resolveExecutablePath } from "../../src/utils/command.ts";
-import { agentLauncherCommand } from "../../src/utils/root.ts";
 import { envSnapshot } from "../helpers/env.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 

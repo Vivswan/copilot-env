@@ -24,7 +24,7 @@ async function paintedScreen(args: string[]): Promise<string> {
   try {
     const child = spawnChild(process.execPath, {
       args: [...bunRunArgs(), CLI_ENTRY, ...args],
-      // The three keys that turn color off under a test run (src/utils/ansi.ts).
+      // The three keys that turn color off under a test run (src/lib/terminal/ansi.ts).
       env: { NO_COLOR: undefined, TEST: undefined, CI: undefined, TERM: "xterm-256color" },
       terminal,
     });

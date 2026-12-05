@@ -1,16 +1,16 @@
 import { consola } from "consola";
 import type { HarnessId } from "../agents/harness.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import type { ProbeFetch } from "../copilot_api/integration_identity.ts";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { must } from "../utils/assert.ts";
+import { must } from "../lib/errors/assert.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
 import {
   printWrapped,
   printWrappedToStderr,
   type ScannableMessage,
   scannable,
-} from "../utils/message.ts";
-import { type Align, printTable } from "../utils/table.ts";
+} from "../lib/terminal/message.ts";
+import { type Align, printTable } from "../lib/terminal/table.ts";
 import { discoverCodexSessionRoots, readCodexSessions } from "./codex_sessions.ts";
 import {
   emptyIndexStats,
@@ -204,7 +204,7 @@ const DEFAULT_SESSION_ROOTS: SessionRootDiscovery = {
  *  agent's real home. */
 export interface CostDeps {
   /** Serves both price sources; unset, the global fetch. */
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
 
   /** Unset sweeps every agent's real home. */
   sessionRoots?: SessionRootDiscovery;
@@ -361,7 +361,7 @@ interface CostRun {
   rateCardUrl: string;
 
   /** `CostDeps.fetchImpl`; undefined is the global fetch. */
-  fetchImpl: ProbeFetch | undefined;
+  fetchImpl: Fetch | undefined;
 }
 
 /** Everything the report renders from, text or JSON, once every source is read and priced. */

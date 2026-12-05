@@ -8,9 +8,9 @@ import { Credential } from "../copilot_api/credential.ts";
 import { directOverlay, storeProbedPair } from "../copilot_api/direct_pair.ts";
 import { CopilotEnvState, type ProfileMode } from "../copilot_api/env_state.ts";
 import type { IdentityAndHost } from "../copilot_api/integration_identity.ts";
-import { bold } from "../utils/ansi.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { caught, type Message, ScannableError } from "../utils/message.ts";
+import { bold } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { caught, type Message, ScannableError } from "../lib/terminal/message.ts";
 import {
   type AgentAdapter,
   type AgentRunAction,

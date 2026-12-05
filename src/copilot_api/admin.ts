@@ -1,6 +1,6 @@
 // HTTP client for the local copilot-api daemon; alias derivation stays pure in models.ts.
 
-import { isRecord } from "../utils/json.ts";
+import { isRecord } from "../lib/text/json.ts";
 import { type CatalogModel, parseCatalogModels } from "./models.ts";
 import { proxyLoopbackOrigin } from "./port.ts";
 

@@ -23,13 +23,11 @@ import {
   githubLoginLook,
   setGithubLoginFetch,
 } from "../../src/copilot_api/github_login.ts";
-import {
-  type ProbeFetch,
-  setIntegrationProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
+import { setIntegrationProbeFetch } from "../../src/copilot_api/integration_identity.ts";
 import { CopilotApiPaths, profileHome } from "../../src/copilot_api/paths.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
-import { errMessage } from "../../src/utils/error.ts";
+import { errMessage } from "../../src/lib/errors/error.ts";
+import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { stageRefusedStop } from "../helpers/daemon.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
@@ -866,7 +864,7 @@ test("token acquisition narrates 'Using' + the account, never 'Stored' (persiste
 test("githubLoginLook asks GraphQL for the viewer and reads a login, a 401, or an unreachable GitHub", async () => {
   const seen: { url: string; init?: RequestInit }[] = [];
   const answer =
-    (status: number, body: string): ProbeFetch =>
+    (status: number, body: string): Fetch =>
     (url, init) => {
       seen.push({ url: String(url), init });
       return Promise.resolve(new Response(body, { status }));

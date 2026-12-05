@@ -1,4 +1,4 @@
-// A message that reads its width at the render (terminalWidth over stderr, src/utils/table.ts)
+// A message that reads its width at the render (terminalWidth over stderr, src/lib/terminal/wrap.ts)
 // sees COLUMNS: the launcher pipes stderr, and node_env.ts starts every test process without the
 // variable, so a layout row sets it for the call alone.
 

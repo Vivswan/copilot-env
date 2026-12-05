@@ -10,7 +10,7 @@ import { PROBE_PROMPT } from "../agents/live_probe.ts";
 import { BASE_URL_ENV } from "../claude/config.ts";
 import { settingsPathFor } from "../claude/paths.ts";
 import type { Profile } from "../copilot_api/profile.ts";
-import { isRecord, parseJsonRecord } from "../utils/json.ts";
+import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
 
 /** The launcher's LaunchPlan shape plus the success postcondition; tests pin the composition
  *  without spawning. Exit 0 alone is no success: with the user's real hooks running, a

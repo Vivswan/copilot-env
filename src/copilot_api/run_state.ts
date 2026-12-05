@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import * as fs from "../utils/fs_facade.ts";
+import * as fs from "../lib/fs/facade.ts";
 import { CopilotApiConfig } from "./config.ts";
 import { CopilotApiPaths } from "./paths.ts";
 import type { Profile } from "./profile.ts";

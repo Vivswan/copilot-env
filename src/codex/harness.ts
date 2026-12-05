@@ -12,8 +12,8 @@ import { providerModeDetail, providerModeExitCode } from "../agents/provider_mod
 import { copilotApiResolvePort } from "../copilot_api/port.ts";
 import type { ProfileName } from "../copilot_api/profile.ts";
 import { CopilotEnvRunState } from "../copilot_api/run_state.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { printKeyValue } from "../utils/message.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { printKeyValue } from "../lib/terminal/message.ts";
 import { codexAdapter, removeCodexDefaultWiring, removeCodexProfile } from "./config.ts";
 import { effectiveCodexHome, knownCodexHomes, managedCodexHome, probeCodexFarm } from "./host.ts";
 import { inspectCodexWiring } from "./inspect.ts";

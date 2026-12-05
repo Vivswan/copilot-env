@@ -1,10 +1,10 @@
 // `bun run build`: the release binaries and dist/checksums.txt. What the binary embeds is the
 // three fate lists in src/install/installer.ts and nothing else; they are staged into one
 // directory at their repository paths first, because `bun build --asset` keeps a directory's
-// inner tree but files each argument under its basename (`--asset=src/utils/ansi.ts` would
+// inner tree but files each argument under its basename (`--asset=src/lib/terminal/ansi.ts` would
 // surface as `<root>/ansi.ts`). At run time the stage is the binary's asset root: `import.meta.dir`
 // of the bundled entry (`/$bunfs/root` on POSIX, `B:\~BUN\root` on Windows), which
-// src/utils/root.ts exposes as ASSET_ROOT.
+// src/lib/self/root.ts exposes as ASSET_ROOT.
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +22,7 @@ import {
   RELEASE_TARGETS,
   type ReleaseTarget,
   releaseAssetName,
-} from "../src/utils/targets.ts";
+} from "../src/install/targets.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUT_DIR = "dist";

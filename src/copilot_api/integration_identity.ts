@@ -15,11 +15,11 @@
 //   codex_exec UA with any id                       -> 33-41 models, no Fable
 //   the proxy's own editor UA, with or without id   -> 40-41 models, no Fable
 import { consola } from "consola";
-import { errMessage } from "../utils/error.ts";
-import { defaultFetch } from "../utils/fetch.ts";
-import { isRecord } from "../utils/json.ts";
-import { narrationMuted } from "../utils/logger.ts";
-import { COPILOT_ENV_USER_AGENT } from "../utils/user_agent.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import { defaultFetch, type Fetch } from "../lib/net/fetch.ts";
+import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
+import { narrationMuted } from "../lib/terminal/logger.ts";
+import { isRecord } from "../lib/text/json.ts";
 import { CODEX_IDENTITY_NAME, isLoopbackHostname } from "./config_registry.ts";
 import type { AuthProvider } from "./env_state.ts";
 import { fetchModelCatalog, type ModelCatalogOutcome } from "./models_fetch.ts";
@@ -73,16 +73,12 @@ export function isDirectBaseUrl(url: string): boolean {
 
 const PROBE_TIMEOUT_MS = 5000;
 
-/** Just the call signature, so a plain stub (or globalThis.fetch, which also has `.preconnect`) is
- *  assignable without ceremony. */
-export type ProbeFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
 // A module-level seam, not only a per-call arg, so command entry points reached through many layers
 // (runClaude, applyCodexConfig, agent start) stay hermetic in tests without threading a dep through every one.
-let defaultProbeFetch: ProbeFetch = defaultFetch;
+let defaultProbeFetch: Fetch = defaultFetch;
 
 /** Test hook. Clears the memo so a new fetch is actually exercised. */
-export function setIntegrationProbeFetch(fetchImpl: ProbeFetch | null): void {
+export function setIntegrationProbeFetch(fetchImpl: Fetch | null): void {
   defaultProbeFetch = fetchImpl ?? defaultFetch;
   hostMemo.clear();
   verdictMemo.clear();
@@ -191,7 +187,7 @@ interface IdentityProbeResult {
 
 interface IdentityProbeDeps {
   /** Test seam; injected I/O bypasses the verdict memo (memoizable). */
-  fetchImpl?: ProbeFetch;
+  fetchImpl?: Fetch;
 
   /** Per request; absent = PROBE_TIMEOUT_MS, and a value given bypasses the memo too (memoizable). */
   timeoutMs?: number;
@@ -222,7 +218,7 @@ function truncate(text: string, max = 160): string {
  */
 async function accountApiBase(
   token: string,
-  fetchImpl: ProbeFetch,
+  fetchImpl: Fetch,
   timeoutMs: number,
   signal: AbortSignal | undefined,
 ): Promise<{ apiBase: string; inconclusive: boolean }> {
@@ -309,7 +305,7 @@ function failureDetail(
  *  verdict memo. */
 interface CandidateProbe {
   token: string;
-  fetchImpl: ProbeFetch;
+  fetchImpl: Fetch;
   timeoutMs: number;
   signal: AbortSignal | undefined;
   memoize: boolean;

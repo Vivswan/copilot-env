@@ -1,9 +1,9 @@
 // The command-layer face of a dry run: runs the command's own landing on the fs seam's overlay
 // (every write plans, every read sees the plan) and prints the tree diff on stdout. One printer for
 // every `--dry-run`, so a command's preview and its real writes come from the same code path.
-import { type FileChange, underDryRunMarker, withDryRun } from "../utils/dry_run.ts";
-import { renderDryRun } from "../utils/dry_run_report.ts";
-import { terminalWidth, wrapLine } from "../utils/table.ts";
+import { type FileChange, underDryRunMarker, withDryRun } from "../lib/fs/dry_run.ts";
+import { renderDryRun } from "../lib/fs/dry_run_report.ts";
+import { terminalWidth, wrapLine } from "../lib/terminal/wrap.ts";
 
 /** How a rendered diff row wraps: its first-line indent, the hang of its continuation lines, and
  *  the text after the indent. */

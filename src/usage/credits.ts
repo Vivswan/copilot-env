@@ -7,11 +7,12 @@ import { configKeyDef } from "../copilot_api/config_registry.ts";
 import { Credential } from "../copilot_api/credential.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { COPILOT_USER_URL } from "../copilot_api/integration_identity.ts";
-import { blue, cyan, green, red } from "../utils/ansi.ts";
-import { isRecord } from "../utils/json.ts";
-import { rethrown } from "../utils/message.ts";
-import { MILLISECONDS_PER_DAY as DAY_MS } from "../utils/time.ts";
-import { COPILOT_ENV_USER_AGENT } from "../utils/user_agent.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
+import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
+import { blue, cyan, green, red } from "../lib/terminal/ansi.ts";
+import { rethrown } from "../lib/terminal/message.ts";
+import { isRecord } from "../lib/text/json.ts";
+import { MILLISECONDS_PER_DAY as DAY_MS } from "../lib/time/time.ts";
 
 export interface CopilotCredits {
   /** The login the endpoint reports, when it does. */
@@ -67,8 +68,6 @@ function isCalendarDate(text: string): boolean {
   return at.getUTCFullYear() === y && at.getUTCMonth() === mo - 1 && at.getUTCDate() === d;
 }
 
-export type CreditsFetch = (input: string, init?: RequestInit) => Promise<Response>;
-
 /** The same env the owner's ghco script reads, so one setting drives both. */
 export const CREDITS_TARGET_ENV = "COPILOT_CREDITS_TARGET";
 
@@ -107,7 +106,7 @@ type CredentialLook = () => ReturnType<Credential["resolveWithReason"]>;
 /** The live meter for the default credential; no credential is the command's error. */
 export async function loadCreditsPace(
   target: number | null,
-  deps: { fetchImpl?: CreditsFetch; credential?: CredentialLook; nowMs?: () => number } = {},
+  deps: { fetchImpl?: Fetch; credential?: CredentialLook; nowMs?: () => number } = {},
 ): Promise<CreditsPace> {
   const { token, reason } = (deps.credential ?? (() => new Credential().resolveWithReason()))();
   if (token === null) throw new Error(reason);
@@ -134,7 +133,7 @@ export function creditsJson(pace: CreditsPace): Record<string, unknown> {
 
 export async function fetchCopilotCredits(
   token: string,
-  fetchImpl: CreditsFetch,
+  fetchImpl: Fetch,
 ): Promise<CopilotCredits> {
   const res = await fetchImpl(COPILOT_USER_URL, {
     headers: { Authorization: `token ${token}`, "User-Agent": COPILOT_ENV_USER_AGENT },

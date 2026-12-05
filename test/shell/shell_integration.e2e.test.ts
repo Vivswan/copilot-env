@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join, sep } from "node:path";
+import { quotePosix, quotePowerShell } from "../../src/lib/text/shell_quote.ts";
 import {
   CI_PS_DOCUMENTS_DIR_ENV,
   CI_RC_DIR_ENV,
@@ -21,7 +22,6 @@ import {
   windowsBlock,
   windowsProfileTarget,
 } from "../../src/shell/integration.ts";
-import { quotePosix, quotePowerShell } from "../../src/utils/shell_quote.ts";
 import { ROOT, runCli, runSync } from "../helpers/run.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 

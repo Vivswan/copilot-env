@@ -3,6 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join, sep } from "node:path";
 import { consola, type LogObject } from "consola";
 import { parse, stringify, TomlDate } from "smol-toml";
+import {
+  agentAuthGetArgs,
+  agentLauncherCommand,
+  proxyTokenCommand,
+} from "../../src/agents/launcher.ts";
 import { AUTOUPDATE_FILENAME, autoupdateDir } from "../../src/autoupdate/state.ts";
 import { directHelperCommand, proxyHelperCommand } from "../../src/claude/config.ts";
 import { CLAUDE_DESKTOP_DIR_ENV, META_FILENAME } from "../../src/claude/desktop_library.ts";
@@ -27,6 +32,13 @@ import {
 } from "../../src/copilot_api/paths.ts";
 import { type ProfileName, parseProfileName } from "../../src/copilot_api/profile.ts";
 import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
+import { must } from "../../src/lib/errors/assert.ts";
+import { renderDryRun } from "../../src/lib/fs/dry_run_report.ts";
+import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
+import { deferWriteReports, flushWriteReports } from "../../src/lib/fs/report_write.ts";
+import { getSanitizedHostname } from "../../src/lib/os/hostname.ts";
+import { pidAlive } from "../../src/lib/os/pid.ts";
+import type { SemverString } from "../../src/lib/text/semver.ts";
 import {
   dropLegacyAutoupdateFlag,
   fenceUnfencedBlocks,
@@ -73,14 +85,6 @@ import {
   type LockedDaemonOutcome,
 } from "../../src/migrations/legacy_daemon.ts";
 import { MARKER, MARKER_END } from "../../src/shell/integration.ts";
-import { must } from "../../src/utils/assert.ts";
-import { renderDryRun } from "../../src/utils/dry_run_report.ts";
-import { releaseFileLock } from "../../src/utils/file_lock.ts";
-import { getSanitizedHostname } from "../../src/utils/hostname.ts";
-import { pidAlive } from "../../src/utils/pid.ts";
-import { deferWriteReports, flushWriteReports } from "../../src/utils/report_write.ts";
-import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../../src/utils/root.ts";
-import type { SemverString } from "../../src/utils/semver.ts";
 import { killAndAwaitExit, until } from "../helpers/daemon.ts";
 import { dryRunChanges, fingerprintTree } from "../helpers/dry_run.ts";
 import {
@@ -1920,7 +1924,7 @@ test("4.0.9 profile verb tree: a verb-named profile becomes the first free <name
 }, 120_000);
 
 test("5.0.1 sweeps every .oslock sidecar under the root home and the install's .autoupdate, nested dirs included, and nothing else", () => {
-  // The marker file is the lock now (src/utils/file_lock.ts), so a sidecar a 5.0.0 run left is
+  // The marker file is the lock now (src/lib/fs/file_lock.ts), so a sidecar a 5.0.0 run left is
   // debris wherever it sits: beside a store lock at the root, a profile home's daemon.lock, a
   // run dir's start lock, the autoupdate throttle. The marker itself and every neighbour stay.
   const home = tempDir("copilot-migrate-oslock-");

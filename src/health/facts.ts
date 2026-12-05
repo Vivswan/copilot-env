@@ -10,7 +10,7 @@ import type { AuthProvider, ProfileMode } from "../copilot_api/env_state.ts";
 import type { CopilotApiPaths } from "../copilot_api/paths.ts";
 import type { Profile, ProfileName } from "../copilot_api/profile.ts";
 import type { ProxyVersionStatus } from "../copilot_api/version.ts";
-import type { CommandLook } from "../utils/command.ts";
+import type { CommandLook } from "../lib/os/command.ts";
 
 /** A projection, never a second hand-maintained shape. */
 type RuntimePathsView = Pick<

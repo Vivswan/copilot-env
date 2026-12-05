@@ -2,7 +2,7 @@
 // disposable-HOME guard, the `::error::` failure exit, and the `agent` CLI spawn.
 import { spawnSync } from "node:child_process";
 import { writeSync } from "node:fs";
-import { isFile } from "../../src/utils/fs.ts";
+import { isFile } from "../../src/lib/fs/facade.ts";
 
 /** The files whose presence marks a container: docker's and podman's. */
 export const CONTAINER_MARKERS: readonly string[] = ["/.dockerenv", "/run/.containerenv"];

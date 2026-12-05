@@ -21,9 +21,9 @@ import { CopilotApiConfig } from "../copilot_api/config.ts";
 import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
 import { OwnershipLedger } from "../copilot_api/ownership.ts";
 import { allDaemonHomes, PROXY_CONFIG_FILENAME, resolveRootHome } from "../copilot_api/paths.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { parseJsonRecord } from "../utils/json.ts";
-import { caught, scannable } from "../utils/message.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { caught, scannable } from "../lib/terminal/message.ts";
+import { parseJsonRecord } from "../lib/text/json.ts";
 import type { Migration } from "./index.ts";
 
 /** The retired top-level key, the proxy's own spelling. */

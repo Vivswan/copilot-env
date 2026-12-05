@@ -11,6 +11,7 @@ import {
   type ManagedWrite,
   reservePlannedPort,
 } from "../agents/configure.ts";
+import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../agents/launcher.ts";
 import { CODEX_PROBE, type DirectProbeDeps, probeDirectWorks } from "../agents/live_probe.ts";
 import { providerModeExitCode } from "../agents/provider_mode.ts";
 import { Credential } from "../copilot_api/credential.ts";
@@ -28,14 +29,19 @@ import { OwnershipLedger } from "../copilot_api/ownership.ts";
 import { CopilotApiPaths } from "../copilot_api/paths.ts";
 import { copilotApiResolvePort, openaiBaseUrl } from "../copilot_api/port.ts";
 import type { Profile, ProfileName } from "../copilot_api/profile.ts";
-import { colorEnabled, paintFor } from "../utils/ansi.ts";
-import { assertNever } from "../utils/assert.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { isRecord } from "../utils/json.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { caught, printKeyValue, printWrapped, rethrown, scannable } from "../utils/message.ts";
-import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../utils/root.ts";
-import { isTomlTable, parseToml } from "../utils/toml.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import {
+  caught,
+  printKeyValue,
+  printWrapped,
+  rethrown,
+  scannable,
+} from "../lib/terminal/message.ts";
+import { isRecord } from "../lib/text/json.ts";
+import { isTomlTable, parseToml } from "../lib/text/toml.ts";
 import {
   type CatalogFileVerdict,
   generateCodexModelCatalog,

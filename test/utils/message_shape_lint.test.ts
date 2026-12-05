@@ -4,7 +4,7 @@
 // pinned against doctored specimens at the budget's edges.
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { expect, test } from "../helpers/testing.ts";
 import { tsFilesUnder } from "../helpers/tree.ts";
 import { type Rule, scanMessageShape } from "../lint/message_shape.ts";

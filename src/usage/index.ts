@@ -14,12 +14,12 @@ import { Database } from "bun:sqlite";
 import { closeSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { usageIndexDir } from "../copilot_api/paths.ts";
-import { errMessage } from "../utils/error.ts";
-import { BOUNDED_LOCK_POLICY, type LockPolicy, withFileLockSync } from "../utils/file_lock.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { isRecord } from "../utils/json.ts";
-import { createStderrLogger } from "../utils/logger.ts";
-import { caught } from "../utils/message.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { BOUNDED_LOCK_POLICY, type LockPolicy, withFileLockSync } from "../lib/fs/file_lock.ts";
+import { createStderrLogger } from "../lib/terminal/logger.ts";
+import { caught } from "../lib/terminal/message.ts";
+import { isRecord } from "../lib/text/json.ts";
 import {
   CONTRIBUTION_VERSION,
   type ContributionOf,

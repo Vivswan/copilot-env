@@ -15,7 +15,7 @@
 //                                                  the ledger write alone, never a take-back's owns() decision
 // The ledger is the `ownership` map of the one account-wide store (src/copilot_api/state_store.ts).
 import * as v from "valibot";
-import { isRecord } from "../utils/json.ts";
+import { isRecord } from "../lib/text/json.ts";
 import { CopilotApiConfig, ensureDict } from "./config.ts";
 import type { CopilotApiPaths } from "./paths.ts";
 import { rootStateStore } from "./state_store.ts";

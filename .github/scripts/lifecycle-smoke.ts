@@ -9,7 +9,7 @@ import { writeSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
 import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
-import { pidLiveness } from "../../src/utils/pid.ts";
+import { pidLiveness } from "../../src/lib/os/pid.ts";
 import { cli, cliOrExit, fail, requireDisposableHome, runnerOs } from "./smoke-support.ts";
 
 requireDisposableHome("lifecycle-smoke.ts", "mutates", "--lifecycle");

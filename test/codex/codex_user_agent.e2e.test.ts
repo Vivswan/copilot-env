@@ -9,7 +9,7 @@ import {
   FALLBACK_CODEX_UA_VERSION,
   resetCodexVersionMemo,
 } from "../../src/codex/user_agent.ts";
-import { withNarrationMuted } from "../../src/utils/logger.ts";
+import { withNarrationMuted } from "../../src/lib/terminal/logger.ts";
 import { envSnapshot, isolateAgentHomes } from "../helpers/env.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, test } from "../helpers/testing.ts";

@@ -21,7 +21,7 @@ import { inspectCodexWiring } from "../../src/codex/inspect.ts";
 import { codexConfigPath } from "../../src/codex/paths.ts";
 import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
 import { copilotApiResolvePort } from "../../src/copilot_api/port.ts";
-import { readTextResult } from "../../src/utils/fs_facade.ts";
+import { readTextResult } from "../../src/lib/fs/facade.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { writeClaudeSettings, writeCodexConfigToml } from "../helpers/fixtures.ts";
 import { expect, test } from "../helpers/testing.ts";

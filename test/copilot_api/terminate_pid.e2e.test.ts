@@ -12,7 +12,7 @@ import { afterEach } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TerminateVerdict, terminatePid } from "../../src/copilot_api/process.ts";
-import { pidAlive } from "../../src/utils/pid.ts";
+import { pidAlive } from "../../src/lib/os/pid.ts";
 import { killAndAwaitExit, until, withUnprovablePidProbe } from "../helpers/daemon.ts";
 import { captureAllWrites as withCapturedOutput } from "../helpers/output.ts";
 import { bunRunArgs, CHILD_VALUES, childValuesEnv, spawnChild } from "../helpers/run.ts";
@@ -175,7 +175,7 @@ test("graceMs 0 sends the TERM only, consults no identity, and answers 'term-onl
   }
 }, 30_000);
 
-// Under the daemon's own permission set the liveness probe cannot run (test/utils/pid.test.ts
+// Under the daemon's own permission set the liveness probe cannot run (test/lib/os/pid.test.ts
 // pins the shape) and every pid reads "unproven". That must never mint "died-in-grace",
 // which stopTrackedProxy reads as a confirmed death and clears tracking on; the classify
 // boundary rules instead, as it does for a proven-alive pid.

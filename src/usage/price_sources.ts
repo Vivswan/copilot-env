@@ -3,8 +3,8 @@
 // the last cached copy of that source prices the run instead, whatever its age, and a source with
 // nothing cached prices nothing. No price is ever built in.
 
-import type { ProbeFetch } from "../copilot_api/integration_identity.ts";
-import { errMessage } from "../utils/error.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import type { Fetch } from "../lib/net/fetch.ts";
 import {
   type LoadedRateCard,
   loadGitHubRateCard,
@@ -71,7 +71,7 @@ function gitHubRead(card: LoadedRateCard): SourceRead {
 /** Both fetches run side by side: each has its own timeout, and neither needs the other. */
 export async function loadPriceSources(
   urls: { pricingUrl: string; rateCardUrl: string },
-  fetchImpl: ProbeFetch | undefined,
+  fetchImpl: Fetch | undefined,
 ): Promise<PriceSources> {
   const [list, card] = await Promise.all([
     loadPricing(urls.pricingUrl, { fetchImpl }).then(

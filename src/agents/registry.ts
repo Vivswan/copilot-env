@@ -2,7 +2,7 @@
 // the record is keyed by HarnessId, so a missing or extra entry is a compile error.
 import { claudeHarness } from "../claude/harness.ts";
 import { codexHarness } from "../codex/harness.ts";
-import { byCodeUnit } from "../utils/order.ts";
+import { byCodeUnit } from "../lib/text/order.ts";
 import type { CliCommand } from "./cli_install.ts";
 import type { AgentAdapter } from "./configure.ts";
 import { HARNESS_IDS, type Harness, type HarnessId } from "./harness.ts";

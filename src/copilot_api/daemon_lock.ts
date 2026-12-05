@@ -1,4 +1,4 @@
-// The daemon's liveness is its `daemon.lock` marker (src/utils/file_lock.ts): the file names the
+// The daemon's liveness is its `daemon.lock` marker (src/lib/fs/file_lock.ts): the file names the
 // daemon's pid, and a reader judges that pid, so no unlock code has to run at death.
 //   SIGKILL, a crash                -> the marker stays, naming a dead pid: read as dead
 //   a daemon from an older release  -> holds none, so consumers fall back to the pid table
@@ -7,8 +7,8 @@
 //                                      (clearDeadDaemonLock)
 //   importing this module           -> acquires nothing; daemon_lock_preload.ts does
 import { join } from "node:path";
-import { probeFileLock, removeLeftoverLock, tryAcquireFileLock } from "../utils/file_lock.ts";
-import { sleepSync } from "../utils/time.ts";
+import { probeFileLock, removeLeftoverLock, tryAcquireFileLock } from "../lib/fs/file_lock.ts";
+import { sleepSync } from "../lib/time/time.ts";
 
 /** An on-disk contract: a rename would orphan every running daemon's lock. */
 const DAEMON_LOCK_FILENAME = "daemon.lock";
@@ -28,7 +28,7 @@ const ACQUIRE_WAIT_MS = 5_000;
 
 /** No release exists on purpose: the marker left at death, naming a pid that is gone, IS the
  *  liveness signal, which is why this uses the tryAcquireFileLock primitive rather than scoped
- *  withFileLock (test/utils/file_lock.test.ts pins this module as the primitive's one production
+ *  withFileLock (test/lib/fs/file_lock.test.ts pins this module as the primitive's one production
  *  consumer). The knobs are for tests. staleMs governs only a re-acquire from the same process:
  *  another process's marker is judged by its pid's liveness, never by its age (file_lock.ts). */
 export function acquireDaemonLockForLife(

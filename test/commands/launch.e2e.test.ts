@@ -22,8 +22,8 @@ import {
 import { renderModelAliases } from "../../src/copilot_api/launch.ts";
 import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
-import type { FileChange } from "../../src/utils/dry_run.ts";
-import { getSanitizedHostname } from "../../src/utils/hostname.ts";
+import type { FileChange } from "../../src/lib/fs/dry_run.ts";
+import { getSanitizedHostname } from "../../src/lib/os/hostname.ts";
 import { spawnDaemonShapedChild } from "../helpers/daemon.ts";
 import { dryRunChanges } from "../helpers/dry_run.ts";
 import { type AgentHomes, agentHomeEnv, envSnapshot, isolateAgentHomes } from "../helpers/env.ts";

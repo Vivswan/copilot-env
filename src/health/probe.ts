@@ -31,6 +31,14 @@ import {
 import type { Profile, ProfileName } from "../copilot_api/profile.ts";
 import { CopilotEnvRunState } from "../copilot_api/run_state.ts";
 import { installedProxyVersion, proxyVersionBoundsStatus } from "../copilot_api/version.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { readTextOrNull } from "../lib/fs/facade.ts";
+import { pidAlive } from "../lib/os/pid.ts";
+import { readProjectConfig } from "../lib/self/project_config.ts";
+import { isStandaloneBinary, PROJECT_ROOT } from "../lib/self/root.ts";
+import { packageVersion } from "../lib/self/version.ts";
 import {
   floatedProxyEntry,
   proxyFloatSkips,
@@ -38,14 +46,6 @@ import {
   resolveMinimumReleaseAgeSeconds,
 } from "../proxy_float.ts";
 import { hasMarker, MARKER } from "../shell/integration.ts";
-import { assertNever } from "../utils/assert.ts";
-import { errMessage } from "../utils/error.ts";
-import { readTextOrNull } from "../utils/fs.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { pidAlive } from "../utils/pid.ts";
-import { readProjectConfig } from "../utils/project_config.ts";
-import { isStandaloneBinary, PROJECT_ROOT } from "../utils/root.ts";
-import { packageVersion } from "../utils/version.ts";
 import { AGENT_HEALTH, harnessHomes } from "./agents.ts";
 import {
   type AuthFacts,

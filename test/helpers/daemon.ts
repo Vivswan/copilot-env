@@ -22,9 +22,9 @@ import { resolveRootHome } from "../../src/copilot_api/paths.ts";
 import { BUN_CLI_ENV, type DaemonCredential, launchDaemon } from "../../src/copilot_api/process.ts";
 import type { Profile, ProfileName } from "../../src/copilot_api/profile.ts";
 import { PROXY_PACKAGE_NAME } from "../../src/copilot_api/version.ts";
+import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
+import { pidAlive } from "../../src/lib/os/pid.ts";
 import { proxyHome, proxyInstallDir, renderProxyManifest } from "../../src/proxy_float.ts";
-import { releaseFileLock } from "../../src/utils/file_lock.ts";
-import { pidAlive } from "../../src/utils/pid.ts";
 import { writeRunState } from "./fixtures.ts";
 import { bunRunArgs, ROOT, type RunOptions, runSync, spawnChild } from "./run.ts";
 import { tempDir, testAbortSignal } from "./testing.ts";
@@ -196,7 +196,7 @@ export async function killAndAwaitExit(pid: number): Promise<void> {
 }
 
 /**
- * The thrower carries no errno `code`, the one shape pidLiveness (src/utils/pid.ts) reads as
+ * The thrower carries no errno `code`, the one shape pidLiveness (src/lib/os/pid.ts) reads as
  * "unproven" rather than alive or dead. Inside `body` every liveness read is "unproven" and every
  * signal fails, as they do for a daemon whose probe cannot run.
  */

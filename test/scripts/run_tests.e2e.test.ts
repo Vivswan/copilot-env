@@ -9,7 +9,7 @@
 // ends before bun:test prints its end-of-run summary must fail the run whatever its exit code.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pidAlive } from "../../src/utils/pid.ts";
+import { pidAlive } from "../../src/lib/os/pid.ts";
 import { bunRunArgs, CHILD_VALUES, childValuesEnv, ROOT, runSync } from "../helpers/run.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 

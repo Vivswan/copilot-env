@@ -15,12 +15,12 @@ import { zstdDecompressSync } from "node:zlib";
 import * as v from "valibot";
 import { SHA256_HEX_SCHEMA } from "../../src/copilot_api/config_registry.ts";
 import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
+import { must } from "../../src/lib/errors/assert.ts";
+import { stableStringify } from "../../src/lib/text/json.ts";
+import { byCodeUnit } from "../../src/lib/text/order.ts";
 import { type CostRuntime, runCost } from "../../src/usage/cost.ts";
 import { canonicalModelName } from "../../src/usage/pricing.ts";
 import { type ModelUsage, type ReadonlyUsageReport, usageReport } from "../../src/usage/usage.ts";
-import { must } from "../../src/utils/assert.ts";
-import { stableStringify } from "../../src/utils/json.ts";
-import { byCodeUnit } from "../../src/utils/order.ts";
 import {
   DEFAULT_DAYS,
   DEFAULT_END,

@@ -4,8 +4,8 @@
 // container build); the test then runs offline.
 import { join } from "node:path";
 import { installedProxyVersion, PROXY_PACKAGE_NAME } from "../src/copilot_api/version.ts";
+import { PROJECT_ROOT } from "../src/lib/self/root.ts";
 import { floatProxy, readResolvedVersionRecord } from "../src/proxy_float.ts";
-import { PROJECT_ROOT } from "../src/utils/root.ts";
 
 /** In the checkout so it survives from the container build into the test run; gitignored, as build output. */
 export const PROXY_CACHE_FIXTURE = join(PROJECT_ROOT, ".proxy-cache");

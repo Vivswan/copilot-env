@@ -38,7 +38,7 @@ import { type AvailableModel, RESPONSES_ENDPOINT } from "../../src/copilot_api/m
 import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
 import { type Profile, parseProfileName } from "../../src/copilot_api/profile.ts";
 import { DEFAULT_WEB_SEARCH_MODEL } from "../../src/copilot_api/web_search.ts";
-import { colorEnabled } from "../../src/utils/ansi.ts";
+import { colorEnabled } from "../../src/lib/terminal/ansi.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { captureChannelsSync } from "../helpers/output.ts";
 import { expect, removeDir, test } from "../helpers/testing.ts";

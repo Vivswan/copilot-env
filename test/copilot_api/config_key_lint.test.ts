@@ -8,9 +8,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { CONFIG_REGISTRY } from "../../src/copilot_api/config_registry.ts";
+import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { PREFERENCE_RENAMES } from "../../src/migrations/4.0.9.ts";
-import { escapeRegExp } from "../../src/utils/regexp.ts";
-import { PROJECT_ROOT } from "../../src/utils/root.ts";
 import { expect, test } from "../helpers/testing.ts";
 import { tsFilesUnder as sourceFiles } from "../helpers/tree.ts";
 
@@ -162,8 +161,8 @@ const OLD_KEY_NAMES = PREFERENCE_RENAMES.filter(([, cli, key]) => cli !== key).m
 
 /** A retired key in backticks, alone or with one value word, escaped or not, or after a --set/--del/--get flag. */
 const OLD_KEY_CITATION = new RegExp(
-  `\\\\?\`(?:${OLD_KEY_NAMES.map(escapeRegExp).join("|")})( [\\w-]+)?\\\\?\`` +
-    `|--(?:set|del|get) (?:${OLD_KEY_NAMES.map(escapeRegExp).join("|")})\\b`,
+  `\\\\?\`(?:${OLD_KEY_NAMES.map(RegExp.escape).join("|")})( [\\w-]+)?\\\\?\`` +
+    `|--(?:set|del|get) (?:${OLD_KEY_NAMES.map(RegExp.escape).join("|")})\\b`,
   "g",
 );
 

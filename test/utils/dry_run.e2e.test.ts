@@ -42,13 +42,14 @@ import {
 } from "../../src/copilot_api/integration_identity.ts";
 import { CopilotApiPaths, profileHome } from "../../src/copilot_api/paths.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
-import { appRunning, type ScanExec } from "../../src/utils/app_scan.ts";
-import { DRY_RUN_ENV, spawnedByDryRun } from "../../src/utils/dry_run.ts";
-import { errMessage } from "../../src/utils/error.ts";
-import { missingDirectories } from "../../src/utils/fs_disk.ts";
-import * as fs from "../../src/utils/fs_facade.ts";
-import { deferWriteReports, flushWriteReports } from "../../src/utils/report_write.ts";
-import { wrapLine } from "../../src/utils/table.ts";
+import { errMessage } from "../../src/lib/errors/error.ts";
+import { missingDirectories } from "../../src/lib/fs/disk.ts";
+import { DRY_RUN_ENV, spawnedByDryRun } from "../../src/lib/fs/dry_run.ts";
+import * as fs from "../../src/lib/fs/facade.ts";
+import { deferWriteReports, flushWriteReports } from "../../src/lib/fs/report_write.ts";
+import { appRunning } from "../../src/lib/os/app_scan.ts";
+import type { ScanExec } from "../../src/lib/os/command.ts";
+import { wrapLine } from "../../src/lib/terminal/wrap.ts";
 import { stageRefusedStop } from "../helpers/daemon.ts";
 import { dryRunChanges, fingerprintTree } from "../helpers/dry_run.ts";
 import {

@@ -9,10 +9,10 @@ import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import type { ProfileMode } from "../copilot_api/env_state.ts";
 import { copilotApiResolvePort, proxyLoopbackOrigin } from "../copilot_api/port.ts";
 import type { Profile } from "../copilot_api/profile.ts";
-import { assertNever } from "../utils/assert.ts";
-import { errMessage } from "../utils/error.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { isRecord, sameStrings } from "../utils/json.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { errMessage } from "../lib/errors/error.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { isRecord, sameStrings } from "../lib/text/json.ts";
 import { type OwnedDesktopEntry, readOwnedLibrary } from "./desktop.ts";
 import {
   claudeDesktopInstalled,

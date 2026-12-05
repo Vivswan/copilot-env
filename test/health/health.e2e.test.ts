@@ -46,7 +46,7 @@ import { gatherFacts } from "../../src/health/probe.ts";
 import { type ProbeDeps, runLiveCli } from "../../src/health/probe_deps.ts";
 import { renderReport } from "../../src/health/report.ts";
 import type { CheckId, CheckResult, CheckStatus, HealthScope } from "../../src/health/types.ts";
-import type { CommandLook } from "../../src/utils/command.ts";
+import type { CommandLook } from "../../src/lib/os/command.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import {

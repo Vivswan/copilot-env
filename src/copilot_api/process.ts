@@ -5,13 +5,13 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { consola } from "consola";
+import * as fs from "../lib/fs/facade.ts";
+import { PROCESS_SCAN_TIMEOUT_MS } from "../lib/os/app_scan.ts";
+import { runCaptured } from "../lib/os/command.ts";
+import { pidAlive } from "../lib/os/pid.ts";
+import { runPowershell } from "../lib/os/powershell.ts";
+import { terminalWidth, wrapMessage } from "../lib/terminal/wrap.ts";
 import { floatedProxyEntry, proxyHome, proxyInstallDir } from "../proxy_float.ts";
-import { PROCESS_SCAN_TIMEOUT_MS, runPowershell } from "../utils/app_scan.ts";
-import { runCaptured } from "../utils/command.ts";
-import * as fs from "../utils/fs_facade.ts";
-import { pidAlive } from "../utils/pid.ts";
-import { escapeRegExp } from "../utils/regexp.ts";
-import { terminalWidth, wrapMessage } from "../utils/table.ts";
 import { clearDeadDaemonLock } from "./daemon_lock.ts";
 import {
   DAEMON_CLIENT_HEADERS_ENV,
@@ -167,13 +167,13 @@ function pathSpelling(path: string): string {
 function isOwnedInvocation(command: string, owned: DaemonOwnership): boolean {
   const line = pathSpelling(command);
   const preloaded = owned.preloadRoots.some((root) =>
-    new RegExp(`--preload[= ]"?${escapeRegExp(pathSpelling(root))}/`).test(line),
+    new RegExp(`--preload[= ]"?${RegExp.escape(pathSpelling(root))}/`).test(line),
   );
   if (preloaded) return true;
   return owned.entryRoots.some((root) =>
-    new RegExp(`(?:^|[\\s"])${escapeRegExp(pathSpelling(root))}/[^\\s"]*"?\\s+start(?:\\s|$)`).test(
-      line,
-    ),
+    new RegExp(
+      `(?:^|[\\s"])${RegExp.escape(pathSpelling(root))}/[^\\s"]*"?\\s+start(?:\\s|$)`,
+    ).test(line),
   );
 }
 
@@ -182,7 +182,7 @@ function isOwnedInvocation(command: string, owned: DaemonOwnership): boolean {
  *  Both scans gate on the process table's executable name (ps `ucomm`, the WMI image Name) from
  *  DAEMON_RUNTIMES, never on argv text, where a spaced executable path is indistinguishable from
  *  arguments. The daemon is `process.execPath` run as a bun CLI: bun itself in a checkout, the
- *  installed binary (INSTALLED_BINARY_POSIX in src/utils/targets.ts, which this layer does not import;
+ *  installed binary (INSTALLED_BINARY_POSIX in src/install/targets.ts, which this layer does not import;
  *  the test pins the two) under a release. A binary copied under another name goes unmatched: an
  *  accepted loss. */
 export function isDaemonProcess(

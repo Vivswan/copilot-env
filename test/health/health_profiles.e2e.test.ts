@@ -128,7 +128,7 @@ function offlineDeps(extra: Partial<ProbeDeps> = {}): Partial<ProbeDeps> {
     reach: async () => false,
     proxyIdentity: async () => null,
     classifyTrackedPid: async () => "no" as const,
-    codexDirectAuth: () => Promise.resolve({ kind: "absent", command: null }),
+    directAuth: () => Promise.resolve({ kind: "absent", command: null }),
     ghActiveLogin: () => Promise.resolve(null),
     ...extra,
   };
@@ -1052,7 +1052,7 @@ async function expectStaticWiringAsksStoreForFreshnessOnly(
   const ghCounting = offlineDeps({
     codexHome: () => codexHome,
     claudeHome: () => join(home, "no-claude"),
-    codexDirectAuth: () => {
+    directAuth: () => {
       ghProbes += 1;
       return Promise.resolve({ kind: "absent", command: null });
     },
@@ -1205,8 +1205,8 @@ test("--live probes run for the narrowed profile alone, else for the default alo
   }
 });
 
-test("an UNPROVEN gh probe travels from the codexDirectAuth seam into both auth fact rows", async () => {
-  // ghResolutionFacts (probe.ts, the auth job) projects an unproven CodexDirectAuthFacts into
+test("an UNPROVEN gh probe travels from the directAuth seam into both auth fact rows", async () => {
+  // ghResolutionFacts (probe.ts, the auth job) projects an unproven DirectAuthFacts into
   // ghAuthUnproven for both targets; dropping it silently restores the confident "gh is
   // unauthenticated" render.
   const home = isolateProxyHome("copilot-health-unproven-gh-");
@@ -1220,7 +1220,7 @@ test("an UNPROVEN gh probe travels from the codexDirectAuth seam into both auth 
       ghDetail: "`gh auth token` did not complete (ETIMEDOUT)",
     } as const;
     const ghDeps = {
-      codexDirectAuth: () => Promise.resolve(unproven),
+      directAuth: () => Promise.resolve(unproven),
       ghActiveLogin: () => Promise.resolve(null),
     };
     const facts = await gatherFacts("auth", {}, ghDeps);

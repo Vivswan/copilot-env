@@ -6,7 +6,7 @@ import type { HarnessId } from "../../harness/harness.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
 import { agentAuthCommand, type Profile } from "../../store/profile.ts";
-import type { BakedCredentialFreshness, CodexDirectAuthFacts, LiveProbeFacts } from "../facts.ts";
+import type { BakedCredentialFreshness, DirectAuthFacts, LiveProbeFacts } from "../facts.ts";
 import { type CheckResult, meta, profileAddFix } from "../types.ts";
 
 /** The one could-not-check line for every gh-cli verdict (the default, a named profile, both
@@ -34,7 +34,7 @@ export function ghAccountClause(pin: string | null, followed: string | null): st
  * UNPROVEN probe keeps the warn direction but wears could-not-check words: "not found" / "not
  * authenticated" and their advice would be false claims about a check that never happened.
  */
-function describeDirectGhAuth(a: CodexDirectAuthFacts): {
+function describeDirectGhAuth(a: DirectAuthFacts): {
   ok: boolean;
   detail: string;
   ghFix: string;
@@ -87,7 +87,7 @@ export interface DirectAuthJson {
   ghActiveLogin?: string | null;
 }
 
-export function directAuthJson(a: CodexDirectAuthFacts): DirectAuthJson {
+export function directAuthJson(a: DirectAuthFacts): DirectAuthJson {
   const ghUser = a.ghUser === undefined ? {} : { ghUser: a.ghUser };
   const ghActiveLogin = a.ghActiveLogin === undefined ? {} : { ghActiveLogin: a.ghActiveLogin };
   switch (a.kind) {
@@ -151,7 +151,7 @@ export function directAuthVerdict(
   f: {
     directUsesToken: boolean;
     provider?: AuthProvider | null;
-    directAuth: CodexDirectAuthFacts;
+    directAuth: DirectAuthFacts;
     credential?: "command" | "static" | "none" | null;
     bakedCredential?: BakedCredentialFreshness;
   },

@@ -8,9 +8,9 @@ import { checkCodex, checkCodexHost } from "../../../src/health/agents/codex.ts"
 import { checkAgentLive } from "../../../src/health/agents/shared.ts";
 import type {
   ClaudeFacts,
-  CodexDirectAuthFacts,
   CodexFacts,
   CodexHostFacts,
+  DirectAuthFacts,
   LiveProbeFacts,
 } from "../../../src/health/facts.ts";
 import { renderReport } from "../../../src/health/report.ts";
@@ -423,7 +423,7 @@ test("checkCodex/checkClaude direct: an UNPROVEN gh probe says could-not-check, 
 test("health --json: the directAuth row keeps its flat bytes (authenticated, an unproven marker), never kind", () => {
   // The report is an external contract: the facts union carries `kind`, the JSON never did, and
   // its key order is part of the bytes.
-  const rows: { directAuth: CodexDirectAuthFacts; json: string }[] = [
+  const rows: { directAuth: DirectAuthFacts; json: string }[] = [
     {
       directAuth: { kind: "found", command: "/bin/gh", ghCommand: "gh auth token" },
       json: '{"command":"/bin/gh","authenticated":true,"ghCommand":"gh auth token"}',

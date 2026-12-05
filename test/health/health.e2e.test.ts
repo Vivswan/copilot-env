@@ -955,7 +955,7 @@ test("an unreadable agent config reaches health as other/read-error, never as no
     const deps = {
       claudeHome: () => claudeHome,
       codexHome: () => codexHome,
-      codexDirectAuth: () => Promise.resolve({ kind: "absent" as const, command: null }),
+      directAuth: () => Promise.resolve({ kind: "absent" as const, command: null }),
       ghActiveLogin: () => Promise.resolve(null),
     };
 

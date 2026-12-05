@@ -23,7 +23,7 @@ import { type CommandLook, childEnv, findCommand } from "../lib/os/command.ts";
 import { classifyOwnedDaemonPid } from "../proxy/process_scan.ts";
 import { shellTargetFiles } from "../shell/integration.ts";
 import type { Profile } from "../store/profile.ts";
-import type { CodexDirectAuthFacts, LiveProbeFacts } from "./facts.ts";
+import type { DirectAuthFacts, LiveProbeFacts } from "./facts.ts";
 
 export interface ProbeDeps {
   reach(url: string, timeoutMs: number): Promise<boolean>;
@@ -49,7 +49,7 @@ export interface ProbeDeps {
   claudeHome(): string;
 
   /** One `gh auth token` probe, pinned to `ghUser`'s account (null = gh's active). */
-  codexDirectAuth(ghUser: string | null): Promise<CodexDirectAuthFacts>;
+  directAuth(ghUser: string | null): Promise<DirectAuthFacts>;
 
   /** The github.com login an auto gh-cli slot follows right now, or null. */
   ghActiveLogin(): Promise<string | null>;
@@ -90,7 +90,7 @@ function directAuthFromLook(
   command: string,
   look: GhTokenLook,
   ghUser: string | null,
-): CodexDirectAuthFacts {
+): DirectAuthFacts {
   const pinned = ghUser === null ? {} : { ghUser };
   switch (look.kind) {
     case "unproven":
@@ -105,7 +105,7 @@ function directAuthFromLook(
 }
 
 /** Null when gh is absent, has no account, or the look never completed: naming only, never a
- *  verdict, so the flatten is safe. Async like codexDirectAuth so the status spawn overlaps the
+ *  verdict, so the flatten is safe. Async like directAuth so the status spawn overlaps the
  *  other probes; runGhSpecAsync captures both streams (older gh wrote the status to stderr) and a
  *  timeout kill reads as unproven, so a truncated list can never name the wrong account. */
 async function ghActiveLoginProbe(): Promise<string | null> {
@@ -115,7 +115,7 @@ async function ghActiveLoginProbe(): Promise<string | null> {
   return listing.kind === "listed" ? activeGhLogin(listing.accounts) : null;
 }
 
-async function codexDirectAuth(ghUser: string | null): Promise<CodexDirectAuthFacts> {
+async function directAuth(ghUser: string | null): Promise<DirectAuthFacts> {
   const look = findCommand("gh");
   const pinned = ghUser === null ? {} : { ghUser };
   if (look.kind === "absent") return { kind: "absent", command: null, ...pinned };
@@ -215,7 +215,7 @@ export function defaultProbeDeps(): ProbeDeps {
     shellTargets: shellTargetFiles,
     codexHome: effectiveCodexHome,
     claudeHome: () => resolveClaudeHome(),
-    codexDirectAuth,
+    directAuth,
     ghActiveLogin: ghActiveLoginProbe,
     codexLive: (home, profile) => runLiveCli(codexLiveLaunch(home, profile)),
     claudeLive: (home, profile) => runLiveCli(claudeLiveLaunch(home, profile)),

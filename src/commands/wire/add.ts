@@ -13,7 +13,6 @@ import type { Harness, HarnessId } from "../../harness/harness.ts";
 import { configureDefaultAgents, decideDefaultMode, probedVerdict } from "../../harness/landing.ts";
 import {
   type AgentProviderMode,
-  type ManagedAgentMode,
   parseModeFlags,
   type RequestedMode,
 } from "../../harness/provider_mode.ts";
@@ -70,7 +69,7 @@ const GH_USER_HELP =
  *  `auto` (--auto: the Direct-vs-proxy probe's verdict), or `unflagged` (no mode flag). The default
  *  profile probes on `unflagged` exactly as on `auto`, every run; a named profile re-wires its
  *  recorded mode on `unflagged` and refuses a fresh one (a profile always has exactly one mode). */
-type AddMode = ManagedAgentMode | "auto" | "unflagged";
+type AddMode = ProfileMode | "auto" | "unflagged";
 
 export interface AddArgs {
   /** The flag parse's verdict; a named profile with no recorded mode refuses `unflagged` (AddMode). */
@@ -306,7 +305,7 @@ export async function addProfile(
   // Parsed before anything lands, so a malformed login refuses with nothing half done.
   const acquisition = parseAcquisition(undefined, undefined, args.ghUser);
   if (profile === null) {
-    const flagged: ManagedAgentMode | null =
+    const flagged: ProfileMode | null =
       args.mode === "auto" || args.mode === "unflagged" ? null : args.mode;
     const step = credentialStep(null, args, flagged === null, acquisition);
     return addDefault(args, flagged, step, adapters);
@@ -331,7 +330,7 @@ export async function addProfile(
 /** Before the default's credential step: a flagged mode is recorded, so both agents wait for the
  *  credential; a probing default has nothing to record until the step lands one, so --no-auth is
  *  refused. */
-function recordFlaggedDefault(flagged: ManagedAgentMode | null, args: AddArgs): void {
+function recordFlaggedDefault(flagged: ProfileMode | null, args: AddArgs): void {
   if (flagged === null) {
     if (args.noAuth) throw new Error(NO_CREDENTIAL_TO_PROBE);
     return;
@@ -349,7 +348,7 @@ function recordFlaggedDefault(flagged: ManagedAgentMode | null, args: AddArgs): 
  *  credential (--no-auth is refused). */
 async function addDefault(
   args: AddArgs,
-  flagged: ManagedAgentMode | null,
+  flagged: ProfileMode | null,
   step: () => Promise<void>,
   adapters: readonly AgentAdapter[],
 ): Promise<void> {
@@ -414,7 +413,7 @@ async function addDefault(
  *  which wires both agents itself. */
 async function addNamed(
   name: ProfileName,
-  requested: ManagedAgentMode | "unflagged",
+  requested: ProfileMode | "unflagged",
   adapters: readonly AgentAdapter[],
 ): Promise<Narration> {
   const state = new CopilotEnvState();

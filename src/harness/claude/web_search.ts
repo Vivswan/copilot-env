@@ -4,8 +4,8 @@ import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { scannable } from "../../lib/terminal/message.ts";
 import { isRecord } from "../../lib/text/json.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
+import type { ProfileMode } from "../../store/env_state.ts";
 import { OwnershipLedger } from "../../store/ownership.ts";
-import type { ManagedAgentMode } from "../provider_mode.ts";
 import {
   claudeJsonPath,
   prepareClaudeMcpRemoval,
@@ -99,7 +99,7 @@ export function stripManagedWebSearchDeny(
  */
 export function prepareWebSearchPair(
   doc: Record<string, unknown>,
-  mode: ManagedAgentMode,
+  mode: ProfileMode,
   settingsPath: string,
 ): WebSearchPair {
   if (mode === "direct" && new CopilotEnvConfig().wireMcpEnabled()) {

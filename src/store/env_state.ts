@@ -130,7 +130,7 @@ function writeCredentialFields(raw: Record<string, unknown>, patch: RawCredentia
 //   the default      -> `mode` is the one mode both agents share, written by the wiring commands (a single-agent write
 //                       that would differ is refused); the slot is the truth and the agent files are its outputs
 
-/** Mirrors ManagedAgentMode; declared here so the store layer stays dependency-light. */
+/** The two modes copilot-env writes; harness/provider_mode.ts widens the list with the readings it does not. */
 export const PROFILE_MODES = ["direct", "proxy"] as const;
 
 export type ProfileMode = (typeof PROFILE_MODES)[number];

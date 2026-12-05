@@ -24,7 +24,7 @@ import {
   type ManagedWrite,
 } from "./adapter.ts";
 import { HARNESS_IDS, type HarnessId } from "./harness.ts";
-import type { AgentProviderMode, ManagedAgentMode, RequestedMode } from "./provider_mode.ts";
+import type { AgentProviderMode, RequestedMode } from "./provider_mode.ts";
 import { harnessFor, managedAgents } from "./registry.ts";
 import {
   type CredentialWiring,
@@ -113,7 +113,7 @@ export async function decideDefaultMode(
 export function probedVerdict(
   chosen: ReadonlyMap<HarnessId, ManagedMode>,
   adapters: readonly AgentAdapter[],
-): ManagedAgentMode {
+): ProfileMode {
   const judged = directCapable(adapters);
   return judged.length > 0 && judged.every((adapter) => chosen.get(adapter.id)?.mode === "direct")
     ? "direct"
@@ -178,13 +178,13 @@ export async function runAgentConfig(
   action: AgentRunAction,
   opts: AgentRunOptions = {},
   adapters: readonly AgentAdapter[] = managedAgents(),
-): Promise<ManagedAgentMode | null> {
+): Promise<ProfileMode | null> {
   if (action.kind === "check") {
     adapter.check();
     return null;
   }
   const recorded = new CopilotEnvState().readProfileSlot(null).mode;
-  const landBoth = async (mode: RequestedMode, why: string): Promise<ManagedAgentMode | null> => {
+  const landBoth = async (mode: RequestedMode, why: string): Promise<ProfileMode | null> => {
     logger.log(`  ${why}: wiring every agent, as \`${initCommand(mode)}\` would.`);
     const outcome = await configureDefaultAgents(
       { ...everyAgent(mode), ghToken: opts.ghToken },
@@ -386,7 +386,7 @@ function commitDefaultWiring(
   adapters: readonly AgentAdapter[],
   chosen: ReadonlyMap<HarnessId, ManagedMode>,
   failedAgents: readonly HarnessId[],
-  requested: ManagedAgentMode | null,
+  requested: ProfileMode | null,
 ): void {
   const state = new CopilotEnvState();
   const previous = state.readProfileSlot(null).mode;

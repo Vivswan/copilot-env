@@ -22,13 +22,9 @@ const SHIM = join(ROOT, "src", "proxy", "preload", "log_mute_preload.ts");
 function runPreloaded(home: string, script: string): string {
   // Both env vars as the daemon spawn pins them (src/proxy/launch.ts): inside a daemon,
   // COPILOT_API_HOME IS the home.
-  const res = runWithPreload(SHIM, script, {
+  return runWithPreload(SHIM, script, {
     env: { ...process.env, COPILOT_API_HOME: home, COPILOT_ENV_ROOT_HOME: home },
   });
-  if (res.exitCode !== 0) {
-    throw new Error(`preloaded target failed: ${res.stderr}`);
-  }
-  return res.stdout.trim();
 }
 
 // Mirrors the proxy logger's own usage: append-mode stream, write(content, cb), end().

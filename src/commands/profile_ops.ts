@@ -2,7 +2,7 @@
 // which owns the tree and hands over the name. The top-level `models`, `start`, and `stop` are the
 // default profile's aliases; `health`, `credits`, and `settings` are the every-profile scope.
 import type { Command } from "commander";
-import { parseModeFlags } from "../agents/provider_mode.ts";
+import { parseModeFlags } from "../harness/provider_mode.ts";
 import type { ProfileVerb } from "../store/profile.ts";
 import { runCredits, runCreditsEverywhere } from "./credits.ts";
 import { runEnv } from "./env.ts";

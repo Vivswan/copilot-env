@@ -1,15 +1,15 @@
 // Idempotent: a second run finds nothing and exits 0.
 import { consola } from "consola";
-import type { Harness, UninstallNarration, UninstallPlan } from "../agents/harness.ts";
-import { harnesses } from "../agents/registry.ts";
-import { claudeProfileArtifacts } from "../claude/config.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import { claudeProfileArtifacts } from "../harness/claude/config.ts";
 import {
   type ClaudeDesktopOwnedArtifacts,
   listClaudeDesktopOwnedArtifacts,
   removeAllClaudeDesktopWiring,
-} from "../claude/desktop.ts";
-import { resolveClaudeHome } from "../claude/paths.ts";
-import { Credential } from "../copilot/auth/credential.ts";
+} from "../harness/claude/desktop/entry.ts";
+import { resolveClaudeHome } from "../harness/claude/paths.ts";
+import type { Harness, UninstallNarration, UninstallPlan } from "../harness/harness.ts";
+import { harnesses } from "../harness/registry.ts";
 import { looksLikeInstallRoot } from "../install/manifest.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { userHomeDir } from "../lib/os/home.ts";

@@ -8,13 +8,16 @@ import { zstdDecompressSync } from "node:zlib";
 import { must } from "../../../src/lib/errors/assert.ts";
 import { byCodeUnit } from "../../../src/lib/text/order.ts";
 import { MILLISECONDS_PER_DAY } from "../../../src/lib/time/time.ts";
+import { parseEveryCandidate } from "../../../src/usage/contribution.ts";
+import { canonicalModelName } from "../../../src/usage/pricing.ts";
 import {
   discoverClaudeSessionRoots,
   readClaudeSessions,
-} from "../../../src/usage/claude_sessions.ts";
-import { discoverCodexSessionRoots, readCodexSessions } from "../../../src/usage/codex_sessions.ts";
-import { parseEveryCandidate } from "../../../src/usage/contribution.ts";
-import { canonicalModelName } from "../../../src/usage/pricing.ts";
+} from "../../../src/usage/transcripts/claude.ts";
+import {
+  discoverCodexSessionRoots,
+  readCodexSessions,
+} from "../../../src/usage/transcripts/codex.ts";
 import type { ModelUsage, ReadonlyUsageTotals } from "../../../src/usage/usage.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
 import { type ExpectedReport, type GeneratedTree, generateUsageTree } from "./generator.ts";

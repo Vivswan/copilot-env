@@ -1,0 +1,476 @@
+// The `agent settings --import` domain: a parsed bundle (bundle.ts) planned once against the
+// current stores, then applied. Cross-agent (import re-wires BOTH agents), so it lives in
+// src/harness/. Everything the bundle does not carry is re-derived on import, never copied:
+// agent config files, daemon homes, port reservations, the Codex catalog cache fields, and the
+// machine-local ownership ledger (src/store/ownership.ts).
+//
+// The bundle wins where it resolves: a bundle credential this machine can resolve REPLACES the
+// local slot, and a store write is not rolled back when the wiring after it fails (the slot
+// stays committed-but-unwired for a re-add or `agent sync`). Proxy wiring is the one
+// credential-free write: `agent start` resolves the credential itself and refuses without one.
+//
+//   bundle credential unresolvable here -> local slot kept; skipped whole when it is unresolvable too
+//   profile absent from the bundle      -> untouched
+//   bundle mode "none"                  -> that agent left alone
+import { Credential } from "../../copilot/auth/credential.ts";
+import { ghAuthToken } from "../../copilot/auth/gh_look.ts";
+import { directOverlayIn } from "../../copilot/direct_pair.ts";
+import { type FileChange, underDryRunMarker, withDryRun } from "../../lib/fs/dry_run.ts";
+import { underInternalRoot } from "../../lib/fs/report_write.ts";
+import { withNarrationMuted } from "../../lib/terminal/logger.ts";
+import { caught, type Message, scannable } from "../../lib/terminal/message.ts";
+import type { GlobalConfigData } from "../../store/config_registry.ts";
+import { CopilotEnvConfig, type CopilotEnvConfigData } from "../../store/env_config.ts";
+import {
+  CopilotEnvState,
+  type ProfileCredentialData,
+  type ProfileSlotData,
+  type ProvisionedCredential,
+} from "../../store/env_state.ts";
+import { type Profile, type ProfileName, parseProfileName } from "../../store/profile.ts";
+import { reconcileClaudeDesktopWiring } from "../claude/desktop/reconcile.ts";
+import { configureDefaultAgents } from "../landing.ts";
+import type { AgentProviderMode, ManagedAgentMode } from "../provider_mode.ts";
+import { managedAgents } from "../registry.ts";
+import { directPairIncomplete } from "../wiring/direct.ts";
+import { wireManagedAgents } from "../wiring/named.ts";
+import {
+  CREDENTIAL_BEARING_PREFS,
+  isRedactedPref,
+  REDACTED_TOKEN,
+  type SettingsBundle,
+} from "./bundle.ts";
+
+// --- import planning --------------------------------------------------------
+//
+// The import is ONE plan computed up front (every slot's landing, the default modes); the
+// confirmation and the apply both execute that plan, so the prompt cannot describe a landing the
+// apply would not perform. The confirmation's file list is the apply itself run on the fs seam's
+// overlay (previewImportChanges). The gh CLI is probed once per pinned account (ghUser; null is
+// gh's active account) per import.
+
+/** Import test seams, threaded through to the wiring layers untouched.
+ *  `ghAuthToken` substitutes the gh CLI token probe so gh-cli slot handling is
+ *  testable without spawning the machine's real `gh`. */
+export interface ImportDeps {
+  ghAuthToken?: typeof ghAuthToken;
+}
+
+/** What applyImportPlan did, for the command layer to render. `modes` is null when nothing managed
+ *  was in the bundle or every slot was skipped; the command layer prints each failure at its
+ *  stream's width. */
+export interface ImportOutcome {
+  /** Both agents' modes after the default re-derivation; null when neither agent was written. */
+  modes: { codex: AgentProviderMode; claude: AgentProviderMode } | null;
+
+  /** Named profiles fully restored (credential + mode + both agents wired). */
+  wiredProfiles: ProfileName[];
+
+  /** Human-readable reasons for slots/wiring intentionally left alone. */
+  skipped: Message[];
+
+  /** Wiring failures the import went past, default or per-profile; any makes the exit non-zero. */
+  failures: Message[];
+}
+
+/**
+ * One slot's planned landing, judged on the RESULTING store slot. A gh-cli slot whose `gh`
+ * does not resolve lands as `keep`: gh failing only rules out the BUNDLE's credential, not
+ * the machine's.
+ */
+type SlotPlan =
+  // The bundle's credential lands (a real token, or gh-cli once the local `gh` proved it
+  // resolves); already in the store's provisioned union, so the apply can never write half
+  // a credential. `resolvedToken` is what the slot resolves to, handed to the wiring so
+  // nothing re-runs a resolver.
+  | { action: "write"; credential: ProvisionedCredential; resolvedToken: string | null }
+  // Nothing usable travels: the local slot survives untouched and ITS resolution decides
+  // wireability, so a redacted bundle over a working local credential still wires normally.
+  | { action: "keep"; resolvedToken: string | null }
+  // Nothing resolves at all; `reason` says why (with the gh hint when gh-cli was involved)
+  // and the apply writes nothing to the slot.
+  | { action: "skip"; reason: string };
+
+function localSlotToken(
+  profile: Profile,
+  gh: (ghUser: string | null) => string | null,
+): string | null {
+  return new Credential(undefined, profile).resolve(gh);
+}
+
+function planSlotCredential(
+  slot: ProfileCredentialData,
+  profile: Profile,
+  gh: (ghUser: string | null) => string | null,
+): SlotPlan {
+  const { githubToken, authProvider, ghUser } = slot;
+  if (authProvider === "gh-cli") {
+    const ghToken = gh(ghUser);
+    if (ghToken !== null) {
+      return { action: "write", credential: { kind: "gh-cli", ghUser }, resolvedToken: ghToken };
+    }
+    const local = localSlotToken(profile, gh);
+    if (local !== null) return { action: "keep", resolvedToken: local };
+    return {
+      action: "skip",
+      reason:
+        "the bundle relies on the gh CLI login, which does not resolve a token on this " +
+        "machine (`gh auth login`), and no stored credential resolves either",
+    };
+  }
+  // A redacted placeholder is not a token, so that slot falls through to keep/skip.
+  if (authProvider !== null && githubToken !== null && githubToken !== REDACTED_TOKEN) {
+    return {
+      action: "write",
+      credential: { kind: "stored", provider: authProvider, token: githubToken },
+      resolvedToken: githubToken,
+    };
+  }
+  const local = localSlotToken(profile, gh);
+  if (local !== null) return { action: "keep", resolvedToken: local };
+  return {
+    action: "skip",
+    reason: "the bundle carries no usable token and no stored credential resolves",
+  };
+}
+
+/** Only managed modes are ours to write. Direct needs the default credential to resolve (its
+ *  helper fetches the token at request time); proxy is written credential-free, and `agent start`
+ *  resolves the credential itself, refusing without one. */
+function importableMode(
+  mode: AgentProviderMode,
+  label: string,
+  defaultUsable: boolean,
+): { mode: ManagedAgentMode | null; skipped: Message | null } {
+  if (mode === "none") return { mode: null, skipped: null };
+  if (mode === "other") {
+    return {
+      mode: null,
+      skipped: `${label} wiring: the bundle recorded an unmanaged provider - left untouched`,
+    };
+  }
+  if (mode === "direct" && !defaultUsable) {
+    return {
+      mode: null,
+      skipped: scannable({
+        headline: `${label} direct wiring: no credential resolves for the default slot.`,
+        lead: "Fix:",
+        actions: [
+          ["agent auth", "log in"],
+          ["agent init --direct", "then wire it"],
+        ],
+      }),
+    };
+  }
+  return { mode, skipped: null };
+}
+
+/** One profile's parsed bundle slot plus its planned landing. */
+interface PlannedProfile {
+  name: ProfileName;
+  slot: ProfileSlotData;
+  landing: SlotPlan;
+}
+
+/** The complete import plan: what lands where, what gets wired, and what gets skipped (and why).
+ *  `modes` are the per-agent default modes the apply will write (null = leave alone); `skipped` is
+ *  decided here so the summary and the apply agree. */
+export interface ImportPlan {
+  bundle: SettingsBundle;
+  defaultSlot: SlotPlan;
+  modes: { codex: ManagedAgentMode | null; claude: ManagedAgentMode | null };
+  profiles: PlannedProfile[];
+  skipped: Message[];
+}
+
+/** How far an import reaches. The whole store lands the default's credential and wiring and
+ *  reconciles every Desktop entry; one named profile's bundle (`agent profile <name> settings
+ *  --import`) never touches the default, so the default's rebake rules below stay off for it and
+ *  the apply leaves every other profile's Desktop entry as it is (its own profile's write carries
+ *  that profile's entry). */
+export interface ImportScope {
+  defaultWiring: boolean;
+}
+
+/** One gh probe per pinned account, memoized, shared by every gh-cli slot and reused by the
+ *  apply. */
+function memoizedGhToken(probe: typeof ghAuthToken): (ghUser: string | null) => string | null {
+  const tokens = new Map<string | null, string | null>();
+  return (ghUser) => {
+    let token = tokens.get(ghUser);
+    if (token === undefined) {
+      token = probe(ghUser);
+      tokens.set(ghUser, token);
+    }
+    return token;
+  };
+}
+
+/** Both agents' default landing, decided at PLAN time, so the skip lines and the preview name both
+ *  agents' files. `pairUnstored` is the apply's own test (runAgentConfig), judged under the
+ *  BUNDLE's overlay: the apply replaces the preferences before it wires, so the local ones would
+ *  answer for the wrong document. The plan alone knows one more fact: a default credential landing
+ *  takes the pair with it.
+ *
+ *  A bundle with no default wiring still rebakes both on such a default: a landing is where the
+ *  pair is probed and stored, and nothing else in the import would wire it. */
+function planDefaultModes(
+  bundle: SettingsBundle,
+  defaultSlot: SlotPlan,
+  scope: ImportScope,
+): { modes: ImportPlan["modes"]; skipped: Message[] } {
+  const defaultUsable = defaultSlot.action !== "skip";
+  const codexWiring = importableMode(bundle.modes.codex, "Codex", defaultUsable);
+  const claudeWiring = importableMode(bundle.modes.claude, "Claude", defaultUsable);
+  const modes = { codex: codexWiring.mode, claude: claudeWiring.mode };
+  const wiringSkips = { codex: codexWiring.skipped, claude: claudeWiring.skipped };
+  const recorded = new CopilotEnvState().readProfileSlot(null).mode;
+  const named = modes.codex ?? modes.claude;
+  const oneNamed = named !== null && (modes.codex === null) !== (modes.claude === null);
+  /** A landing overrides a skip line for the OTHER agent (an unmanaged or gated mode there): the
+   *  write sets the mode both agents share, so the line says what lands instead. A plain `none`
+   *  for that agent is no event and gets no line. */
+  const landBoth = (mode: ManagedAgentMode, why: string): void => {
+    const other = modes.codex === null ? "codex" : "claude";
+    if (wiringSkips[other] !== null) {
+      const label = other === "codex" ? "Codex" : "Claude";
+      wiringSkips[other] = `${label} wiring: ${why} (one mode for both)`;
+    }
+    modes.codex = mode;
+    modes.claude = mode;
+  };
+  const pairUnstored =
+    scope.defaultWiring &&
+    recorded === "direct" &&
+    (defaultSlot.action === "write" ||
+      directPairIncomplete(null, directOverlayIn(bundle.config, null)));
+  if (bundle.modes.codex === "none" && bundle.modes.claude === "none" && pairUnstored) {
+    modes.codex = "direct";
+    modes.claude = "direct";
+  } else if (scope.defaultWiring && oneNamed && recorded === null) {
+    landBoth(
+      named,
+      `the default profile has no recorded mode, so the bundle's ${named} wiring lands for both agents`,
+    );
+  } else if (oneNamed && named === "direct" && pairUnstored) {
+    landBoth("direct", "the default's Direct pair is not stored, so both agents are rebaked");
+  }
+  const skipped = [wiringSkips.codex, wiringSkips.claude].filter(
+    (line): line is Message => line !== null,
+  );
+  return { modes, skipped };
+}
+
+/** Each named slot's landing. A credential with no mode can only RE-AUTH an existing profile; with
+ *  none here, writing it would create the half profile the atomic slot commit exists to prevent,
+ *  so that slot is skipped whole. */
+function planProfiles(
+  bundle: SettingsBundle,
+  gh: (ghUser: string | null) => string | null,
+): { profiles: PlannedProfile[]; skipped: Message[] } {
+  const state = new CopilotEnvState();
+  const profiles: PlannedProfile[] = [];
+  const skipped: Message[] = [];
+  for (const [rawName, slot] of Object.entries(bundle.profiles)) {
+    const name = parseProfileName(rawName);
+    let landing = planSlotCredential(slot, name, gh);
+    if (landing.action === "write" && slot.mode === null && !state.profileSlotStatus(name).exists) {
+      landing = {
+        action: "skip",
+        reason:
+          "the bundle records a credential but no mode, and no profile exists here to re-auth",
+      };
+    }
+    if (landing.action === "skip") {
+      // The re-add acquires the profile's own credential itself, so it is the
+      // one repair that works whether or not the profile already exists here.
+      skipped.push(
+        `profile '${name}': ${landing.reason} - not imported; run ` +
+          `\`agent profile ${name} add --direct|--proxy\``,
+      );
+    }
+    profiles.push({ name, slot, landing });
+  }
+  return { profiles, skipped };
+}
+
+/** Compute the whole import plan against the CURRENT stores. */
+export function planImport(
+  bundle: SettingsBundle,
+  deps: ImportDeps = {},
+  scope: ImportScope = { defaultWiring: true },
+): ImportPlan {
+  const gh = memoizedGhToken(deps.ghAuthToken ?? ghAuthToken);
+  const skipped: Message[] = [...(bundle.skippedConfig ?? [])];
+  const defaultSlot = planSlotCredential(bundle.credential, null, gh);
+  if (defaultSlot.action === "skip" && bundle.credential.authProvider !== null) {
+    // Only a slot the bundle carried is an event; skipped wiring gets its own importableMode
+    // message.
+    skipped.push(`default credential: ${defaultSlot.reason}; run \`agent auth\``);
+  }
+  const wiring = planDefaultModes(bundle, defaultSlot, scope);
+  skipped.push(...wiring.skipped);
+  const planned = planProfiles(bundle, gh);
+  skipped.push(...planned.skipped);
+  return { bundle, defaultSlot, modes: wiring.modes, profiles: planned.profiles, skipped };
+}
+
+// --- import apply -------------------------------------------------------------
+
+/** Restore, not merge: keys absent from the bundle revert to their defaults, per profile section
+ *  too, which is safe only because the strict parse rejected junk instead of dropping it. A
+ *  redacted key keeps the local value, as a redacted token keeps the local credential. */
+function importPreferences(config: CopilotEnvConfigData): void {
+  const store = new CopilotEnvConfig();
+  const global: GlobalConfigData = { ...config.global };
+  for (const key of CREDENTIAL_BEARING_PREFS) {
+    if (isRedactedPref(config, key)) global[key] = store.read().global[key];
+  }
+  store.replace({ global, profiles: config.profiles });
+}
+
+/** No mode: a re-auth. planImport skipped the no-profile case; the store's own guard still fires
+ *  if a concurrent --del raced the plan, hence the try. A complete Direct slot is rebaked with a
+ *  fresh selection, as `agent profile <name> auth` does: the credential write took the previous
+ *  pair with it, and the Desktop reconcile after the profiles renders the slot's pair. */
+async function reauthProfile(
+  state: CopilotEnvState,
+  name: ProfileName,
+  landing: SlotPlan,
+  outcome: ImportOutcome,
+): Promise<void> {
+  if (landing.action !== "write") return;
+  try {
+    state.setCredential(name, landing.credential);
+    const landed = state.readProfileSlot(name);
+    if (landed.kind === "complete" && landed.mode === "direct") {
+      await wireManagedAgents(name, "direct", false, "probe", {
+        credentialToken: landing.resolvedToken,
+      });
+      outcome.wiredProfiles.push(name);
+    }
+  } catch (e) {
+    outcome.failures.push(caught(e, (message) => `profile '${name}': ${message}`));
+  }
+}
+
+/**
+ * Credential + mode land as ONE commitProfile write, the machinery `agent profile <name> add` uses.
+ * Each profile stands alone: a failure is recorded and the next profile still runs.
+ *
+ *   a crash mid-import   -> at worst a complete-but-unwired slot, re-derived by `agent sync`
+ *   a proxy-mode profile -> still needs its OWN resolvable credential, unlike the default slot
+ *                           (the rule runAdd enforces in src/commands/profile.ts)
+ */
+async function importProfiles(plan: ImportPlan, outcome: ImportOutcome): Promise<void> {
+  const state = new CopilotEnvState();
+  for (const { name, slot, landing } of plan.profiles) {
+    if (landing.action === "skip") continue;
+    if (slot.mode === null) {
+      await reauthProfile(state, name, landing, outcome);
+      continue;
+    }
+    const credential =
+      landing.action === "write" ? landing.credential : keptCredential(state, name);
+    if (credential === null) {
+      // Only reachable if the local credential vanished between plan and apply.
+      outcome.failures.push(`profile '${name}': its stored credential no longer resolves`);
+      continue;
+    }
+    try {
+      // A new credential probes (its stored pair went with the old one); a kept credential renders
+      // the slot's pair, or probes through the gap when none was stored.
+      state.commitProfile(name, { credential, mode: slot.mode });
+      await wireManagedAgents(
+        name,
+        slot.mode,
+        false,
+        landing.action === "write" ? "probe" : "stored",
+        {
+          credentialToken: landing.resolvedToken,
+        },
+      );
+      outcome.wiredProfiles.push(name);
+    } catch (e) {
+      outcome.failures.push(caught(e, (message) => `profile '${name}': ${message}`));
+    }
+  }
+}
+
+/** A kept slot's own credential for the atomic mode commit; null only when the
+ *  slot stopped resolving after the plan judged it (a plan/apply race). */
+function keptCredential(state: CopilotEnvState, name: ProfileName): ProvisionedCredential | null {
+  const credential = state.readProfileSlot(name).credential;
+  return credential.kind === "none" ? null : credential;
+}
+
+/** Stores first, then everything else is RE-DERIVED through the same machinery `agent init`
+ *  (configureDefaultAgents) and `agent profile` (wireManagedAgents) use. Every wiring path takes the
+ *  plan's already-resolved credential except the Claude Desktop syncs:
+ *
+ *    a named profile's Desktop sync -> claudeAdapter.configureProfile passes no directToken
+ *    an unwired default entry       -> syncTarget resolves that slot itself, and the reconcile
+ *                                      below runs even for a config-only import */
+export async function applyImportPlan(
+  plan: ImportPlan,
+  scope: ImportScope = { defaultWiring: true },
+): Promise<ImportOutcome> {
+  const outcome: ImportOutcome = {
+    modes: null,
+    wiredProfiles: [],
+    skipped: [...plan.skipped],
+    failures: [],
+  };
+  importPreferences(plan.bundle.config);
+  if (plan.defaultSlot.action === "write") {
+    new CopilotEnvState().setCredential(null, plan.defaultSlot.credential);
+  }
+  if (plan.modes.codex !== null || plan.modes.claude !== null) {
+    const { codex, claude, failures } = await configureDefaultAgents(
+      {
+        codex: plan.modes.codex,
+        claude: plan.modes.claude,
+        // null = wire credential-free (only proxy modes survive the gate
+        // without a resolvable slot).
+        ghToken: plan.defaultSlot.action === "skip" ? null : plan.defaultSlot.resolvedToken,
+      },
+      managedAgents(),
+    );
+    outcome.modes = { codex, claude };
+    outcome.failures.push(...failures);
+  }
+  await importProfiles(plan, outcome);
+  if (scope.defaultWiring) {
+    // The imported `claude.desktop` preference lands even when no wiring was re-derived.
+    await reconcileClaudeDesktopWiring();
+  } else {
+    // A named bundle reaches its profile's entry alone: a re-auth with no mode, or a preference
+    // its entry bakes (static-key), lands there and nowhere else.
+    for (const { name, landing } of plan.profiles) {
+      if (landing.action !== "skip") await reconcileClaudeDesktopWiring({ only: name });
+    }
+  }
+  return outcome;
+}
+
+/** The files the import would create or rewrite: the apply itself, run on the fs seam's overlay
+ *  with every spawned child a silent dry run and its narration muted (the real run's follows the
+ *  confirmation). A create of copilot-env's own homes or inside them is bookkeeping, as the write
+ *  ledger treats it; a rewrite or delete there changes recorded state and is listed. A throw is the
+ *  real apply's, raised here before anything lands. */
+export async function previewImportChanges(
+  plan: ImportPlan,
+  scope: ImportScope = { defaultWiring: true },
+  apply: typeof applyImportPlan = applyImportPlan,
+): Promise<FileChange[]> {
+  const run = await withNarrationMuted(() =>
+    underDryRunMarker(() => withDryRun(() => apply(plan, scope))),
+  );
+  if (run.status === "failed") throw run.error;
+  return run.changes.filter(
+    (change) =>
+      change.verdict === "rewrite" ||
+      change.verdict === "delete" ||
+      (change.verdict === "create" && !underInternalRoot(change.path)),
+  );
+}

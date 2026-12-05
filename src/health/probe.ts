@@ -4,17 +4,17 @@
 // home tests seed; the spawns, the network, the clock, and the agent homes are the ProbeDeps seams
 // (probe_deps.ts).
 import { join } from "node:path";
-import { AGENT_CLIS } from "../agents/cli_install.ts";
-import { HARNESS_IDS } from "../agents/harness.ts";
+import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import type { ClaudeWiringStatus } from "../harness/claude/inspect.ts";
+import { AGENT_CLIS } from "../harness/cli/clis.ts";
+import type { CodexWiringStatus } from "../harness/codex/inspect.ts";
+import { HARNESS_IDS } from "../harness/harness.ts";
 import {
   defaultSetupNeedsProxy,
   type HarnessHomes,
   proxyUnusedEverywhere,
-} from "../agents/wiring.ts";
-import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
-import type { ClaudeWiringStatus } from "../claude/config.ts";
-import type { CodexWiringStatus } from "../codex/inspect.ts";
-import { Credential } from "../copilot/auth/credential.ts";
+} from "../harness/wiring/routes.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import * as fs from "../lib/fs/facade.ts";
@@ -49,7 +49,7 @@ import {
 } from "../store/env_state.ts";
 import { CopilotApiPaths, profileHomeExists, resolveRootHome } from "../store/paths.ts";
 import type { Profile, ProfileName } from "../store/profile.ts";
-import { AGENT_HEALTH, harnessHomes } from "./agents.ts";
+import { AGENT_HEALTH, harnessHomes } from "./agents/registry.ts";
 import {
   type AuthFacts,
   type BakedCredentialFreshness,
@@ -409,7 +409,7 @@ export class ProbeRun {
     credential: WiringCredential,
   ): Promise<{ directAuth: CodexDirectAuthFacts; noGhNeeded: boolean }> {
     // Reported as the unprobed `{"command":null,"authenticated":false}` row. The auth VERDICT never
-    // reads it: directAuthVerdict (checks_agents.ts) judges a gh-cli provider only, which probes.
+    // reads it: directAuthVerdict (agents/shared.ts) judges a gh-cli provider only, which probes.
     const noProbe: CodexDirectAuthFacts = { kind: "absent", command: null };
     if (credential === "static") return { directAuth: noProbe, noGhNeeded: true };
     const managed = credential === "command";

@@ -8,12 +8,12 @@
 // (the write-report flush, the scratch cleanup).
 import { spawnSync } from "node:child_process";
 import { constants } from "node:os";
-import { type CliCommand, resolveAgentCli } from "../agents/cli_install.ts";
-import { runAgentConfig } from "../agents/configure_defaults.ts";
-import type { Harness, HarnessId, LaunchInput, LaunchPlan } from "../agents/harness.ts";
-import { wireManagedAgents } from "../agents/profile_wiring.ts";
-import { harnessByCli, harnesses, harnessFor } from "../agents/registry.ts";
-import { refreshCodexCatalogAndSync } from "../codex/catalog_reference.ts";
+import { type CliCommand, resolveAgentCli } from "../harness/cli/clis.ts";
+import { refreshCodexCatalogAndSync } from "../harness/codex/catalog/reference.ts";
+import type { Harness, HarnessId, LaunchInput, LaunchPlan } from "../harness/harness.ts";
+import { runAgentConfig } from "../harness/landing.ts";
+import { harnessByCli, harnesses, harnessFor } from "../harness/registry.ts";
+import { wireManagedAgents } from "../harness/wiring/named.ts";
 import { deferWriteReports, flushWriteReports } from "../lib/fs/report_write.ts";
 import { childEnv } from "../lib/os/command.ts";
 import { caught, printWrappedToStderr } from "../lib/terminal/message.ts";

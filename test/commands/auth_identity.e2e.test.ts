@@ -2,8 +2,6 @@ import { afterEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stringify } from "smol-toml";
-import { directWiring } from "../../src/agents/configure.ts";
-import { configureClaudeConfig } from "../../src/claude/config.ts";
 import { runAuth } from "../../src/commands/auth.ts";
 import { type IdentityTableInput, identityTableLines } from "../../src/commands/identity.ts";
 import { runPrintProxyToken } from "../../src/commands/proxy_token.ts";
@@ -16,6 +14,8 @@ import {
   setIntegrationProbeFetch,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../src/copilot/integration_identity.ts";
+import { configureClaudeConfig } from "../../src/harness/claude/config.ts";
+import { directWiring } from "../../src/harness/wiring/direct.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { CODEX_IDENTITY_NAME } from "../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";

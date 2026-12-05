@@ -22,16 +22,16 @@ flowchart TD
   prefs[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)")]
   store["src/store/env_state.ts<br>CopilotEnvState StoredCredential ProvisionedCredential"]
   cred["src/copilot/auth/credential.ts<br>Credential"]
-  wiring["src/agents/configure.ts<br>resolveCredentialWiring() CredentialWiring ManagedMode ManagedWrite"]
-  resolver["src/agents/launcher.ts<br>agentAuthGetArgs() proxyTokenCommand()"]
+  wiring["src/harness/wiring/credential.ts<br>resolveCredentialWiring() CredentialWiring<br>src/harness/adapter.ts<br>ManagedMode ManagedWrite"]
+  resolver["src/harness/launcher.ts<br>agentAuthGetArgs() proxyTokenCommand()"]
   direct["Direct: the agent config names the Copilot host and a resolver command"]
   proxy["proxy: the agent config names the local daemon, which holds the token in memory"]
   daemon["src/proxy/launch_credential.ts<br>resolveLaunchCredential() DaemonLaunchAuth"]
   proxycfg[("~/.local/share/copilot-env/profiles/{name}/config.json<br>the daemon's own auth.apiKeys<br>the default's is ~/.local/share/copilot-env/profiles/default")]
   gh[["gh auth token, spawned for a gh-cli slot"]]
   claudejson[("~/.claude.json")]
-  codexw["src/codex/config.ts<br>configureCodexConfig()"]
-  claudew["src/claude/config.ts<br>configureClaudeConfig()"]
+  codexw["src/harness/codex/config.ts<br>configureCodexConfig()"]
+  claudew["src/harness/claude/config.ts<br>configureClaudeConfig()"]
   codexfile[("~/.codex/config.toml")]
   claudefile[("~/.claude/settings.json")]
   daemonenv[["the daemon's env: COPILOT_ENV_DAEMON_GH_TOKEN, COPILOT_ENV_DAEMON_CLIENT_HEADERS, COPILOT_ENV_DAEMON_COPILOT_HOST"]]
@@ -59,7 +59,7 @@ flowchart TD
 - **No implicit `gh` fallback:** a `none` slot resolves to null and the caller asks (`agent profile auth`); a named profile's reason names the profile.
 - **`static-key` is the one opt-in that bakes the value** ([authentication: static key](../wire/credential.md#static-key) owns it): `resolveCredentialWiring()` resolves it once per agent at the write, and an unresolvable static credential is a failed write, never a silent return to the command shape.
 
-Demonstrated by: [test/agents/configure.test.ts](../../test/agents/configure.test.ts), [test/commands/auth.e2e.test.ts](../../test/commands/auth.e2e.test.ts), [test/commands/auth_gh_cli.e2e.test.ts](../../test/commands/auth_gh_cli.e2e.test.ts), [test/codex/codex_config.e2e.test.ts](../../test/codex/codex_config.e2e.test.ts).
+Demonstrated by: [test/harness/adapter.test.ts](../../test/harness/adapter.test.ts), [test/commands/auth.e2e.test.ts](../../test/commands/auth.e2e.test.ts), [test/commands/auth_gh_cli.e2e.test.ts](../../test/commands/auth_gh_cli.e2e.test.ts), [test/harness/codex/config.e2e.test.ts](../../test/harness/codex/config.e2e.test.ts).
 
 ## Identity and host: state in the slot, rendered into the agent files
 
@@ -71,8 +71,8 @@ flowchart TD
   user[["GET https://api.github.com/copilot_internal/user"]]
   config["src/store/env_config.ts<br>CopilotEnvConfig"]
   state["src/store/env_state.ts<br>CopilotEnvState StoredDirectPair"]
-  wire["src/agents/profile_wiring.ts<br>wireManagedAgents() DirectResolution resolveDirectWiring()"]
-  probe["src/codex/config.ts<br>directWiringFor()"]
+  wire["src/harness/wiring/named.ts<br>wireManagedAgents()<br>src/harness/wiring/direct.ts<br>DirectResolution resolveDirectWiring()"]
+  probe["src/harness/wiring/direct.ts<br>directWiringFor()"]
   select["src/copilot/integration_identity.ts<br>selectDirectIdentityAndHost() IdentityAndHost probeIntegrationIdentity()"]
   pair["src/copilot/direct_pair.ts<br>directOverlay() renderDirectPair() landDirectPair()"]
   launch["src/proxy/launch_credential.ts<br>resolveLaunchCredential()"]
@@ -115,11 +115,11 @@ flowchart LR
   credfile[("~/.local/share/copilot-env/state.json (profiles.<name>: the credential slot)")]
   prefs[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)")]
   slot["src/store/env_state.ts<br>ProfileSlot ProfileMode partialSlotGap() assertProfileSlot()"]
-  wire["src/agents/profile_wiring.ts<br>wireManagedAgents() wireProfileAgents()"]
-  registry["src/agents/registry.ts<br>managedAgents()"]
-  adapter["src/agents/configure.ts<br>AgentAdapter"]
-  claude["src/claude/config.ts<br>claudeAdapter() configureClaudeConfig()"]
-  codex["src/codex/config.ts<br>codexAdapter() configureCodexConfig()"]
+  wire["src/harness/wiring/named.ts<br>wireManagedAgents() wireProfileAgents()"]
+  registry["src/harness/registry.ts<br>managedAgents()"]
+  adapter["src/harness/adapter.ts<br>AgentAdapter"]
+  claude["src/harness/claude/harness.ts<br>claudeAdapter()<br>src/harness/claude/config.ts<br>configureClaudeConfig()"]
+  codex["src/harness/codex/harness.ts<br>codexAdapter()<br>src/harness/codex/config.ts<br>configureCodexConfig()"]
   claudefile[("~/.claude/settings-{name}.json<br>settings.json for the default")]
   desktop[("Claude Desktop's files: {Claude-3p data dir}/configLibrary/{uuid}.json and _meta.json, claude_desktop_config.json, developer_settings.json<br>plus the claim in state.json (the ownership map)")]
   codexfile[("~/.codex/{name}.config.toml and ~/.codex/config.toml<br>config.toml alone for the default")]
@@ -137,12 +137,12 @@ flowchart LR
 
 - **No fallback** ([authentication: profiles](../wire/profiles.md) owns the rule): `Credential.resolveWithReason()` names the profile in its reason, and a launch on a partial slot reports `partialSlotGap()` instead of guessing.
 - **The default is a profile too,** under the reserved `default` key. Its `mode` is the one mode every agent shares.
-- **`commitDefaultWiring()`** in `src/agents/configure_defaults.ts` records it (and the probed pair) after EVERY agent's write succeeded, so a failed write leaves the previous record.
+- **`commitDefaultWiring()`** in `src/harness/landing.ts` records it (and the probed pair) after EVERY agent's write succeeded, so a failed write leaves the previous record.
 - **A single-agent command re-renders the default** and never moves its record: with a pair stored it renders that pair; with no record, or a Direct record whose pair a credential write took, it lands every agent as `agent profile add` would.
 - **The record has two writers:** the landing after every agent wrote, and `add` with no credential yet, which records the mode alone.
 - **A proxy-only agent is a type, not a flag:** `AgentAdapter` is a Direct-capable arm or a proxy-only arm (`directCapable`), so the Direct verdict never consults a proxy-only agent, and the arm's `configureProfile` takes the proxy write alone (`ProxyWrite`).
 
-Demonstrated by: [test/store/profiles.e2e.test.ts](../../test/store/profiles.e2e.test.ts), [test/codex/codex_profile_wiring.e2e.test.ts](../../test/codex/codex_profile_wiring.e2e.test.ts).
+Demonstrated by: [test/store/profiles.e2e.test.ts](../../test/store/profiles.e2e.test.ts), [test/harness/codex/profile_wiring.e2e.test.ts](../../test/harness/codex/profile_wiring.e2e.test.ts).
 
 ## The proxy floats; runtime needs are preload shims
 
@@ -257,19 +257,19 @@ Demonstrated by: [test/install/installer.e2e.test.ts](../../test/install/install
 
 ```mermaid
 flowchart LR
-  ids["src/agents/harness.ts<br>HARNESS_IDS Harness HarnessLaunch UninstallPlan LaunchPlan"]
-  registry["src/agents/registry.ts<br>harnesses() harnessFor() harnessByCli() managedAgents() launchers()"]
-  claude["src/claude/harness.ts<br>claudeHarness()"]
-  codex["src/codex/harness.ts<br>codexHarness()"]
-  wire["src/agents/profile_wiring.ts<br>wireManagedAgents()"]
-  defaults["src/agents/configure_defaults.ts<br>configureDefaultAgents() runAgentConfig()"]
-  wiring["src/agents/wiring.ts<br>defaultSetupNeedsProxy() proxyUnusedEverywhere()"]
+  ids["src/harness/harness.ts<br>HARNESS_IDS Harness HarnessLaunch UninstallPlan LaunchPlan"]
+  registry["src/harness/registry.ts<br>harnesses() harnessFor() harnessByCli() managedAgents() launchers()"]
+  claude["src/harness/claude/harness.ts<br>claudeHarness()"]
+  codex["src/harness/codex/harness.ts<br>codexHarness()"]
+  wire["src/harness/wiring/named.ts<br>wireManagedAgents()"]
+  defaults["src/harness/landing.ts<br>configureDefaultAgents() runAgentConfig()"]
+  wiring["src/harness/wiring/routes.ts<br>defaultSetupNeedsProxy() proxyUnusedEverywhere()"]
   env["src/commands/env.ts<br>runEnv()"]
   launch["src/commands/launch.ts<br>prepareLaunch()"]
   verbs["src/commands/profile_verbs.ts"]
   uninstall["src/commands/uninstall.ts<br>resolveUninstallContext()"]
-  health["src/health/agents.ts<br>AGENT_HEALTH"]
-  usage["src/usage/transcript_sources.ts<br>TRANSCRIPT_SOURCES"]
+  health["src/health/agents/registry.ts<br>AGENT_HEALTH"]
+  usage["src/usage/transcripts/sources.ts<br>TRANSCRIPT_SOURCES"]
   ids -->|"one id per harness; every id-keyed record derives from it"| registry
   claude --> registry
   codex --> registry
@@ -284,13 +284,13 @@ flowchart LR
   ids -->|"keyed by HarnessId"| usage
 ```
 
-- **A harness is its own folder plus one id and one entry per id-keyed record:** `src/<id>/harness.ts` describes it once (adapter, launch, env, flags, uninstall, default route), `HARNESS_IDS` names it, and `registry.ts` maps the id to the factory.
+- **A harness is its own folder plus one id and one entry per id-keyed record:** `src/harness/<id>/harness.ts` describes it once (adapter, launch, env, flags, uninstall, default route), `HARNESS_IDS` names it, and `registry.ts` maps the id to the factory.
 - **The other records are the health and usage ones** (`AGENT_HEALTH`, `TRANSCRIPT_SOURCES` with its contribution type), each `Record<HarnessId, ...>` or keyed by it, so an id without an entry is a compile error, never a silent gap.
 - **No cross-cutting site names an agent:** the wiring, the launchers, the shell env, the profile verbs, the uninstall steps, the health rows and scopes, and the cost report iterate the registry. Narration order is `HARNESS_IDS` order; launcher functions sort alphabetically so the shell's order never depends on it.
 - **The Copilot CLI is a launch row, not a harness:** it is installed and launched (`co`), but nothing is wired or profiled for it, so it sits beside the registry as `COPILOT_LAUNCHER`.
 - **The contract the compiler cannot check** (a harness answering under its own id, unique launcher letters across the registry and the Copilot CLI, a `static-key` value per Direct-capable harness) is pinned by one test.
 
-Demonstrated by: [test/agents/harness_contract.test.ts](../../test/agents/harness_contract.test.ts), [test/commands/env.e2e.test.ts](../../test/commands/env.e2e.test.ts), [test/commands/uninstall.e2e.test.ts](../../test/commands/uninstall.e2e.test.ts).
+Demonstrated by: [test/harness/registry.test.ts](../../test/harness/registry.test.ts), [test/commands/env.e2e.test.ts](../../test/commands/env.e2e.test.ts), [test/commands/uninstall.e2e.test.ts](../../test/commands/uninstall.e2e.test.ts).
 
 ## The launch path
 
@@ -304,13 +304,13 @@ flowchart LR
   cli["src/cli.ts"]
   launch["src/commands/launch.ts<br>parseLaunchAction() prepareLaunch() rewireNamedProfile() runLaunch()"]
   token["src/commands/proxy_token.ts<br>resolveProxyToken() launchProxy()"]
-  wire["src/agents/profile_wiring.ts<br>wireManagedAgents()"]
+  wire["src/harness/wiring/named.ts<br>wireManagedAgents()"]
   daemonproc[["agent start, a child, when the proxy is down"]]
   configs[("~/.codex/config.toml with ~/.codex/{name}.config.toml, and ~/.claude/settings-{name}.json<br>a default repair rewrites config.toml and settings.json through the agent commands instead")]
   catalog[("~/.local/share/copilot-env/codex-model-catalog.json")]
   agentcli[["the agent CLI: claude, codex, or copilot, a child with inherited stdio"]]
   rcfile -->|"the copilot-env block sources it"| rc
-  prefs -->|"reads codex-home, codex-host, launchers, and the recorded mode: managedCodexHome() in src/codex/host.ts, managedClaudeBaseUrl() in src/claude/config.ts"| env
+  prefs -->|"reads codex-home, codex-host, launchers, and the recorded mode: managedCodexHome() in src/harness/codex/home.ts, managedClaudeBaseUrl() in src/harness/claude/launch.ts"| env
   env -->|"the only output the agent function evals: each harness's env directives and launcher functions"| rc
   rc -->|"cl runs agent profile launch claude with the arguments"| bin
   bin --> cli
@@ -349,9 +349,9 @@ An edge is any relative import: runtime, type-only, re-export, side-effect, or a
 graph TD
   cli["src/cli.ts"]
   commands["src/commands/"]
-  agents["src/agents/"]
-  claude["src/claude/"]
-  codex["src/codex/"]
+  harness["src/harness/"]
+  claude["src/harness/claude/"]
+  codex["src/harness/codex/"]
   copilot["src/copilot/"]
   proxy["src/proxy/"]
   proxy_preload["src/proxy/preload/"]
@@ -366,11 +366,11 @@ graph TD
   lib["src/lib/"]
   cli --> commands
   cli --> lib
-  commands --> agents
   commands --> autoupdate
   commands --> claude
   commands --> codex
   commands --> copilot
+  commands --> harness
   commands --> health
   commands --> install
   commands --> mcp
@@ -380,22 +380,21 @@ graph TD
   commands --> store
   commands --> usage
   commands --> lib
-  agents --> claude
-  agents --> codex
-  agents --> copilot
-  agents --> install
-  agents --> proxy
-  agents --> store
-  agents --> lib
-  claude --> agents
-  claude --> codex
+  harness --> claude
+  harness --> codex
+  harness --> copilot
+  harness --> install
+  harness --> proxy
+  harness --> store
+  harness --> lib
   claude --> copilot
+  claude --> harness
   claude --> mcp
   claude --> proxy
   claude --> store
   claude --> lib
-  codex --> agents
   codex --> copilot
+  codex --> harness
   codex --> proxy
   codex --> store
   codex --> lib
@@ -407,11 +406,11 @@ graph TD
   proxy_preload --> proxy
   proxy_preload --> store
   store --> lib
-  health --> agents
   health --> autoupdate
   health --> claude
   health --> codex
   health --> copilot
+  health --> harness
   health --> proxy
   health --> shell
   health --> store
@@ -422,21 +421,21 @@ graph TD
   autoupdate --> install
   autoupdate --> store
   autoupdate --> lib
-  usage --> agents
   usage --> claude
   usage --> codex
   usage --> copilot
+  usage --> harness
   usage --> store
   usage --> lib
   shell --> lib
   mcp --> copilot
   mcp --> store
   mcp --> lib
-  migrations --> agents
   migrations --> autoupdate
   migrations --> claude
   migrations --> codex
   migrations --> copilot
+  migrations --> harness
   migrations --> proxy
   migrations --> shell
   migrations --> store

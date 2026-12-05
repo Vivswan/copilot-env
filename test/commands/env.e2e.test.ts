@@ -1,9 +1,9 @@
 import { afterEach } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { directHelperCommand, proxyHelperCommand } from "../../src/claude/config.ts";
-import { codexHostDriftLine, getHostLocalCodexHome } from "../../src/codex/host.ts";
 import { runEnv } from "../../src/commands/env.ts";
+import { directHelperCommand, proxyHelperCommand } from "../../src/harness/claude/config.ts";
+import { codexHostDriftLine, getHostLocalCodexHome } from "../../src/harness/codex/host_farm.ts";
 import { CI_PS_DOCUMENTS_DIR_ENV, CI_RC_DIR_ENV } from "../../src/shell/integration.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";

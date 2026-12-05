@@ -1,0 +1,151 @@
+// The agent CLIs copilot-env installs (`agent shell --clis`), probes (`agent health`), and spawns:
+// the one PATH look every spawn site takes, and the host facts the vendors' installers read.
+import { spawnSync } from "node:child_process";
+import { win32 } from "node:path";
+import { consola } from "consola";
+import { errMessage } from "../../lib/errors/error.ts";
+import * as fs from "../../lib/fs/facade.ts";
+import {
+  type CommandLook,
+  childEnv,
+  currentPath,
+  findCommand,
+  LOOK_KILL_SIGNAL,
+} from "../../lib/os/command.ts";
+import { userHomeDir } from "../../lib/os/home.ts";
+import {
+  POWERSHELL_COMMAND_TIMEOUT_MS,
+  scratchPowershellProfile,
+  withPowershellChildEnv,
+} from "../../lib/os/powershell.ts";
+import { type InstallHost, pathOf, VENDORS } from "./vendors.ts";
+
+export const AGENT_CLIS = [
+  { command: "claude", name: "Claude Code CLI" },
+  { command: "copilot", name: "GitHub Copilot CLI" },
+  { command: "codex", name: "Codex CLI" },
+] as const;
+
+export type AgentCli = (typeof AGENT_CLIS)[number];
+export type CliCommand = AgentCli["command"];
+
+/** A `--version` can cold-start a CLI, so seconds; a minute would be a hang. */
+const CLI_VERSION_TIMEOUT_MS = 15_000;
+
+export type VersionProof = { kind: "version"; line: string } | { kind: "failed"; detail: string };
+
+export type AgentCliLook =
+  | { kind: "found"; path: string }
+  | { kind: "absent" }
+  | { kind: "npm-shim"; path: string; note: string };
+
+/** The classification over a raw PATH look (the install fixtures inject one). Pure. */
+export function classifyAgentCli(command: CliCommand, look: CommandLook): AgentCliLook {
+  if (look.kind === "absent") return look;
+  // An npm .cmd or .bat shim needs cmd.exe, which nothing of ours routes through (a direct spawn
+  // is EINVAL).
+  if (!/\.(?:cmd|bat)$/i.test(look.path)) return { kind: "found", path: look.path };
+  return {
+    kind: "npm-shim",
+    path: look.path,
+    note: `${look.path} is an npm-installed copy of ${command} this build cannot run; npm uninstall -g ${VENDORS[command].npmPackage}, then agent shell --clis`,
+  };
+}
+
+/** The one look every agent-CLI spawn site takes, over `searchPath`. */
+export function resolveAgentCli(
+  command: CliCommand,
+  searchPath: string = currentPath(),
+): AgentCliLook {
+  return classifyAgentCli(command, findCommand(command, searchPath));
+}
+
+export function installedBinaryPath(cli: AgentCli, host: InstallHost): string {
+  const name = host.platform === "win32" ? `${cli.command}.exe` : cli.command;
+  return pathOf(host).join(VENDORS[cli.command].binDir(host), name);
+}
+
+export function currentHost(): InstallHost {
+  const home = userHomeDir();
+  return {
+    platform: process.platform,
+    home,
+    localAppData: process.env.LOCALAPPDATA ?? win32.join(home, "AppData", "Local"),
+    env: process.env,
+    root: process.platform !== "win32" && process.getuid?.() === 0,
+    exists: fs.exists,
+  };
+}
+
+/** Exported for the installer smoke, which judges the same way. */
+export function cliVersion(path: string, searchPath: string): VersionProof {
+  const result = spawnSync(path, ["--version"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+    timeout: CLI_VERSION_TIMEOUT_MS,
+    killSignal: LOOK_KILL_SIGNAL,
+    env: childEnv({ path: searchPath }),
+  });
+  if (result.error) {
+    const code = (result.error as NodeJS.ErrnoException).code;
+    return {
+      kind: "failed",
+      detail: `spawn failed${code ? ` (${code})` : ""}: ${errMessage(result.error)}`,
+    };
+  }
+  const lines = (text: string | null | undefined): string[] =>
+    (text ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+  const stderrTail = lines(result.stderr).at(-1);
+  const said = stderrTail === undefined ? "" : `; stderr: ${stderrTail}`;
+  if (result.status !== 0) {
+    const exit =
+      result.status === null ? `killed by ${result.signal ?? "a signal"}` : `exit ${result.status}`;
+    return { kind: "failed", detail: `${exit}${said}` };
+  }
+  const first = lines(result.stdout)[0] ?? stderrTail;
+  return first === undefined
+    ? { kind: "failed", detail: "exit 0 with no output" }
+    : { kind: "version", line: first };
+}
+
+/** The PATH a Windows installer may just have changed in the registry, re-read so the proof
+ *  walks it. */
+function refreshWindowsPath(): string | null {
+  if (process.platform !== "win32") return null;
+  const profile = scratchPowershellProfile();
+  try {
+    const result = withPowershellChildEnv("powershell", (env) =>
+      spawnSync(
+        "powershell",
+        [
+          "-NoProfile",
+          "-Command",
+          "$machine=[Environment]::GetEnvironmentVariable('Path','Machine');" +
+            "$user=[Environment]::GetEnvironmentVariable('Path','User');" +
+            "($machine,$user,$env:Path) -join ';'",
+        ],
+        {
+          encoding: "utf8",
+          env: { ...env, ...profile.env },
+          timeout: POWERSHELL_COMMAND_TIMEOUT_MS,
+          killSignal: LOOK_KILL_SIGNAL,
+        },
+      ),
+    );
+    if (result.status !== 0 || !result.stdout.trim()) {
+      consola.warn("Could not re-read the PATH after the install; checking this process's own.");
+      return null;
+    }
+    return result.stdout.trim();
+  } finally {
+    profile.dispose();
+  }
+}
+
+export function hostSearchPath(): string {
+  return refreshWindowsPath() ?? currentPath();
+}

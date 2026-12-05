@@ -1,8 +1,4 @@
 import { consola } from "consola";
-import { renderDirectWiring } from "../agents/profile_wiring.ts";
-import type { RequestedMode } from "../agents/provider_mode.ts";
-import { directWiringFor } from "../codex/config.ts";
-import { codexUserAgent } from "../codex/user_agent.ts";
 import { Credential } from "../copilot/auth/credential.ts";
 import {
   COPILOT_CLI_INTEGRATION_ID,
@@ -16,6 +12,9 @@ import {
   mergeDiscoveredModels,
   parseModelList,
 } from "../copilot/models/model_list.ts";
+import type { RequestedMode } from "../harness/provider_mode.ts";
+import { directWiringFor, renderDirectWiring } from "../harness/wiring/direct.ts";
+import { codexUserAgent } from "../harness/wiring/direct_user_agent.ts";
 import { colorEnabled, palette } from "../lib/terminal/ansi.ts";
 import { rethrown } from "../lib/terminal/message.ts";
 import { formatTable, type TableRow } from "../lib/terminal/table.ts";

@@ -15,8 +15,8 @@
 
 import { isAbsolute, join, relative } from "node:path";
 import { consola } from "consola";
-import { reconcileClaudeDesktopWiring } from "../agents/claude_desktop.ts";
-import { readFileOrNull } from "../claude/desktop_library.ts";
+import { readFileOrNull } from "../harness/claude/desktop/library.ts";
+import { reconcileClaudeDesktopWiring } from "../harness/claude/desktop/reconcile.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { caught, scannable } from "../lib/terminal/message.ts";
 import { parseJsonRecord } from "../lib/text/json.ts";

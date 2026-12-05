@@ -2,8 +2,8 @@
 // and named-profile fix with. The per-agent scopes, groups, and rows derive from the harness
 // registry, so a new agent names nothing here. Nothing else is imported, so the pure
 // aggregation/evaluation layers import only from here.
-import { HARNESS_IDS, type HarnessId } from "../agents/harness.ts";
-import { harnesses, launcherNames } from "../agents/registry.ts";
+import { HARNESS_IDS, type HarnessId } from "../harness/harness.ts";
+import { harnesses, launcherNames } from "../harness/registry.ts";
 import type { ProfileName } from "../store/profile.ts";
 
 export type CheckStatus = "ok" | "warn" | "fail";

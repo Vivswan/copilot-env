@@ -3,9 +3,9 @@
 // `agent install`, `agent uninstall`, and `agent migrate`. Registered after the profile tree
 // (src/commands/profile_verbs.ts, profile_ops.ts), in this order, so the help groups keep theirs.
 import type { Command } from "commander";
-import { AGENT_CLIS } from "../agents/cli_install.ts";
-import { launcherNames } from "../agents/registry.ts";
-import { runCodexMobile } from "../codex/mobile.ts";
+import { AGENT_CLIS } from "../harness/cli/clis.ts";
+import { runCodexMobile } from "../harness/codex/mobile.ts";
+import { launcherNames } from "../harness/registry.ts";
 import { runInstall } from "../install/installer.ts";
 import { redirectConsolaToStderr } from "../lib/terminal/logger.ts";
 import { runMigrations } from "../migrations/index.ts";

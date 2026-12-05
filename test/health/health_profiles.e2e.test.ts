@@ -1,16 +1,19 @@
 import { describe } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { LaunchPlan } from "../../src/agents/harness.ts";
-import { BASE_URL_ENV, proxyHelperCommand } from "../../src/claude/config.ts";
-import { configureCodexConfig } from "../../src/codex/config.ts";
 import { prepareLaunch } from "../../src/commands/launch.ts";
 import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../src/copilot/integration_identity.ts";
-import { checkClaude } from "../../src/health/agent_claude.ts";
-import { checkCodex } from "../../src/health/agent_codex.ts";
+import { proxyHelperCommand } from "../../src/harness/claude/config.ts";
+import { BASE_URL_ENV } from "../../src/harness/claude/inspect.ts";
+import { claudeLiveLaunch, claudeLiveOmitEnv } from "../../src/harness/claude/launch.ts";
+import { configureCodexConfig } from "../../src/harness/codex/config.ts";
+import { codexLiveLaunch } from "../../src/harness/codex/launch.ts";
+import type { LaunchPlan, LiveLaunch } from "../../src/harness/harness.ts";
+import { checkClaude } from "../../src/health/agents/claude.ts";
+import { checkCodex } from "../../src/health/agents/codex.ts";
 import { worstStatus } from "../../src/health/aggregate.ts";
 import { checkAuth, checkProfileConsistency, evaluateAll } from "../../src/health/checks.ts";
 import {
@@ -24,12 +27,6 @@ import {
   type RuntimeTarget,
   type WatchdogFacts,
 } from "../../src/health/facts.ts";
-import {
-  claudeLiveLaunch,
-  claudeLiveOmitEnv,
-  codexLiveLaunch,
-  type LiveLaunch,
-} from "../../src/health/live_launch.ts";
 import { gatherFacts } from "../../src/health/probe.ts";
 import { type ProbeDeps, runLiveCli } from "../../src/health/probe_deps.ts";
 import type { CheckId, CheckResult, CheckStatus } from "../../src/health/types.ts";

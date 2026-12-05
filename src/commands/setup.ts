@@ -1,5 +1,5 @@
 import { consola } from "consola";
-import { type CliInstallDeps, type CliSetup, installAgentClis } from "../agents/cli_install.ts";
+import { type CliInstallDeps, type CliSetup, installAgentClis } from "../harness/cli/install.ts";
 import { dryRunActive } from "../lib/fs/facade.ts";
 import { runShellIntegration } from "../shell/integration.ts";
 import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";

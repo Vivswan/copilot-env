@@ -159,12 +159,12 @@ jobs:
       - name: Generate from the installed Codex's dump and prove it accepts the result (and rejects a broken one)
         env:
           COPILOT_ENV_LIVE_CODEX: "1"
-        run: bun run test test/codex/codex_catalog_live.e2e.test.ts
+        run: bun run test test/harness/codex/catalog/file_live.e2e.test.ts
 
       # The named-profile layout is Codex's contract too (profile v1 was removed in 0.134): the
       # installed CLI must start `--profile <name>` on what the writer produces.
       - name: Prove the installed Codex starts a writer-produced named profile
-        run: bun run test test/codex/codex_profile_wiring.e2e.test.ts
+        run: bun run test test/harness/codex/profile_wiring.e2e.test.ts
 
   # The one job that floats the REAL proxy against the live registry and runs the daemon to auth.
   # It asserts up to auth, not through a lifecycle: there is no credential here.

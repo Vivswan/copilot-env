@@ -1,9 +1,10 @@
 import { describe } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { directHelperCommand } from "../../src/claude/config.ts";
-import { checkClaude } from "../../src/health/agent_claude.ts";
-import { checkCodex } from "../../src/health/agent_codex.ts";
+import { directHelperCommand } from "../../src/harness/claude/config.ts";
+import { codexLiveLaunch } from "../../src/harness/codex/launch.ts";
+import { checkClaude } from "../../src/health/agents/claude.ts";
+import { checkCodex } from "../../src/health/agents/codex.ts";
 import {
   buildHealthJson,
   exitCodeFor,
@@ -36,7 +37,6 @@ import {
   type ProxyFacts,
   type WatchdogFacts,
 } from "../../src/health/facts.ts";
-import { codexLiveLaunch } from "../../src/health/live_launch.ts";
 import { gatherFacts, proxyFloatSkips } from "../../src/health/probe.ts";
 import { type ProbeDeps, runLiveCli } from "../../src/health/probe_deps.ts";
 import { renderReport } from "../../src/health/report.ts";
@@ -1506,7 +1506,7 @@ test("evaluateAll: each scope yields its own check ids", () => {
 
 // proxyFloatSkips backs the health engine's Direct-only skip report.
 // The wiring-level answer (proxyUnusedEverywhere) and its edge cases live in
-// test/agents/agents_wiring.test.ts; this pins the env-pin override the float adds.
+// test/harness/wiring/routes.test.ts; this pins the env-pin override the float adds.
 describe("proxyFloatSkips", () => {
   const CODEX_DIRECT_TOML = [
     'model_provider = "copilot-env"',

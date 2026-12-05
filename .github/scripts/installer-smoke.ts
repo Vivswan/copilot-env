@@ -6,16 +6,16 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { launcherFunctionLines } from "../../src/commands/env.ts";
 import {
   AGENT_CLIS,
   type AgentCli,
   cliVersion,
   currentHost,
   hostSearchPath,
-  installProofTarget,
   resolveAgentCli,
-} from "../../src/agents/cli_install.ts";
-import { launcherFunctionLines } from "../../src/commands/env.ts";
+} from "../../src/harness/cli/clis.ts";
+import { installProofTarget } from "../../src/harness/cli/install.ts";
 import { installedBinaryName } from "../../src/install/targets.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
 import { CopilotApiPaths } from "../../src/store/paths.ts";

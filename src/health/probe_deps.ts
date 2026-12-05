@@ -4,10 +4,6 @@
 // probe.ts against the isolated home the tests seed, so nothing else is faked. Tests hand
 // gatherFacts a partial override of this record.
 import { spawn } from "node:child_process";
-import { classifyAgentCli } from "../agents/cli_install.ts";
-import { jsonOutputReason, PROBE_TIMEOUT_MS, probeOutputLines } from "../agents/live_probe.ts";
-import { resolveClaudeHome } from "../claude/paths.ts";
-import { effectiveCodexHome } from "../codex/host.ts";
 import { activeGhLogin, ghAuthStatusSpawnSpec } from "../copilot/auth/gh_cli.ts";
 import {
   type GhTokenLook,
@@ -15,13 +11,19 @@ import {
   ghAuthTokenLookAsync,
   runGhSpecAsync,
 } from "../copilot/auth/gh_look.ts";
+import { claudeLiveLaunch } from "../harness/claude/launch.ts";
+import { resolveClaudeHome } from "../harness/claude/paths.ts";
+import { classifyAgentCli } from "../harness/cli/clis.ts";
+import { effectiveCodexHome } from "../harness/codex/home.ts";
+import { codexLiveLaunch } from "../harness/codex/launch.ts";
+import type { LiveLaunch } from "../harness/harness.ts";
+import { jsonOutputReason, PROBE_TIMEOUT_MS, probeOutputLines } from "../harness/live_probe.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { type CommandLook, childEnv, findCommand } from "../lib/os/command.ts";
 import { classifyOwnedDaemonPid } from "../proxy/process_scan.ts";
 import { shellTargetFiles } from "../shell/integration.ts";
 import type { Profile } from "../store/profile.ts";
 import type { CodexDirectAuthFacts, LiveProbeFacts } from "./facts.ts";
-import { claudeLiveLaunch, codexLiveLaunch, type LiveLaunch } from "./live_launch.ts";
 
 export interface ProbeDeps {
   reach(url: string, timeoutMs: number): Promise<boolean>;

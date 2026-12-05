@@ -6,8 +6,8 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { rollbackCommand } from "../../src/agents/transfer.ts";
-import { desktopEntryName, META_FILENAME } from "../../src/claude/desktop_library.ts";
+import { desktopEntryName, META_FILENAME } from "../../src/harness/claude/desktop/library.ts";
+import { rollbackCommand } from "../../src/harness/settings_bundle/backup.ts";
 import { freePort } from "../helpers/net.ts";
 import {
   expectIdentical,

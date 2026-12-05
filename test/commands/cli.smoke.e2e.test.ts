@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { directHelperCommand, proxyHelperCommand } from "../../src/claude/config.ts";
+import { directHelperCommand, proxyHelperCommand } from "../../src/harness/claude/config.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { getSanitizedHostname } from "../../src/lib/os/hostname.ts";

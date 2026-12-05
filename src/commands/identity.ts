@@ -2,7 +2,7 @@
 // credential is accepted under, on the Direct and the proxy host. The survey and its table, the
 // interactive chooser, and the pin; the credential command (auth.ts) resolves the token, refuses
 // a headless chooser, and dispatches here. Nothing here logs in.
-import { codexUserAgent } from "../codex/user_agent.ts";
+
 import { Credential } from "../copilot/auth/credential.ts";
 import {
   COPILOT_CLI_INTEGRATION_ID,
@@ -19,6 +19,7 @@ import {
   surveyIntegrationIdentities,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../copilot/integration_identity.ts";
+import { codexUserAgent } from "../harness/wiring/direct_user_agent.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { dryRunActive } from "../lib/fs/facade.ts";
 import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";

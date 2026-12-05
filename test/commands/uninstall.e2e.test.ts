@@ -14,22 +14,26 @@ import {
 } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { parse } from "smol-toml";
-import type { HarnessId } from "../../src/agents/harness.ts";
-import { configureClaudeConfig, WEBSEARCH_DENY_RULE } from "../../src/claude/config.ts";
-import {
-  CLAUDE_DESKTOP_DIR_ENV,
-  desktopLibraryDirUnder,
-} from "../../src/claude/desktop_library.ts";
-import { claudeJsonPath, registerClaudeMcpServer } from "../../src/claude/mcp_registration.ts";
-import { settingsPathFor } from "../../src/claude/paths.ts";
-import { configureCodexConfig } from "../../src/codex/config.ts";
-import { codexConfigPath, codexProfileConfigPath } from "../../src/codex/paths.ts";
 import {
   applyUninstall,
   resolveUninstallContext,
   runUninstall,
 } from "../../src/commands/uninstall.ts";
 import { Credential } from "../../src/copilot/auth/credential.ts";
+import { configureClaudeConfig } from "../../src/harness/claude/config.ts";
+import {
+  CLAUDE_DESKTOP_DIR_ENV,
+  desktopLibraryDirUnder,
+} from "../../src/harness/claude/desktop/library.ts";
+import {
+  claudeJsonPath,
+  registerClaudeMcpServer,
+} from "../../src/harness/claude/mcp_registration.ts";
+import { settingsPathFor } from "../../src/harness/claude/paths.ts";
+import { WEBSEARCH_DENY_RULE } from "../../src/harness/claude/web_search.ts";
+import { configureCodexConfig } from "../../src/harness/codex/config.ts";
+import { codexConfigPath, codexProfileConfigPath } from "../../src/harness/codex/paths.ts";
+import type { HarnessId } from "../../src/harness/harness.ts";
 import { pointCurrentAt } from "../../src/install/installer.ts";
 import { INSTALL_MANIFEST_FILE } from "../../src/install/manifest.ts";
 import type { FileChange } from "../../src/lib/fs/dry_run.ts";

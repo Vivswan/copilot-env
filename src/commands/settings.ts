@@ -1,23 +1,24 @@
-// The domain is src/agents/transfer.ts; this file validates, orchestrates, and renders.
+// The domain is src/harness/settings_bundle/; this file validates, orchestrates, and renders.
 //   export  -> stdout and redacted tokens by default, so nothing lands on disk or leaks unasked
 //   import  -> confirms against the plan it then applies, after backing the stores up, so a bad
 //              import is one `--import <backup>` away from undone
 import { consola } from "consola";
+import { rollbackCommand, writeSettingsBackup } from "../harness/settings_bundle/backup.ts";
+import {
+  buildExportBundle,
+  parseSettingsBundle,
+  type SettingsBundle,
+  serializeSettingsBundle,
+} from "../harness/settings_bundle/bundle.ts";
 import {
   applyImportPlan,
-  buildExportBundle,
   type ImportDeps,
   type ImportOutcome,
   type ImportPlan,
   type ImportScope,
-  parseSettingsBundle,
   planImport,
   previewImportChanges,
-  rollbackCommand,
-  type SettingsBundle,
-  serializeSettingsBundle,
-  writeSettingsBackup,
-} from "../agents/transfer.ts";
+} from "../harness/settings_bundle/import.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import type { FileChange } from "../lib/fs/dry_run.ts";
 import { renderDryRun } from "../lib/fs/dry_run_report.ts";

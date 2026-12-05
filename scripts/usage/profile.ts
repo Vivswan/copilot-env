@@ -20,15 +20,15 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { zstdDecompressSync } from "node:zlib";
-import { resolveClaudeHome } from "../../src/claude/paths.ts";
-import { knownCodexHomes } from "../../src/codex/host.ts";
+import { resolveClaudeHome } from "../../src/harness/claude/paths.ts";
+import { knownCodexHomes } from "../../src/harness/codex/home.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../../src/lib/fs/errno.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
 import { byCodeUnit } from "../../src/lib/text/order.ts";
-import { SYNTHETIC_MODEL } from "../../src/usage/claude_sessions.ts";
-import { ROLLOUT_FILE } from "../../src/usage/codex_sessions.ts";
 import { localDayKey } from "../../src/usage/day_key.ts";
+import { SYNTHETIC_MODEL } from "../../src/usage/transcripts/claude.ts";
+import { ROLLOUT_FILE } from "../../src/usage/transcripts/codex.ts";
 import { mulberry32, type Rng } from "../../test/usage/generator/generator.ts";
 import {
   claudeLineType,
@@ -456,7 +456,7 @@ function parsedLine(raw: string, bytes: number, trace: FileTrace): Record<string
 
 // ---------- Codex ----------
 
-/** The readers' fallback window for a fork whose parent is gone (codex_sessions.ts). */
+/** The readers' fallback window for a fork whose parent is gone (src/usage/transcripts/codex.ts). */
 const FORK_PREFIX_WINDOW_MS = 2_000;
 
 /** The model a turn_context or thread_settings_applied line names, else null. */

@@ -10,7 +10,7 @@
 //   child stdin   -> ignored on the managed branch: nothing in `agent start` reads it (with no stored
 //                    credential the child refuses and names `agent auth`; nothing prompts)
 import { spawnSync } from "node:child_process";
-import { agentLauncherCommand } from "../agents/launcher.ts";
+import { agentLauncherCommand } from "../harness/launcher.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { promptRefusedInDryRun } from "../lib/fs/dry_run.ts";
 import { dryRunActive } from "../lib/fs/facade.ts";

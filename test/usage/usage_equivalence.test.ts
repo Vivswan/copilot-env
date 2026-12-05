@@ -7,8 +7,6 @@ import { afterEach } from "bun:test";
 import { appendFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
-import { readClaudeSessions } from "../../src/usage/claude_sessions.ts";
-import { readCodexSessions } from "../../src/usage/codex_sessions.ts";
 import {
   emptyIndexStats,
   type IndexStats,
@@ -18,6 +16,8 @@ import {
 } from "../../src/usage/contribution.ts";
 import { ReconcileMeter, runCost } from "../../src/usage/cost.ts";
 import { openUsageIndex, USAGE_INDEX_DB_NAME } from "../../src/usage/index.ts";
+import { readClaudeSessions } from "../../src/usage/transcripts/claude.ts";
+import { readCodexSessions } from "../../src/usage/transcripts/codex.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { storedIndexPaths } from "./index/index_db.ts";

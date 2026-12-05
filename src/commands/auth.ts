@@ -1,7 +1,7 @@
 // The credential domain is the `Credential` class (src/copilot/auth/credential.ts); this is the
 // command and interactive layer. The agent Direct configs shell into `agent auth --get` at fetch
 // time, so this command is also their resolver.
-import { wireManagedAgents } from "../agents/profile_wiring.ts";
+
 import { accountSourceLabel, Credential } from "../copilot/auth/credential.ts";
 import {
   activeGhLogin,
@@ -23,6 +23,7 @@ import {
   githubDeviceFlowLogin,
   githubLoginLook,
 } from "../copilot/auth/github_login.ts";
+import { wireManagedAgents } from "../harness/wiring/named.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { PLANNED_SECRET } from "../lib/fs/dry_run.ts";
 import { dryRunActive } from "../lib/fs/facade.ts";

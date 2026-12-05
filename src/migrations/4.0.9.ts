@@ -11,22 +11,12 @@
 
 import { join } from "node:path";
 import { consola } from "consola";
-import { runAgentConfig } from "../agents/configure_defaults.ts";
-import {
-  agentAuthGetArgs,
-  agentLauncherCommand,
-  proxyTokenArgs,
-  proxyTokenCommand,
-} from "../agents/launcher.ts";
-import { wireManagedAgents } from "../agents/profile_wiring.ts";
-import { harnesses } from "../agents/registry.ts";
 import { AUTOUPDATE_FILENAME, autoupdateDir } from "../autoupdate/state.ts";
 import {
   directHelperCommand,
-  managedHelperShape,
   proxyHelperCommand,
   SETTINGS_SECRETS,
-} from "../claude/config.ts";
+} from "../harness/claude/config.ts";
 import {
   desktopEntryName,
   META_FILENAME,
@@ -35,19 +25,33 @@ import {
   resolveDesktopLibraryDir,
   saveJsonIfChanged,
   writeDesktopMeta,
-} from "../claude/desktop_library.ts";
+} from "../harness/claude/desktop/library.ts";
 import {
   entryProfileAt,
   launcherSubcommandArgs,
   mcpServeArgs,
   ownMcpRow,
   retargetEntryProfile,
-} from "../claude/desktop_payload.ts";
-import { retargetMcpRegistration } from "../claude/mcp_registration.ts";
-import { resolveClaudeHome, settingsPathFor } from "../claude/paths.ts";
-import { knownCodexHomes } from "../codex/host.ts";
-import { codexConfigPath, codexProfileConfigPath, codexProviderId } from "../codex/paths.ts";
-import { readCodexToml, saveCodexToml } from "../codex/toml_io.ts";
+} from "../harness/claude/desktop/payload.ts";
+import { managedHelperShape } from "../harness/claude/inspect.ts";
+import { retargetMcpRegistration } from "../harness/claude/mcp_registration.ts";
+import { resolveClaudeHome, settingsPathFor } from "../harness/claude/paths.ts";
+import { knownCodexHomes } from "../harness/codex/home.ts";
+import {
+  codexConfigPath,
+  codexProfileConfigPath,
+  codexProviderId,
+} from "../harness/codex/paths.ts";
+import { readCodexToml, saveCodexToml } from "../harness/codex/toml_io.ts";
+import { runAgentConfig } from "../harness/landing.ts";
+import {
+  agentAuthGetArgs,
+  agentLauncherCommand,
+  proxyTokenArgs,
+  proxyTokenCommand,
+} from "../harness/launcher.ts";
+import { harnesses } from "../harness/registry.ts";
+import { wireManagedAgents } from "../harness/wiring/named.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";

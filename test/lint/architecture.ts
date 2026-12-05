@@ -24,15 +24,10 @@ export const FOLDER_WIDTH_CAP = 12;
 
 /** Today's folders over the cap, each until it is split by concept. */
 const WIDE_FOLDERS: readonly string[] = [
-  // 13 files: the agent adapters and the wiring, launch, and credential detail they share.
-  "src/agents",
   "src/commands",
-  "src/usage",
   "test/commands",
   // 15 while fake_codex.ts, fake_codex_cli.mjs, and scratch_home.ts wait to sit beside their tests.
   "test/helpers",
-  // 13 until the session, pricing, and index tests join the helpers already in those subfolders.
-  "test/usage",
 ];
 
 /** A package one module wraps for the rest of src/: package -> the one file that may import it. */

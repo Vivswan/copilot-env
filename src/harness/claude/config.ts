@@ -1,0 +1,367 @@
+// Claude Code config writer for ~/.claude/settings.json (the Codex twin is ../codex/config.ts).
+// apiKeyHelper is a shell command string, not a file path, so the wiring invokes bin/agent inline
+// and no credential helper file exists anywhere. Claude's contract on that command:
+//   stdout cached ~5 minutes, re-run on 401
+//   stdout anything but the single credential line -> hard failure, so both resolvers keep their
+//                                                     diagnostics on stderr
+// With `static-key` covering Claude, the value rides in env.ANTHROPIC_AUTH_TOKEN instead and no
+// apiKeyHelper is written: Claude prefers that variable over the helper, so a command-shape write
+// takes it out (applyManagedCredential).
+import * as path from "node:path";
+import { Credential } from "../../copilot/auth/credential.ts";
+import {
+  DEFAULT_COPILOT_API_BASE,
+  directClientHeaders,
+} from "../../copilot/integration_identity.ts";
+import { isEnoentOrNotdir } from "../../lib/fs/errno.ts";
+import * as fs from "../../lib/fs/facade.ts";
+import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
+import { rethrown, ScannableError } from "../../lib/terminal/message.ts";
+import { isRecord, parseJsonRecord } from "../../lib/text/json.ts";
+import { copilotApiResolvePort, proxyLoopbackOrigin } from "../../proxy/port.ts";
+import { CopilotEnvState } from "../../store/env_state.ts";
+import { OwnershipLedger } from "../../store/ownership.ts";
+import {
+  agentAuthCommand,
+  type Profile,
+  type ProfileName,
+  profileLabel,
+} from "../../store/profile.ts";
+import type { ManagedWrite } from "../adapter.ts";
+import { staticKeyDetail } from "../credential_detail.ts";
+import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../launcher.ts";
+import type { ManagedAgentMode } from "../provider_mode.ts";
+import { type CredentialWiring, reservePlannedPort } from "../wiring/credential.ts";
+import { codexUserAgent } from "../wiring/direct_user_agent.ts";
+import {
+  AUTH_TOKEN_ENV,
+  BASE_URL_ENV,
+  CUSTOM_HEADERS_ENV,
+  DISABLE_BETAS_ENV,
+  inspectClaudeWiring,
+  shToken,
+  winQuote,
+} from "./inspect.ts";
+import { resolveClaudeHome, settingsPathFor } from "./paths.ts";
+import { NO_PAIR, prepareWebSearchPair, stripManagedWebSearchDeny } from "./web_search.ts";
+
+/** Claude runs apiKeyHelper through sh on POSIX and cmd on Windows, hence the two quoters. */
+function helperCommandLine({ command, args }: { command: string; args: string[] }): string {
+  return [command, ...args].map(process.platform === "win32" ? winQuote : shToken).join(" ");
+}
+
+export function directHelperCommand(profile: Profile = null): string {
+  return helperCommandLine(agentLauncherCommand(agentAuthGetArgs(profile)));
+}
+
+export function proxyHelperCommand(profile: Profile = null): string {
+  return helperCommandLine(proxyTokenCommand(profile));
+}
+
+/**
+ * Absence agrees with fs.readTextResult's "absent" (ENOENT or ENOTDIR), so a caller that classified
+ * the read as none can never throw here. A malformed file throws: settings we could not read are
+ * never overwritten. Read through the facade, so a dry run's planned content answers.
+ */
+function loadSettings(settingsPath: string): Record<string, unknown> {
+  let text: string;
+  try {
+    text = fs.readText(settingsPath);
+  } catch (e) {
+    if (isEnoentOrNotdir(e)) return {};
+    throw e;
+  }
+  if (text.trim() === "") return {};
+  const doc = parseJsonRecord(text);
+  if (doc === null) {
+    throw new Error(`${settingsPath} is not valid JSON; refusing to overwrite it`);
+  }
+  return doc;
+}
+
+function settingsText(doc: Record<string, unknown>): string {
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+/** The settings leaves a dry run redacts; every writer of a profile's settings file declares them. */
+export const SETTINGS_SECRETS: readonly string[] = [`env.${AUTH_TOKEN_ENV}`];
+
+/** In place, as Claude Code itself writes it: a user's symlinked settings.json stays a link, and an
+ *  unwritable file refuses the write instead of being replaced beside its permissions. */
+function saveSettings(settingsPath: string, doc: Record<string, unknown>, detail?: string): void {
+  fs.mkdir(path.dirname(settingsPath));
+  fs.writeText(settingsPath, settingsText(doc), {
+    atomic: false,
+    detail,
+    secretKeys: SETTINGS_SECRETS,
+  });
+}
+
+/** An emptied doc removes the file: never a lone `{}` left behind. A directory at the path is the
+ *  seam's own refusal. */
+function saveOrRemoveSettings(settingsPath: string, doc: Record<string, unknown>): void {
+  if (Object.keys(doc).length > 0) {
+    saveSettings(settingsPath, doc);
+    return;
+  }
+  fs.assertNotDirectory(settingsPath);
+  fs.rm(settingsPath, { force: true });
+}
+
+/** Serialized from the same builder Codex Direct bakes as `http_headers`, so Copilot's
+ *  editor-client allowlist accepts Claude the same way: Copilot Direct gates on that identity, and
+ *  Claude has no http_headers knob, only ANTHROPIC_CUSTOM_HEADERS. The proxy speaks native
+ *  Anthropic and needs none. */
+function directCustomHeaders(integrationId?: string | null): string {
+  return Object.entries(directClientHeaders(codexUserAgent(), integrationId))
+    .map(([name, value]) => `${name}: ${value}`)
+    .join("\n");
+}
+
+/** `env` is ours to shape: a non-object in its way is replaced, as the writers always did. */
+function envTable(doc: Record<string, unknown>): Record<string, unknown> {
+  const env = isRecord(doc.env) ? doc.env : {};
+  doc.env = env;
+  return env;
+}
+
+/** `claude --settings` layers a named profile's file over settings.json with a shallow env merge,
+ *  so a named proxy profile must BLANK the direct-only keys where the default proxy write simply
+ *  deletes them: a direct default underneath would otherwise bleed its headers through. */
+function applyManagedEnv(
+  doc: Record<string, unknown>,
+  mode: ManagedAgentMode,
+  baseUrl: string,
+  profile: Profile = null,
+  directIntegrationId?: string | null,
+): void {
+  const env = envTable(doc);
+  env[BASE_URL_ENV] = baseUrl;
+  if (mode === "direct") {
+    env[DISABLE_BETAS_ENV] = "1";
+    env[CUSTOM_HEADERS_ENV] = directCustomHeaders(directIntegrationId);
+  } else if (profile === null) {
+    delete env[DISABLE_BETAS_ENV];
+    delete env[CUSTOM_HEADERS_ENV];
+  } else {
+    env[DISABLE_BETAS_ENV] = "";
+    env[CUSTOM_HEADERS_ENV] = "";
+  }
+}
+
+/** The ONE credential carrier per shape, the other's always removed: `apiKeyHelper` for the command,
+ *  `env.ANTHROPIC_AUTH_TOKEN` for the value. Claude prefers the variable over the helper, so the
+ *  command shape must take it out of the layered result:
+ *    default file  -> deleted
+ *    named file    -> blanked to "", like the direct-only keys: `claude --settings` merges env per
+ *                     key, so a static default underneath would otherwise hand its token to the
+ *                     profile session, over the profile's own helper
+ *  Follows applyManagedEnv, which owns `env`. */
+function applyManagedCredential(
+  doc: Record<string, unknown>,
+  credential: CredentialWiring,
+  helperCommand: string,
+  profile: Profile,
+): void {
+  if (credential.kind === "command") {
+    doc.apiKeyHelper = helperCommand;
+    const env = envTable(doc);
+    if (profile === null) delete env[AUTH_TOKEN_ENV];
+    else env[AUTH_TOKEN_ENV] = "";
+    return;
+  }
+  delete doc.apiKeyHelper;
+  envTable(doc)[AUTH_TOKEN_ENV] = credential.token;
+}
+
+function credentialDetail(
+  credential: CredentialWiring,
+  mode: ManagedAgentMode,
+  profile: Profile,
+): string {
+  if (credential.kind === "command") return "";
+  return `; ${staticKeyDetail(mode, profile, "cl")}`;
+}
+
+/** `agent profile mcp --remove` stores `claude.wire-mcp false` before running this, which makes it a
+ *  strip. */
+export function syncDefaultWebSearch(claudeHome = resolveClaudeHome()): void {
+  const settingsPath = settingsPathFor(claudeHome);
+  // The default slot's recorded mode decides whether the pair is APPLIED (direct); whether it is
+  // STRIPPED is the ownership ledger's decision alone (stripManagedWebSearchDeny owns nothing,
+  // strips nothing), so a default with no recorded mode takes the strip arm like proxy: a deny we
+  // wrote before the record was cleared is still ours to take back.
+  const mode = new CopilotEnvState().readProfileSlot(null).mode ?? "proxy";
+  const doc = loadSettings(settingsPath);
+  const before = JSON.stringify(doc);
+  const pair = prepareWebSearchPair(doc, mode, settingsPath);
+  pair.before();
+  if (JSON.stringify(doc) !== before) saveOrRemoveSettings(settingsPath, doc);
+  pair.after();
+  pair.commit();
+}
+
+type ClaudeWriteRequest = ManagedWrite & {
+  /** Wire a NAMED profile's settings-<name>.json instead of the default settings.json. */
+  profile?: Profile;
+};
+
+/** A named profile's file is launched via `claude --settings`. */
+export function configureClaudeConfig(claudeHome: string, request: ClaudeWriteRequest): void {
+  const profile = request.profile ?? null;
+  // read(), not resolve(): no `gh` spawn (runClaude already resolved and fail-fasted; this
+  // backstops the `cl --profile` launcher's re-render). read() is fail-closed, so a recorded provider
+  // whose token is gone reads "none" and a broken slot is refused too.
+  if (
+    profile !== null &&
+    request.mode === "direct" &&
+    new Credential(undefined, profile).read().kind === "none"
+  ) {
+    throw new ScannableError({
+      headline: `${profileLabel(profile)} has no credential of its own.`,
+      evidence: ["no fallback to the default credential for a named profile"],
+      lead: "Fix:",
+      actions: [[agentAuthCommand(profile), "store the profile's credential first"]],
+    });
+  }
+
+  const settingsPath = settingsPathFor(claudeHome, profile);
+  const doc = loadSettings(settingsPath);
+  // A named profile never takes over a pre-existing settings-<name>.json wired to something we do
+  // not manage; the default settings.json keeps its contract that an explicit write reclaims even a
+  // custom config.
+  if (profile !== null) {
+    const current = inspectClaudeWiring(JSON.stringify(doc), 0, profile);
+    if (current.providerMode === "other") {
+      throw new ScannableError({
+        headline: `${paintFor(colorEnabled()).cyan(settingsPath)} is wired to something copilot-env does not manage.`,
+        evidence: ["overwrite refused"],
+        lead: "Pick one:",
+        actions: [
+          ["agent profile <other-name> add", "a different profile name, so a different file"],
+          ["remove the file first", "then rerun this command"],
+        ],
+      });
+    }
+  }
+
+  let detail: string;
+  // The text PEEKS the profile's port; the write RESERVES it (reservePlannedPort), so the baked
+  // base URL is the one computed.
+  let plannedPort: string | null = null;
+  if (request.mode === "direct") {
+    applyManagedEnv(
+      doc,
+      "direct",
+      request.direct?.directBaseUrl ?? DEFAULT_COPILOT_API_BASE,
+      profile,
+      request.direct?.directIntegrationId ?? null,
+    );
+    applyManagedCredential(doc, request.credential, directHelperCommand(profile), profile);
+    detail = `Claude config, direct: GitHub Copilot${credentialDetail(
+      request.credential,
+      "direct",
+      profile,
+    )}`;
+  } else {
+    plannedPort = copilotApiResolvePort(profile);
+    // No path, no trailing slash: the shape inspectClaudeWiring's proxy-origin check and
+    // parseLoopbackProxyUrl expect.
+    applyManagedEnv(doc, "proxy", proxyLoopbackOrigin(plannedPort), profile);
+    applyManagedCredential(doc, request.credential, proxyHelperCommand(profile), profile);
+    detail = `Claude config, proxy mode via port ${plannedPort}${credentialDetail(
+      request.credential,
+      "proxy",
+      profile,
+    )}`;
+  }
+  // Real Claude home only: the throwaway detect-probe home must not touch the machine-global
+  // ~/.claude.json. The proxy arm's look at it comes before any write; the Direct arm's
+  // registration write follows the home's mkdir, so a home that cannot be made leaves it untouched.
+  const pair =
+    profile === null && claudeHome === resolveClaudeHome()
+      ? prepareWebSearchPair(doc, request.mode, settingsPath)
+      : NO_PAIR;
+  if (plannedPort !== null) reservePlannedPort(profile, plannedPort);
+  try {
+    fs.mkdir(claudeHome);
+  } catch (e) {
+    throw rethrown(
+      e,
+      (message) => `could not create Claude config directory ${claudeHome}: ${message}`,
+    );
+  }
+  pair.before();
+  saveSettings(settingsPath, doc, detail);
+  pair.after();
+  pair.commit();
+}
+
+/** Read-only; the uninstall plan resolves this once and renders it both ways (dry run and live). */
+export function claudeProfileArtifacts(claudeHome: string, name: ProfileName): string[] {
+  const settingsPath = settingsPathFor(claudeHome, name);
+  return inspectClaudeWiring(fs.readTextResult(settingsPath), 0, name).wired ? [settingsPath] : [];
+}
+
+/** Only artifacts whose wiring is ours; an "other" verdict (foreign, malformed, unreadable) leaves
+ *  the user's file alone. A directory at an artifact's path is the seam's own refusal. */
+export function removeClaudeProfile(
+  claudeHome: string,
+  name: ProfileName,
+  artifacts: readonly string[] = claudeProfileArtifacts(claudeHome, name),
+): void {
+  for (const path of artifacts) {
+    fs.assertNotDirectory(path);
+    fs.rm(path, { force: true });
+  }
+}
+
+/** The strip's outcome; while an owned deny stands the MCP registration must stay too: never a
+ *  denied builtin with no replacement. */
+interface ClaudeDefaultWiringRemoval {
+  /** The strip did not land (unreadable, malformed, or unwritable), so an owned deny stands. */
+  ownedDenyRemains: boolean;
+}
+
+/**
+ * The managed keys are ours only while the credential shape is still ours (the managed helper, or
+ * the baked token beside our env keys); the owned deny is the exception, since exact-path ownership
+ * proves it whatever the rest of the file holds.
+ *   wired                     -> strip the keys and the owned deny; an emptied doc removes the file
+ *   none, or parseable other  -> strip exactly the owned deny (best-effort write)
+ *   unreadable or malformed   -> nothing; an owned deny stands, reported as ownedDenyRemains
+ */
+export function removeClaudeDefaultWiring(claudeHome: string): ClaudeDefaultWiringRemoval {
+  const settingsPath = settingsPathFor(claudeHome);
+  const wiring = inspectClaudeWiring(fs.readTextResult(settingsPath), 0);
+  const parseable = wiring.otherReason !== "malformed" && wiring.otherReason !== "read-error";
+  if (wiring.wired) {
+    const doc = loadSettings(settingsPath);
+    delete doc.apiKeyHelper;
+    const env = isRecord(doc.env) ? doc.env : {};
+    delete env[BASE_URL_ENV];
+    delete env[DISABLE_BETAS_ENV];
+    delete env[CUSTOM_HEADERS_ENV];
+    delete env[AUTH_TOKEN_ENV];
+    if (Object.keys(env).length === 0) delete doc.env;
+    const strip = stripManagedWebSearchDeny(doc, settingsPath);
+    saveOrRemoveSettings(settingsPath, doc);
+    strip.commit();
+  } else if (parseable) {
+    // An untouched doc is not rewritten, but the commit still releases a stale marker. An
+    // unwritable file keeps its ownership record: never released while the entry may still stand.
+    const doc = loadSettings(settingsPath);
+    const before = JSON.stringify(doc);
+    const strip = stripManagedWebSearchDeny(doc, settingsPath);
+    let saved = true;
+    if (JSON.stringify(doc) !== before) {
+      try {
+        saveOrRemoveSettings(settingsPath, doc);
+      } catch {
+        saved = false;
+      }
+    }
+    if (saved) strip.commit();
+  }
+  return { ownedDenyRemains: new OwnershipLedger().owns("webSearchDeny", settingsPath) };
+}

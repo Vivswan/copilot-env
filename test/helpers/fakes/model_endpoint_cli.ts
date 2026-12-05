@@ -8,14 +8,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { stringify } from "smol-toml";
+import { directClientHeaders } from "../../../src/copilot/integration_identity.ts";
 import {
   AUTH_TOKEN_ENV,
   BASE_URL_ENV,
   CUSTOM_HEADERS_ENV,
   DISABLE_BETAS_ENV,
-} from "../../../src/claude/config.ts";
-import { settingsPathFor } from "../../../src/claude/paths.ts";
-import { directClientHeaders } from "../../../src/copilot/integration_identity.ts";
+} from "../../../src/harness/claude/inspect.ts";
+import { settingsPathFor } from "../../../src/harness/claude/paths.ts";
 import { resolveCommand } from "../../../src/lib/os/command.ts";
 import { outputOf, spawnChild } from "../run.ts";
 import {

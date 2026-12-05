@@ -7,7 +7,7 @@
 // counts) bumps CONTRIBUTION_VERSION; a pure speedup never does.
 import { createHash } from "node:crypto";
 import { consola } from "consola";
-import type { HarnessId } from "../agents/harness.ts";
+import type { HarnessId } from "../harness/harness.ts";
 import { caught } from "../lib/terminal/message.ts";
 
 /** Every harness is a source: the index keys its rows by the harness id. */

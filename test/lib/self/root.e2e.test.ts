@@ -3,9 +3,9 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { parse as parseToml } from "smol-toml";
-import { agentLauncherCommand, proxyTokenCommand } from "../../../src/agents/launcher.ts";
-import { configureCodexConfig } from "../../../src/codex/config.ts";
-import { codexConfigPath, codexProviderId } from "../../../src/codex/paths.ts";
+import { configureCodexConfig } from "../../../src/harness/codex/config.ts";
+import { codexConfigPath, codexProviderId } from "../../../src/harness/codex/paths.ts";
+import { agentLauncherCommand, proxyTokenCommand } from "../../../src/harness/launcher.ts";
 import {
   derivedCompiledRoot,
   installStateRoot,

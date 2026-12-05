@@ -7,9 +7,11 @@
 // counts) bumps CONTRIBUTION_VERSION; a pure speedup never does.
 import { createHash } from "node:crypto";
 import { consola } from "consola";
+import type { HarnessId } from "../agents/harness.ts";
 import { caught } from "../utils/message.ts";
 
-export type UsageSource = "codex" | "claude";
+/** Every harness is a source: the index keys its rows by the harness id. */
+export type UsageSource = HarnessId;
 
 /** Every stored contribution with another version is parsed whole again. */
 export const CONTRIBUTION_VERSION = 3;
@@ -97,13 +99,18 @@ export interface ClaudeContribution {
   occurrences: ClaudeOccurrence[];
 }
 
-type Contribution = CodexContribution | ClaudeContribution;
+/** The contribution each source's reader produces. Keyed by every UsageSource: a harness with no
+ *  entry here is a compile error at `ContributionOf`. */
+interface ContributionBySource {
+  codex: CodexContribution;
+  claude: ClaudeContribution;
+}
 
-/** The contribution type each source produces, so a reconcile call cannot pair
- *  a source with the other source's parsers. */
-export type ContributionOf<S extends UsageSource> = S extends "codex"
-  ? CodexContribution
-  : ClaudeContribution;
+type Contribution = ContributionBySource[UsageSource];
+
+/** The contribution type each source produces, so a reconcile call cannot pair a source with
+ *  another source's parsers. */
+export type ContributionOf<S extends UsageSource> = ContributionBySource[S];
 
 // ---------- scanning ----------
 

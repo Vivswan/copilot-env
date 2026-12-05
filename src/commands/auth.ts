@@ -1,7 +1,7 @@
 // The credential domain is the `Credential` class (src/copilot_api/credential.ts); this is the
 // command and interactive layer. The agent Direct configs shell into `agent auth --get` at fetch
 // time, so this command is also their resolver.
-import { wireBothAgents } from "../agents/profile_wiring.ts";
+import { wireManagedAgents } from "../agents/profile_wiring.ts";
 import type { StaticKeyScope } from "../copilot_api/config_registry.ts";
 import {
   accountSourceLabel,
@@ -825,7 +825,7 @@ async function authenticate(
       if (isPlannedCredential(credential)) {
         logger.log(
           scannable({
-            headline: "Would wire both agents for the landed token.",
+            headline: "Would wire every agent for the landed token.",
             evidence: [
               `${profileLabel(profile)} in ${slot.mode} mode${
                 slot.mode === "direct" ? ", the Direct identity selected with it" : ""
@@ -834,7 +834,7 @@ async function authenticate(
           }),
         );
       } else {
-        await wireBothAgents(profile, slot.mode, false, "probe");
+        await wireManagedAgents(profile, slot.mode, false, "probe");
       }
     }
   }
@@ -1189,7 +1189,7 @@ async function runAuthenticate(
         scannable({
           headline: `Authenticated (${provider}).`,
           lead: "Then:",
-          actions: [["agent init", "configure Codex and Claude"]],
+          actions: [["agent init", "configure the agents"]],
         }),
       );
     } else if (mode === null) {
@@ -1198,14 +1198,14 @@ async function runAuthenticate(
           headline: `Authenticated (${provider}).`,
           evidence: [`for ${profileLabel(profile)}`],
           lead: "Then:",
-          actions: [[`agent profile ${profile} add --direct|--proxy`, "wire it into both agents"]],
+          actions: [[`agent profile ${profile} add --direct|--proxy`, "wire it into every agent"]],
         }),
       );
     } else {
       logger.success(
         scannable({
           headline: `Authenticated (${provider}).`,
-          evidence: [`for ${profileLabel(profile)}`, `both agents are wired for its ${mode} mode`],
+          evidence: [`for ${profileLabel(profile)}`, `every agent is wired for its ${mode} mode`],
           lead: "Then:",
           actions: [
             [`cl --profile ${profile}`, "launch Claude"],

@@ -11,9 +11,9 @@
 
 import { join } from "node:path";
 import { consola } from "consola";
-import { reconcileClaudeDesktopWiring } from "../agents/claude_desktop.ts";
-import { runClaude, runCodex } from "../agents/configure_defaults.ts";
-import { wireBothAgents } from "../agents/profile_wiring.ts";
+import { runAgentConfig } from "../agents/configure_defaults.ts";
+import { wireManagedAgents } from "../agents/profile_wiring.ts";
+import { harnesses } from "../agents/registry.ts";
 import { AUTOUPDATE_FILENAME, autoupdateDir } from "../autoupdate/state.ts";
 import {
   directHelperCommand,
@@ -1207,11 +1207,10 @@ async function rerender(profile: Profile): Promise<void> {
   }
   if (profile === null) {
     const configure = { kind: "configure", mode: "auto" } as const;
-    await runClaude(configure);
-    await runCodex(configure);
-    await reconcileClaudeDesktopWiring();
+    for (const harness of harnesses()) await runAgentConfig(harness.adapter, configure);
+    for (const harness of harnesses()) await harness.afterDefaultSync?.();
   } else {
-    await wireBothAgents(profile, slot.mode, true, "stored");
+    await wireManagedAgents(profile, slot.mode, true, "stored");
   }
   consola.info(`  re-rendered ${profileLabel(profile)}'s agent files`);
 }

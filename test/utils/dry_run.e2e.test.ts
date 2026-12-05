@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { runCodex } from "../../src/agents/configure_defaults.ts";
+import { runHarness } from "../../src/agents/configure_defaults.ts";
 import { type ProbeDescriptor, probeDirectWorks } from "../../src/agents/live_probe.ts";
 import { SETTINGS_BACKUP_KEEP, settingsBackupDir } from "../../src/agents/transfer.ts";
 import { CLAUDE_DESKTOP_DIR_ENV } from "../../src/claude/desktop_library.ts";
@@ -241,7 +241,7 @@ test("a named `auth --provider copilot --dry-run` names the wiring it cannot pla
     runAuth({ provider: "copilot", profile: "work", dryRun: true }),
   );
   expect(stdout).toContain('profiles.work.authProvider  (absent) -> "copilot"');
-  expect(stderr).toContain("Would wire both agents for the landed token");
+  expect(stderr).toContain("Would wire every agent for the landed token");
   expect(new CopilotEnvState().readCredential(WORK).kind).toBe("none");
 });
 
@@ -510,7 +510,7 @@ skipWin(
       storeCredential();
       new CopilotEnvState().recordDefaultMode("proxy");
       new CopilotEnvConfig().set({ "codex.host": true });
-      const configure = () => runCodex({ kind: "configure", mode: "proxy" });
+      const configure = () => runHarness("codex", { kind: "configure", mode: "proxy" });
       await captureChannels(configure);
       const farm = getHostLocalCodexHome();
       const farmConfig = codexConfigPath(farm);

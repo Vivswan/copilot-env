@@ -4,13 +4,9 @@ import { join } from "node:path";
 import type { ClaudeDesktopStatus } from "../../src/claude/desktop_status.ts";
 import { type CodexHostDrift, codexHostDriftLine } from "../../src/codex/host.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
-import {
-  checkAgentLive,
-  checkClaude,
-  checkClaudeDesktop,
-  checkCodex,
-  checkCodexHost,
-} from "../../src/health/checks_agents.ts";
+import { checkClaude, checkClaudeDesktop } from "../../src/health/agent_claude.ts";
+import { checkCodex, checkCodexHost } from "../../src/health/agent_codex.ts";
+import { checkAgentLive } from "../../src/health/checks_agents.ts";
 import type {
   ClaudeFacts,
   CodexDirectAuthFacts,

@@ -52,7 +52,7 @@
     ],
     "install": ["copilot_api", "shell", "utils"],
     "autoupdate": ["copilot_api", "install", "utils"],
-    "usage": ["claude", "codex", "copilot_api", "utils"],
+    "usage": ["agents", "claude", "codex", "copilot_api", "utils"],
     "shell": ["utils"],
     "mcp": ["copilot_api", "utils"],
     "migrations": ["agents", "autoupdate", "claude", "codex", "copilot_api", "shell", "utils"],

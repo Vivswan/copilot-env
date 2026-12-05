@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import { parse, stringify } from "smol-toml";
 import { directWiring } from "../../src/agents/configure.ts";
-import { runCodex } from "../../src/agents/configure_defaults.ts";
+import { runHarness } from "../../src/agents/configure_defaults.ts";
 import { CATALOG_PATCH_VERSION } from "../../src/codex/catalog.ts";
 import {
   refreshCodexCatalogAndSync,
@@ -313,7 +313,7 @@ test("toggling direct <-> proxy swaps the mode-specific keys on the shared table
     readFileSync(tomlPath, "utf8").replace("http://localhost:4141/v1", "https://old.example"),
   );
   new CopilotEnvState().recordDefaultMode("proxy"); // a single-agent write re-renders the record
-  await runCodex({ kind: "configure", mode: "proxy" });
+  await runHarness("codex", { kind: "configure", mode: "proxy" });
   let viaRun = asRecord(parse(readFileSync(join(codexHome, "config.toml"), "utf8")));
   expect(viaRun.model_provider).toBe("copilot-env");
   expect(asRecord(asRecord(viaRun.model_providers)["copilot-env"]).base_url).toBe(
@@ -321,7 +321,7 @@ test("toggling direct <-> proxy swaps the mode-specific keys on the shared table
   );
 
   directDefault();
-  await runCodex({ kind: "configure", mode: "direct" });
+  await runHarness("codex", { kind: "configure", mode: "direct" });
   viaRun = asRecord(parse(readFileSync(join(codexHome, "config.toml"), "utf8")));
   expect(viaRun.model_provider).toBe("copilot-env");
   const directProvider = asRecord(asRecord(viaRun.model_providers)["copilot-env"]);
@@ -1488,7 +1488,7 @@ test("agent profile check --codex reports a Direct config's service_tier line an
     console.log = (...args: unknown[]) => lines.push(args.map(String).join(" "));
     process.exitCode = 99;
     try {
-      await runCodex({ kind: "check" });
+      await runHarness("codex", { kind: "check" });
     } finally {
       console.log = realLog;
     }

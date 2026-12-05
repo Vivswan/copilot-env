@@ -841,7 +841,7 @@ const CONFIG_REGISTRY_LITERAL = [
   {
     key: "shell.launchers",
     scope: "global",
-    describe: "Shell launchers cl / co / cx",
+    describe: "Shell launcher functions (`agent profile env`)",
     ...BOOL_DOMAIN,
     defaultValue: false,
     applyHint:

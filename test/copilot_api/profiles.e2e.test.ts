@@ -4,7 +4,8 @@ import { afterEach, beforeEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import type { AgentAdapter } from "../../src/agents/configure.ts";
+import type { AgentAdapter, DirectCapableAdapter } from "../../src/agents/configure.ts";
+import { harnessFor } from "../../src/agents/registry.ts";
 import {
   claudeAdapter,
   configureClaudeConfig,
@@ -18,7 +19,7 @@ import { settingsPathFor } from "../../src/claude/paths.ts";
 import { codexAdapter, configureCodexConfig } from "../../src/codex/config.ts";
 import { codexProfileConfigPath, codexProviderId } from "../../src/codex/paths.ts";
 import { runAuth } from "../../src/commands/auth.ts";
-import { writeProfileSettings } from "../../src/commands/launch.ts";
+import { rewireNamedProfile } from "../../src/commands/launch.ts";
 import {
   addProfile,
   checkProfile,
@@ -64,7 +65,7 @@ const WORK = parseProfileName("work");
 async function launcherHook(): Promise<void> {
   const slot = new CopilotEnvState().readProfileSlot(WORK);
   if (slot.kind !== "complete") throw new Error("launcherHook: the work slot is not complete");
-  await writeProfileSettings(WORK, slot.mode);
+  await rewireNamedProfile(harnessFor("claude"), WORK, slot.mode);
 }
 
 /** A named profile lands in two commands: `add` records the mode, `auth` lands the credential and
@@ -876,7 +877,7 @@ test("a named `add --auto` lands the pair its probe accepted: the slot and both 
   // selection and both writes are the real adapters'. The landing must render what the probe
   // selected, never the pair the slot held before it.
   accepted = "copilot-developer-sandbox";
-  const direct = (adapter: AgentAdapter): AgentAdapter => ({
+  const direct = (adapter: DirectCapableAdapter): AgentAdapter => ({
     ...adapter,
     detectDirect: () => Promise.resolve(true),
   });
@@ -975,8 +976,10 @@ test("the cl --profile launch hook re-renders a Direct profile from the slot: no
     return Promise.resolve(new Response("PATs not supported", { status: 400 }));
   });
   resetIntegrationIdentityCache();
-  const path = await writeProfileSettings(WORK, "direct");
-  expect(path).toBe(settingsPathFor(claudeHome, WORK));
+  const claude = harnessFor("claude");
+  await rewireNamedProfile(claude, WORK, "direct");
+  const plan = claude.launch.plan({ profile: WORK, mode: "direct", relaxed: false, args: [] });
+  expect(plan.args.slice(0, 2)).toEqual(["--settings", settingsPathFor(claudeHome, WORK)]);
   expect(probes).toBe(0);
   expect(bytes()).toEqual(before);
 });

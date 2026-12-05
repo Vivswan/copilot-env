@@ -1,9 +1,10 @@
 import { describe } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { LaunchPlan } from "../../src/agents/harness.ts";
 import { BASE_URL_ENV, proxyHelperCommand } from "../../src/claude/config.ts";
 import { configureCodexConfig } from "../../src/codex/config.ts";
-import { type LaunchPlan, prepareLaunch } from "../../src/commands/launch.ts";
+import { prepareLaunch } from "../../src/commands/launch.ts";
 import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import {
   resetIntegrationIdentityCache,
@@ -12,9 +13,10 @@ import {
 import { profileHome } from "../../src/copilot_api/paths.ts";
 import { openaiBaseUrl, proxyLoopbackOrigin } from "../../src/copilot_api/port.ts";
 import { type Profile, type ProfileName, parseProfileName } from "../../src/copilot_api/profile.ts";
+import { checkClaude } from "../../src/health/agent_claude.ts";
+import { checkCodex } from "../../src/health/agent_codex.ts";
 import { worstStatus } from "../../src/health/aggregate.ts";
 import { checkAuth, checkProfileConsistency, evaluateAll } from "../../src/health/checks.ts";
-import { checkClaude, checkCodex } from "../../src/health/checks_agents.ts";
 import {
   type AuthFacts,
   type ClaudeFacts,
@@ -1193,8 +1195,8 @@ test("--live probes run for the narrowed profile alone, else for the default alo
 
     const narrowed = await gatherFacts("full", { live: true, profile: P }, deps);
     expect(seen.map((call) => call.profile)).toEqual([P, P]);
-    expect(narrowed.codexLive?.kind).toBe("skipped");
-    expect(narrowed.claudeLive?.kind).toBe("skipped");
+    expect(narrowed.live?.codex?.kind).toBe("skipped");
+    expect(narrowed.live?.claude?.kind).toBe("skipped");
 
     // The default sweep runs exactly the default's two probes, never one per named profile.
     seen.length = 0;

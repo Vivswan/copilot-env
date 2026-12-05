@@ -318,7 +318,7 @@ const MESSAGE_ROWS: MessageRow[] = [
   {
     name: "--set lands the default credential",
     run: () => stderrOf(() => runAuth({ set: "ghu_x" })),
-    lines: ["Authenticated (gh-token).", "Then:", "  agent init  configure Codex and Claude"],
+    lines: ["Authenticated (gh-token).", "Then:", "  agent init  configure the agents"],
   },
   {
     name: "a named --set with a recorded mode names the launchers",
@@ -329,7 +329,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     lines: [
       "Authenticated (gh-token).",
       "  for profile 'work'",
-      "  both agents are wired for its proxy mode",
+      "  every agent is wired for its proxy mode",
       "Then:",
       "  cl --profile work  launch Claude",
       "  cx --profile work  launch Codex",
@@ -431,7 +431,7 @@ const MESSAGE_ROWS: MessageRow[] = [
       await captureChannels(() => addProfile(WORK, { mode: "proxy", noAuth: true }));
       return stderrOf(() => runAuth({ provider: "copilot", profile: "work", dryRun: true }));
     },
-    lines: ["Would wire both agents for the landed token.", "  profile 'work' in proxy mode"],
+    lines: ["Would wire every agent for the landed token.", "  profile 'work' in proxy mode"],
   },
   {
     name: "a wiring command's dry run on no credential",
@@ -555,7 +555,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     lines: [
       "Authenticated (gh-token).",
       `  for profile '${LONGEST}'`,
-      "  both agents are wired for its proxy mode",
+      "  every agent is wired for its proxy mode",
       "Then:",
       `  cl --profile ${LONGEST}  launch Claude`,
       `  cx --profile ${LONGEST}  launch Codex`,
@@ -567,7 +567,7 @@ const MESSAGE_ROWS: MessageRow[] = [
       await captureChannels(() => addProfile(LONGEST, { mode: "proxy", noAuth: true }));
       return stderrOf(() => runAuth({ provider: "copilot", profile: LONGEST, dryRun: true }));
     },
-    lines: ["Would wire both agents for the landed token.", `  profile '${LONGEST}' in proxy mode`],
+    lines: ["Would wire every agent for the landed token.", `  profile '${LONGEST}' in proxy mode`],
   },
   {
     name: "a wiring command's dry run on the longest unauthenticated profile",

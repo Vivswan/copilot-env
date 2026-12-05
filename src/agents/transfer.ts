@@ -54,12 +54,13 @@ import { underInternalRoot } from "../utils/report_write.ts";
 import { quotePosix, quotePowerShell } from "../utils/shell_quote.ts";
 import { reconcileClaudeDesktopWiring } from "./claude_desktop.ts";
 import { configureDefaultAgents } from "./configure_defaults.ts";
-import { bothAgents, directPairIncomplete, wireBothAgents } from "./profile_wiring.ts";
+import { directPairIncomplete, wireManagedAgents } from "./profile_wiring.ts";
 import {
   AGENT_PROVIDER_MODES,
   type AgentProviderMode,
   type ManagedAgentMode,
 } from "./provider_mode.ts";
+import { managedAgents } from "./registry.ts";
 
 // Both are external contracts: a bundle one copilot-env wrote is read by another.
 
@@ -717,7 +718,9 @@ async function reauthProfile(
     state.setCredential(name, landing.credential);
     const landed = state.readProfileSlot(name);
     if (landed.kind === "complete" && landed.mode === "direct") {
-      await wireBothAgents(name, "direct", false, "probe", landing.resolvedToken);
+      await wireManagedAgents(name, "direct", false, "probe", {
+        credentialToken: landing.resolvedToken,
+      });
       outcome.wiredProfiles.push(name);
     }
   } catch (e) {
@@ -752,12 +755,14 @@ async function importProfiles(plan: ImportPlan, outcome: ImportOutcome): Promise
       // A new credential probes (its stored pair went with the old one); a kept credential renders
       // the slot's pair, or probes through the gap when none was stored.
       state.commitProfile(name, { credential, mode: slot.mode });
-      await wireBothAgents(
+      await wireManagedAgents(
         name,
         slot.mode,
         false,
         landing.action === "write" ? "probe" : "stored",
-        landing.resolvedToken,
+        {
+          credentialToken: landing.resolvedToken,
+        },
       );
       outcome.wiredProfiles.push(name);
     } catch (e) {
@@ -774,7 +779,7 @@ function keptCredential(state: CopilotEnvState, name: ProfileName): ProvisionedC
 }
 
 /** Stores first, then everything else is RE-DERIVED through the same machinery `agent init`
- *  (configureDefaultAgents) and `agent profile` (wireBothAgents) use. Every wiring path takes the
+ *  (configureDefaultAgents) and `agent profile` (wireManagedAgents) use. Every wiring path takes the
  *  plan's already-resolved credential except the Claude Desktop syncs:
  *
  *    a named profile's Desktop sync -> claudeAdapter.configureProfile passes no directToken
@@ -803,7 +808,7 @@ export async function applyImportPlan(
         // without a resolvable slot).
         ghToken: plan.defaultSlot.action === "skip" ? null : plan.defaultSlot.resolvedToken,
       },
-      bothAgents(),
+      managedAgents(),
     );
     outcome.modes = { codex, claude };
     outcome.failures.push(...failures);

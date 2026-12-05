@@ -1,20 +1,16 @@
 // Shared types for `agent health`, plus the two helpers every check family spells its identity
-// and named-profile fix with. Dependency-free (the only import is the profile vocabulary) so the
-// pure aggregation/evaluation layers import only from here.
+// and named-profile fix with. The per-agent scopes, groups, and rows derive from the harness
+// registry, so a new agent names nothing here. Nothing else is imported, so the pure
+// aggregation/evaluation layers import only from here.
+import { HARNESS_IDS, type HarnessId } from "../agents/harness.ts";
+import { harnesses, launcherNames } from "../agents/registry.ts";
 import type { ProfileName } from "../copilot_api/profile.ts";
 
 export type CheckStatus = "ok" | "warn" | "fail";
 
-/** The surfaces `agent health` targets; declaration order is the help and text-report order. */
-export const HEALTH_SCOPES = [
-  "full",
-  "runtime",
-  "proxy",
-  "setup",
-  "auth",
-  "codex",
-  "claude",
-] as const;
+/** The surfaces `agent health` targets; declaration order is the help and text-report order, the
+ *  agents last in registry order. */
+export const HEALTH_SCOPES = ["full", "runtime", "proxy", "setup", "auth", ...HARNESS_IDS] as const;
 
 export type HealthScope = (typeof HEALTH_SCOPES)[number];
 
@@ -31,28 +27,27 @@ export const BOOTSTRAP_SCOPES: readonly HealthScope[] = ["full", "proxy"];
 /** The account-wide setup rows: shell, launchers, the CLI census, the host farm, autoupdate. */
 export const SETUP_SCOPES: readonly HealthScope[] = ["full", "setup"];
 
-/** The GitHub credential backs both agents' Direct: a section of its own, not a per-agent one. */
+/** The GitHub credential backs every agent's Direct: a section of its own, not a per-agent one. */
 export const AUTH_SCOPES: readonly HealthScope[] = ["full", "auth", "setup"];
 
-/** An agent's wiring row renders under `setup` too, so that scope shows both agents at once. */
-export const CODEX_SCOPES: readonly HealthScope[] = ["full", "setup", "codex"];
-
-/** As CODEX_SCOPES, for Claude's wiring row. */
-export const CLAUDE_SCOPES: readonly HealthScope[] = ["full", "setup", "claude"];
+/** An agent's wiring row renders under `setup` too, so that scope shows every agent at once. */
+export function agentScopes(id: HarnessId): readonly HealthScope[] {
+  return ["full", "setup", id];
+}
 
 /** `--live` end-to-end prompts run only in the agent-focused scopes (never setup). */
-export const CODEX_LIVE_SCOPES: readonly HealthScope[] = ["full", "codex"];
+export function agentLiveScopes(id: HarnessId): readonly HealthScope[] {
+  return ["full", id];
+}
 
-/** As CODEX_LIVE_SCOPES, for Claude: a live prompt never runs under `setup`. */
-export const CLAUDE_LIVE_SCOPES: readonly HealthScope[] = ["full", "claude"];
-
-/** Section a check renders under (fixed render order lives in report.ts). */
-export type CheckGroup = "bootstrap" | "proxy" | "runtime" | "setup" | "auth" | "codex" | "claude";
+/** Section a check renders under (fixed render order lives in report.ts); one per agent. */
+export type CheckGroup = "bootstrap" | "proxy" | "runtime" | "setup" | "auth" | HarnessId;
 
 /** One row of CHECK_DESCRIPTORS. The ids and labels are external contracts, so never rename them:
  *  `--json` consumers key on the ids, and the labels are the report's row headers.
  *
  *   setup.auth          -> checkAuth: one credential line per target (the default, a named profile)
+ *   setup.<id>, <id>.live -> every agent's wiring and live rows, derived from the registry
  *   setup.cli.<command> -> the one id minted outside this table; the CLI list is runtime data */
 interface CheckDescriptor {
   readonly label: string;
@@ -60,7 +55,9 @@ interface CheckDescriptor {
   readonly scopes: readonly HealthScope[];
 }
 
-/** Every registered check by id; CheckDescriptor says why nothing here may be renamed. */
+/** Every registered check by id but the derived agent rows (agentDescriptor); CheckDescriptor says
+ *  why nothing here may be renamed. An agent's extra row (Codex's host farm, the Claude Desktop
+ *  library) sits here under the agent's group. */
 const CHECK_DESCRIPTORS = {
   "bootstrap.version": {
     label: "copilot-env version",
@@ -93,24 +90,62 @@ const CHECK_DESCRIPTORS = {
     scopes: RUNTIME_SCOPES,
   },
   "setup.shell": { label: "Shell integration", group: "setup", scopes: SETUP_SCOPES },
-  "setup.launchers": { label: "Launchers (cl/co/cx)", group: "setup", scopes: SETUP_SCOPES },
   "setup.auth": { label: "Authentication", group: "auth", scopes: AUTH_SCOPES },
-  "setup.codex": { label: "Codex wiring", group: "codex", scopes: CODEX_SCOPES },
   "setup.codex-host": { label: "Per-host CODEX_HOME", group: "codex", scopes: SETUP_SCOPES },
-  "setup.claude": { label: "Claude wiring", group: "claude", scopes: CLAUDE_SCOPES },
   "setup.claude-desktop": {
     label: "Claude Desktop wiring",
     group: "claude",
-    scopes: CLAUDE_SCOPES,
+    scopes: agentScopes("claude"),
   },
   "setup.autoupdate": { label: "Autoupdate", group: "setup", scopes: SETUP_SCOPES },
-  // The live rows keep the full agent scope set; their FACTS are gathered only under --live in
-  // the *_LIVE_SCOPES, which is what gates them.
-  "codex.live": { label: "Codex live prompt", group: "codex", scopes: CODEX_SCOPES },
-  "claude.live": { label: "Claude live prompt", group: "claude", scopes: CLAUDE_SCOPES },
 } as const satisfies Record<string, CheckDescriptor>;
 
-type RegisteredCheckId = keyof typeof CHECK_DESCRIPTORS;
+/** The launcher row's label names every launcher letter, the Copilot CLI's `co` among them. */
+const LAUNCHERS_CHECK_ID = "setup.launchers";
+
+/** Each agent's two rows: `setup.<id>` (its wiring) and `<id>.live` (its `--live` prompt). The
+ *  live row keeps the full agent scope set; its FACTS are gathered only under --live in
+ *  agentLiveScopes, which is what gates it. */
+type AgentCheckId = `setup.${HarnessId}` | `${HarnessId}.live`;
+
+type RegisteredCheckId = keyof typeof CHECK_DESCRIPTORS | typeof LAUNCHERS_CHECK_ID | AgentCheckId;
+
+function launchersLabel(): string {
+  return `Launchers (${launcherNames("/")})`;
+}
+
+/** The descriptor of an agent row, from the registry: the label is the harness's own. */
+function agentDescriptor(id: AgentCheckId): CheckDescriptor {
+  for (const harness of harnesses()) {
+    if (id === `setup.${harness.id}`) {
+      return {
+        label: `${harness.label} wiring`,
+        group: harness.id,
+        scopes: agentScopes(harness.id),
+      };
+    }
+    if (id === `${harness.id}.live`) {
+      return {
+        label: `${harness.label} live prompt`,
+        group: harness.id,
+        scopes: agentScopes(harness.id),
+      };
+    }
+  }
+  throw new Error(`no harness owns the health check ${id}`);
+}
+
+function isAgentCheckId(id: RegisteredCheckId): id is AgentCheckId {
+  return HARNESS_IDS.some((h) => id === `setup.${h}` || id === `${h}.live`);
+}
+
+function descriptorOf(id: RegisteredCheckId): CheckDescriptor {
+  if (id === LAUNCHERS_CHECK_ID) {
+    return { label: launchersLabel(), group: "setup", scopes: SETUP_SCOPES };
+  }
+  if (isAgentCheckId(id)) return agentDescriptor(id);
+  return CHECK_DESCRIPTORS[id];
+}
 
 /** The strings are external contracts (`--json` consumers key on them). */
 export type CheckId = RegisteredCheckId | `setup.cli.${string}`;
@@ -167,7 +202,7 @@ export function meta(id: RegisteredCheckId): {
   group: CheckGroup;
   scopes: readonly HealthScope[];
 } {
-  const d = CHECK_DESCRIPTORS[id];
+  const d = descriptorOf(id);
   return { id, label: d.label, group: d.group, scopes: d.scopes };
 }
 

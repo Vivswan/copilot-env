@@ -36,6 +36,7 @@ import { isRecord, parseJsonRecord } from "../utils/json.ts";
 import { createStderrLogger } from "../utils/logger.ts";
 import { caught } from "../utils/message.ts";
 import { type AgentCliLook, type CliCommand, classifyAgentCli } from "./cli_install.ts";
+import { harnesses } from "./registry.ts";
 
 // Narration goes to stderr, never stdout: the machine-readable `--check` / `env` paths stay clean.
 const logger = createStderrLogger();
@@ -79,8 +80,11 @@ export interface ProbeDescriptor {
   updateCommand: string;
 }
 
-/** Stripped from the probe child: a stray export cannot steer the test off the throwaway config. */
-const PROVIDER_ENV_PREFIXES = ["OPENAI_", "ANTHROPIC_", "CODEX_", "CLAUDE_"];
+/** Stripped from the probe child: a stray export cannot steer the test off the throwaway config.
+ *  Every harness's families, read at spawn time (the registry imports this module's consumers). */
+function providerEnvPrefixes(): string[] {
+  return harnesses().flatMap((harness) => [...harness.providerEnvPrefixes]);
+}
 
 /** The Codex start: a read-only sandboxed `exec`, trusted outside any git repo. */
 export const CODEX_PROBE: ProbeDescriptor = {
@@ -426,7 +430,7 @@ async function smokeThroughCli(
  *  credential) leaves nothing to smoke with, so it is the proxy. Any failure inside the temp home
  *  is caught as false; its removal is best effort (removeScratchDir reports a path left behind).
  *
- *  The child's environment: the PROVIDER_ENV_PREFIXES families are dropped (an api key, an org, a
+ *  The child's environment: the harnesses' provider env families are dropped (an api key, an org, a
  *  base url, a config override) and the home var re-set after the clear; GH_ / GITHUB_ stay, so a
  *  gh-cli credential still resolves through gh. The health probe (src/health/probe.ts) strips none
  *  of these; it tests the real environment, dropping only ANTHROPIC_BASE_URL for a named profile
@@ -469,7 +473,7 @@ export async function probeDirectWorks(
     const probeEnv = childEnv({
       leadPath: ghDir === null ? [] : [ghDir],
       extra: { [descriptor.homeEnvVar]: tmpHome },
-      omit: (upper) => PROVIDER_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix)),
+      omit: (upper) => providerEnvPrefixes().some((prefix) => upper.startsWith(prefix)),
     });
     return await smokeThroughCli(descriptor, smoke, first.model, (model) =>
       runProbe(cliPath, descriptor.args(PROBE_PROMPT, home, model), probeEnv, home),

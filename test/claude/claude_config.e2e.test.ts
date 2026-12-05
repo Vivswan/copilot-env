@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { directWiring } from "../../src/agents/configure.ts";
-import { runClaude } from "../../src/agents/configure_defaults.ts";
+import { runHarness } from "../../src/agents/configure_defaults.ts";
 import {
   AUTH_TOKEN_ENV,
   CLAUDE_HAIKU_ALIAS,
@@ -418,14 +418,14 @@ test("runClaude direct/proxy round-trip cleans the other mode", async () => {
 
   // A single-agent write re-renders the recorded mode; the record itself is `agent init`'s.
   directDefault();
-  await runClaude({ kind: "configure", mode: "direct" });
+  await runHarness("claude", { kind: "configure", mode: "direct" });
   expect(read().providerMode).toBe("direct");
   expect(
     (readSettings(home).env as Record<string, unknown>).CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS,
   ).toBe("1");
 
   new CopilotEnvState().recordDefaultMode("proxy");
-  await runClaude({ kind: "configure", mode: "proxy" });
+  await runHarness("claude", { kind: "configure", mode: "proxy" });
   expect(read().providerMode).toBe("proxy");
   // Switching to proxy drops the direct-only disable-betas knob.
   expect(
@@ -433,7 +433,7 @@ test("runClaude direct/proxy round-trip cleans the other mode", async () => {
   ).toBeUndefined();
 
   directDefault();
-  await runClaude({ kind: "configure", mode: "direct" });
+  await runHarness("claude", { kind: "configure", mode: "direct" });
   expect(read().providerMode).toBe("direct");
 });
 
@@ -616,7 +616,7 @@ test("runClaude --direct with static-key covering Claude fails closed without a 
 
   // Nothing resolves: the write is refused outright (never a silent fall back to the command shape),
   // and refused BEFORE any probe: a selection made without a credential would bake the fallback pair.
-  await expect(runClaude({ kind: "configure", mode: "direct" })).rejects.toThrow(
+  await expect(runHarness("claude", { kind: "configure", mode: "direct" })).rejects.toThrow(
     /static-key is claude but no credential resolves[\s\S]*agent auth/,
   );
   expect(existsSync(join(home, "settings.json"))).toBe(false);
@@ -629,7 +629,7 @@ test("runClaude --direct with static-key covering Claude fails closed without a 
     provider: "gh-token",
     token: "ghu_stored",
   });
-  await runClaude({ kind: "configure", mode: "direct" });
+  await runHarness("claude", { kind: "configure", mode: "direct" });
   expect(probes).toBeGreaterThan(0);
   expect(inspectHome(home)).toMatchObject({ providerMode: "direct", credential: "static" });
   expect(envOf(home)[AUTH_TOKEN_ENV]).toBe("ghu_stored");
@@ -1041,14 +1041,14 @@ test("--check: absent settings exit 2 (none); unreadable settings and the helper
   const before = process.exitCode;
   try {
     // Absent means unconfigured: the launcher defaults to the proxy.
-    await runClaude({ kind: "check" });
+    await runHarness("claude", { kind: "check" });
     expect(process.exitCode).toBe(2);
 
     // A directory at the settings path: ownership we cannot verify reads "other" so the launcher does
     // not take over; it must never collapse into the absent case above.
     process.exitCode = 0;
     mkdirSync(join(home, "settings.json"));
-    await runClaude({ kind: "check" });
+    await runHarness("claude", { kind: "check" });
     expect(process.exitCode).toBe(1);
 
     // The helper-file path 3.5.6 wrote, the file present: the `cl` launcher gates on this exit
@@ -1061,7 +1061,7 @@ test("--check: absent settings exit 2 (none); unreadable settings and the helper
       join(home, "settings.json"),
       `${JSON.stringify({ apiKeyHelper: helperFile }, null, 2)}\n`,
     );
-    await runClaude({ kind: "check" });
+    await runHarness("claude", { kind: "check" });
     expect(process.exitCode).toBe(1);
   } finally {
     process.exitCode = before ?? 0;

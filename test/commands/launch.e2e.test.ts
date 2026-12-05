@@ -2,6 +2,7 @@ import { afterEach } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
+import type { LaunchPlan } from "../../src/agents/harness.ts";
 import { directHelperCommand, proxyHelperCommand } from "../../src/claude/config.ts";
 import { settingsPathFor } from "../../src/claude/paths.ts";
 import { staleCodexHomeExportLine } from "../../src/codex/host.ts";
@@ -9,7 +10,6 @@ import { codexConfigPath } from "../../src/codex/paths.ts";
 import {
   type LaunchAction,
   type LaunchFlags,
-  type LaunchPlan,
   parseLaunchAction,
   prepareLaunch,
 } from "../../src/commands/launch.ts";

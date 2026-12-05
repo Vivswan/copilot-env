@@ -6,21 +6,34 @@ import { afterEach, beforeEach, describe } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type AgentWiringOptions,
   defaultSetupNeedsProxy,
   proxyUnusedEverywhere,
-  readAgentWirings,
 } from "../../src/agents/wiring.ts";
-import { directHelperCommand, proxyHelperCommand } from "../../src/claude/config.ts";
+import {
+  directHelperCommand,
+  inspectClaudeWiring,
+  proxyHelperCommand,
+} from "../../src/claude/config.ts";
+import { resolveClaudeHome, settingsPathFor } from "../../src/claude/paths.ts";
 import { getHostLocalCodexHome } from "../../src/codex/host.ts";
+import { inspectCodexWiring } from "../../src/codex/inspect.ts";
+import { codexConfigPath } from "../../src/codex/paths.ts";
 import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
+import { copilotApiResolvePort } from "../../src/copilot_api/port.ts";
+import { readTextResult } from "../../src/utils/fs_facade.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { writeClaudeSettings, writeCodexConfigToml } from "../helpers/fixtures.ts";
 import { expect, test } from "../helpers/testing.ts";
 
 /** The two default modes as the classifiers read them (a test-side view: src reads no agent file
  *  as truth, so this helper exists here alone). */
-function readAgentModes(opts: Parameters<typeof readAgentWirings>[0] = {}) {
-  const { codex, claude } = readAgentWirings(opts);
+function readAgentModes(opts: AgentWiringOptions = {}) {
+  const port = opts.expectedPort ?? Number(copilotApiResolvePort());
+  const codexHome = opts.homes?.codex ?? getHostLocalCodexHome();
+  const claudeHome = opts.homes?.claude ?? resolveClaudeHome();
+  const codex = inspectCodexWiring(readTextResult(codexConfigPath(codexHome)), null, port, false);
+  const claude = inspectClaudeWiring(readTextResult(settingsPathFor(claudeHome)), port);
   return { codex: codex.providerMode, claude: claude.providerMode };
 }
 
@@ -84,7 +97,7 @@ describe("mode matrix: codex x claude x profile home", () => {
       for (const profilePresent of [false, true]) {
         const bothDirect = codex === "direct" && claude === "direct";
         test(`codex=${codex} claude=${claude} profileHome=${profilePresent}`, () => {
-          const opts = { codexHome: makeCodexHome(codex), claudeHome: makeClaudeHome(claude) };
+          const opts = { homes: { codex: makeCodexHome(codex), claude: makeClaudeHome(claude) } };
           if (profilePresent) addProfileHome();
           expect(readAgentModes(opts)).toEqual({ codex, claude });
           expect(defaultSetupNeedsProxy(opts)).toBe(!bothDirect);
@@ -201,7 +214,7 @@ describe("Claude's base URL against its helper: the route decides, not the mode 
         apiKeyHelper: c.helper === "direct" ? directHelperCommand() : proxyHelperCommand(),
         ...(c.baseUrl === undefined ? {} : { baseUrl: c.baseUrl }),
       });
-      const opts = { codexHome, claudeHome };
+      const opts = { homes: { codex: codexHome, claude: claudeHome } };
       expect(readAgentModes(opts)).toEqual({ codex: c.codex, claude: c.claudeMode });
       expect(defaultSetupNeedsProxy(opts)).toBe(c.needsProxy);
       expect(proxyUnusedEverywhere(opts)).toBe(c.unused);
@@ -242,8 +255,10 @@ describe("a config that cannot be read as ours reads 'other', never unconfigured
   for (const c of cases) {
     test(`codex=${c.codex} claude=${c.claude}`, () => {
       const opts = {
-        codexHome: c.codex === "direct" ? makeCodexHome("direct") : breakCodex(c.codex),
-        claudeHome: c.claude === "direct" ? makeClaudeHome("direct") : breakClaude(c.claude),
+        homes: {
+          codex: c.codex === "direct" ? makeCodexHome("direct") : breakCodex(c.codex),
+          claude: c.claude === "direct" ? makeClaudeHome("direct") : breakClaude(c.claude),
+        },
       };
       expect(readAgentModes(opts)).toEqual({
         codex: c.codex === "direct" ? "direct" : "other",

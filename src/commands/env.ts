@@ -8,8 +8,7 @@
 // The launcher functions ride here rather than in an rc block, so enabling `shell.launchers` takes effect
 // on the next `agent` command, whose wrapper evals this output; redefining a function is
 // idempotent. Disabling emits nothing, so functions a shell already defined live until it exits.
-import { BASE_URL_ENV, managedClaudeBaseUrl } from "../claude/config.ts";
-import { managedCodexHome } from "../codex/host.ts";
+import { harnesses, launchers } from "../agents/registry.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
 import { assertKnownProfile } from "../copilot_api/env_state.ts";
 import { type Profile, parseProfileFlag } from "../copilot_api/profile.ts";
@@ -22,16 +21,6 @@ interface EnvArgs {
 
 type EnvDirective = { key: string; value: string } | { key: string; unset: true };
 
-// [name, agent CLI, adds `--relaxed`]
-const LAUNCHER_FUNCTIONS = [
-  ["cl", "claude", false],
-  ["co", "copilot", false],
-  ["cx", "codex", false],
-  ["clx", "claude", true],
-  ["cox", "copilot", true],
-  ["cxx", "codex", true],
-] as const;
-
 /**
  * These call the `agent` wrapper function (shell/agents.bashrc, agents.ps1), so the env refresh
  * after each launch keeps working. The default profile's launch verb: `agent profile launch`
@@ -41,7 +30,7 @@ const LAUNCHER_FUNCTIONS = [
  *   global: scope -> agents.ps1 evals these inside a function; unscoped, they die with the call
  */
 export function launcherFunctionLines(powershell: boolean): string[] {
-  return LAUNCHER_FUNCTIONS.map(([name, cli, relaxed]) => {
+  return launchers().map(({ name, cli, relaxed }) => {
     const flag = relaxed ? " --relaxed" : "";
     return powershell
       ? `function global:${name} { agent profile launch ${cli}${flag} '--' @args }`
@@ -83,10 +72,9 @@ export function runEnv(args: EnvArgs): void {
   const profile: Profile = parseProfileFlag(args.profile);
   if (profile !== null) assertKnownProfile(profile);
 
-  const directives = [
-    ...directivesFor("CODEX_HOME", managedCodexHome()),
-    ...directivesFor(BASE_URL_ENV, managedClaudeBaseUrl(profile)),
-  ];
+  const directives = harnesses().flatMap((harness) =>
+    Object.entries(harness.env(profile)).flatMap(([key, managed]) => directivesFor(key, managed)),
+  );
   for (const directive of directives) console.log(directiveLine(directive, isPowershell));
 
   // The functions only delegate to the launch verb, which never runs `agent profile env` itself,

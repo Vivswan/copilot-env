@@ -537,7 +537,7 @@ test.skipIf(process.platform === "win32")(
       0,
       expect.stringContaining(
         [
-          "  Would probe Direct vs the proxy, then wire both agents.",
+          "  Would probe Direct vs the proxy, then wire every agent.",
           "    the probe runs as the landed credential",
           "    no verdict planned: the probe reads the store, not the plan",
         ].join("\n"),

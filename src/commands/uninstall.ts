@@ -1,26 +1,20 @@
 // Idempotent: a second run finds nothing and exits 0.
 import { consola } from "consola";
-import { claudeProfileArtifacts, removeClaudeDefaultWiring } from "../claude/config.ts";
+import type { Harness, UninstallNarration, UninstallPlan } from "../agents/harness.ts";
+import { harnesses } from "../agents/registry.ts";
+import { claudeProfileArtifacts } from "../claude/config.ts";
 import {
   type ClaudeDesktopOwnedArtifacts,
   listClaudeDesktopOwnedArtifacts,
   removeAllClaudeDesktopWiring,
 } from "../claude/desktop.ts";
-import {
-  claudeJsonPath,
-  plannedClaudeMcpRemoval,
-  removeClaudeMcpRegistration,
-} from "../claude/mcp_registration.ts";
-import { resolveClaudeHome, settingsPathFor } from "../claude/paths.ts";
-import { removeCodexDefaultWiring, removeCodexProfile } from "../codex/config.ts";
-import { knownCodexHomes, probeCodexFarm } from "../codex/host.ts";
+import { resolveClaudeHome } from "../claude/paths.ts";
 import { Credential } from "../copilot_api/credential.ts";
 import { stopTrackedProxy } from "../copilot_api/daemon.ts";
 import { allProfileNames } from "../copilot_api/env_state.ts";
 import { resolveRootHome } from "../copilot_api/paths.ts";
 import { DAEMON_SIGKILL_GRACE_MS } from "../copilot_api/process.ts";
 import { type ProfileName, profileLabel } from "../copilot_api/profile.ts";
-import { CopilotEnvRunState } from "../copilot_api/run_state.ts";
 import { proxyFloatArtifactPaths, removeProxyFloatArtifacts } from "../proxy_float.ts";
 import { ownedShellTargets, removeShellIntegrationFrom } from "../shell/integration.ts";
 import * as fs from "../utils/fs_facade.ts";
@@ -42,25 +36,6 @@ interface UninstallArgs {
   yes?: boolean;
   dryRun?: boolean;
   force?: boolean;
-}
-
-/** Resolved once, before any step runs. The record proves only that we built a farm there once:
- *  the user may have replaced it since (a `codex.home` change leaves the old farm recorded until
- *  the next wiring pass). Only a path still carrying our managed config.toml is deleted. */
-function recordedCodexHostFarm(): string | null {
-  if (process.platform === "win32") return null;
-  const recorded = new CopilotEnvRunState().read().codexHome;
-  if (!recorded) return null;
-  return probeCodexFarm(recorded).wired ? recorded : null;
-}
-
-/** Ownership AND the path come from run state, so an untracked ~/.codex/hosts/<hostname> someone
- *  else created is never swept, and a farm built under a different HOME is still the one removed.
- */
-function removeCodexHostFarm(recorded: string | null): void {
-  if (recorded === null) return;
-  fs.rm(recorded, { recursive: true, force: true });
-  new CopilotEnvRunState().set({ codexHome: null });
 }
 
 function manualRemoveCommand(dir: string): string {
@@ -93,31 +68,25 @@ interface UninstallTargets {
   /** Named on its own because the float's cache may sit OUTSIDE the root home. */
   floatArtifacts: string[];
 
-  /** Null on Windows, or when none is recorded. */
-  codexHostFarm: string | null;
-
   /** The rc files holding our block (ownedShellTargets). */
   shellFiles: string[];
 
   /** Every named profile with its Claude artifacts; deleted one step each. */
   profiles: { name: ProfileName; claudeArtifacts: string[] }[];
+}
 
-  /** Non-null when the MCP registration is ours to remove (plannedClaudeMcpRemoval). */
-  claudeMcpRegistration: string | null;
+/** One harness's resolved uninstall plan (Harness.uninstall) beside its harness. */
+interface HarnessUninstallPlan {
+  harness: Harness;
+  plan: UninstallPlan;
 }
 
 interface UninstallContext {
-  /** Every named profile (allProfileNames): one deletion step each, and their Codex tables in every home. */
+  /** Every named profile (allProfileNames): one deletion step each, and their wiring in every harness. */
   profiles: ProfileName[];
 
-  /** EVERY known Codex home, farm homes included: a profile wired while one was active left its tables there. */
-  codexHomes: string[];
-
-  /** False when ~/.codex/hosts could not be fully enumerated; the Codex step warns. */
-  codexSweepComplete: boolean;
-
-  /** Where the default Claude wiring and the profiles' settings files live. */
-  claudeHome: string;
+  /** Each harness's own plan, resolved here so plan and removal match. */
+  harnessPlans: HarnessUninstallPlan[];
 
   /** The copilot-api home, removed after everything that reads from it. */
   rootHome: string;
@@ -135,57 +104,9 @@ interface UninstallContext {
   rootRemains: boolean;
 }
 
-/** What a step says once its removals landed, held until they did: a dry run prints the plan in
- *  its place. A warning is said as it arises, in either mode. */
-type Narration = () => void;
-
-type UninstallStep = () => void | Narration | Promise<void> | Promise<Narration>;
-
-/** The Codex wiring out of every known home, and the host farm with it. */
-function removeCodexWiring(ctx: UninstallContext): Narration {
-  for (const home of ctx.codexHomes) {
-    removeCodexDefaultWiring(home);
-    for (const name of ctx.profiles) removeCodexProfile(home, name);
-  }
-  removeCodexHostFarm(ctx.targets.codexHostFarm);
-  if (!ctx.codexSweepComplete) {
-    consola.warn(
-      "Could not enumerate every ~/.codex/hosts home; if Codex fails to start there " +
-        "later, delete the stale model_catalog_json line from that config.toml.",
-    );
-  }
-  return () => consola.info("Removed the copilot-env Codex wiring.");
-}
-
-/** The default Claude wiring, then the MCP registration once no owned deny remains. */
-function removeClaudeWiring(ctx: UninstallContext): Narration {
-  const { ownedDenyRemains } = removeClaudeDefaultWiring(ctx.claudeHome);
-  if (ownedDenyRemains) {
-    consola.warn(
-      scannable({
-        headline: "the copilot-env WebSearch deny could not be removed.",
-        evidence: [
-          `the file could not be read, parsed, or rewritten: ${settingsPathFor(ctx.claudeHome)}`,
-          "the copilot-env MCP registration stays as its marker (it stops working once copilot-env is gone)",
-        ],
-        lead: "Then:",
-        actions: [
-          ["1.", `remove the deny by hand from ${settingsPathFor(ctx.claudeHome)}`],
-          ["2.", `remove the copilot-env entry from ${claudeJsonPath()}`],
-        ],
-      }),
-    );
-  } else if (ctx.targets.claudeMcpRegistration !== null) {
-    try {
-      removeClaudeMcpRegistration();
-    } catch (e) {
-      consola.warn(
-        caught(e, (message) => `could not remove the copilot-env MCP registration: ${message}`),
-      );
-    }
-  }
-  return () => consola.info("Removed the copilot-env Claude wiring.");
-}
+/** A dry run prints the plan in a narration's place; a warning is said as it arises, in either
+ *  mode. */
+type UninstallStep = () => void | UninstallNarration | Promise<void> | Promise<UninstallNarration>;
 
 /** The install root, from a safe cwd; a removal that cannot finish names the finishing command
  *  and fails the run. */
@@ -248,15 +169,15 @@ function uninstallSteps(ctx: UninstallContext): UninstallStep[] {
       await deleteProfileEverywhere(name, { keepDesktopEntry: true, claudeArtifacts });
       return () => consola.info(`Deleted ${profileLabel(name)}.`);
     }),
-    // 3. Codex wiring, from EVERY known home: a farm home's config may reference the catalog file
-    // step 7 removes (a dangling reference breaks Codex startup), and a profile wired while that
-    // home was active left its tables there; step 2 stripped only the currently-effective home.
-    () => removeCodexWiring(ctx),
-    // 4. Default Claude wiring. An exact-path-OWNED WebSearch deny is stripped even from a
-    // foreign-edited config, ownership being the proof. The MCP registration is the deny's
-    // web-search replacement, so it goes only once no owned deny remains.
-    () => removeClaudeWiring(ctx),
-    // 4b. Claude Desktop's config library: owned entries only.
+    // 3. Each harness's default wiring, by its own plan (src/<id>/harness.ts): what step 2 could
+    // not reach (Codex's other homes, whose config may reference the catalog file step 7 removes)
+    // and the default's files, before the home they point at.
+    ...ctx.harnessPlans.map(
+      ({ plan }) =>
+        () =>
+          plan.apply(),
+    ),
+    // 4. Claude Desktop's config library: owned entries only.
     () => {
       try {
         removeAllClaudeDesktopWiring(ctx.targets.desktop);
@@ -296,7 +217,6 @@ export function resolveUninstallContext(
   args: UninstallArgs,
   installRoot: RootMode = rootMode(),
 ): UninstallContext {
-  const { homes: codexHomes, complete: codexSweepComplete } = knownCodexHomes();
   // A versioned install's compiled root is the `<top>/current` link; the DELETE target is the TOP
   // root (versions/, bin/, and the link itself).
   const deleteRoot: RootMode =
@@ -308,19 +228,15 @@ export function resolveUninstallContext(
   const profiles = allProfileNames();
   return {
     profiles,
-    codexHomes,
-    codexSweepComplete,
-    claudeHome,
+    harnessPlans: harnesses().map((harness) => ({ harness, plan: harness.uninstall(profiles) })),
     rootHome,
     targets: {
       profiles: profiles.map((name) => ({
         name,
         claudeArtifacts: claudeProfileArtifacts(claudeHome, name),
       })),
-      claudeMcpRegistration: plannedClaudeMcpRemoval(),
       desktop: listClaudeDesktopOwnedArtifacts(),
       floatArtifacts: proxyFloatArtifactPaths(rootHome),
-      codexHostFarm: recordedCodexHostFarm(),
       shellFiles: ownedShellTargets(),
     },
     installRoot: deleteRoot,

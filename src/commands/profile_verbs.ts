@@ -7,6 +7,7 @@
 import type { Command } from "commander";
 import type { ManagedAgentId } from "../agents/configure.ts";
 import { parseModeFlags } from "../agents/provider_mode.ts";
+import { harnesses } from "../agents/registry.ts";
 import { configKeyDef } from "../copilot_api/config_registry.ts";
 import { configDelCommand, configGetCommand, configSetCommand } from "../copilot_api/env_config.ts";
 import {
@@ -155,11 +156,21 @@ function addArgs(opts: Opts): AddArgs {
   };
 }
 
+/** The `--<id>` flags, one per harness; at most one may be given. */
 function agentFlag(opts: Opts): ManagedAgentId | null {
-  if (opts.claude && opts.codex) throw new Error("--claude and --codex are mutually exclusive");
-  if (opts.claude) return "claude";
-  if (opts.codex) return "codex";
-  return null;
+  const given = harnesses().filter((harness) => opts[harness.id]);
+  if (given.length > 1) {
+    throw new Error(`${given.map((h) => `--${h.id}`).join(" and ")} are mutually exclusive`);
+  }
+  return given[0]?.id ?? null;
+}
+
+/** One `--<id>` option per harness, its help the harness's own words for `verb`. */
+function withAgentOptions(command: Command, help: "sync" | "check"): Command {
+  for (const harness of harnesses()) {
+    command.option(`--${harness.id}`, harness.flags[help]);
+  }
+  return command;
 }
 
 /** Every profile verb's help group: `agent profile --help`, and `profile [<name>] <verb>` rows in `agent --help`. */
@@ -325,14 +336,15 @@ function registerIdentityVerb({ rawProfile, verb }: ProfileVerbContext): void {
 }
 
 function registerSyncVerb({ rawProfile, minted, verb }: ProfileVerbContext): void {
-  verb(
+  withAgentOptions(
+    verb(
+      "sync",
+      "Rewrite its agent files",
+      "Rewrite this profile's agent files from its recorded mode, every agent or one. " +
+        "Every profile: `agent sync`.",
+    ),
     "sync",
-    "Rewrite its Codex and Claude config files",
-    "Rewrite this profile's Codex and Claude files from its recorded mode, both agents or one. " +
-      "Every profile: `agent sync`.",
   )
-    .option("--claude", "Re-render Claude Code alone.")
-    .option("--codex", "Re-render Codex alone.")
     .option("--dry-run", DRY_RUN_HELP)
     .action((opts: Opts, cmd: Command) => {
       refuseStrayWords(cmd, "sync", rawProfile);
@@ -342,18 +354,18 @@ function registerSyncVerb({ rawProfile, minted, verb }: ProfileVerbContext): voi
 }
 
 function registerCheckVerb({ rawProfile, minted, verb }: ProfileVerbContext): void {
-  verb(
+  withAgentOptions(
+    verb(
+      "check",
+      "Report its recorded mode by exit code",
+      "Report this profile's recorded mode by exit code: 0 Direct, 2 proxy, 1 none or partial.",
+    ),
     "check",
-    "Report its recorded mode by exit code",
-    "Report this profile's recorded mode by exit code: 0 Direct, 2 proxy, 1 none or partial.",
-  )
-    .option("--claude", "Claude Code's settings file: 0 Direct, 2 proxy or none, 1 other.")
-    .option("--codex", "Codex's config: 0 Direct, 2 proxy or none, 1 other.")
-    .action((opts: Opts, cmd: Command) => {
-      refuseStrayWords(cmd, "check", rawProfile);
-      const agent = agentFlag(opts);
-      return checkProfile(minted(), agent);
-    });
+  ).action((opts: Opts, cmd: Command) => {
+    refuseStrayWords(cmd, "check", rawProfile);
+    const agent = agentFlag(opts);
+    return checkProfile(minted(), agent);
+  });
 }
 
 /** The name from the word position is passed on as the string the owning function takes, so both
@@ -491,7 +503,7 @@ export function registerInitCommand(program: Command): void {
     .summary("Set up Codex and Claude for the default profile")
     .description(
       "Set up Codex and Claude for the default profile: sign in if needed, probe whether Direct " +
-        "or the local proxy works, and wire both agents (a mode change asks first). " +
+        "or the local proxy works, and wire every agent (a mode change asks first). " +
         "Any profile: `agent profile [<name>] add`.",
     )
     .option("--direct", "Wire both agents to GitHub Copilot Direct; no probe.")

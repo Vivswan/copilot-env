@@ -22,7 +22,7 @@ import {
 const PAGE = join("docs", "internals", "architecture.md");
 
 /** Bumped only on purpose: a fence a stray edit swallowed would otherwise vanish from every other check here. */
-const CONCEPT_DIAGRAMS = 7;
+const CONCEPT_DIAGRAMS = 8;
 
 /** The page's lines, CRLF folded so a Windows checkout reads the same. */
 const page = readFileSync(join(PROJECT_ROOT, PAGE), "utf8").replaceAll("\r\n", "\n").split("\n");

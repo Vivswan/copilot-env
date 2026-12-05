@@ -65,8 +65,8 @@ import { captureChannels } from "../../helpers/output.ts";
 import { ROOT } from "../../helpers/run.ts";
 import { expect, step, test } from "../../helpers/testing.ts";
 
-// `start --record-event` (the heartbeat) and `start --check` (the is-it-up probe) are the
-// primitives the proxy-token resolver orchestrates.
+// `start --check` (the is-it-up probe) and the heartbeat (recordHeartbeat, the proxy-token
+// resolver's) are the primitives the resolver orchestrates.
 
 // A branded fixture name: parseProfileName is the only mint for ProfileName.
 const WORK = parseProfileName("work");
@@ -337,33 +337,6 @@ test("start with nothing to stop runs the floor gate once", async () => {
   }
 }, 90_000);
 
-// The heartbeat lands in the NAMED daemon's run state alone. A real proxy profile always has run
-// state before its resolver heartbeats (the port reservation writes it); a profile WITHOUT state
-// must not be fabricated, and the other slot's state is left exactly as it was.
-test("start --record-event writes the lastEnsureAt heartbeat to the named run state only, and never launches", async () => {
-  tmpHome();
-  seedWork();
-  writeRunState({ port: 4242 }, WORK);
-  const rows = [
-    { profile: WORK, own: CopilotEnvRunState.forProfile(WORK), other: new CopilotEnvRunState() },
-    { profile: null, own: new CopilotEnvRunState(), other: CopilotEnvRunState.forProfile(WORK) },
-  ];
-  for (const { profile, own, other } of rows) {
-    const slot = profile ?? "(default)";
-    expect(own.read().lastEnsureAt, slot).toBeUndefined();
-    const otherBefore = other.read().lastEnsureAt;
-    const before = Date.now();
-    await runStart({ kind: "record-event", profile });
-
-    // A real clock reading, not just "some number" (NaN/0 would satisfy typeof).
-    const at = own.read().lastEnsureAt;
-    expect(at, slot).toBeGreaterThanOrEqual(before);
-    expect(at, slot).toBeLessThanOrEqual(Date.now());
-    expect(other.read().lastEnsureAt, slot).toBe(otherBefore);
-    expect(own.read().pid, slot).toBeUndefined(); // no daemon was started
-  }
-});
-
 test("renderStartSummary keeps the label column and splits a long path inside the value column at width 80", () => {
   const logs = "/home/me/.local/share/copilot-env/logs/copilot-api-default-profile-very-long.log";
   const lines = renderStartSummary(
@@ -387,25 +360,14 @@ test("renderStartSummary keeps the label column and splits a long path inside th
   );
 });
 
-// A conflicting flag combination is rejected at the boundary, never resolved by dispatch order:
-// the old shape silently dropped `--record-event` when `--check` was present. A valid shape
-// parses into its single action, knobs kept.
-test("parseStartAction: each flag shape is one action, or a boundary rejection", () => {
-  const CONFLICT =
-    "--check and --record-event are mutually exclusive and cannot combine with --dry-run/--port/--force";
-  const rows: Array<
-    { flags: Parameters<typeof parseStartAction>[0] } & (
-      | { action: ReturnType<typeof parseStartAction> }
-      | { throws: string }
-    )
-  > = [
-    { flags: { check: true, recordEvent: true }, throws: CONFLICT },
-    { flags: { check: true, force: true }, throws: CONFLICT },
-    { flags: { check: true, dryRun: true }, throws: CONFLICT },
-    { flags: { recordEvent: true, port: 4141 }, throws: CONFLICT },
-    { flags: { check: true, recordEvent: true, dryRun: true }, throws: CONFLICT },
+// Each flag shape parses into its single action, knobs kept; `--check` beside a launch flag is the
+// CLI's refusal (Commander's conflicts, test/commands/cli.smoke.e2e.test.ts), unrepresentable here.
+test("parseStartAction: each flag shape is one action", () => {
+  const rows: Array<{
+    flags: Parameters<typeof parseStartAction>[0];
+    action: ReturnType<typeof parseStartAction>;
+  }> = [
     { flags: { check: true, profile: "work" }, action: { kind: "check", profile: WORK } },
-    { flags: { recordEvent: true }, action: { kind: "record-event", profile: null } },
     // A launch keeps its knobs; --dry-run with --force/--port stays a valid combination.
     {
       flags: { dryRun: true, force: true, port: 4141 },
@@ -417,11 +379,7 @@ test("parseStartAction: each flag shape is one action, or a boundary rejection",
     },
   ];
   for (const row of rows) {
-    if ("throws" in row) {
-      expect(() => parseStartAction(row.flags), JSON.stringify(row.flags)).toThrow(row.throws);
-    } else {
-      expect(parseStartAction(row.flags), JSON.stringify(row.flags)).toEqual(row.action);
-    }
+    expect(parseStartAction(row.flags), JSON.stringify(row.flags)).toEqual(row.action);
   }
 });
 

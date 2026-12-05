@@ -653,7 +653,6 @@ test("the default-profile aliases are one code path with their verbs: start, sto
     [["start", "--check"], ["profile", "start", "--check"], 1],
     [["stop"], ["profile", "stop"], 1],
     [["stop", "--dry-run"], ["profile", "stop", "--dry-run"], 1],
-    [["stop", "--all"], ["profile", "stop", "--all"], 1],
   ];
   for (const [alias, verb, exitCode] of pairs) {
     const seen = expectIdentical(
@@ -675,10 +674,15 @@ test("the default-profile aliases are one code path with their verbs: start, sto
   expect(strayName.exitCode).toBe(1);
   expect(strayName.stdout).toBe("");
   expect(strayName.stderr).toContain("work");
-  // --all takes no name: the named verb refuses it.
-  const namedAll = observe(["profile", "work", "stop", "--all"], twins[0]);
-  expect(namedAll.exitCode).toBe(1);
-  expect(namedAll.stderr).toContain("--all stops every daemon; it takes no profile name");
+  // --all is the nameless command's alone: the verb has no such flag, under any name.
+  for (const args of [
+    ["profile", "work", "stop", "--all"],
+    ["profile", "stop", "--all"],
+  ]) {
+    const namedAll = observe(args, twins[0]);
+    expect(namedAll.exitCode, args.join(" ")).toBe(1);
+    expect(namedAll.stderr, args.join(" ")).toContain("unknown option '--all'");
+  }
   // A named profile hard-fails on every arm: `--check` on a profile that does not exist is the
   // refusal, never "not running" for a daemon that never was.
   const ghost = observe(["profile", "ghost", "start", "--check"], twins[0]);
@@ -711,7 +715,7 @@ function expectScopedExports(scratch: ScratchHome): string {
     expect(observe(args, scratch).exitCode, args.join(" ")).toBe(0);
   }
   const named = JSON.parse(
-    observe(["profile", "work", "settings", "--export"], scratch).stdout,
+    observe(["profile", "work", "settings", "export"], scratch).stdout,
   ) as Bundle;
   expect(named.config).toEqual({ global: {}, profiles: { work: { passthrough: "off" } } });
   expect(named.credential).toEqual({ githubToken: null, authProvider: null, ghUser: null });
@@ -720,7 +724,7 @@ function expectScopedExports(scratch: ScratchHome): string {
   expect(named.modes).toEqual({ codex: "none", claude: "none" });
 
   const byDefault = JSON.parse(
-    observe(["profile", "settings", "--export"], scratch).stdout,
+    observe(["profile", "settings", "export"], scratch).stdout,
   ) as Bundle;
   // The shared proxy default travels with the default profile; the machine keys never do.
   expect(byDefault.config.global).toEqual({ "proxy.small-model": "gpt-x" });
@@ -729,7 +733,7 @@ function expectScopedExports(scratch: ScratchHome): string {
   expect(byDefault.profiles).toEqual({});
   expect(byDefault.modes).toEqual({ codex: "proxy", claude: "proxy" });
 
-  const whole = observe(["settings", "--export"], scratch).stdout;
+  const whole = observe(["settings", "export"], scratch).stdout;
   const wholeBundle = JSON.parse(whole) as Bundle;
   expect(wholeBundle.config.global).toEqual({
     "daemon.port": PORT,
@@ -747,16 +751,13 @@ function expectNamedImportLandsAlone(scratch: ScratchHome, twin: ScratchHome): s
   const bundleFile = join(twin.home, "work.json");
   writeFileSync(
     bundleFile,
-    observe(["profile", "work", "settings", "--export", "--with-credentials"], scratch).stdout,
+    observe(["profile", "work", "settings", "export", "--with-credentials"], scratch).stdout,
   );
-  const imported = observe(
-    ["profile", "work", "settings", "--import", bundleFile, "--force"],
-    twin,
-  );
+  const imported = observe(["profile", "work", "settings", "import", bundleFile, "--force"], twin);
   expect(imported.exitCode).toBe(0);
   expect(observe(["profile", "work", "show"], twin).stdout).toContain("provider: gh-token");
   const twinStore = JSON.parse(
-    observe(["settings", "--export", "--with-credentials"], twin).stdout,
+    observe(["settings", "export", "--with-credentials"], twin).stdout,
   ) as Bundle;
   expect(twinStore.config).toEqual({
     global: { "daemon.port": PORT },
@@ -799,7 +800,7 @@ function expectNamedImportLeavesDefaultDesktopEntry(twin: ScratchHome, bundleFil
   expect(stale).not.toBe(readFileSync(defaultEntry, "utf8"));
   writeFileSync(defaultEntry, stale);
   const namedImport = observe(
-    ["profile", "work", "settings", "--import", bundleFile, "--force"],
+    ["profile", "work", "settings", "import", bundleFile, "--force"],
     withDesktop,
   );
   expect(namedImport.exitCode).toBe(0);
@@ -814,7 +815,7 @@ function expectNamedImportLeavesDefaultDesktopEntry(twin: ScratchHome, bundleFil
 function expectWholeStoreRefused(twin: ScratchHome, whole: string): void {
   const wholeFile = join(twin.home, "all.json");
   writeFileSync(wholeFile, whole);
-  const refused = observe(["profile", "work", "settings", "--import", wholeFile, "--force"], {
+  const refused = observe(["profile", "work", "settings", "import", wholeFile, "--force"], {
     ...twin,
     env: { ...twin.env, COLUMNS: "80" },
   });
@@ -825,12 +826,12 @@ function expectWholeStoreRefused(twin: ScratchHome, whole: string): void {
       `  ${rollbackCommand(wholeFile)} --force`,
       "    import the whole store",
       "",
-      "  agent profile [<name>] settings --export",
+      "  agent profile [<name>] settings export",
       "    export one profile's bundle",
     ].join("\n"),
   );
   const previewed = observe(
-    ["profile", "work", "settings", "--import", wholeFile, "--force", "--dry-run"],
+    ["profile", "work", "settings", "import", wholeFile, "--force", "--dry-run"],
     twin,
   );
   expect(previewed.exitCode).toBe(1);
@@ -848,7 +849,7 @@ function expectWholeStoreRefused(twin: ScratchHome, whole: string): void {
 function expectSlotlessBundlesRefused(twin: ScratchHome): void {
   mkdirSync(join(twin.home, "profiles", "ghost"), { recursive: true });
   const eighty = { ...twin, env: { ...twin.env, COLUMNS: "80" } };
-  const homeOnly = observe(["profile", "ghost", "settings", "--export"], eighty);
+  const homeOnly = observe(["profile", "ghost", "settings", "export"], eighty);
   expect(homeOnly.exitCode).toBe(1);
   expect(homeOnly.stdout).toBe("");
   expect(homeOnly.stderr).toContain(
@@ -870,11 +871,11 @@ function expectSlotlessBundlesRefused(twin: ScratchHome): void {
       modes: { codex: "none", claude: "none" },
     }),
   );
-  const beforeEmpty = observe(["settings", "--export"], twin).stdout;
-  const empty = observe(["profile", "work", "settings", "--import", emptyFile, "--force"], twin);
+  const beforeEmpty = observe(["settings", "export"], twin).stdout;
+  const empty = observe(["profile", "work", "settings", "import", emptyFile, "--force"], twin);
   expect(empty.exitCode).toBe(1);
   expect(empty.stderr).toContain("carries no slot for profile 'work'");
-  expect(observe(["settings", "--export"], twin).stdout).toBe(beforeEmpty);
+  expect(observe(["settings", "export"], twin).stdout).toBe(beforeEmpty);
 }
 
 test("profile settings is one profile's bundle: a named profile's slot and section, the default's credential, modes, and shared defaults; its import lands that profile alone and refuses the whole store", () => {

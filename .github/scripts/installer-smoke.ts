@@ -94,7 +94,7 @@ type Presence =
   | { kind: "broken"; path: string; detail: string }
   | { kind: "works"; path: string; version: string };
 
-/** The judge `agent shell --clis` itself applies, a step later (installProofTarget), so the smoke
+/** The judge `agent shell clis` itself applies, a step later (installProofTarget), so the smoke
  *  and the pass cannot disagree. */
 function cliPresence(cli: AgentCli): Presence {
   const searchPath = hostSearchPath();
@@ -145,12 +145,12 @@ function verifyOptionalClis(): void {
         presence.kind === "absent"
           ? "absent"
           : `${presence.path} --version did not run: ${presence.detail}`;
-      console.error(`::error::${cli.command} was not installed by agent shell --clis (${why})`);
+      console.error(`::error::${cli.command} was not installed by agent shell clis (${why})`);
       process.exit(1);
     }
     if (!expectClis && presence.kind !== "absent") {
       console.error(
-        `::error::${cli.command} must NOT have been installed without agent shell --clis`,
+        `::error::${cli.command} must NOT have been installed without agent shell clis`,
       );
       process.exit(1);
     }
@@ -203,7 +203,7 @@ function launcherOutput(launcher: string, args: string[]): string | null {
 }
 
 function verifyLauncherWiring(launcher: string): void {
-  // `agent config set shell.launchers true` turns the key on, and so does `agent shell --clis`.
+  // `agent config set shell.launchers true` turns the key on, and so does `agent shell clis`.
   if (!envBool("SETUP_LAUNCHERS") && !envBool("EXPECT_CLIS")) {
     return;
   }

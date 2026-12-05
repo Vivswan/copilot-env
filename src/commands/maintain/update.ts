@@ -1,6 +1,6 @@
 // `agent update`: the manual update over src/autoupdate (the daily preflight shares the apply).
 
-import type { Command } from "commander";
+import { type Command, Option } from "commander";
 import { consola } from "consola";
 import {
   applyUpdate,
@@ -20,62 +20,20 @@ import { isUpToDate, stripV } from "../../lib/text/semver.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { assertNonNegativeDays } from "../days.ts";
 import { runDryRun } from "../dry_run.ts";
-import type { Opts } from "../registration.ts";
+import { HELP_GROUPS, type Opts } from "../registration.ts";
 
 // resolveTarget is shared with the autoupdate preflight so the release-pick logic has one home.
 
-interface UpdateArgs {
-  /** Report only; exit 0 current, 1 update, 2 unresolved. */
-  check?: boolean;
-
-  /** Update a source checkout too (overwrites local files); the manual update only. */
-  force?: boolean;
-
-  /** Report the daily self-update's status and exit; exclusive with --check. */
-  autoStatus?: boolean;
-
-  /** Commander folds --verify/--no-verify into one (last wins); absent defers to `update.verify-provenance`. */
-  verify?: boolean;
-
-  /** Resolve the release, then print what the update would lay down and flip; download nothing. */
-  dryRun?: boolean;
-}
-
+/** The one action the flags name, built at the Commander boundary: `--check` and `--auto-status`
+ *  ride with no apply flag (the CLI's refusals, Commander's conflicts), so no arm carries another's
+ *  knobs. `verify` is Commander's fold of --verify/--no-verify (last wins); absent defers to
+ *  `update.verify-provenance`. */
 type UpdateAction =
   | { kind: "check" }
   | { kind: "auto-status" }
   | { kind: "apply"; force: boolean; verify: boolean | undefined; dryRun: boolean };
 
-export function parseUpdateAction(args: UpdateArgs): UpdateAction {
-  const reports = [args.check, args.autoStatus].filter(Boolean).length;
-  if (reports > 1) throw new Error("--check and --auto-status are mutually exclusive");
-  if (args.force && reports > 0) {
-    throw new Error(
-      "--force only applies to the manual update; it does not combine with --check/--auto-status",
-    );
-  }
-  if (args.verify !== undefined && reports > 0) {
-    throw new Error(
-      "--verify/--no-verify only apply to the manual update; they do not combine with --check/--auto-status",
-    );
-  }
-  if (args.dryRun && reports > 0) {
-    throw new Error(
-      "--dry-run previews the manual update; --check and --auto-status already write nothing",
-    );
-  }
-  if (args.autoStatus) return { kind: "auto-status" };
-  if (args.check) return { kind: "check" };
-  return {
-    kind: "apply",
-    force: Boolean(args.force),
-    verify: args.verify,
-    dryRun: Boolean(args.dryRun),
-  };
-}
-
-async function runUpdate(args: UpdateArgs): Promise<void> {
-  const action = parseUpdateAction(args);
+async function runUpdate(action: UpdateAction): Promise<void> {
   const config = new CopilotEnvConfig();
   const cooldown = config.updateCooldownDays();
   assertNonNegativeDays(cooldown, "update-cooldown");
@@ -213,28 +171,45 @@ async function runManualUpdate(
   });
 }
 
+/** The flags as one action: a report flag names its arm, else the apply with its knobs. */
+function updateAction(opts: Opts): UpdateAction {
+  if (opts.autoStatus) return { kind: "auto-status" };
+  if (opts.check) return { kind: "check" };
+  return {
+    kind: "apply",
+    force: Boolean(opts.force),
+    verify: opts.verify as boolean | undefined,
+    dryRun: Boolean(opts.dryRun),
+  };
+}
+
 export function registerUpdateCommand(program: Command): void {
   program
     .command("update")
-    .helpGroup("Maintenance:")
+    .helpGroup(HELP_GROUPS.maintain)
     .summary("Update copilot-env to the latest release")
     .description(
       "Update copilot-env to the latest release: download it, verify its provenance unless " +
         "opted out, swap it in, and run the migrations due.",
     )
-    .option("--check", "Report only; exit 0 current, 1 update, 2 unresolved.")
+    .addOption(
+      new Option("--check", "Report only; exit 0 current, 1 update, 2 unresolved.").conflicts([
+        "autoStatus",
+        "force",
+        "verify",
+        "dryRun",
+      ]),
+    )
     .option("--force", "Update a source checkout too (overwrites local files).")
-    .option("--auto-status", "Report the daily self-update's status and exit.")
+    .addOption(
+      new Option("--auto-status", "Report the daily self-update's status and exit.").conflicts([
+        "force",
+        "verify",
+        "dryRun",
+      ]),
+    )
     .option("--verify", "Verify Sigstore provenance (the default).")
     .option("--no-verify", "Skip provenance verification; SHA256 is still checked.")
     .option("--dry-run", "Resolve the release; download nothing.")
-    .action((opts: Opts) =>
-      runUpdate({
-        check: Boolean(opts.check),
-        force: Boolean(opts.force),
-        autoStatus: Boolean(opts.autoStatus),
-        verify: opts.verify as boolean | undefined,
-        dryRun: Boolean(opts.dryRun),
-      }),
-    );
+    .action((opts: Opts) => runUpdate(updateAction(opts)));
 }

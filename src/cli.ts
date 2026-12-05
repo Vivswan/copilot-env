@@ -6,8 +6,8 @@
 import "./lib/self/dotenv.ts";
 import { Command, Help, type Option } from "commander";
 import { consola } from "consola";
-import { registerMcpVerb } from "./commands/agents/claude.ts";
-import { registerCodexMobileCommand } from "./commands/agents/codex.ts";
+import { registerClaudeCommand, registerMcpVerb } from "./commands/agents/claude.ts";
+import { registerCodexCommand } from "./commands/agents/codex.ts";
 import {
   registerAuthCommand,
   registerAuthVerb,
@@ -89,14 +89,16 @@ program.on("option:full-help", () => {
     return out;
   };
   const parts = [renderHelp(program)];
-  for (const cmd of program.commands) {
-    if (cmd.name() === "help") continue;
-    parts.push(`${sep}\nagent ${cmd.name()}\n${sep}\n${renderHelp(cmd)}`);
+  // Depth first, so a command's own help precedes its subcommands' (`profile settings export`).
+  const walk = (cmd: Command, path: string): void => {
     for (const sub of cmd.commands) {
       if (sub.name() === "help") continue;
-      parts.push(`${sep}\nagent ${cmd.name()} ${sub.name()}\n${sep}\n${renderHelp(sub)}`);
+      const subPath = `${path} ${sub.name()}`;
+      parts.push(`${sep}\n${subPath}\n${sep}\n${renderHelp(sub)}`);
+      walk(sub, subPath);
     }
-  }
+  };
+  walk(program, "agent");
   process.stdout.write(parts.join("\n"));
   process.exit(0);
 });
@@ -114,46 +116,48 @@ const HELP_STYLES = {
 // plain text on their own; Commander still owns all layout and width-wrapping.
 program.configureHelp(HELP_STYLES);
 
-// The command tree, in the order the help lists it. Commander renders help groups in
-// first-appearance order and each group's rows in registration order, so these two lists ARE the
-// `agent --help` and `agent profile --help` listings.
+// The command tree, in the order the help lists it: the verbs by their files' groups (Wire, Auth,
+// Run, Look, Settings, Agents), then the top-level commands the same way, Maintain last. Commander
+// renders help groups in first-appearance order and each group's rows in registration order, so
+// these two lists ARE the `agent --help` and `agent profile --help` listings.
 registerInitCommand(program);
 const { command: profile, verbs } = registerProfileCommand(program, invocation.profile);
 registerAddVerb(verbs);
 registerDelVerb(verbs);
 registerShowVerb(verbs);
-registerAuthVerb(verbs);
-registerSetVerb(verbs);
-registerUnsetVerb(verbs);
-registerGetVerb(verbs);
-registerIdentityVerb(verbs);
 registerSyncVerb(verbs);
 registerCheckVerb(verbs);
+registerAuthVerb(verbs);
+registerIdentityVerb(verbs);
 registerLaunchVerb(verbs);
 registerEnvVerb(verbs);
 registerProxyTokenVerb(verbs);
-registerMcpVerb(verbs);
 registerStartVerb(verbs);
 registerStopVerb(verbs);
 registerHealthVerb(verbs);
 registerModelsVerb(verbs);
 registerCreditsVerb(verbs);
+registerSetVerb(verbs);
+registerUnsetVerb(verbs);
+registerGetVerb(verbs);
 registerSettingsVerb(verbs);
+registerMcpVerb(verbs);
+registerSyncCommand(program);
+registerListCommand(program);
 registerAuthCommand(program);
 registerIdentityCommand(program);
-registerModelsCommand(program);
-registerListCommand(program);
-registerSyncCommand(program);
 registerStartCommand(program);
 registerStopCommand(program);
 registerHealthCommand(program);
+registerModelsCommand(program);
 registerCreditsCommand(program);
-registerSettingsCommand(program);
-registerConfigCommand(program);
 registerCostCommand(program);
-registerCodexMobileCommand(program);
-registerUpdateCommand(program);
+registerConfigCommand(program);
+registerSettingsCommand(program);
+registerCodexCommand(program);
+registerClaudeCommand(program);
 registerShellCommand(program);
+registerUpdateCommand(program);
 registerInstallCommand(program);
 registerUninstallCommand(program);
 registerMigrateCommand(program);
@@ -161,7 +165,7 @@ registerMigrateCommand(program);
 // The stock renderer the root listing reads its rows and terms from.
 const plainHelp = new Help();
 
-// The root help with the profile verbs after the `profile` row, one row per verb as `profile [<name>] <verb>`.
+// The root help lists the profile verbs after the `profile` row, each under its own group.
 const rootListing = Object.assign(new Help(), HELP_STYLES, {
   visibleCommands: (cmd: Command): Command[] => {
     const rows = plainHelp.visibleCommands(cmd);

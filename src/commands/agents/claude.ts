@@ -1,6 +1,6 @@
-// `agent profile [<name>] mcp`: the copilot-env MCP server (Claude Code's web search through
-// Copilot): its machine-wide registration's status, the server itself on stdio, or its removal
-// (src/harness/claude/mcp_registration.ts).
+// `agent claude mcp [--remove]`: the copilot-env MCP server's machine-wide registration in Claude
+// Code (its status, or its removal; src/harness/claude/mcp_registration.ts), and
+// `agent profile [<name>] mcp --serve`: the server itself on stdio, what the registration spawns.
 import type { Command } from "commander";
 import {
   claudeJsonPath,
@@ -16,67 +16,35 @@ import { runMcpServer } from "../../mcp/server.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { type Profile, parseProfileFlag } from "../../store/profile.ts";
 import { runDryRun } from "../dry_run.ts";
-import type { Opts } from "../registration.ts";
+import { HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 
 const logger = createStderrLogger();
 
-interface McpArgs {
-  serve?: boolean;
-  remove?: boolean;
+interface ServeArgs {
+  /** The credential the server answers with; unset is the default profile. */
   profile?: string;
+
+  /** The web-search model; unset follows the `proxy.message-websearch-model` key. */
   model?: string;
+}
+
+interface ClaudeMcpArgs {
+  /** Unregister the server from Claude Code and opt out (`claude.wire-mcp false`). */
+  remove?: boolean;
+
+  /** Preview --remove: the status writes nothing. */
   dryRun?: boolean;
 }
 
-type McpAction =
-  | { kind: "status" }
-  | { kind: "serve"; profile: Profile; model?: string }
-  | { kind: "remove"; dryRun: boolean };
-
-/** `--remove` takes the machine-global wiring down, so a profile name or a model is a mistake. */
-function parseMcpRemove(args: McpArgs): McpAction {
-  if (args.profile !== undefined) {
-    throw new Error(
-      "--remove takes no profile name: it removes the machine-global Claude wiring " +
-        "(`agent profile mcp --remove`)",
-    );
-  }
-  if (args.model !== undefined) {
-    throw new Error("--remove takes no --model (it removes the machine-global Claude wiring)");
-  }
-  return { kind: "remove", dryRun: Boolean(args.dryRun) };
-}
-
-function parseMcpServe(args: McpArgs): McpAction {
-  const name: Profile = parseProfileFlag(args.profile);
+/** `--model` must name a model when given. */
+function parseServe(args: ServeArgs): { profile: Profile; model?: string } {
+  const profile: Profile = parseProfileFlag(args.profile);
   const model = args.model?.trim() ?? "";
   if (args.model !== undefined && model === "") {
     throw new Error("--model expects a non-empty model id");
   }
-  return {
-    kind: "serve",
-    profile: name,
-    model: model === "" ? undefined : model,
-  };
-}
-
-function parseMcpAction(args: McpArgs): McpAction {
-  if (args.serve && args.remove) {
-    throw new Error("--serve and --remove are mutually exclusive");
-  }
-  if (args.dryRun && !args.remove) {
-    throw new Error("--dry-run previews --remove (status and --serve write nothing)");
-  }
-  if (args.remove) return parseMcpRemove(args);
-  if (args.serve) return parseMcpServe(args);
-  if (args.profile !== undefined || args.model !== undefined) {
-    throw new Error(
-      "a profile name and --model apply to --serve (the stdio server); bare `agent profile " +
-        "mcp` prints the machine-global status",
-    );
-  }
-  return { kind: "status" };
+  return { profile, model: model === "" ? undefined : model };
 }
 
 const STATUS_LINES: Record<McpRegistrationStatus, string> = {
@@ -99,7 +67,7 @@ function printStatus(): void {
     "agent profile mcp --serve   run the MCP stdio server (what registered clients spawn)",
   );
   logger.log(
-    "agent profile mcp --remove  unregister from Claude Code and opt out (claude.wire-mcp false)",
+    "agent claude mcp --remove   unregister from Claude Code and opt out (claude.wire-mcp false)",
   );
   logger.log("rewire: `agent init --direct` or `agent init`");
 }
@@ -132,48 +100,66 @@ async function runRemove(dryRun: boolean): Promise<void> {
   }
 }
 
-export async function runMcp(args: McpArgs): Promise<void> {
-  const action = parseMcpAction(args);
-  if (action.kind === "status") {
-    printStatus();
-    return;
-  }
-  if (action.kind === "serve") {
-    await runMcpServer({ profile: action.profile, model: action.model });
-    return;
-  }
-  await runRemove(action.dryRun);
+/** `agent profile [<name>] mcp --serve`: the stdio server on this profile's credential. */
+async function runMcpServe(args: ServeArgs): Promise<void> {
+  const { profile, model } = parseServe(args);
+  await runMcpServer({ profile, model });
 }
 
-function addMcpOptions(cmd: Command): Command {
-  return cmd
-    .option("--serve", "Run the MCP server on stdio.")
-    .option("--remove", "Unregister the server (no profile name).")
-    .option("--model <id>", "Web-search model for --serve.")
-    .option("--dry-run", "Preview --remove.");
-}
-
-function mcpAction(opts: Opts, profile: string | undefined): Promise<void> {
-  return runMcp({
-    serve: Boolean(opts.serve),
-    remove: Boolean(opts.remove),
-    profile,
-    model: opts.model === undefined ? undefined : String(opts.model),
-    dryRun: Boolean(opts.dryRun),
-  });
+/** `agent claude mcp`: the machine-wide registration's status, or its removal. */
+export async function runClaudeMcp(args: ClaudeMcpArgs): Promise<void> {
+  if (args.dryRun && !args.remove) {
+    throw new Error("--dry-run previews --remove (the status writes nothing)");
+  }
+  if (args.remove) {
+    await runRemove(Boolean(args.dryRun));
+    return;
+  }
+  printStatus();
 }
 
 export function registerMcpVerb({ rawProfile, verb, refuseStrayWords }: ProfileVerbContext): void {
   const profile = rawProfile ?? undefined;
-  addMcpOptions(
-    verb(
-      "mcp",
-      "Show or run the web-search MCP server",
+  verb(
+    HELP_GROUPS.agents,
+    "mcp",
+    "Run the web-search MCP server on stdio",
+    "Run the copilot-env MCP server, Claude Code's web search through Copilot, on stdio under " +
+      "this profile's credential: what the registered clients spawn. The machine-wide " +
+      "registration is `agent claude mcp`.",
+  )
+    .requiredOption("--serve", "Run the MCP server on stdio.")
+    .option("--model <id>", "The web-search model.")
+    .action((opts: Opts, cmd: Command) => {
+      refuseStrayWords(cmd, "mcp");
+      return runMcpServe({
+        profile,
+        model: opts.model === undefined ? undefined : String(opts.model),
+      });
+    });
+}
+
+/** `agent claude`: what copilot-env manages machine-wide for Claude Code. */
+export function registerClaudeCommand(program: Command): void {
+  const claude = program
+    .command("claude")
+    .helpGroup(HELP_GROUPS.agents)
+    .summary("Claude Code: the web-search MCP server's wiring")
+    .description(
+      "What copilot-env manages machine-wide for Claude Code: the copilot-env MCP server's " +
+        "registration (`claude mcp`). A profile's wiring is `agent profile [<name>] <verb>`.",
+    );
+  claude
+    .command("mcp")
+    .summary("Show the MCP server's wiring, or remove it")
+    .description(
       "Show how the copilot-env MCP server, Claude Code's web search through Copilot, is " +
-        "wired; run it, or remove it. The registration is machine-wide.",
-    ),
-  ).action((opts: Opts, cmd: Command) => {
-    refuseStrayWords(cmd, "mcp");
-    return mcpAction(opts, profile);
-  });
+        "registered in Claude Code (machine-wide), or remove the registration and opt out. " +
+        "The server itself: `agent profile [<name>] mcp --serve`.",
+    )
+    .option("--remove", "Unregister the server and opt out (claude.wire-mcp false).")
+    .option("--dry-run", "Preview --remove.")
+    .action((opts: Opts) =>
+      runClaudeMcp({ remove: Boolean(opts.remove), dryRun: Boolean(opts.dryRun) }),
+    );
 }

@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { parse } from "smol-toml";
 import { runAuth } from "../../src/commands/auth/auth.ts";
 import { rewireNamedProfile } from "../../src/commands/run/launch.ts";
-import { runStart } from "../../src/commands/run/start.ts";
 import { runStop } from "../../src/commands/run/stop.ts";
 import { addProfile } from "../../src/commands/wire/add.ts";
 import { checkProfile } from "../../src/commands/wire/check.ts";
@@ -749,17 +748,12 @@ test("stop: a REFUSED stop reports the daemon left running -- never 'cleared sta
   }
 }, 30_000);
 
-test("stop/record-event against a never-existing profile fabricate NOTHING", async () => {
+test("stop against a never-existing profile fabricates NOTHING", async () => {
   tmpProxyHome();
   await runStop({ profile: "typo" });
   expect(process.exitCode).toBe(1);
   process.exitCode = 0;
-  // The heartbeat is the resolver's, wired for a profile that exists: an unknown name is the
-  // refusal every named verb gives, never a heartbeat landed somewhere.
-  await expect(runStart({ kind: "record-event", profile: TYPO })).rejects.toThrow(
-    "no such profile 'typo'",
-  );
-  // Neither command may materialize a phantom profile home (agent list,
+  // The stop may not materialize a phantom profile home (agent list,
   // stop --all, and the proxy float all enumerate profile homes).
   expect(existsSync(profileHome(TYPO))).toBe(false);
   expect(profileHomeNames()).toEqual([]);

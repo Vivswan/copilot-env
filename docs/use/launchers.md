@@ -18,7 +18,7 @@ The installer wires the `agent` wrapper into your shell and exports the proxy en
 
 ## Launchers
 
-The launchers follow the `shell.launchers` config key ([key](../reference/configuration.md#shell)), which `agent shell --clis` sets to `true`:
+The launchers follow the `shell.launchers` config key ([key](../reference/configuration.md#shell)), which `agent shell clis` sets to `true`:
 
 ```bash
 agent config set shell.launchers true

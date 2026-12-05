@@ -486,7 +486,7 @@ test.skipIf(process.platform !== "win32")(
     expect(res.exitCode).toBe(1);
     expect(res.stderr).toContain("is an npm-installed copy of claude this build cannot run");
     expect(res.stderr).toContain(
-      "npm uninstall -g @anthropic-ai/claude-code, then agent shell --clis",
+      "npm uninstall -g @anthropic-ai/claude-code, then agent shell clis",
     );
     expect(res.stdout).not.toContain("ARGS=ran");
   },

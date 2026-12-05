@@ -997,7 +997,7 @@ test("a profile wiring failure lands in failures, printed at stderr's width with
   // A 20-column stderr: the failure the import collected is laid out there, so the refusal's
   // command rows are the only lines wider than the terminal, each one line.
   const err = await withColumns(20, () =>
-    captureStderr(() => runSettings({ importFrom: file, force: true })),
+    captureStderr(() => runSettings({ kind: "import", file: file, force: true })),
   );
 
   expect(process.exitCode).toBe(1);
@@ -1096,20 +1096,6 @@ for (const { name, plan, failure, wiredProfiles, profiles } of FAILING_WRITERS) 
 
 // --- the command layer ----------------------------------------------------------
 
-test("settings requires exactly one of --export/--import and gates the modifier flags", async () => {
-  await expect(runSettings({})).rejects.toThrow(/exactly one/);
-  await expect(runSettings({ exportTo: true, importFrom: "x" })).rejects.toThrow(/exactly one/);
-  await expect(runSettings({ importFrom: "x", withCredentials: true })).rejects.toThrow(
-    /--with-credentials only applies/,
-  );
-  await expect(runSettings({ exportTo: true, force: true })).rejects.toThrow(
-    /only apply to --import/,
-  );
-  await expect(runSettings({ exportTo: true, noBackup: true })).rejects.toThrow(
-    /only apply to --import/,
-  );
-});
-
 async function runSettingsCaptured(
   args: Parameters<typeof runSettings>[0],
 ): Promise<{ stdout: string; stderr: string }> {
@@ -1125,7 +1111,7 @@ test("bare --export writes the redacted bundle to stdout; --with-credentials war
     "cost.github-pricing-url": "https://rates.example/card.yml?token=SECRET-CARD-URL",
   });
 
-  const redacted = await runSettingsCaptured({ exportTo: true });
+  const redacted = await runSettingsCaptured({ kind: "export", target: true });
   const doc = JSON.parse(redacted.stdout) as {
     formatVersion: number;
     credential: Record<string, unknown>;
@@ -1139,7 +1125,7 @@ test("bare --export writes the redacted bundle to stdout; --with-credentials war
   expect(redacted.stdout).not.toContain("SECRET-CARD-URL");
   expect(redacted.stderr).not.toContain("REAL tokens");
 
-  const full = await runSettingsCaptured({ exportTo: true, withCredentials: true });
+  const full = await runSettingsCaptured({ kind: "export", target: true, withCredentials: true });
   expect(full.stderr).toContain("REAL tokens (and any stored pricing-url)");
   expect(full.stderr).not.toContain("SECRET-URL");
   const fullDoc = JSON.parse(full.stdout) as { config: { global: Record<string, unknown> } };
@@ -1157,7 +1143,11 @@ test("--export --with-credentials warns about the tokens even for a target insid
   // Inside the data home the write itself is silent bookkeeping; the warning is not a
   // write report and must still reach the user.
   const target = join(resolveRootHome(), "export.json");
-  const { stderr } = await runSettingsCaptured({ exportTo: target, withCredentials: true });
+  const { stderr } = await runSettingsCaptured({
+    kind: "export",
+    target: target,
+    withCredentials: true,
+  });
   expect(stderr).not.toContain(" -> ");
   expect(stderr).toContain(
     `${target} contains your REAL tokens (and any stored pricing-url) - treat it like a password file.`,
@@ -1170,39 +1160,41 @@ test("--export --with-credentials ends 0600 even over a pre-existing looser file
   await seedStores();
 
   const redacted = join(machine.dir, "bundle.json");
-  await runSettings({ exportTo: redacted });
+  await runSettings({ kind: "export", target: redacted });
   expect(JSON.parse(readFileSync(redacted, "utf8")).credential.githubToken).toBe(REDACTED_TOKEN);
 
   const full = join(machine.dir, "full.json");
   // Pre-seed a world-readable target: the overwrite must not inherit its mode.
   writeFileSync(full, "seed");
   if (!WIN) chmodSync(full, 0o644);
-  await runSettings({ exportTo: full, withCredentials: true });
+  await runSettings({ kind: "export", target: full, withCredentials: true });
   expect(JSON.parse(readFileSync(full, "utf8")).credential.githubToken).toBe("ghp_default");
   if (!WIN) expect(statSync(full).mode & 0o777).toBe(0o600);
 });
 
 test("import rejects unreadable, non-JSON, and unknown-version files", async () => {
   const machine = isolate();
-  await expect(runSettings({ importFrom: join(machine.dir, "missing.json") })).rejects.toThrow(
-    /could not read/,
-  );
+  await expect(
+    runSettings({ kind: "import", file: join(machine.dir, "missing.json") }),
+  ).rejects.toThrow(/could not read/);
   const notJson = join(machine.dir, "not.json");
   writeFileSync(notJson, "{nope");
-  await expect(runSettings({ importFrom: notJson })).rejects.toThrow(/not valid JSON/);
+  await expect(runSettings({ kind: "import", file: notJson })).rejects.toThrow(/not valid JSON/);
   const wrongVersion = join(machine.dir, "v99.json");
   writeFileSync(wrongVersion, JSON.stringify({ formatVersion: 99 }));
-  await expect(runSettings({ importFrom: wrongVersion })).rejects.toThrow(/formatVersion/);
+  await expect(runSettings({ kind: "import", file: wrongVersion })).rejects.toThrow(
+    /formatVersion/,
+  );
 });
 
 test("import confirms only for actual overwrites: stores with content, or wiring writes", async () => {
   const machine1 = isolate();
   await seedStores();
   const file = join(machine1.dir, "bundle.json");
-  await runSettings({ exportTo: file, withCredentials: true });
+  await runSettings({ kind: "export", target: file, withCredentials: true });
 
   // Non-empty stores, non-TTY (a test run): the guard fires before the prompt.
-  await expect(runSettings({ importFrom: file })).rejects.toThrow(/--force/);
+  await expect(runSettings({ kind: "import", file: file })).rejects.toThrow(/--force/);
 
   // Fresh machine, EMPTY stores -- but the bundle creates both agents' configs, so wiring alone
   // still demands the confirmation. The list is the apply's own change set, and the wiring's
@@ -1210,7 +1202,7 @@ test("import confirms only for actual overwrites: stores with content, or wiring
   const machine2 = isolate();
   let refusal = "";
   const listed = await captureStderr(() =>
-    runSettings({ importFrom: file }).catch((e: unknown) => {
+    runSettings({ kind: "import", file: file }).catch((e: unknown) => {
       refusal = (e as Error).message;
     }),
   );
@@ -1235,7 +1227,7 @@ test("import confirms only for actual overwrites: stores with content, or wiring
       }),
     ),
   );
-  await runSettings({ importFrom: storesOnly });
+  await runSettings({ kind: "import", file: storesOnly });
   expect(new Credential().resolve()).toBe("ghp_new");
   expect(new CopilotEnvConfig().read().global["daemon.auto-start"]).toBe(true);
   expect(existsSync(settingsBackupDir())).toBe(false);
@@ -1254,7 +1246,7 @@ test("import confirms only for actual overwrites: stores with content, or wiring
       }),
     ),
   );
-  await runSettings({ importFrom: skippedOnly });
+  await runSettings({ kind: "import", file: skippedOnly });
   expect(new CopilotEnvState().read().profiles).toEqual({});
 });
 
@@ -1395,7 +1387,7 @@ test("import backs up the previous settings with credentials intact unless --no-
   const machine = isolate();
   await seedStores();
   const exported = join(machine.dir, "bundle.json");
-  await runSettings({ exportTo: exported, withCredentials: true });
+  await runSettings({ kind: "export", target: exported, withCredentials: true });
 
   // Diverge the machine from the exported state, so the import overwrites it.
   const diverge = (): void => {
@@ -1405,12 +1397,14 @@ test("import backs up the previous settings with credentials intact unless --no-
 
   // --no-backup skips the backup entirely: the import lands, no backup dir appears.
   diverge();
-  await runSettings({ importFrom: exported, force: true, noBackup: true });
+  await runSettings({ kind: "import", file: exported, force: true, noBackup: true });
   expect(new CopilotEnvConfig().read().global["daemon.port"]).toBe(5050);
   expect(existsSync(settingsBackupDir())).toBe(false);
 
   diverge();
-  const imported = await captureStderr(() => runSettings({ importFrom: exported, force: true }));
+  const imported = await captureStderr(() =>
+    runSettings({ kind: "import", file: exported, force: true }),
+  );
   expect(new CopilotEnvConfig().read().global["daemon.port"]).toBe(5050);
   expect(new Credential().resolve()).toBe("ghp_default");
 
@@ -1437,7 +1431,7 @@ test("import backs up the previous settings with credentials intact unless --no-
   }
 
   // Rolling back IS an import of the backup file.
-  await runSettings({ importFrom: backupFile, force: true, noBackup: true });
+  await runSettings({ kind: "import", file: backupFile, force: true, noBackup: true });
   expect(new CopilotEnvConfig().read().global["daemon.port"]).toBe(6060);
   expect(new CopilotEnvConfig().read().global["daemon.auto-start"]).toBe(false);
   expect(new Credential().resolve()).toBe("ghp_before_import");
@@ -1449,19 +1443,19 @@ test("a mid-import failure still reports the backup and the rollback command", a
   const machine = isolate();
   await seedStores();
   const exported = join(machine.dir, "bundle.json");
-  await runSettings({ exportTo: exported, withCredentials: true });
+  await runSettings({ kind: "export", target: exported, withCredentials: true });
 
   let message = "";
   try {
     await runSettings(
-      { importFrom: exported, force: true },
+      { kind: "import", file: exported, force: true },
       { applyPlan: () => Promise.reject(new Error("mid-import failure")) },
     );
   } catch (e) {
     message = (e as Error).message;
   }
   expect(message).toContain("mid-import failure");
-  expect(message).toContain("roll back with: agent settings --import ");
+  expect(message).toContain("roll back with: agent settings import ");
   expect(message).toContain(settingsBackupDir());
 });
 
@@ -1469,11 +1463,11 @@ test("the backup pile is pruned to the newest 5", async () => {
   const machine = isolate();
   await seedStores();
   const exported = join(machine.dir, "bundle.json");
-  await runSettings({ exportTo: exported, withCredentials: true });
+  await runSettings({ kind: "export", target: exported, withCredentials: true });
 
   let firstBackup = "";
   for (let i = 0; i < SETTINGS_BACKUP_KEEP + 1; i++) {
-    await runSettings({ importFrom: exported, force: true });
+    await runSettings({ kind: "import", file: exported, force: true });
     if (i === 0) firstBackup = readdirSync(settingsBackupDir())[0] ?? "";
   }
   const names = readdirSync(settingsBackupDir());

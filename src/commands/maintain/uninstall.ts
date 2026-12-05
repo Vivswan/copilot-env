@@ -29,7 +29,7 @@ import { allProfileNames } from "../../store/env_state.ts";
 import { resolveRootHome } from "../../store/paths.ts";
 import { type ProfileName, profileLabel } from "../../store/profile.ts";
 import { runDryRun } from "../dry_run.ts";
-import { confirmOrRefuse, type Opts } from "../registration.ts";
+import { confirmOrRefuse, HELP_GROUPS, type Opts } from "../registration.ts";
 
 interface UninstallArgs {
   yes?: boolean;
@@ -311,7 +311,7 @@ export async function runUninstall(
 export function registerUninstallCommand(program: Command): void {
   program
     .command("uninstall")
-    .helpGroup("Maintenance:")
+    .helpGroup(HELP_GROUPS.maintain)
     .summary("Remove copilot-env from this machine")
     .description(
       "Remove copilot-env from this machine: daemons, profiles, agent wiring, shell " +

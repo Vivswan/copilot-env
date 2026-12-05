@@ -16,7 +16,7 @@ import {
   type ProfileMode,
 } from "../../store/env_state.ts";
 import { DEFAULT_PROFILE_NAME, type Profile, profileLabel } from "../../store/profile.ts";
-import type { Opts } from "../registration.ts";
+import { HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "./profile.ts";
 
 /** The plain launchers as a backticked slash list, each with `suffix` after its name. The Copilot
@@ -116,6 +116,7 @@ export async function listProfiles(): Promise<void> {
 
 export function registerShowVerb({ minted, verb, refuseStrayWords }: ProfileVerbContext): void {
   verb(
+    HELP_GROUPS.wire,
     "show",
     "Show its mode, provider, and daemon status",
     "Show this profile's mode, provider, and daemon status.",
@@ -129,7 +130,7 @@ export function registerShowVerb({ minted, verb, refuseStrayWords }: ProfileVerb
 export function registerListCommand(program: Command): void {
   program
     .command("list")
-    .helpGroup("Settings:")
+    .helpGroup(HELP_GROUPS.wire)
     .summary("List profiles: mode, provider, daemon status")
     .description(
       "List every profile: mode, provider, daemon status. Bare `agent profile` prints the same.",

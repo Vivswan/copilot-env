@@ -191,7 +191,7 @@ function writeClaudeJson(loaded: ClaudeJsonDoc, doc: Record<string, unknown>): b
   return true;
 }
 
-/** What `agent profile mcp` (status) reports about the registration; "unreadable" is a file that
+/** What `agent claude mcp` (the status) reports about the registration; "unreadable" is a file that
  *  could not be read or parsed. */
 interface McpRegistrationInspection {
   path: string;

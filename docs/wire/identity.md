@@ -99,6 +99,6 @@ GET /models on https://api.githubcopilot.com answered
 - **With a half unstored,** the reconcile leaves the entry as it is and names the repair command: `agent profile sync --claude` for the default, `agent sync` for a named profile.
 - **A new credential** takes the stored pair with it. A named profile's next re-render probes once and stores the new pair; for the default, see the next point.
 - **A default with no record yet, or a Direct default whose stored pair is incomplete:** the next `agent profile sync` or launcher write lands both agents and says so.
-- **`agent settings --import` of a bundle naming both agents,** or of one Direct agent on a Direct default whose stored pair is incomplete or whose credential the import replaces: lands both agents, and the plan names both files.
+- **`agent settings import` of a bundle naming both agents,** or of one Direct agent on a Direct default whose stored pair is incomplete or whose credential the import replaces: lands both agents, and the plan names both files.
 - **A Direct landing with no resolvable credential** is refused before any write (`agent profile auth` first): a selection made without one would store the fallback identity and host.
 - **A write that fails on one agent:** the previous record stays, and the output names the agent that did not move.

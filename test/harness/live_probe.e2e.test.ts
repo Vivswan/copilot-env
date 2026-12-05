@@ -266,7 +266,7 @@ test("probeDirectWorks: an npm .cmd shim on PATH takes the no-CLI arms with its 
     });
     expect({ ...c, verdict, probeCalls }).toEqual({ ...c, verdict: c.expected, probeCalls: 0 });
     expect(all, JSON.stringify(c)).toContain(
-      "C:\\npm\\claude.cmd is an npm-installed copy of claude this build cannot run; npm uninstall -g @anthropic-ai/claude-code, then agent shell --clis",
+      "C:\\npm\\claude.cmd is an npm-installed copy of claude this build cannot run; npm uninstall -g @anthropic-ai/claude-code, then agent shell clis",
     );
     expect(all, JSON.stringify(c)).not.toContain("CLI not found");
   }

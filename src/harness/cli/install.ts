@@ -1,4 +1,4 @@
-// Installing the agent CLIs (`agent shell --clis`): each through its vendor's own installer, the
+// Installing the agent CLIs (`agent shell clis`): each through its vendor's own installer, the
 // `--cooldown` pin resolved per vendor, and the destination proven afterwards, never an older copy
 // ahead on PATH.
 
@@ -158,7 +158,7 @@ export function planCliInstall(
         headline: `${cli.name} is left alone: --no-sudo rules out winget, its only installer on Windows.`,
         lead: "Pick one:",
         actions: [
-          ["agent shell --clis", "let winget install it"],
+          ["agent shell clis", "let winget install it"],
           [windows.manualDownload, "install it yourself"],
         ],
       }),
@@ -376,7 +376,7 @@ function unpinnedMessage(cli: AgentCli, pin: Exclude<Pin, { kind: "pin" }>): Sca
   return scannable({
     headline,
     lead: "Fix:",
-    actions: [["agent shell --clis", "take the vendor's latest instead"]],
+    actions: [["agent shell clis", "take the vendor's latest instead"]],
   });
 }
 
@@ -434,7 +434,7 @@ function judgeInstalled(cli: AgentCli, pin: string | null, proof: Proof): void {
       );
     case "absent":
       throw new Error(
-        `the installer finished, but ${proof.candidate} is absent; rerun 'agent shell --clis'`,
+        `the installer finished, but ${proof.candidate} is absent; rerun 'agent shell clis'`,
       );
     default:
       assertNever(proof);
@@ -494,7 +494,7 @@ export async function installAgentClis(
         }
         if (proof.kind === "absent") {
           consola.warn(
-            `${cli.name} ('${cli.command}') is not installed; \`agent shell --clis\` installs it.`,
+            `${cli.name} ('${cli.command}') is not installed; \`agent shell clis\` installs it.`,
           );
         }
       }

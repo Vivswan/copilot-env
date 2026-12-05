@@ -12,7 +12,7 @@ compiled agent binary from the selected GitHub release, verifying its SHA256,
 and wiring shell integration by default. Optional agent CLIs and launchers are
 configured after install:
 
-  agent shell --clis [--cooldown[=DAYS]] [--no-sudo] [--no-prereqs]
+  agent shell clis [--cooldown[=DAYS]] [--no-sudo] [--no-prereqs]
   agent config set shell.launchers true
 
 The main-branch installer resolves the latest release; release assets are

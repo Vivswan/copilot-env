@@ -1,4 +1,4 @@
-// The `agent settings --import` domain: a parsed bundle (bundle.ts) planned once against the
+// The `agent settings import` domain: a parsed bundle (bundle.ts) planned once against the
 // current stores, then applied. Cross-agent (import re-wires BOTH agents), so it lives in
 // src/harness/. Everything the bundle does not carry is re-derived on import, never copied:
 // agent config files, daemon homes, port reservations, the Codex catalog cache fields, and the
@@ -185,7 +185,7 @@ export interface ImportPlan {
 
 /** How far an import reaches. The whole store lands the default's credential and wiring and
  *  reconciles every Desktop entry; one named profile's bundle (`agent profile <name> settings
- *  --import`) never touches the default, so the default's rebake rules below stay off for it and
+ *  import`) never touches the default, so the default's rebake rules below stay off for it and
  *  the apply leaves every other profile's Desktop entry as it is (its own profile's write carries
  *  that profile's entry). */
 export interface ImportScope {

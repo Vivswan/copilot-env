@@ -2,12 +2,12 @@
 import type { Command } from "commander";
 import { runInstall } from "../../install/installer.ts";
 import { runDryRun } from "../dry_run.ts";
-import { DRY_RUN_HELP, type Opts } from "../registration.ts";
+import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
 
 export function registerInstallCommand(program: Command): void {
   program
     .command("install")
-    .helpGroup("Maintenance:")
+    .helpGroup(HELP_GROUPS.maintain)
     .summary("Finalize an install root (run by the installer)")
     .description(
       "Finalize this install root: write the runtime files and shims inside this binary, then " +

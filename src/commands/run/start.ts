@@ -1,6 +1,6 @@
 // `agent start` and `agent profile [<name>] start`: the proxy daemon's launch, its probes, and
 // what it says; the launch pipeline itself is src/proxy/launch.ts.
-import type { Command } from "commander";
+import { type Command, Option } from "commander";
 import { consola } from "consola";
 import { type PreflightOptions, runPreflight } from "../../autoupdate/preflight.ts";
 import { Credential, credentialSourceLabel } from "../../copilot/auth/credential.ts";
@@ -16,7 +16,7 @@ import { formatTable } from "../../lib/terminal/table.ts";
 import { terminalWidth } from "../../lib/terminal/wrap.ts";
 import { formatDuration } from "../../lib/time/time.ts";
 import { idleTimeoutMs } from "../../proxy/daemon/idle_watchdog.ts";
-import { proxyStatus, recordHeartbeat } from "../../proxy/daemon.ts";
+import { proxyStatus } from "../../proxy/daemon.ts";
 import type { CopilotApiEntry } from "../../proxy/float/entry.ts";
 import { ensureProxyFloor, entryProxyVersion, previewProxyFloor } from "../../proxy/float/floor.ts";
 import type { ProxyFloatDeps } from "../../proxy/float/policy.ts";
@@ -52,47 +52,44 @@ import {
   parseProfileFlag,
 } from "../../store/profile.ts";
 import { runDryRun } from "../dry_run.ts";
-import { DRY_RUN_HELP, type Opts } from "../registration.ts";
+import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 
-export interface StartFlags {
-  /** Print the launch's landings up to the spawn (previewLaunch) and land nothing. */
-  dryRun?: boolean;
+/** `--check` is the proxy resolver's probe and rides with no launch flag (the CLI refuses the pair,
+ *  Commander's conflicts), so the two shapes are two arms. */
+export type StartFlags =
+  | {
+      /** Exit 0 if the proxy is running, else 1. */
+      check: true;
 
-  /** Use this port and fail if it is busy; always a (re)launch, never the managed no-op. */
-  port?: number;
+      /** The daemon's profile; unset is the default profile. */
+      profile?: string;
+    }
+  | {
+      /** The launch, never the probe. */
+      check?: false;
 
-  /** The agents' proxy resolver sends this on each token fetch, so an open agent keeps the proxy alive. */
-  recordEvent?: boolean;
+      /** Print the launch's landings up to the spawn (previewLaunch) and land nothing. */
+      dryRun?: boolean;
 
-  /** Exit 0 if the proxy is running, else 1; exclusive with --record-event and the launch flags. */
-  check?: boolean;
+      /** Use this port and fail if it is busy; always a (re)launch, never the managed no-op. */
+      port?: number;
 
-  /** Start a fresh daemon even if one is healthy; never the managed no-op. */
-  force?: boolean;
+      /** Start a fresh daemon even if one is healthy; never the managed no-op. */
+      force?: boolean;
 
-  /** The daemon's profile; unset is the default profile. */
-  profile?: string;
-}
+      /** The daemon's profile; unset is the default profile. */
+      profile?: string;
+    };
 
 export type StartAction =
   | { kind: "check"; profile: Profile }
-  | { kind: "record-event"; profile: Profile }
   | { kind: "launch"; dryRun: boolean; force: boolean; port?: number; profile: Profile };
 
-/** The proxy resolver invokes `--check` and `--record-event` in separate calls, so a combination is
- *  an error here, never a silently dropped heartbeat. */
+/** Each flag shape is one action; the profile name is parsed first, so a bad name reports itself. */
 export function parseStartAction(flags: StartFlags): StartAction {
-  const probes = (flags.check ? 1 : 0) + (flags.recordEvent ? 1 : 0);
-  const launchFlags = Boolean(flags.dryRun) || Boolean(flags.force) || flags.port !== undefined;
-  if (probes > 1 || (probes === 1 && launchFlags)) {
-    throw new Error(
-      "--check and --record-event are mutually exclusive and cannot combine with --dry-run/--port/--force",
-    );
-  }
   const profile: Profile = parseProfileFlag(flags.profile);
   if (flags.check) return { kind: "check", profile };
-  if (flags.recordEvent) return { kind: "record-event", profile };
   return {
     kind: "launch",
     dryRun: Boolean(flags.dryRun),
@@ -356,16 +353,12 @@ export async function runStart(
   floatDeps: ProxyFloatDeps = {},
 ): Promise<void> {
   const profile = action.profile;
-  // First, on every arm: a named profile hard-fails and never falls back, so a typo'd name is
-  // refused before a probe answers "not running" for a daemon that never existed, a heartbeat
-  // lands anywhere, or a launch makes a half-created daemon home behind its refusal.
+  // First, on both arms: a named profile hard-fails and never falls back, so a typo'd name is
+  // refused before a probe answers "not running" for a daemon that never existed, or a launch
+  // makes a half-created daemon home behind its refusal.
   if (profile !== null) assertProfileSlot(profile);
   if (action.kind === "check") {
     await reportCheckProbe(profile);
-    return;
-  }
-  if (action.kind === "record-event") {
-    recordHeartbeat(profile);
     return;
   }
   /** Resolved together so paths and stores can never disagree. */
@@ -497,22 +490,26 @@ function addStartOptions(cmd: Command): Command {
   return cmd
     .option("--dry-run", DRY_RUN_HELP)
     .option("--port <port>", "Use this port; fail if it is busy.")
-    .option("--record-event", "Record a heartbeat for the idle stop and exit.")
-    .option("--check", "Exit 0 if the proxy is running, else 1.")
+    .addOption(
+      new Option("--check", "Exit 0 if the proxy is running, else 1.").conflicts([
+        "dryRun",
+        "port",
+        "force",
+      ]),
+    )
     .option("--force", "Start a fresh daemon even if one is healthy.");
 }
 
 function startAction(opts: Opts, profile: string | undefined): Promise<void> {
-  return runStart(
-    parseStartAction({
-      dryRun: Boolean(opts.dryRun),
-      port: parsePort(opts.port),
-      recordEvent: Boolean(opts.recordEvent),
-      check: Boolean(opts.check),
-      force: Boolean(opts.force),
-      profile,
-    }),
-  );
+  const flags: StartFlags = opts.check
+    ? { check: true, profile }
+    : {
+        dryRun: Boolean(opts.dryRun),
+        port: parsePort(opts.port),
+        force: Boolean(opts.force),
+        profile,
+      };
+  return runStart(parseStartAction(flags));
 }
 
 export function registerStartVerb({
@@ -523,6 +520,7 @@ export function registerStartVerb({
   const profile = rawProfile ?? undefined;
   addStartOptions(
     verb(
+      HELP_GROUPS.run,
       "start",
       "Start its proxy daemon in the background",
       "Start this profile's proxy daemon in the background and return. " +
@@ -539,7 +537,7 @@ export function registerStartCommand(program: Command): void {
   addStartOptions(
     program
       .command("start")
-      .helpGroup("Daemon:")
+      .helpGroup(HELP_GROUPS.run)
       .summary("Start the default profile's proxy daemon")
       .description(
         "Start the default profile's proxy daemon in the background and return. " +

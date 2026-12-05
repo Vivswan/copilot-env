@@ -1,4 +1,4 @@
-// The settings bundle itself: what `agent settings --export` writes (buildExportBundle) and the
+// The settings bundle itself: what `agent settings export` writes (buildExportBundle) and the
 // strict parse an import begins with (parseSettingsBundle). Portable is exactly the settings
 // (CopilotEnvConfig) and the credential slots (CopilotEnvState) of the account-wide store
 // (state.json); everything else is re-derived on import, never copied.
@@ -41,7 +41,7 @@ const SETTINGS_BUNDLE_FORMAT_VERSION = 2;
 /** Stands in for every token of a default (credential-less) export; import reads it as no token. */
 export const REDACTED_TOKEN = "<redacted>";
 
-/** One exported settings bundle (the `agent settings --export` JSON document). `config` is the
+/** One exported settings bundle (the `agent settings export` JSON document). `config` is the
  *  global map and every profile's section as stored: unset keys are omitted (defaults never
  *  travel), and a credential-bearing key reads REDACTED_TOKEN unless exported `withCredentials`;
  *  `skippedConfig` holds each value this OS cannot apply as the warning the import prints for

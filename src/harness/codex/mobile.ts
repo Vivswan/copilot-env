@@ -1,4 +1,4 @@
-// Codex's phone pairing needs the app on its DEFAULT OpenAI provider, so `agent codex-mobile`
+// Codex's phone pairing needs the app on its DEFAULT OpenAI provider, so `agent codex mobile`
 // temporarily removes the managed `model_provider`, walks the user through pairing in the app, then
 // restores it. There is no Linux Codex app, so it is gated to macOS/Windows.
 import { setTimeout as sleep } from "node:timers/promises";
@@ -118,7 +118,7 @@ export function installGateFromScan(
     return {
       kind: "abort",
       warn: `The ${APP_NAME} app does not appear to be installed.`,
-      info: `Install the ${APP_NAME} app, then re-run \`agent codex-mobile\`.`,
+      info: `Install the ${APP_NAME} app, then re-run \`agent codex mobile\`.`,
     };
   }
   return {

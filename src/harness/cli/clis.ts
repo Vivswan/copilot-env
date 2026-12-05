@@ -1,4 +1,4 @@
-// The agent CLIs copilot-env installs (`agent shell --clis`), probes (`agent health`), and spawns:
+// The agent CLIs copilot-env installs (`agent shell clis`), probes (`agent health`), and spawns:
 // the one PATH look every spawn site takes, and the host facts the vendors' installers read.
 import { spawnSync } from "node:child_process";
 import { win32 } from "node:path";
@@ -48,7 +48,7 @@ export function classifyAgentCli(command: CliCommand, look: CommandLook): AgentC
   return {
     kind: "npm-shim",
     path: look.path,
-    note: `${look.path} is an npm-installed copy of ${command} this build cannot run; npm uninstall -g ${VENDORS[command].npmPackage}, then agent shell --clis`,
+    note: `${look.path} is an npm-installed copy of ${command} this build cannot run; npm uninstall -g ${VENDORS[command].npmPackage}, then agent shell clis`,
   };
 }
 

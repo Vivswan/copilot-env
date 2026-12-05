@@ -1,4 +1,4 @@
-// `agent codex-mobile`: Codex's phone pairing needs the app on its DEFAULT OpenAI provider, so
+// `agent codex mobile`: Codex's phone pairing needs the app on its DEFAULT OpenAI provider, so
 // the managed `model_provider` is removed, the user walked through pairing in the app, and the
 // provider restored (the pieces are src/harness/codex/mobile.ts). There is no Linux Codex app, so
 // it is gated to macOS/Windows.
@@ -25,6 +25,7 @@ import * as fs from "../../lib/fs/facade.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
 import { prompt } from "../../lib/terminal/prompt.ts";
+import { HELP_GROUPS } from "../registration.ts";
 
 // Narration to stderr, the pairing's instruction boxes included.
 const logger = createStderrLogger();
@@ -80,9 +81,9 @@ async function runCodexMobile(): Promise<void> {
   }
   if (!process.stdin.isTTY) {
     throw new ScannableError({
-      headline: "`agent codex-mobile` is interactive.",
+      headline: "`agent codex mobile` is interactive.",
       lead: "Fix:",
-      actions: [["agent codex-mobile", "run it in a terminal"]],
+      actions: [["agent codex mobile", "run it in a terminal"]],
     });
   }
 
@@ -141,10 +142,17 @@ async function runCodexMobile(): Promise<void> {
   );
 }
 
-export function registerCodexMobileCommand(program: Command): void {
+/** `agent codex`: what copilot-env manages for the Codex desktop app. */
+export function registerCodexCommand(program: Command): void {
   program
-    .command("codex-mobile")
-    .helpGroup("Setup:")
+    .command("codex")
+    .helpGroup(HELP_GROUPS.agents)
+    .summary("The Codex desktop app: pair your phone")
+    .description(
+      "What copilot-env manages for the Codex desktop app: its phone pairing (`codex mobile`). " +
+        "A profile's wiring is `agent profile [<name>] <verb>`.",
+    )
+    .command("mobile")
     .summary("Pair the Codex desktop app with your phone")
     .description(
       "Pair the Codex desktop app with its phone remote-control flow, interactively. macOS and " +

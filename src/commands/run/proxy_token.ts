@@ -29,7 +29,7 @@ import {
   parseProfileFlag,
 } from "../../store/profile.ts";
 import { runDryRun } from "../dry_run.ts";
-import { DRY_RUN_HELP, type Opts } from "../registration.ts";
+import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 import { runStart } from "./start.ts";
 
@@ -265,6 +265,7 @@ export function registerProxyTokenVerb({
   const profile = rawProfile ?? undefined;
   addProxyTokenOptions(
     verb(
+      HELP_GROUPS.run,
       "proxy-token",
       "Print its proxy daemon's API key",
       "Print the API key of this profile's proxy daemon; only the key goes to stdout. " +

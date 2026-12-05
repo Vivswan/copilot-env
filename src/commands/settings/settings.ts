@@ -1,8 +1,8 @@
-// The commands `agent settings` and `agent profile [<name>] settings`.
+// `agent settings export|import` and `agent profile [<name>] settings export|import`.
 // The domain is src/harness/settings_bundle/; this file validates, orchestrates, and renders.
 //   export  -> stdout and redacted tokens by default, so nothing lands on disk or leaks unasked
 //   import  -> confirms against the plan it then applies, after backing the stores up, so a bad
-//              import is one `--import <backup>` away from undone
+//              import is one `settings import <backup>` away from undone
 import type { Command } from "commander";
 import { consola } from "consola";
 import { profileLaunchers } from "../../harness/registry.ts";
@@ -49,35 +49,21 @@ import {
   profileLabel,
 } from "../../store/profile.ts";
 import { runDryRun } from "../dry_run.ts";
-import { confirmOrRefuse, type Opts } from "../registration.ts";
+import { confirmOrRefuse, DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 import { proxyRestartHintAll } from "./config.ts";
 
-// Narration to stderr so `--export`'s stdout stays a clean machine-readable bundle.
+// Narration to stderr so an export's stdout stays a clean machine-readable bundle.
 const logger = createStderrLogger();
 
-/** A dry run of --import skips only the confirmation: the pre-import backup and its prune are
- *  planned too. A dry run of --export names no key or token, since the file it replaces may hold
- *  real ones. */
-interface SettingsArgs {
-  /** `--export [file]`: a path, or `true` for stdout (which a dry run cannot preview). */
-  exportTo?: string | boolean;
-
-  /** `--import <file>`: asks first and backs up first, unless --force and --no-backup say otherwise. */
-  importFrom?: string;
-
-  /** Export the real tokens too; refused with --import. */
-  withCredentials?: boolean;
-
-  /** Import without asking; refused with --export. */
-  force?: boolean;
-
-  /** Import without the pre-import backup; refused with --export. */
-  noBackup?: boolean;
-
-  /** --import: print what the bundle would change, write nothing; --export <file>: name the file, never its keys. */
-  dryRun?: boolean;
-}
+/** `settings export [file]` (`target` true is stdout) or `settings import <file>`, from the
+ *  whole-store command or the profile verb. A dry run of an import skips only the confirmation:
+ *  the pre-import backup and its prune are planned too. A dry run of an export names no key or
+ *  token, since the file it replaces may hold real ones, and an export to stdout has nothing to
+ *  preview. */
+export type SettingsAction =
+  | { kind: "export"; target: string | boolean; withCredentials?: boolean; dryRun?: boolean }
+  | { kind: "import"; file: string; force?: boolean; noBackup?: boolean; dryRun?: boolean };
 
 /** The apply step is injectable so the rollback message of a mid-import failure can be exercised
  *  hermetically. */
@@ -85,43 +71,12 @@ interface SettingsDeps extends ImportDeps {
   applyPlan?: typeof applyImportPlan;
 }
 
-type SettingsAction =
-  | { kind: "export"; target: string | boolean; withCredentials: boolean; dryRun: boolean }
-  | { kind: "import"; file: string; force: boolean; noBackup: boolean; dryRun: boolean };
-
-type ImportAction = Extract<SettingsAction, { kind: "import" }>;
-
-const EXACTLY_ONE = "pass exactly one of --export [file], --import <file>";
-
-function parseSettingsAction(args: SettingsArgs): SettingsAction {
-  if (args.importFrom !== undefined) {
-    if (args.exportTo !== undefined) throw new Error(EXACTLY_ONE);
-    if (args.withCredentials) {
-      throw new Error(
-        "--with-credentials only applies to --export (an import reads whatever the bundle holds)",
-      );
-    }
-    return {
-      kind: "import",
-      file: args.importFrom,
-      force: Boolean(args.force),
-      noBackup: Boolean(args.noBackup),
-      dryRun: Boolean(args.dryRun),
-    };
-  }
-  if (args.exportTo === undefined) throw new Error(EXACTLY_ONE);
-  if (args.force || args.noBackup) {
-    throw new Error("--force/--no-backup only apply to --import");
-  }
-  if (args.dryRun && typeof args.exportTo !== "string") {
-    throw new Error("--dry-run previews --export <file>; an export to stdout writes nothing");
-  }
-  return {
-    kind: "export",
-    target: args.exportTo,
-    withCredentials: Boolean(args.withCredentials),
-    dryRun: Boolean(args.dryRun),
-  };
+/** An import's knobs settled, as the plan, the confirmation, and the refusals read them. */
+interface ImportRun {
+  file: string;
+  force: boolean;
+  noBackup: boolean;
+  dryRun: boolean;
 }
 
 const ROLLBACK_SCOPE_NOTE =
@@ -222,7 +177,7 @@ async function confirmImport(changes: readonly FileChange[], file: string): Prom
  *  back to a store-shaped document over the current store. `plan` is the reach the planner is
  *  told (a named profile's import never lands the default's wiring). */
 interface BundleScope {
-  widen(bundle: SettingsBundle, action: ImportAction): SettingsBundle;
+  widen(bundle: SettingsBundle, action: ImportRun): SettingsBundle;
   plan: ImportScope;
 }
 
@@ -296,11 +251,7 @@ function narrateImport(
   }
 }
 
-async function runImport(
-  action: ImportAction,
-  deps: SettingsDeps,
-  scope: BundleScope,
-): Promise<void> {
+async function runImport(action: ImportRun, deps: SettingsDeps, scope: BundleScope): Promise<void> {
   const file = action.file;
   const bundle = scope.widen(parseSettingsBundle(readBundleJson(file)), action);
 
@@ -338,8 +289,8 @@ async function runImport(
 }
 
 /** `agent settings`: the whole store. */
-export async function runSettings(args: SettingsArgs, deps: SettingsDeps = {}): Promise<void> {
-  await runScopedSettings(args, deps, buildExportBundle, {
+export async function runSettings(action: SettingsAction, deps: SettingsDeps = {}): Promise<void> {
+  await runScopedSettings(action, deps, buildExportBundle, {
     widen: (bundle) => bundle,
     plan: { defaultWiring: true },
   });
@@ -348,15 +299,15 @@ export async function runSettings(args: SettingsArgs, deps: SettingsDeps = {}): 
 /** `agent profile [<name>] settings`: one profile's bundle. The default's is its credential, both
  *  agents' mode, its own section, and the shared proxy and probe defaults; a named profile's is
  *  its slot and its section. Both are store-shaped documents (the same format, the other parts
- *  empty), so `agent settings --import` reads them too. */
+ *  empty), so `agent settings import` reads them too. */
 async function runProfileSettings(
   rawProfile: string | undefined,
-  args: SettingsArgs,
+  action: SettingsAction,
   deps: SettingsDeps = {},
 ): Promise<void> {
   const profile = parseProfileFlag(rawProfile);
   await runScopedSettings(
-    args,
+    action,
     deps,
     (options) => {
       // An export carries the profile's store slot (the import requires it back), so a name with
@@ -376,28 +327,40 @@ async function runProfileSettings(
 }
 
 async function runScopedSettings(
-  args: SettingsArgs,
+  action: SettingsAction,
   deps: SettingsDeps,
   build: BundleBuilder,
   scope: BundleScope,
 ): Promise<void> {
-  const action = parseSettingsAction(args);
-  if (action.kind === "export") {
-    if (action.dryRun) {
-      await runDryRun(() =>
-        Promise.resolve(runExport(action.target, action.withCredentials, build)),
-      );
-    } else {
-      runExport(action.target, action.withCredentials, build);
-    }
+  if (action.kind === "import") {
+    await runImport(
+      {
+        file: action.file,
+        force: Boolean(action.force),
+        noBackup: Boolean(action.noBackup),
+        dryRun: Boolean(action.dryRun),
+      },
+      deps,
+      scope,
+    );
     return;
   }
-  await runImport(action, deps, scope);
+  const withCredentials = Boolean(action.withCredentials);
+  if (!action.dryRun) {
+    runExport(action.target, withCredentials, build);
+    return;
+  }
+  if (typeof action.target !== "string") {
+    throw new Error(
+      "--dry-run previews `settings export <file>`; an export to stdout writes nothing",
+    );
+  }
+  await runDryRun(() => Promise.resolve(runExport(action.target, withCredentials, build)));
 }
 
 /** A profile's import takes a bundle of that profile alone: anything else in it would land on
- *  another profile or the machine, which is `agent settings --import`'s scope. */
-function assertProfileBundle(bundle: SettingsBundle, profile: Profile, action: ImportAction): void {
+ *  another profile or the machine, which is `agent settings import`'s scope. */
+function assertProfileBundle(bundle: SettingsBundle, profile: Profile, action: ImportRun): void {
   const { file } = action;
   const wholeStoreImport = [rollbackCommand(file)];
   if (action.force) wholeStoreImport.push("--force");
@@ -411,7 +374,7 @@ function assertProfileBundle(bundle: SettingsBundle, profile: Profile, action: I
       lead: "Pick one:",
       actions: [
         [wholeStoreImport.join(" "), "import the whole store"],
-        ["agent profile [<name>] settings --export", "export one profile's bundle"],
+        ["agent profile [<name>] settings export", "export one profile's bundle"],
       ],
     });
   }
@@ -422,63 +385,87 @@ function assertProfileBundle(bundle: SettingsBundle, profile: Profile, action: I
   if (profile !== null && !Object.hasOwn(bundle.profiles, profile)) {
     throw new Error(
       `${file} carries no slot for ${profileLabel(profile)}: not one profile's bundle. One comes ` +
-        `from \`${agentProfileVerbCommand(profile, "settings")} --export\`.`,
+        `from \`${agentProfileVerbCommand(profile, "settings")} export\`.`,
     );
   }
 }
 
-// --- the flags the whole-store command and the verb share, in one wording -------------------------
+// --- the two subcommands, on `agent settings` and on the profile verb alike -------------------
 
-function addSettingsOptions(cmd: Command): Command {
-  return cmd
-    .option("--export [file]", "Write the bundle to a file, or to stdout.")
-    .option("--import <file>", "Restore a bundle; asks first, backs up first.")
+/** `run` is the scope's runner: the whole store's, or one profile's. */
+function addSettingsSubcommands(
+  cmd: Command,
+  run: (action: SettingsAction) => Promise<void>,
+): void {
+  // The profile verb allows excess words (its stray-word refusal needs them), and its children
+  // would inherit that: reset, so both levels refuse a second operand the same way.
+  cmd
+    .command("export")
+    .allowExcessArguments(false)
+    .summary("Write the bundle to a file, or to stdout")
+    .description(
+      "Write the settings bundle as JSON to a file, or to stdout with no file. Tokens are " +
+        "redacted unless --with-credentials.",
+    )
+    .argument("[file]", "Write here; no file is stdout.")
     .option("--with-credentials", "Export the real tokens too.")
+    .option("--dry-run", "Show what would change (a file); an export to stdout writes nothing.")
+    .action((file: string | undefined, opts: Opts) =>
+      run({
+        kind: "export",
+        target: file ?? true,
+        withCredentials: Boolean(opts.withCredentials),
+        dryRun: Boolean(opts.dryRun),
+      }),
+    );
+  cmd
+    .command("import")
+    .allowExcessArguments(false)
+    .summary("Restore a bundle; asks first, backs up first")
+    .description(
+      "Restore a settings bundle: preferences are replaced, credentials kept where the bundle " +
+        "has none. Asks first and backs the stores up first.",
+    )
+    .argument("<file>", "The bundle to restore.")
     .option("--force", "Import without asking.")
     .option("--no-backup", "Import without the backup.")
-    .option("--dry-run", "Show what would change: --import, --export <file>.");
+    .option("--dry-run", DRY_RUN_HELP)
+    .action((file: string, opts: Opts) =>
+      run({
+        kind: "import",
+        file,
+        force: Boolean(opts.force),
+        noBackup: opts.backup === false,
+        dryRun: Boolean(opts.dryRun),
+      }),
+    );
 }
 
-function settingsFlags(opts: Opts): SettingsArgs {
-  return {
-    exportTo: opts.export as string | boolean | undefined,
-    importFrom: opts.import as string | undefined,
-    withCredentials: Boolean(opts.withCredentials),
-    force: Boolean(opts.force),
-    noBackup: opts.backup === false,
-    dryRun: Boolean(opts.dryRun),
-  };
-}
-
-export function registerSettingsVerb({
-  rawProfile,
-  verb,
-  refuseStrayWords,
-}: ProfileVerbContext): void {
+export function registerSettingsVerb({ rawProfile, verb }: ProfileVerbContext): void {
   const profile = rawProfile ?? undefined;
-  addSettingsOptions(
+  addSettingsSubcommands(
     verb(
+      HELP_GROUPS.settings,
       "settings",
       "Export or import its settings as JSON",
       "Export this profile's settings as one JSON bundle, or import one back. " +
         "The whole store: `agent settings`.",
     ),
-  ).action((opts: Opts, cmd: Command) => {
-    refuseStrayWords(cmd, "settings");
-    return runProfileSettings(profile, settingsFlags(opts));
-  });
+    (action) => runProfileSettings(profile, action),
+  );
 }
 
 /** `agent settings`: the whole store. */
 export function registerSettingsCommand(program: Command): void {
-  addSettingsOptions(
+  addSettingsSubcommands(
     program
       .command("settings")
-      .helpGroup("Settings:")
+      .helpGroup(HELP_GROUPS.settings)
       .summary("Export or import every setting as one JSON file")
       .description(
         "Export every copilot-env setting as one JSON bundle, or import one back. " +
           "One profile: `agent profile [<name>] settings`.",
       ),
-  ).action((opts: Opts) => runSettings(settingsFlags(opts)));
+    (action) => runSettings(action),
+  );
 }

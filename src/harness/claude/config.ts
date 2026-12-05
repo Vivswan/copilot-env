@@ -183,7 +183,7 @@ function credentialDetail(
   return `; ${staticKeyDetail(mode, profile, "cl")}`;
 }
 
-/** `agent profile mcp --remove` stores `claude.wire-mcp false` before running this, which makes it a
+/** `agent claude mcp --remove` stores `claude.wire-mcp false` before running this, which makes it a
  *  strip. */
 export function syncDefaultWebSearch(claudeHome = resolveClaudeHome()): void {
   const settingsPath = settingsPathFor(claudeHome);

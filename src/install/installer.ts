@@ -797,7 +797,7 @@ function printEpilogue(options: InstallOptions): void {
   // CLIs first: `agent init` auto-detects Direct by smoke-testing the installed CLI, so a
   // machine without one lands on the proxy.
   printWrapped(
-    `  1. Run 'agent shell --clis' to install the Claude and Codex CLIs ('${configSetCommand(
+    `  1. Run 'agent shell clis' to install the Claude and Codex CLIs ('${configSetCommand(
       "shell.launchers",
       "true",
     )}' adds the cl/co/cx shortcuts).`,

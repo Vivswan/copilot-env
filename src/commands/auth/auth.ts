@@ -3,7 +3,7 @@
 // configs shell into `agent auth --get` at fetch time, so this command is also their resolver.
 // The identity verb is the credential command's pin arm (identity.ts holds the survey and the
 // pin), so it registers here too.
-import type { Command } from "commander";
+import { type Command, Option } from "commander";
 import { accountSourceLabel, Credential } from "../../copilot/auth/credential.ts";
 import { ghTokenEnvVarsLabel } from "../../copilot/auth/gh_cli.ts";
 import { profileLaunchers } from "../../harness/registry.ts";
@@ -33,7 +33,7 @@ import {
   profileLabel,
 } from "../../store/profile.ts";
 import { runDryRun } from "../dry_run.ts";
-import { type Opts, valueList } from "../registration.ts";
+import { HELP_GROUPS, type Opts, valueList } from "../registration.ts";
 import { runConfig } from "../settings/config.ts";
 import type { ConfigView } from "../settings/config_table.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
@@ -254,52 +254,11 @@ type AuthAction =
       dryRun: boolean;
     };
 
-const SUB_ACTION_FLAGS = "--get/--del/--check";
-
-function providerConflictError(): Error {
-  return new Error(
-    `--provider selects how to authenticate and cannot combine with ${SUB_ACTION_FLAGS}`,
-  );
-}
-
-function ghUserConflictError(): Error {
-  return new Error(
-    `--gh-user pins the gh account for authentication and cannot combine with ${SUB_ACTION_FLAGS}`,
-  );
-}
-
-/** The flag pairs that cannot ride together: two sub-actions, a sub-action with `--set`, or a
- *  read-only sub-action with `--dry-run`. */
-function refuseSubActionConflicts(args: AuthArgs, subActions: number): void {
-  if (subActions > 1) {
-    throw new Error("--get, --del, and --check are mutually exclusive");
-  }
-  if (args.set !== undefined && subActions > 0) {
-    throw new Error(`--set provisions a token and cannot combine with ${SUB_ACTION_FLAGS}`);
-  }
-  // The two writers preview; the reads have nothing to preview.
-  if (args.dryRun && subActions > 0 && !args.del) {
-    throw new Error(
-      "--dry-run previews the credential landing or --del and cannot combine with the read-only " +
-        "--get/--check",
-    );
-  }
-}
-
+/** Each flag is its own arm: the pairs that cannot ride together are the CLI's refusals
+ *  (Commander's conflicts on --get, --del, and --check). The profile name is parsed first, so an
+ *  invalid name reports itself whatever rides along. */
 function parseAuthAction(args: AuthArgs): AuthAction {
-  const subActions = [
-    args.get,
-    args.del,
-    args.check,
-    args.identities,
-    args.identity !== undefined,
-  ].filter(Boolean).length;
-  refuseSubActionConflicts(args, subActions);
-  // Ahead of the provider conflict, so an invalid name keeps reporting itself when a stray
-  // --provider rides along.
   const profile: Profile = parseProfileFlag(args.profile);
-  if (args.provider !== undefined && subActions > 0) throw providerConflictError();
-  if (args.ghUser !== undefined && subActions > 0) throw ghUserConflictError();
   if (args.get) return { kind: "get", profile };
   if (args.del) return { kind: "del", profile, dryRun: Boolean(args.dryRun) };
   if (args.check) return { kind: "check", profile };
@@ -478,9 +437,32 @@ function addAuthOptions(cmd: Command): Command {
       "--gh-user <login|auto>",
       "Use this gh account, or auto to follow gh's active account (implies --provider gh-cli).",
     )
-    .option("--get", "Print the resolved GitHub token.")
-    .option("--del", "Clear the stored token.")
-    .option("--check", "Exit 0 if a credential resolves, else 1.")
+    .addOption(
+      new Option("--get", "Print the resolved GitHub token.").conflicts([
+        "del",
+        "check",
+        "provider",
+        "set",
+        "ghUser",
+        "dryRun",
+      ]),
+    )
+    .addOption(
+      new Option("--del", "Clear the stored token.").conflicts([
+        "check",
+        "provider",
+        "set",
+        "ghUser",
+      ]),
+    )
+    .addOption(
+      new Option("--check", "Exit 0 if a credential resolves, else 1.").conflicts([
+        "provider",
+        "set",
+        "ghUser",
+        "dryRun",
+      ]),
+    )
     .option("--dry-run", "Show what would change; no login runs.");
 }
 
@@ -508,6 +490,7 @@ function authArgs(opts: Opts): {
 export function registerAuthVerb({ rawProfile, verb, refuseStrayWords }: ProfileVerbContext): void {
   addAuthOptions(
     verb(
+      HELP_GROUPS.auth,
       "auth",
       "Sign in, or manage its Copilot credential",
       "Sign this profile in to GitHub Copilot, or manage its credential; both agents use it. " +
@@ -524,7 +507,7 @@ export function registerAuthCommand(program: Command): void {
   addAuthOptions(
     program
       .command("auth")
-      .helpGroup("Settings:")
+      .helpGroup(HELP_GROUPS.auth)
       .summary("Manage the default profile's Copilot credential")
       .description(
         "Sign the default profile in to GitHub Copilot, or manage its credential; both agents " +
@@ -550,14 +533,17 @@ export function setIdentity(
 
 function addIdentityOptions(cmd: Command): Command {
   return cmd
-    .option("--set <id|auto>", "Pin the identity (probed first); `auto` restores probing.")
-    .option("--get", "Print the pin (`auto` when probing).")
+    .addOption(
+      new Option(
+        "--set <id|auto>",
+        "Pin the identity (probed first); `auto` restores probing.",
+      ).conflicts(["get", "del"]),
+    )
+    .addOption(new Option("--get", "Print the pin (`auto` when probing).").conflicts(["del"]))
     .option("--del", "Drop the pin (back to auto).");
 }
 
 function identityAction(opts: Opts, rawProfile: string | null): void | Promise<void> {
-  const flags = [opts.set !== undefined, Boolean(opts.get), Boolean(opts.del)].filter(Boolean);
-  if (flags.length > 1) throw new Error("--set, --get, and --del are mutually exclusive");
   if (opts.set !== undefined) return setIdentity(rawProfile, String(opts.set), false);
   const view: ConfigView = {
     kind: "profile",
@@ -575,6 +561,7 @@ export function registerIdentityVerb({
 }: ProfileVerbContext): void {
   addIdentityOptions(
     verb(
+      HELP_GROUPS.auth,
       "identity",
       "Show or pin the Copilot client identity",
       "Show the Copilot client identities this profile's credential is accepted under (* marks " +
@@ -591,7 +578,7 @@ export function registerIdentityCommand(program: Command): void {
   addIdentityOptions(
     program
       .command("identity")
-      .helpGroup("Settings:")
+      .helpGroup(HELP_GROUPS.auth)
       .summary("Show or pin the default profile's identity")
       .description(
         "Show the Copilot client identities the default profile's credential is accepted " +

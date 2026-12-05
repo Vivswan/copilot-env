@@ -1127,7 +1127,7 @@ test("optional CLI: missing warns (not fail) with the install fix, present ok", 
   const missing = checkCli({ command: "codex", name: "Codex", look: { kind: "absent" } });
   expect(missing.status).toBe("warn");
   expect(missing.detail).toBe("not installed (optional)");
-  expect(missing.fix).toBe("agent shell --clis");
+  expect(missing.fix).toBe("agent shell clis");
   expect(missing.value).toEqual({ command: "codex", resolved: null });
 });
 
@@ -1364,7 +1364,7 @@ test("runLiveCli: an npm .cmd shim on PATH is a failed probe carrying the note, 
     kind: "failed",
     cli: "C:\\npm\\codex.cmd",
     detail:
-      "C:\\npm\\codex.cmd is an npm-installed copy of codex this build cannot run; npm uninstall -g @openai/codex, then agent shell --clis",
+      "C:\\npm\\codex.cmd is an npm-installed copy of codex this build cannot run; npm uninstall -g @openai/codex, then agent shell clis",
   });
 });
 

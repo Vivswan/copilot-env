@@ -19,7 +19,7 @@ import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
 import { rethrown, ScannableError } from "../../lib/terminal/message.ts";
 import { isRecord, parseJsonRecord } from "../../lib/text/json.ts";
 import { copilotApiResolvePort, proxyLoopbackOrigin } from "../../proxy/port.ts";
-import { CopilotEnvState } from "../../store/env_state.ts";
+import { CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
 import { OwnershipLedger } from "../../store/ownership.ts";
 import {
   agentAuthCommand,
@@ -30,7 +30,6 @@ import {
 import type { ManagedWrite } from "../adapter.ts";
 import { staticKeyDetail } from "../credential_detail.ts";
 import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../launcher.ts";
-import type { ManagedAgentMode } from "../provider_mode.ts";
 import { type CredentialWiring, reservePlannedPort } from "../wiring/credential.ts";
 import { codexUserAgent } from "../wiring/direct_user_agent.ts";
 import {
@@ -130,7 +129,7 @@ function envTable(doc: Record<string, unknown>): Record<string, unknown> {
  *  deletes them: a direct default underneath would otherwise bleed its headers through. */
 function applyManagedEnv(
   doc: Record<string, unknown>,
-  mode: ManagedAgentMode,
+  mode: ProfileMode,
   baseUrl: string,
   profile: Profile = null,
   directIntegrationId?: string | null,
@@ -176,7 +175,7 @@ function applyManagedCredential(
 
 function credentialDetail(
   credential: CredentialWiring,
-  mode: ManagedAgentMode,
+  mode: ProfileMode,
   profile: Profile,
 ): string {
   if (credential.kind === "command") return "";

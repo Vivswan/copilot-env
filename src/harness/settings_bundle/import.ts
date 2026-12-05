@@ -24,13 +24,14 @@ import { CopilotEnvConfig, type CopilotEnvConfigData } from "../../store/env_con
 import {
   CopilotEnvState,
   type ProfileCredentialData,
+  type ProfileMode,
   type ProfileSlotData,
   type ProvisionedCredential,
 } from "../../store/env_state.ts";
 import { type Profile, type ProfileName, parseProfileName } from "../../store/profile.ts";
 import type { DirectCapableAgentId } from "../adapter.ts";
 import { configureDefaultAgents } from "../landing.ts";
-import type { AgentProviderMode, ManagedAgentMode } from "../provider_mode.ts";
+import type { AgentProviderMode } from "../provider_mode.ts";
 import { harnesses, managedAgents } from "../registry.ts";
 import { directPairIncomplete } from "../wiring/direct.ts";
 import { wireManagedAgents } from "../wiring/named.ts";
@@ -136,7 +137,7 @@ function importableMode(
   mode: AgentProviderMode,
   label: string,
   defaultUsable: boolean,
-): { mode: ManagedAgentMode | null; skipped: Message | null } {
+): { mode: ProfileMode | null; skipped: Message | null } {
   if (mode === "none") return { mode: null, skipped: null };
   if (mode === "other") {
     return {
@@ -173,7 +174,7 @@ interface PlannedProfile {
 export interface ImportPlan {
   bundle: SettingsBundle;
   defaultSlot: SlotPlan;
-  modes: Record<DirectCapableAgentId, ManagedAgentMode | null>;
+  modes: Record<DirectCapableAgentId, ProfileMode | null>;
   profiles: PlannedProfile[];
   skipped: Message[];
 }
@@ -225,7 +226,7 @@ function planDefaultModes(
   /** A landing overrides a skip line for the OTHER agent (an unmanaged or gated mode there): the
    *  write sets the mode both agents share, so the line says what lands instead. A plain `none`
    *  for that agent is no event and gets no line. */
-  const landBoth = (mode: ManagedAgentMode, why: string): void => {
+  const landBoth = (mode: ProfileMode, why: string): void => {
     const other = modes.codex === null ? "codex" : "claude";
     if (wiringSkips[other] !== null) {
       const label = other === "codex" ? "Codex" : "Claude";

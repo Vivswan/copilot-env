@@ -4,9 +4,10 @@
 // one way (agent file -> here <- writers) and cannot cycle.
 
 import type { StaticKeyAgent } from "../store/config_registry.ts";
+import type { ProfileMode } from "../store/env_state.ts";
 import type { Profile, ProfileName } from "../store/profile.ts";
 import type { HarnessId } from "./harness.ts";
-import type { ManagedAgentMode, RequestedMode } from "./provider_mode.ts";
+import type { RequestedMode } from "./provider_mode.ts";
 import type { CredentialWiring } from "./wiring/credential.ts";
 import type { DirectWiring } from "./wiring/direct.ts";
 
@@ -151,7 +152,7 @@ export function directCapable(adapters: readonly AgentAdapter[]): DirectCapableA
 
 /** Every "Configuring X for <backend> ..." line goes through here so the backend phrasing
  *  cannot drift between the default flows and `agent profile`. */
-export function configuringLine(subject: string, mode: ManagedAgentMode, suffix = ""): string {
+export function configuringLine(subject: string, mode: ProfileMode, suffix = ""): string {
   return `  Configuring ${subject} for ${
     mode === "direct" ? "GitHub Copilot Direct" : "the local copilot-api proxy"
   }${suffix} ...`;

@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { basename, join } from "node:path";
 import { createConsola } from "consola";
 import * as v from "valibot";
-import { proxyUnusedEverywhere } from "./agents/wiring.ts";
+import { type HarnessHomes, proxyUnusedEverywhere } from "./agents/wiring.ts";
 import { daemonLockHold } from "./copilot_api/daemon_lock.ts";
 import { CopilotEnvConfig, configSetCommand } from "./copilot_api/env_config.ts";
 import { allDaemonHomes, DEFAULT_PROFILE_DIR, resolveRootHome } from "./copilot_api/paths.ts";
@@ -1147,7 +1147,7 @@ export async function proxyFloatVerifyStatus(
 /** An env pin is per-invocation intent and forces the normal path; a stored `daemon.version` pin
  *  does NOT, since the config only matters once an agent is wired to the proxy again.
  *  src/health/probe.ts reports a skipped float instead of a stale one. */
-export function proxyFloatSkips(codexHome?: string, claudeHome?: string): boolean {
+export function proxyFloatSkips(homes?: HarnessHomes): boolean {
   const envPinned = Boolean(process.env[PROXY_VERSION_ENV]?.trim());
-  return !envPinned && proxyUnusedEverywhere({ codexHome, claudeHome });
+  return !envPinned && proxyUnusedEverywhere({ homes });
 }

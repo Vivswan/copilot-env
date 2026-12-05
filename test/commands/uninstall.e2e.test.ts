@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { parse } from "smol-toml";
+import type { HarnessId } from "../../src/agents/harness.ts";
 import { configureClaudeConfig, WEBSEARCH_DENY_RULE } from "../../src/claude/config.ts";
 import {
   CLAUDE_DESKTOP_DIR_ENV,
@@ -137,7 +138,10 @@ skipWin(
       if (row.recorded) new CopilotEnvRunState().set({ codexHome: farm });
       // A fresh sandbox per row: the live apply deletes it.
       const ctx = resolveUninstallContext({ yes: true }, sandboxRoot());
-      expect({ ...row, farm: ctx.targets.codexHostFarm }).toEqual({
+      expect({
+        ...row,
+        farm: harnessTargets(ctx, "codex").hostFarm,
+      }).toEqual({
         ...row,
         farm: row.deleted ? farm : null,
       });
@@ -554,6 +558,13 @@ test("uninstall removes owned Claude Desktop entries from the library the env se
 
 type UninstallCtx = ReturnType<typeof resolveUninstallContext>;
 
+/** One harness's resolved uninstall targets out of the context, by the names its module gives them. */
+function harnessTargets(ctx: UninstallCtx, id: HarnessId): Readonly<Record<string, unknown>> {
+  const found = ctx.harnessPlans.find(({ harness }) => harness.id === id);
+  if (found === undefined) throw new Error(`no ${id} plan in the uninstall context`);
+  return found.plan.targets;
+}
+
 /** What the plan must name outside the data home: the Desktop library with its owned entry and a
  *  stale claim's row; the float's bun cache; a wired rc file. */
 interface PlanFixture {
@@ -631,7 +642,7 @@ function expectPlanNamesFixture(ctx: UninstallCtx, fx: PlanFixture, claudeHome: 
   expect(ctx.targets.desktop.staleClaims).toEqual([join(fx.library, "gone.json")]);
   expect(ctx.targets.shellFiles).toEqual([fx.rc]);
   expect(claudeJsonPath()).toBe(join(claudeHome, ".claude.json"));
-  expect(ctx.targets.claudeMcpRegistration).toBe(claudeJsonPath());
+  expect(harnessTargets(ctx, "claude").mcpRegistration).toBe(claudeJsonPath());
   expect(ctx.targets.desktop.metaRewrite).toBe(join(fx.library, "_meta.json"));
   expect(ctx.targets.profiles).toEqual([
     {

@@ -2,7 +2,7 @@
 // (src/commands/profile_verbs.ts routes onto them). The store's profile slot (credential + mode,
 // src/copilot_api/env_state.ts) is the source of truth; the agent files are derived from it.
 import { consola } from "consola";
-import { claudeDesktopStatus, reconcileClaudeDesktopWiring } from "../agents/claude_desktop.ts";
+import { reconcileClaudeDesktopWiring } from "../agents/claude_desktop.ts";
 import {
   type AgentAdapter,
   configuringLine,
@@ -12,22 +12,23 @@ import {
   probedVerdict,
   type RemoveProfileOptions,
 } from "../agents/configure.ts";
-import { configureDefaultAgents, runClaude, runCodex } from "../agents/configure_defaults.ts";
-import { bothAgents, wireBothAgents, wireProfileAgents } from "../agents/profile_wiring.ts";
+import { configureDefaultAgents, runAgentConfig } from "../agents/configure_defaults.ts";
+import type { Harness } from "../agents/harness.ts";
+import { wireManagedAgents, wireProfileAgents } from "../agents/profile_wiring.ts";
 import {
   type AgentProviderMode,
-  MANAGED_MODE_DETAIL,
   type ManagedAgentMode,
   providerModeExitCode,
   type RequestedMode,
 } from "../agents/provider_mode.ts";
-import { inspectClaudeWiring } from "../claude/config.ts";
-import { renderClaudeDesktopStatus } from "../claude/desktop_status.ts";
-import { resolveClaudeHome, settingsPathFor } from "../claude/paths.ts";
+import {
+  COPILOT_LAUNCHER,
+  harnesses,
+  harnessFor,
+  launchers,
+  managedAgents,
+} from "../agents/registry.ts";
 import { directWiringFor } from "../codex/config.ts";
-import { effectiveCodexHome } from "../codex/host.ts";
-import { inspectCodexWiring } from "../codex/inspect.ts";
-import { codexConfigPath, codexProfileConfigPath } from "../codex/paths.ts";
 import { Credential, ghAuthToken } from "../copilot_api/credential.ts";
 import { type ProxyStatus, proxyStatus, stopTrackedProxy } from "../copilot_api/daemon.ts";
 import { directOverlay, storeProbedPair } from "../copilot_api/direct_pair.ts";
@@ -44,7 +45,6 @@ import {
   type StoredCredential,
 } from "../copilot_api/env_state.ts";
 import { profileHome, profileHomeNames } from "../copilot_api/paths.ts";
-import { copilotApiResolvePort } from "../copilot_api/port.ts";
 import { DAEMON_SIGKILL_GRACE_MS } from "../copilot_api/process.ts";
 import {
   agentAuthCommand,
@@ -171,24 +171,43 @@ function modeLabel(mode: AgentProviderMode): string {
   return assertNever(mode);
 }
 
+/** The plain launchers as a backticked slash list, each with `suffix` after its name. The Copilot
+ *  CLI's rides along only where every launcher is meant: it selects no profile and ensures no
+ *  proxy. */
+function launcherList(suffix = "", withCopilot = false): string {
+  return launchers()
+    .filter((launcher) => !launcher.relaxed)
+    .filter((launcher) => withCopilot || launcher.cli !== COPILOT_LAUNCHER.cli)
+    .map((launcher) => `\`${launcher.name}${suffix}\``)
+    .join(" / ");
+}
+
+/** The agents' CLIs as a backticked "and" list: "`claude` and `codex`". */
+function cliList(): string {
+  const clis = harnesses().map((harness) => `\`${harness.cli}\``);
+  return clis.length < 2
+    ? (clis[0] ?? "")
+    : `${clis.slice(0, -1).join(", ")} and ${clis[clis.length - 1]}`;
+}
+
 function printGuidance(
-  codex: AgentProviderMode,
-  claude: AgentProviderMode,
+  modes: Record<ManagedAgentId, AgentProviderMode>,
   usedToken = false,
   failedAgents: readonly ManagedAgentId[] = [],
 ): void {
-  const bothDirect = codex === "direct" && claude === "direct";
-  const anyProxy = codex === "proxy" || claude === "proxy";
+  const all = harnesses();
+  const allDirect = all.every((harness) => modes[harness.id] === "direct");
+  const anyProxy = all.some((harness) => modes[harness.id] === "proxy");
 
   // A write that failed left that agent's files as they were: "unchanged", never "not configured".
-  const label = (agent: ManagedAgentId, mode: AgentProviderMode): string =>
-    failedAgents.includes(agent)
+  const label = (harness: Harness): string =>
+    failedAgents.includes(harness.id)
       ? "unchanged (this run's write failed; see the warning above)"
-      : modeLabel(mode);
-  const lines: string[] = [
-    `Codex   →  ${label("codex", codex)}`,
-    `Claude  →  ${label("claude", claude)}`,
-  ];
+      : modeLabel(modes[harness.id]);
+  const width = Math.max(...all.map((harness) => harness.label.length));
+  const lines: string[] = all.map(
+    (harness) => `${harness.label.padEnd(width)}  →  ${label(harness)}`,
+  );
 
   // Backticked commands render as highlighted inline code inside the box, so no space-padded
   // columns.
@@ -204,18 +223,15 @@ function printGuidance(
       `\`${configSetCommand(
         "shell.launchers",
         "true",
-      )}\` - \`cl\` / \`cx\` then auto-start it for you`,
+      )}\` - ${launcherList()} then auto-start it for you`,
       "`agent cost` - report proxy usage",
     ]);
-  } else if (bothDirect) {
+  } else if (allDirect) {
     const tail = usedToken ? " (using your GitHub token - no `gh` CLI needed)." : ".";
-    lines.push("", `Both agents use GitHub Copilot Direct - no local proxy needed${tail}`);
+    lines.push("", `Every agent uses GitHub Copilot Direct - no local proxy needed${tail}`);
     section("Run the agents", [
-      "Just use `claude` and `codex` - no `agent start` / `agent stop`",
-      `\`${configSetCommand(
-        "shell.launchers",
-        "true",
-      )}\` - optional \`cl\` / \`co\` / \`cx\` shortcuts`,
+      `Just use ${cliList()} - no \`agent start\` / \`agent stop\``,
+      `\`${configSetCommand("shell.launchers", "true")}\` - optional ${launcherList("", true)} shortcuts`,
     ]);
     section("Good to know", [
       "`agent cost` reports proxy usage only - Direct usage won't appear",
@@ -223,23 +239,21 @@ function printGuidance(
     ]);
   } else {
     lines.push("", "Mixed setup - the agents aren't configured the same way.");
-    const steps: string[] = [];
-    if (codex === "direct")
-      steps.push("`codex` - the Direct agent needs no proxy; run it directly");
-    if (claude === "direct")
-      steps.push("`claude` - the Direct agent needs no proxy; run it directly");
+    const steps: string[] = all
+      .filter((harness) => modes[harness.id] === "direct")
+      .map((harness) => `\`${harness.cli}\` - the Direct agent needs no proxy; run it directly`);
     steps.push("Anything unconfigured? Re-run `agent init` or check `agent health`");
     section("Next steps", steps);
   }
 
   section("Profiles (optional)", [
     "Run several sessions at once - direct, proxy, or another account.",
-    "A profile = one credential + one mode, wired into BOTH agents:",
-    "`agent profile <name> add --direct|--proxy` → `cl --profile <name>` / `cx --profile <name>`",
+    "A profile = one credential + one mode, wired into EVERY agent:",
+    `\`agent profile <name> add --direct|--proxy\` → ${launcherList(" --profile <name>")}`,
     "`agent profile` lists them; `agent profile <name> del` removes one.",
   ]);
 
-  if (bothDirect) {
+  if (allDirect) {
     lines.push(
       "",
       "if needed, switch everything to the proxy:  `agent init --proxy`, then `agent start`",
@@ -318,7 +332,7 @@ type AcquireNamedCredential = (
 export async function addProfile(
   profile: Profile,
   args: AddArgs,
-  adapters: readonly AgentAdapter[] = bothAgents(),
+  adapters: readonly AgentAdapter[] = managedAgents(),
   acquire: AcquireNamedCredential = (name, acquisition) =>
     acquireCredential(acquisition, name, { rerun: `agent profile ${name} add --auto` }),
 ): Promise<void> {
@@ -360,7 +374,7 @@ function recordFlaggedDefault(flagged: ManagedAgentMode | null, args: AddArgs): 
   }
   new CopilotEnvState().recordDefaultMode(flagged);
   if (args.dryRun) return;
-  logger.success(`the default profile records ${flagged}; both agents wait for its credential.`);
+  logger.success(`the default profile records ${flagged}; every agent waits for its credential.`);
 }
 
 /** `agent init`: the default's landing. `flagged` null (no flag, or --auto) probes EVERY run and
@@ -409,7 +423,7 @@ async function addDefault(
         // the step's narration beside it.
         logger.log(
           scannable({
-            headline: "  Would probe Direct vs the proxy, then wire both agents.",
+            headline: "  Would probe Direct vs the proxy, then wire every agent.",
             evidence: [
               "  the probe runs as the landed credential",
               "  no verdict planned: the probe reads the store, not the plan",
@@ -427,8 +441,7 @@ async function addDefault(
   }
   const outcome = await whole();
   if (outcome === null) return;
-  const { codex, claude, failedAgents } = outcome;
-  printGuidance(codex, claude, new CopilotEnvState().read().githubToken !== null, failedAgents);
+  printGuidance(outcome, new CopilotEnvState().read().githubToken !== null, outcome.failedAgents);
 }
 
 /** A credential that resolves now, with its token. */
@@ -473,7 +486,7 @@ async function addNamed(
       logger.success(
         `${profileLabel(name)} records ${mode}${
           switched === null ? "" : ` (${switched})`
-        }; both agents wait for its credential.`,
+        }; every agent waits for its credential.`,
       );
     };
   }
@@ -544,7 +557,7 @@ async function addNamedProbed(
       resolveDirect: () => (selection ??= directWiringFor(name, token, "probe")),
       credential: { kind: "static", token },
     });
-    const verdict = probedVerdict(chosen);
+    const verdict = probedVerdict(chosen, adapters);
     const mode =
       slot.mode === null || slot.mode === verdict
         ? verdict
@@ -590,7 +603,7 @@ async function landNamed(
   adapters: readonly AgentAdapter[],
   validated: DirectWiring | null = null,
 ): Promise<Narration> {
-  logger.log(configuringLine(profileLabel(name), mode, " (both agents)"));
+  logger.log(configuringLine(profileLabel(name), mode, " (every agent)"));
   new CopilotEnvState().commitProfile(name, { credential, mode });
   if (validated !== null) {
     storeProbedPair(
@@ -648,7 +661,7 @@ export async function deleteProfileEverywhere(
         `(\`${agentStopCommand(name)}\`) before deleting`,
     );
   }
-  for (const agent of bothAgents()) agent.removeProfile(name, options);
+  for (const agent of managedAgents()) agent.removeProfile(name, options);
   new CopilotEnvState().deleteProfile(name);
   new CopilotEnvConfig().deleteProfile(name);
   try {
@@ -758,7 +771,9 @@ export async function listProfiles(): Promise<void> {
       }),
     );
     // One message, so consola stamps one prefix instead of one per row.
-    const hint = dim("   Launch one:  cl --profile <name>  /  cx --profile <name>");
+    const hint = dim(
+      `   Launch one:  ${launcherList(" --profile <name>").replaceAll("`", "").replaceAll(" / ", "  /  ")}`,
+    );
     consola.info(
       `${rows.length} profile${rows.length === 1 ? "" : "s"}:\n\n${renderProfileTable(
         rows,
@@ -769,19 +784,21 @@ export async function listProfiles(): Promise<void> {
 
 // --- sync --------------------------------------------------------------------------------------
 
-function agentsNamed(agent: ManagedAgentId | null): AgentAdapter[] {
-  return bothAgents().filter((adapter) => agent === null || adapter.id === agent);
+/** Every harness, or the one `--<id>` named. */
+function harnessesNamed(agent: ManagedAgentId | null): Harness[] {
+  return harnesses().filter((harness) => agent === null || harness.id === agent);
 }
 
 /** The default's re-render, each agent through its own writer (configure_defaults.ts): the
- *  recorded mode, never a move. The Desktop reconcile rides on Claude's write. */
+ *  recorded mode, never a move. The after-sync hooks run once every write landed (Claude's Desktop
+ *  reconcile: the default's entry rode on the write itself, the reconcile covers the named
+ *  profiles), so a write that throws stops before any hook. */
 async function syncDefault(agent: ManagedAgentId | null): Promise<void> {
   const configure = { kind: "configure", mode: "auto" } as const;
   await ensureAuthenticated();
-  if (agent !== "codex") await runClaude(configure);
-  if (agent !== "claude") await runCodex(configure);
-  // The default's Desktop entry rode on the write itself; the reconcile covers the named profiles.
-  if (agent !== "codex") await reconcileClaudeDesktopWiring();
+  const named = harnessesNamed(agent);
+  for (const harness of named) await runAgentConfig(harness.adapter, configure);
+  for (const harness of named) await harness.afterDefaultSync?.();
 }
 
 async function syncNamed(name: ProfileName, agents: readonly AgentAdapter[]): Promise<void> {
@@ -790,8 +807,8 @@ async function syncNamed(name: ProfileName, agents: readonly AgentAdapter[]): Pr
   await wireProfileAgents(name, slot.mode, true, "stored", agents);
 }
 
-/** `agent profile [<name>] sync [--claude|--codex]`: the agent files from the recorded mode, one
- *  agent or both; a mode is set by `add` alone. */
+/** `agent profile [<name>] sync [--<agent>]`: the agent files from the recorded mode, one agent
+ *  or every one; a mode is set by `add` alone. */
 export async function syncProfile(
   profile: Profile,
   agent: ManagedAgentId | null,
@@ -803,7 +820,7 @@ export async function syncProfile(
     else await land();
     return;
   }
-  const agents = agentsNamed(agent);
+  const agents = harnessesNamed(agent).map((harness) => harness.adapter);
   const land = () => syncNamed(profile, agents);
   if (dryRun) {
     await runDryRun(land);
@@ -825,7 +842,7 @@ export async function syncNamedProfiles(): Promise<{ synced: number; failed: num
     const slot = state.readProfileSlot(name);
     if (slot.kind !== "complete") continue;
     try {
-      await wireBothAgents(name, slot.mode, true, "stored");
+      await wireManagedAgents(name, slot.mode, true, "stored");
       synced++;
     } catch (e) {
       failed++;
@@ -834,7 +851,7 @@ export async function syncNamedProfiles(): Promise<{ synced: number; failed: num
   }
   // Cleanup only: the profile writes above landed their own entries, and the launcher hot path
   // never probes or discovers. Zero complete profiles still sweep.
-  await reconcileClaudeDesktopWiring({ quiet: true });
+  for (const harness of harnesses()) await harness.afterNamedSweep?.();
   return { synced, failed };
 }
 
@@ -873,16 +890,6 @@ export async function syncEveryProfile(dryRun: boolean): Promise<void> {
 
 // --- check -------------------------------------------------------------------------------------
 
-/** Tails the `--check` provider report (src/agents/configure.ts) on stdout; it never touches the
- *  exit code. */
-export function printClaudeDesktopCheck(): void {
-  const { lines, fix } = renderClaudeDesktopStatus(claudeDesktopStatus());
-  const [head, ...rest] = lines;
-  printKeyValue("Claude Desktop", head ?? "");
-  for (const line of rest) printWrapped(`  ${line}`);
-  if (fix !== null) printWrapped(`  fix: ${fix}`);
-}
-
 /** The launcher contract, driven by the store slot. A missing or partial profile exits as "other"
  *  (never start a daemon): a partial slot is never launchable. */
 function checkSlot(profile: Profile): void {
@@ -895,7 +902,7 @@ function checkSlot(profile: Profile): void {
           scannable({
             headline: "the default profile has no complete wiring yet.",
             lead: "Fix:",
-            actions: [["agent init", "wire both agents"]],
+            actions: [["agent init", "wire every agent"]],
           }),
         );
       } else {
@@ -912,65 +919,20 @@ function checkSlot(profile: Profile): void {
   }
 }
 
-function modeDetail(mode: "direct" | "proxy" | "other" | "none"): string {
-  switch (mode) {
-    case "direct":
-    case "proxy":
-      return `${mode} (${MANAGED_MODE_DETAIL[mode]})`;
-    case "other":
-      return "other (a provider copilot-env does not manage)";
-    case "none":
-      return "none (not wired)";
-    default:
-      return assertNever(mode);
-  }
-}
-
-/** One agent's file of a NAMED profile, read as the launcher reads it: `settings-<name>.json`, or
- *  `<name>.config.toml`'s selection into config.toml. The exit code is the provider-mode
- *  contract, as for the default's per-agent check. */
-function checkNamedAgent(name: ProfileName, agent: ManagedAgentId): void {
-  const port = Number(copilotApiResolvePort(name));
-  if (agent === "claude") {
-    const path = settingsPathFor(resolveClaudeHome(), name);
-    const status = inspectClaudeWiring(fs.readTextResult(path), port, name);
-    printKeyValue("Claude provider mode", modeDetail(status.providerMode));
-    printKeyValue(`settings-${name}.json`, path);
-    process.exitCode = providerModeExitCode(status.providerMode);
-    return;
-  }
-  const home = effectiveCodexHome();
-  const profileToml = codexProfileConfigPath(home, name);
-  const status = inspectCodexWiring(fs.readTextResult(codexConfigPath(home)), null, port, false, {
-    profile: name,
-    profileToml: fs.readTextResult(profileToml),
-  });
-  printKeyValue("Codex provider mode", modeDetail(status.providerMode));
-  printKeyValue(`${name}.config.toml`, profileToml);
-  process.exitCode = providerModeExitCode(status.providerMode);
-}
-
-/** `agent profile [<name>] check [--claude|--codex]`: the recorded mode on the launcher exit-code
- *  contract, or one agent's own file (the default's Claude check adds the Desktop status). */
+/** `agent profile [<name>] check [--<agent>]`: the recorded mode on the launcher exit-code
+ *  contract, or one agent's own file (a named profile's read as the launcher reads it; the
+ *  default's through its writer's check, tailed by the harness's own report). */
 export async function checkProfile(profile: Profile, agent: ManagedAgentId | null): Promise<void> {
   if (agent === null) {
     checkSlot(profile);
     return;
   }
+  const harness = harnessFor(agent);
   if (profile !== null) {
-    checkNamedAgent(profile, agent);
+    harness.checkNamed(profile);
     return;
   }
-  switch (agent) {
-    case "claude":
-      // The exit code stays the provider-mode contract; the Desktop status only prints.
-      await runClaude({ kind: "check" });
-      printClaudeDesktopCheck();
-      return;
-    case "codex":
-      await runCodex({ kind: "check" });
-      return;
-    default:
-      assertNever(agent);
-  }
+  // The exit code stays the provider-mode contract; the tail only prints.
+  await runAgentConfig(harness.adapter, { kind: "check" });
+  harness.afterDefaultCheck?.();
 }

@@ -7,6 +7,8 @@ import {
   resetInferenceActivityForTests,
 } from "../../src/copilot_api/inference_activity.ts";
 import { parseProfileName } from "../../src/copilot_api/profile.ts";
+import { checkClaude } from "../../src/health/agent_claude.ts";
+import { checkCodex } from "../../src/health/agent_codex.ts";
 import {
   buildHealthJson,
   exitCodeFor,
@@ -26,7 +28,6 @@ import {
   checkShellIntegration,
   evaluateAll,
 } from "../../src/health/checks.ts";
-import { checkClaude, checkCodex } from "../../src/health/checks_agents.ts";
 import {
   type AuthFacts,
   type BootstrapFacts,
@@ -553,13 +554,13 @@ test("runtime: a foreign listener on the port is not a problem when both agents 
   expect(identity.detail).toContain("no agent routes");
   const orphan = runOrphan(listener);
   expect(orphan.status).toBe("ok");
-  expect(orphan.detail).toContain("both agents are direct");
+  expect(orphan.detail).toContain("every agent is direct");
   const pid = runPid(listener);
   expect(pid.status).toBe("ok");
   expect((pid.value as Record<string, unknown>).bothDirect).toBe(true);
   // Identity is never probed for a both-direct target, so even a tracked-and-alive pid may not claim the port.
   const trackedListener = defaultTarget({ proxyExpected: false, identityConfirmed: null });
-  expect(runOrphan(trackedListener).detail).toContain("both agents are direct");
+  expect(runOrphan(trackedListener).detail).toContain("every agent is direct");
   const results = evaluateAll("full", { runtimes: [listener] });
   expect(worstStatus(results)).toBe("ok");
   expect(exitCodeFor(results)).toBe(0);

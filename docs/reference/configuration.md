@@ -154,9 +154,9 @@ agent config set probe.claude-model claude-sonnet-5
 
 ## shell
 
-| Key               | Scope    | Default | Effect                       |
-| ----------------- | -------- | ------- | ---------------------------- |
-| `shell.launchers` | `global` | `false` | Shell launchers cl / co / cx |
+| Key               | Scope    | Default | Effect                                         |
+| ----------------- | -------- | ------- | ---------------------------------------------- |
+| `shell.launchers` | `global` | `false` | Shell launcher functions (`agent profile env`) |
 
 The functions are described under [launchers](../use/launchers.md#launchers). `agent shell --clis` sets the key to `true` ([installing the CLIs](../install/clis.md)).
 

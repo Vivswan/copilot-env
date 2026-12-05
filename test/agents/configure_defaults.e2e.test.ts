@@ -6,12 +6,13 @@ import { join } from "node:path";
 import { parse } from "smol-toml";
 import {
   type AgentAdapter,
+  type DirectCapableAdapter,
   directWiring,
   type ManagedAgentId,
 } from "../../src/agents/configure.ts";
 import { configureDefaultAgents, runAgentConfig } from "../../src/agents/configure_defaults.ts";
 import { CLAUDE_PROBE, CliTooOldError } from "../../src/agents/live_probe.ts";
-import { bothAgents } from "../../src/agents/profile_wiring.ts";
+import { managedAgents } from "../../src/agents/registry.ts";
 import { AUTH_TOKEN_ENV, claudeAdapter, proxyHelperCommand } from "../../src/claude/config.ts";
 import { type AddArgs, addProfile } from "../../src/commands/profile.ts";
 import { CopilotApiConfig } from "../../src/copilot_api/config.ts";
@@ -94,14 +95,14 @@ test("the both-agents write moves a recorded default; a single-agent write onto 
   state.recordDefaultMode("direct");
   const single = await configureDefaultAgents(
     { codex: "proxy", claude: null, ghToken: "ghu_test" },
-    bothAgents(),
+    managedAgents(),
   );
   expect(single.failedAgents).toEqual(["codex"]);
   expect(existsSync(join(homes.codexHome, "config.toml"))).toBe(false);
   expect(state.readProfileSlot(null).mode).toBe("direct");
   const both = await configureDefaultAgents(
     { codex: "proxy", claude: "proxy", ghToken: "ghu_test" },
-    bothAgents(),
+    managedAgents(),
   );
   expect(both.failures).toEqual([]);
   expect(existsSync(join(homes.codexHome, "config.toml"))).toBe(true);
@@ -112,10 +113,11 @@ test("the both-agents write moves a recorded default; a single-agent write onto 
 
 /** One ordered trace of what the landing did: `probe:<id>:<credential>` events (the credential the
  *  throwaway config authenticates with: `command`, or `static:<token>`), then `write:<id>:<mode>`. */
-function probeAdapter(id: ManagedAgentId, verdict: boolean, trace: string[]): AgentAdapter {
+function probeAdapter(id: ManagedAgentId, verdict: boolean, trace: string[]): DirectCapableAdapter {
   return {
     id,
     label: id,
+    directCapable: true,
     check: () => {},
     detectDirect: (_direct, _ghToken, credential) => {
       trace.push(
@@ -260,11 +262,14 @@ test("a Direct landing with no resolvable credential is refused before any write
   // The refusal's headline, then its one command in the Fix table.
   const refusal =
     /needs a credential and none resolves[\s\S]*\n {2}agent auth {2}log in first, then retry/;
-  const direct = await configureDefaultAgents({ codex: "direct", claude: "direct" }, bothAgents());
+  const direct = await configureDefaultAgents(
+    { codex: "direct", claude: "direct" },
+    managedAgents(),
+  );
   expect(direct.failures.map((f) => refusal.test(String(f)))).toEqual([true, true]);
   // `auto` is refused the same way: a proxy landing on that credential would serve nothing.
   await expect(
-    configureDefaultAgents({ codex: "auto", claude: "auto" }, bothAgents()),
+    configureDefaultAgents({ codex: "auto", claude: "auto" }, managedAgents()),
   ).rejects.toThrow(refusal);
   // The re-render gap takes the same refusal, once per agent beneath the landing's own sentence:
   // a Direct record whose slot holds no pair.
@@ -303,7 +308,7 @@ test("static-key scopes the baked value to the named agent; the other keeps its 
     new CopilotEnvConfig().setProfile(null, { "static-key": c.scope });
     const out = await configureDefaultAgents(
       { codex: "proxy", claude: "proxy", ghToken: "ghu_test" },
-      bothAgents(),
+      managedAgents(),
     );
     const settings = record(
       JSON.parse(readFileSync(join(homes.claudeHome, "settings.json"), "utf8")),

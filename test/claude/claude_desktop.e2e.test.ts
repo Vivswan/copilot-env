@@ -17,11 +17,13 @@ import {
 import { basename, join } from "node:path";
 import {
   claudeDesktopStatus,
+  printClaudeDesktopCheck,
   reconcileClaudeDesktopWiring,
   resolveClaudeDesktopTargets,
 } from "../../src/agents/claude_desktop.ts";
 import { directWiring } from "../../src/agents/configure.ts";
-import { runClaude } from "../../src/agents/configure_defaults.ts";
+import { runHarness } from "../../src/agents/configure_defaults.ts";
+import { harnessFor } from "../../src/agents/registry.ts";
 import {
   type DesktopWireOptions,
   listClaudeDesktopOwnedArtifacts,
@@ -56,12 +58,8 @@ import {
   renderClaudeDesktopStatus,
 } from "../../src/claude/desktop_status.ts";
 import { resolveClaudeHome } from "../../src/claude/paths.ts";
-import { writeProfileSettings } from "../../src/commands/launch.ts";
-import {
-  addProfile,
-  printClaudeDesktopCheck,
-  syncNamedProfiles,
-} from "../../src/commands/profile.ts";
+import { rewireNamedProfile } from "../../src/commands/launch.ts";
+import { addProfile, syncNamedProfiles } from "../../src/commands/profile.ts";
 import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
 import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import type { ProbeFetch } from "../../src/copilot_api/integration_identity.ts";
@@ -1561,7 +1559,7 @@ test("reconcile, key on: orphans go; a quiet sweep hands the applied slot to the
   // would boot the app into claude.ai sign-in until the next non-quiet wire.
   await wireClaudeDesktopEntry(directWire(WORK)); // first in: takes the applied slot
   new CopilotEnvState().recordDefaultMode("proxy"); // the default this re-render renders
-  await captureAllWrites(() => runClaude({ kind: "configure", mode: "proxy" }));
+  await captureAllWrites(() => runHarness("claude", { kind: "configure", mode: "proxy" }));
   const handedTo = entryPathNamed(library, "copilot-env");
   expect(metaOf(library).appliedId).toBe(
     basename(entryPathNamed(library, "copilot-env: work"), ".json"),
@@ -2077,13 +2075,13 @@ test("call sites reconcile the whole library: init, agent sync, the launcher's p
   expect(names()).toEqual(["copilot-env: work"]);
   step("launcher profile write, key off");
   await captureAllWrites(async () => {
-    await writeProfileSettings(WORK, "proxy");
+    await rewireNamedProfile(harnessFor("claude"), WORK, "proxy");
   });
   expect(names()).toEqual([]);
   new CopilotEnvConfig().del("claude.desktop");
   step("launcher profile write, key on");
   await captureAllWrites(async () => {
-    await writeProfileSettings(WORK, "proxy");
+    await rewireNamedProfile(harnessFor("claude"), WORK, "proxy");
   });
   expect(names()).toEqual(["copilot-env: work"]);
   expectOnlyCatalogGets(seen);
@@ -2101,7 +2099,7 @@ test("the reconcile re-discovers the default entry only when it is missing or st
   }) as unknown as typeof fetch;
   try {
     new CopilotEnvState().recordDefaultMode("proxy"); // the default this re-render renders
-    await captureAllWrites(() => runClaude({ kind: "configure", mode: "proxy" }));
+    await captureAllWrites(() => runHarness("claude", { kind: "configure", mode: "proxy" }));
     expect(names()).toEqual(["copilot-env"]);
     // Already wired: the reconcile (what init / `agent profile sync --claude` run next) fetches nothing.
     modelFetches = 0;

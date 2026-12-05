@@ -1,6 +1,7 @@
 // Pure evaluators: HealthFacts -> CheckResult[]. No I/O -- every input is a fact
 // gathered by probe.ts, so each check is independently unit-testable.
 
+import { HARNESS_IDS } from "../agents/harness.ts";
 import { configGetCommand, configSetCommand } from "../copilot_api/env_config.ts";
 import {
   type AuthProvider,
@@ -19,16 +20,9 @@ import { PROXY_PACKAGE_NAME, type ProxyVersionStatus } from "../copilot_api/vers
 import { assertNever } from "../utils/assert.ts";
 import { byCodeUnit } from "../utils/order.ts";
 import { formatDuration, SECONDS_PER_DAY } from "../utils/time.ts";
+import { AGENT_HEALTH } from "./agents.ts";
 import { filterByScope } from "./aggregate.ts";
-import {
-  checkAgentLive,
-  checkClaude,
-  checkClaudeDesktop,
-  checkCodex,
-  checkCodexHost,
-  ghAccountClause,
-  ghCouldNotCheck,
-} from "./checks_agents.ts";
+import { ghAccountClause, ghCouldNotCheck } from "./checks_agents.ts";
 import type {
   AuthFacts,
   AutoupdateStatus,
@@ -455,13 +449,13 @@ export function checkRuntimeOrphan(f: RuntimeTarget, p: DaemonProbeFacts): Check
         value: { orphan: false },
       };
     case "unrouted":
-      // Something answers, but both agents are direct, so no proxy is required: the both-direct
+      // Something answers, but every agent is direct, so no proxy is required: the all-direct
       // gate, not the facts, is why this is not an orphan warning. Identity is never probed for
       // such a target, so nothing here proves who owns the port either.
       return {
         ...base,
         status: "ok",
-        detail: `a process is on port ${f.port}, but both agents are direct (no proxy required)`,
+        detail: `a process is on port ${f.port}, but every agent is direct (no proxy required)`,
         value: { orphan: false },
       };
     case "tracked":
@@ -880,18 +874,10 @@ function runtimeChecks(target: RuntimeTarget): CheckResult[] {
   return out;
 }
 
-/** The agent rows in report order: each agent's wiring, then its live probe, with Codex's host
- *  farm and the Claude Desktop library between. */
+/** Every agent's rows in registry order, each agent placing its own (agents.ts). */
 function agentChecks(facts: HealthFacts): CheckResult[] {
   const runProfile = facts.profile ?? null;
-  const out: CheckResult[] = [];
-  if (facts.codex) out.push(checkCodex(facts.codex, runProfile));
-  if (facts.codexLive) out.push(checkAgentLive("codex", facts.codexLive, runProfile));
-  if (facts.codexHost) out.push(checkCodexHost(facts.codexHost));
-  if (facts.claude) out.push(checkClaude(facts.claude, runProfile));
-  if (facts.claudeDesktop) out.push(checkClaudeDesktop(facts.claudeDesktop));
-  if (facts.claudeLive) out.push(checkAgentLive("claude", facts.claudeLive, runProfile));
-  return out;
+  return HARNESS_IDS.flatMap((id) => AGENT_HEALTH[id].checks(facts, runProfile));
 }
 
 export function evaluateAll(scope: HealthScope, facts: HealthFacts): CheckResult[] {

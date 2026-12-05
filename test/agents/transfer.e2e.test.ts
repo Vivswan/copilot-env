@@ -16,7 +16,7 @@ import {
   claudeDesktopStatus,
   reconcileClaudeDesktopWiring,
 } from "../../src/agents/claude_desktop.ts";
-import { runClaude, runCodex } from "../../src/agents/configure_defaults.ts";
+import { runHarness } from "../../src/agents/configure_defaults.ts";
 import {
   applyImportPlan,
   buildExportBundle,
@@ -152,8 +152,8 @@ async function seedStores(): Promise<void> {
   new OwnershipLedger().record("webSearchDeny", "/some/other/machine/settings.json");
   // The default record is the landing's (`agent init`); each single-agent write re-renders it.
   state.recordDefaultMode("proxy");
-  await runCodex({ kind: "configure", mode: "proxy" });
-  await runClaude({ kind: "configure", mode: "proxy" });
+  await runHarness("codex", { kind: "configure", mode: "proxy" });
+  await runHarness("claude", { kind: "configure", mode: "proxy" });
 }
 
 /** The bundle's config section: the global map and the per-profile sections. */
@@ -1531,7 +1531,7 @@ test("a config-only import of claude-desktop true restores the DEFAULT Desktop e
   // A managed proxy default (settings.json) written while the key was off: no entry.
   new CopilotEnvConfig().set({ "claude.desktop": false });
   new CopilotEnvState().recordDefaultMode("proxy"); // the default this re-render renders
-  await runClaude({ kind: "configure", mode: "proxy" });
+  await runHarness("claude", { kind: "configure", mode: "proxy" });
   expect(names()).toEqual([]);
 
   // The import carries only the preference: no adapter write runs, so the reconcile

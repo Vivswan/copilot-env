@@ -4,7 +4,7 @@
 import { afterEach } from "bun:test";
 import * as fs from "node:fs";
 import { join, relative } from "node:path";
-import { runCodex } from "../../src/agents/configure_defaults.ts";
+import { runHarness } from "../../src/agents/configure_defaults.ts";
 import { proxyHelperCommand } from "../../src/claude/config.ts";
 import {
   codexHostDrift,
@@ -102,7 +102,7 @@ function isolate(): Farm {
 function configureCodex(): Promise<void> {
   // A single-agent write re-renders the recorded default mode (the record is `agent init`'s).
   new CopilotEnvState().recordDefaultMode("proxy");
-  return runCodex({ kind: "configure", mode: "proxy" });
+  return runHarness("codex", { kind: "configure", mode: "proxy" });
 }
 
 /** What `agent config set codex.host true` followed by `agent profile sync --codex` does. */
@@ -984,7 +984,7 @@ skipWin(
   async () => {
     const { hostHome } = isolate();
     const missingLine = `codex.host is on but the per-host CODEX_HOME farm is missing at ${hostHome}; run \`agent profile sync --codex\` to rebuild it`;
-    const check = () => stdoutLinesDuring(() => runCodex({ kind: "check" }));
+    const check = () => stdoutLinesDuring(() => runHarness("codex", { kind: "check" }));
 
     new CopilotEnvConfig().set({ "codex.host": true });
     expect(codexHostDrift()).toEqual({ kind: "missing", hostHome });
@@ -1066,7 +1066,7 @@ skipWin(
     expect(new CopilotEnvRunState().read().codexHome).toBe(hostHome);
     expect(occurrences(narrated, line)).toBe(1);
     // ... and a second resolution in the same process (a launch re-wires, then pins) stays quiet.
-    expect(await stderrDuring(() => runCodex({ kind: "check" }))).not.toContain(line);
+    expect(await stderrDuring(() => runHarness("codex", { kind: "check" }))).not.toContain(line);
     // A shell that agrees (the wrapper's `agent profile env` refresh) has nothing to be told.
     process.env.CODEX_HOME = hostHome;
     expect(await stderrDuring(configureCodex)).not.toContain("Ignoring the shell's CODEX_HOME");
@@ -1140,7 +1140,7 @@ skipWin(
     const check = async (): Promise<{ lines: string[]; narrated: string }> => {
       let lines: string[] = [];
       const narrated = await stderrDuring(async () => {
-        lines = await stdoutLinesDuring(() => runCodex({ kind: "check" }));
+        lines = await stdoutLinesDuring(() => runHarness("codex", { kind: "check" }));
       });
       return { lines, narrated };
     };

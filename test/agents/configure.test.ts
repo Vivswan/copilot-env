@@ -96,6 +96,7 @@ function fakeAdapter(
   const adapter: AgentAdapter = {
     id,
     label: id === "claude" ? "Claude" : "Codex",
+    directCapable: true,
     check: () => {},
     detectDirect(direct, ghToken) {
       recorded.probeIds.push(direct.directIntegrationId);
@@ -219,10 +220,10 @@ test("a single-agent write re-renders the recorded mode, never moves it, and ref
       runAgentConfig(adapter, { kind: "configure", mode: "direct" }, { ghToken: "ghp_x" }),
     ).rejects.toThrow(
       [
-        "the default profile records proxy as the one mode for both agents.",
-        "  a direct write of claude alone, leaving the two apart",
+        "the default profile records proxy as the one mode for every agent.",
+        "  a direct write of claude alone, leaving the others apart",
         "Fix:",
-        "  agent init --direct  move both agents together",
+        "  agent init --direct  move every agent together",
       ].join("\n"),
     );
   });

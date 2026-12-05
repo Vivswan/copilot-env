@@ -1,30 +1,41 @@
 // Human-readable renderer for `agent health`. Side-effect-free except stdout (the orchestrator
 // owns process.exitCode), like the builder/printer split in src/usage/cost.ts. The `--json` path
 // bypasses this entirely.
+import { HARNESS_IDS, type HarnessId } from "../agents/harness.ts";
+import { harnessFor } from "../agents/registry.ts";
 import type { ProfileMode } from "../copilot_api/env_state.ts";
 import { colorEnabled, paintFor, statusPaint, type Tone } from "../utils/ansi.ts";
 import { printWrapped } from "../utils/message.ts";
 import { worstStatus } from "./aggregate.ts";
 import type { CheckGroup, CheckResult, CheckStatus, HealthScope } from "./types.ts";
 
+/** The agents' sections sit between the account-wide ones and the daemon's, in registry order. */
 const GROUP_ORDER: CheckGroup[] = [
   "setup",
   "auth",
   "bootstrap",
-  "codex",
-  "claude",
+  ...HARNESS_IDS,
   "proxy",
   "runtime",
 ];
-const GROUP_LABEL: Record<CheckGroup, string> = {
+
+/** The fixed groups' section headings; an agent's is its harness label (groupLabel). */
+const GROUP_LABEL: Record<Exclude<CheckGroup, HarnessId>, string> = {
   setup: "Setup",
   auth: "Authentication",
   bootstrap: "Bootstrap",
-  codex: "Codex",
-  claude: "Claude",
   proxy: "Proxy",
   runtime: "Runtime",
 };
+
+function isHarnessGroup(group: CheckGroup): group is HarnessId {
+  return (HARNESS_IDS as readonly string[]).includes(group);
+}
+
+/** An agent's section wears its label; the fixed groups their own. */
+function groupLabel(group: CheckGroup): string {
+  return isHarnessGroup(group) ? harnessFor(group).label : GROUP_LABEL[group];
+}
 
 type Paint = Record<Tone, (text: string) => string>;
 
@@ -49,12 +60,12 @@ function sectionHeading(
   profile: CheckResult["profile"],
   profileModes: ReadonlyMap<string, ProfileMode | null>,
 ): string {
-  if (profile === null) return GROUP_LABEL[group];
+  if (profile === null) return groupLabel(group);
   if (group === "runtime") {
     const mode = profileModes.get(profile) ?? null;
-    return `${GROUP_LABEL[group]} - profile '${profile}' (${mode ?? "no mode"})`;
+    return `${groupLabel(group)} - profile '${profile}' (${mode ?? "no mode"})`;
   }
-  return `${GROUP_LABEL[group]} - profile '${profile}'`;
+  return `${groupLabel(group)} - profile '${profile}'`;
 }
 
 function printResult(r: CheckResult, paint: Paint): void {

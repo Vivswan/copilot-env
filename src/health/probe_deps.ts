@@ -52,7 +52,7 @@ export interface ProbeDeps {
   /** The github.com login an auto gh-cli slot follows right now, or null. */
   ghActiveLogin(): Promise<string | null>;
 
-  /** `--live` end-to-end prompts against the configured Codex/Claude homes;
+  /** `--live` end-to-end prompts against the configured agent homes (agents.ts picks the seam);
    *  `profile` selects a named profile's wiring. */
   codexLive(home: string, profile: Profile): Promise<LiveProbeFacts>;
 

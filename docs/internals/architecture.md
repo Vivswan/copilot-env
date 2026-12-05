@@ -71,7 +71,7 @@ flowchart TD
   user[["GET https://api.github.com/copilot_internal/user"]]
   config["src/copilot_api/env_config.ts<br>CopilotEnvConfig"]
   state["src/copilot_api/env_state.ts<br>CopilotEnvState StoredDirectPair"]
-  wire["src/agents/profile_wiring.ts<br>wireBothAgents() DirectResolution resolveDirectWiring()"]
+  wire["src/agents/profile_wiring.ts<br>wireManagedAgents() DirectResolution resolveDirectWiring()"]
   probe["src/codex/config.ts<br>directWiringFor()"]
   select["src/copilot_api/integration_identity.ts<br>selectDirectIdentityAndHost() IdentityAndHost probeIntegrationIdentity()"]
   pair["src/copilot_api/direct_pair.ts<br>directOverlay() renderDirectPair() landDirectPair()"]
@@ -89,8 +89,8 @@ flowchart TD
   user -->|"endpoints.api: the account's designated host"| select
   select -->|"identity on the host in use, then the host under it, then re-select where auto moved"| probe
   probe -->|"directWiringFor() landing for a profile, commitDefaultWiring() for the default: setProfileDirectPair() writes the halves the probe answered, the pair's only writers"| slotout
-  wire -->|"both agents, the same pair"| codexfile
-  wire -->|"both agents, the same pair"| claudefile
+  wire -->|"every agent, the same pair"| codexfile
+  wire -->|"every agent, the same pair"| claudefile
   state -->|"readProfileDirectPair(): the stored halves"| pair
   config -->|"directOverlay(): the pin and the literal"| pair
   pair -->|"renderDirectPair(): pin ?? identity, literal ?? host; no request"| launch
@@ -115,7 +115,8 @@ flowchart LR
   credfile[("~/.local/share/copilot-env/state.json (profiles.<name>: the credential slot)")]
   prefs[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)")]
   slot["src/copilot_api/env_state.ts<br>ProfileSlot ProfileMode partialSlotGap() assertProfileSlot()"]
-  wire["src/agents/profile_wiring.ts<br>bothAgents() wireBothAgents()"]
+  wire["src/agents/profile_wiring.ts<br>wireManagedAgents() wireProfileAgents()"]
+  registry["src/agents/registry.ts<br>managedAgents()"]
   adapter["src/agents/configure.ts<br>AgentAdapter"]
   claude["src/claude/config.ts<br>claudeAdapter() configureClaudeConfig()"]
   codex["src/codex/config.ts<br>codexAdapter() configureCodexConfig()"]
@@ -125,6 +126,7 @@ flowchart LR
   credfile -->|"reads profiles.{name}: credential + mode"| slot
   prefs -->|"reads claude-desktop"| claude
   slot -->|"one credential + one mode"| wire
+  registry -->|"every harness's adapter"| wire
   wire -->|"configureProfile on every adapter, even after one throws"| adapter
   adapter --> claude
   adapter --> codex
@@ -134,10 +136,11 @@ flowchart LR
 ```
 
 - **No fallback** ([authentication: profiles](../wire/profiles.md) owns the rule): `Credential.resolveWithReason()` names the profile in its reason, and a launch on a partial slot reports `partialSlotGap()` instead of guessing.
-- **The default is a profile too,** under the reserved `default` key. Its `mode` is the one mode both agents share.
-- **`commitDefaultWiring()`** in `src/agents/configure_defaults.ts` records it (and the probed pair) after BOTH agents' writes succeeded, so a failed write leaves the previous record.
-- **A single-agent command re-renders the default** and never moves its record: with a pair stored it renders that pair; with no record, or a Direct record whose pair a credential write took, it lands both agents as `agent profile add` would.
-- **The record has two writers:** the landing after both agents wrote, and `add` with no credential yet, which records the mode alone.
+- **The default is a profile too,** under the reserved `default` key. Its `mode` is the one mode every agent shares.
+- **`commitDefaultWiring()`** in `src/agents/configure_defaults.ts` records it (and the probed pair) after EVERY agent's write succeeded, so a failed write leaves the previous record.
+- **A single-agent command re-renders the default** and never moves its record: with a pair stored it renders that pair; with no record, or a Direct record whose pair a credential write took, it lands every agent as `agent profile add` would.
+- **The record has two writers:** the landing after every agent wrote, and `add` with no credential yet, which records the mode alone.
+- **A proxy-only agent is a type, not a flag:** `AgentAdapter` is a Direct-capable arm or a proxy-only arm (`directCapable`), so the Direct verdict never consults a proxy-only agent, and the arm's `configureProfile` takes the proxy write alone (`ProxyWrite`).
 
 Demonstrated by: [test/copilot_api/profiles.e2e.test.ts](../../test/copilot_api/profiles.e2e.test.ts), [test/codex/codex_profile_wiring.e2e.test.ts](../../test/codex/codex_profile_wiring.e2e.test.ts).
 
@@ -250,6 +253,45 @@ flowchart TD
 
 Demonstrated by: [test/install/installer.e2e.test.ts](../../test/install/installer.e2e.test.ts), [test/install/update_apply.e2e.test.ts](../../test/install/update_apply.e2e.test.ts), [test/install/provenance.test.ts](../../test/install/provenance.test.ts).
 
+## Agents are harnesses in one registry
+
+```mermaid
+flowchart LR
+  ids["src/agents/harness.ts<br>HARNESS_IDS Harness HarnessLaunch UninstallPlan LaunchPlan"]
+  registry["src/agents/registry.ts<br>harnesses() harnessFor() harnessByCli() managedAgents() launchers()"]
+  claude["src/claude/harness.ts<br>claudeHarness()"]
+  codex["src/codex/harness.ts<br>codexHarness()"]
+  wire["src/agents/profile_wiring.ts<br>wireManagedAgents()"]
+  defaults["src/agents/configure_defaults.ts<br>configureDefaultAgents() runAgentConfig()"]
+  wiring["src/agents/wiring.ts<br>defaultSetupNeedsProxy() proxyUnusedEverywhere()"]
+  env["src/commands/env.ts<br>runEnv()"]
+  launch["src/commands/launch.ts<br>prepareLaunch()"]
+  verbs["src/commands/profile_verbs.ts"]
+  uninstall["src/commands/uninstall.ts<br>resolveUninstallContext()"]
+  health["src/health/agents.ts<br>AGENT_HEALTH"]
+  usage["src/usage/transcript_sources.ts<br>TRANSCRIPT_SOURCES"]
+  ids -->|"one id per harness; every id-keyed record derives from it"| registry
+  claude --> registry
+  codex --> registry
+  registry -->|"every adapter"| wire
+  registry -->|"every adapter"| defaults
+  registry -->|"each default route"| wiring
+  registry -->|"env directives and launcher letters"| env
+  registry -->|"the launch plan by CLI"| launch
+  registry -->|"one --id flag per harness"| verbs
+  registry -->|"each uninstall plan"| uninstall
+  ids -->|"keyed by HarnessId"| health
+  ids -->|"keyed by HarnessId"| usage
+```
+
+- **A harness is its own folder plus one id and one entry per id-keyed record:** `src/<id>/harness.ts` describes it once (adapter, launch, env, flags, uninstall, default route), `HARNESS_IDS` names it, and `registry.ts` maps the id to the factory.
+- **The other records are the health and usage ones** (`AGENT_HEALTH`, `TRANSCRIPT_SOURCES` with its contribution type), each `Record<HarnessId, ...>` or keyed by it, so an id without an entry is a compile error, never a silent gap.
+- **No cross-cutting site names an agent:** the wiring, the launchers, the shell env, the profile verbs, the uninstall steps, the health rows and scopes, and the cost report iterate the registry. Narration order is `HARNESS_IDS` order; launcher functions sort alphabetically so the shell's order never depends on it.
+- **The Copilot CLI is a launch row, not a harness:** it is installed and launched (`co`), but nothing is wired or profiled for it, so it sits beside the registry as `COPILOT_LAUNCHER`.
+- **The contract the compiler cannot check** (a harness answering under its own id, unique launcher letters across the registry and the Copilot CLI, a `static-key` value per Direct-capable harness) is pinned by one test.
+
+Demonstrated by: [test/agents/harness_contract.test.ts](../../test/agents/harness_contract.test.ts), [test/commands/env.e2e.test.ts](../../test/commands/env.e2e.test.ts), [test/commands/uninstall.e2e.test.ts](../../test/commands/uninstall.e2e.test.ts).
+
 ## The launch path
 
 ```mermaid
@@ -260,24 +302,23 @@ flowchart LR
   rc["shell/agents.bashrc<br>shell/agents.ps1"]
   bin["bin/agent<br>bin/agent.ps1"]
   cli["src/cli.ts"]
-  launch["src/commands/launch.ts<br>parseLaunchAction() prepareLaunch() writeProfileSettings() runLaunch() LaunchPlan"]
+  launch["src/commands/launch.ts<br>parseLaunchAction() prepareLaunch() rewireNamedProfile() runLaunch()"]
   token["src/commands/proxy_token.ts<br>resolveProxyToken() launchProxy()"]
-  wire["src/agents/profile_wiring.ts<br>wireBothAgents()"]
+  wire["src/agents/profile_wiring.ts<br>wireManagedAgents()"]
   daemonproc[["agent start, a child, when the proxy is down"]]
   configs[("~/.codex/config.toml with ~/.codex/{name}.config.toml, and ~/.claude/settings-{name}.json<br>a default repair rewrites config.toml and settings.json through the agent commands instead")]
   catalog[("~/.local/share/copilot-env/codex-model-catalog.json")]
   agentcli[["the agent CLI: claude, codex, or copilot, a child with inherited stdio"]]
   rcfile -->|"the copilot-env block sources it"| rc
   prefs -->|"reads codex-home, codex-host, launchers, and the recorded mode: managedCodexHome() in src/codex/host.ts, managedClaudeBaseUrl() in src/claude/config.ts"| env
-  env -->|"the only output the agent function evals: CODEX_HOME, ANTHROPIC_BASE_URL, the cl co cx functions"| rc
+  env -->|"the only output the agent function evals: each harness's env directives and launcher functions"| rc
   rc -->|"cl runs agent profile launch claude with the arguments"| bin
   bin --> cli
   cli --> launch
   launch -->|"ensureProxy"| token
-  launch -->|"syncProfileWiring, on a named Codex launch"| wire
-  launch -->|"writeClaudeProfileSettings, on a named Claude launch: settings-{name}.json, and the Desktop reconcile the profiles diagram shows"| configs
+  launch -->|"a named launch re-renders every harness from the slot; a harness's launch says whether a failed re-render aborts"| wire
   token -->|"launchProxy(): spawns it"| daemonproc
-  wire -->|"rewrites both agents' files"| configs
+  wire -->|"rewrites every agent's files"| configs
   launch -->|"refreshCodexCatalog: a due Codex refresh"| catalog
   launch -->|"LaunchPlan: command, args, env, scrub"| agentcli
 ```
@@ -369,6 +410,7 @@ graph TD
   autoupdate --> copilot_api
   autoupdate --> install
   autoupdate --> utils
+  usage --> agents
   usage --> claude
   usage --> codex
   usage --> copilot_api

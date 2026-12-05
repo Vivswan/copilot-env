@@ -4,24 +4,12 @@
 // home tests seed; the spawns, the network, the clock, and the agent homes are the ProbeDeps seams
 // (probe_deps.ts).
 import { join } from "node:path";
-import { claudeDesktopStatus } from "../agents/claude_desktop.ts";
 import { AGENT_CLIS } from "../agents/cli_install.ts";
+import { HARNESS_IDS } from "../agents/harness.ts";
 import { defaultSetupNeedsProxy } from "../agents/wiring.ts";
 import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
-import {
-  bakedClaudeToken,
-  type ClaudeWiringStatus,
-  inspectClaudeWiring,
-} from "../claude/config.ts";
-import { settingsPathFor } from "../claude/paths.ts";
-import { codexHostFarm } from "../codex/host.ts";
-import {
-  bakedCodexToken,
-  CODEX_ENV_KEY,
-  type CodexWiringStatus,
-  inspectCodexWiring,
-} from "../codex/inspect.ts";
-import { codexConfigPath, codexProfileConfigPath } from "../codex/paths.ts";
+import type { ClaudeWiringStatus } from "../claude/config.ts";
+import type { CodexWiringStatus } from "../codex/inspect.ts";
 import { CopilotApiConfig } from "../copilot_api/config.ts";
 import { Credential } from "../copilot_api/credential.ts";
 import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
@@ -58,6 +46,7 @@ import { pidAlive } from "../utils/pid.ts";
 import { readProjectConfig } from "../utils/project_config.ts";
 import { isStandaloneBinary, PROJECT_ROOT } from "../utils/root.ts";
 import { packageVersion } from "../utils/version.ts";
+import { AGENT_HEALTH, harnessHomes } from "./agents.ts";
 import {
   type AuthFacts,
   type BakedCredentialFreshness,
@@ -76,22 +65,18 @@ import {
   runtimePathsView,
   type ShellFacts,
   type ShellFileFact,
+  type WiringCredential,
 } from "./facts.ts";
 import { defaultProbeDeps, type ProbeDeps } from "./probe_deps.ts";
 import {
   AUTH_SCOPES,
+  agentLiveScopes,
+  agentScopes,
   BOOTSTRAP_SCOPES,
-  CLAUDE_LIVE_SCOPES,
-  CLAUDE_SCOPES,
-  CODEX_LIVE_SCOPES,
-  CODEX_SCOPES,
   type HealthScope,
   RUNTIME_SCOPES,
   SETUP_SCOPES,
 } from "./types.ts";
-
-/** The credential shape a wiring carries, as the agent inspectors classify it. */
-type WiringCredential = "command" | "static" | "none";
 
 /** The credential the run's Direct wiring resolves; readRunCredential explains its fields. */
 interface RunCredential {
@@ -200,16 +185,6 @@ function readRunCredential(profile: Profile): RunCredential {
   };
 }
 
-/** The shape directAuthFor judges: a static wiring in EITHER mode carries its value, so the
- *  store is never asked and no gh probe runs; a proxy command shape keeps the gh probe (the
- *  daemon resolves the same credential). */
-function authShapeOf(wiring: ClaudeWiringStatus | CodexWiringStatus): WiringCredential {
-  if (wiring.credential === "static" || wiring.providerMode === "direct") {
-    return wiring.credential ?? "none";
-  }
-  return "none";
-}
-
 // --- orchestration ----------------------------------------------------------
 
 /**
@@ -270,7 +245,7 @@ async function interrogateDaemon(
   const pidTracked = pidClass === "yes";
   // The identity probe (an extra local request) runs only in the full/proxy scopes, never the
   // fast `runtime` probe scope, and only when something is reachable AND this target's setup
-  // routes through the port: with both agents direct, nothing we manage talks to whatever
+  // routes through the port: with every agent direct, nothing we manage talks to whatever
   // answers, so its identity is never grounds for a misroute warning.
   const identityConfirmed =
     BOOTSTRAP_SCOPES.includes(scope) && reachable && proxyExpected
@@ -293,14 +268,10 @@ async function gatherDefaultTarget(
   scope: HealthScope,
   deps: ProbeDeps,
 ): Promise<DefaultRuntimeTarget> {
-  // When nothing in the default setup routes to the local daemon (both agents direct AND
+  // When nothing in the default setup routes to the local daemon (every agent direct AND
   // Claude's base URL not aimed at it), a down proxy must not read as a runtime failure.
   const { state, common } = snapshotTarget(null, deps, (targetPort) =>
-    defaultSetupNeedsProxy({
-      codexHome: deps.codexHome(),
-      claudeHome: deps.claudeHome(),
-      expectedPort: targetPort,
-    }),
+    defaultSetupNeedsProxy({ homes: harnessHomes(deps), expectedPort: targetPort }),
   );
   return {
     profile: null,
@@ -360,7 +331,7 @@ async function gatherNamedTarget(
  * consult, each made at most once per run. The gh probes run asynchronously, so each ~5s
  * `gh auth token` call overlaps the other probes instead of serializing into the health timeout.
  */
-class ProbeRun {
+export class ProbeRun {
   readonly profile: Profile;
 
   readonly deps: ProbeDeps;
@@ -558,7 +529,7 @@ function proxyFacts(run: ProbeRun, standalone: boolean): ProxyFacts {
   // proxy-check failure rather than crashing the whole report. The exemption uses the
   // float's OWN skip predicate (not the runtime checks' looser both-direct read) so health
   // and the float can never disagree about whether the bounds are enforced.
-  const floatSkips = proxyFloatSkips(run.deps.codexHome(), run.deps.claudeHome());
+  const floatSkips = proxyFloatSkips(harnessHomes(run.deps));
   const common = { version, cooldownSeconds, floatSkips, resolved, standalone };
   try {
     const bounds = proxyVersionBoundsStatus(version, readProjectConfig());
@@ -572,67 +543,6 @@ async function gatherBootstrap(run: ProbeRun, facts: HealthFacts): Promise<void>
   const standalone = isStandaloneBinary();
   facts.bootstrap = bootstrapFacts(standalone);
   facts.proxy = proxyFacts(run, standalone);
-}
-
-async function gatherCodex(run: ProbeRun, facts: HealthFacts): Promise<void> {
-  const profile = run.profile;
-  const home = run.deps.codexHome();
-  // config.toml is read three-way (readTextResult) so an unreadable file classifies
-  // other/read-error instead of collapsing into the absent/none verdict a null would
-  // produce; the .env read stays don't-care (absence and unreadability are alike).
-  const configRead = fs.readTextResult(codexConfigPath(home));
-  const envText = readTextOrNull(join(home, ".env"));
-  // A named profile inspects ITS selection (`<name>.config.toml` over the suffixed provider
-  // table in config.toml) against ITS resolved port; the profile file is read three-way for
-  // the same reason config.toml is.
-  const selection =
-    profile === null
-      ? { profile }
-      : { profile, profileToml: fs.readTextResult(codexProfileConfigPath(home, profile)) };
-  const wiring = inspectCodexWiring(
-    configRead,
-    envText,
-    run.wiringPort(),
-    Boolean(process.env[CODEX_ENV_KEY]),
-    selection,
-  );
-  const { directAuth, noGhNeeded } = await run.directAuthFor(authShapeOf(wiring));
-  facts.codex = {
-    home,
-    directAuth,
-    // The wiring's `directUsesToken` stays a pure CONFIG fact; the store-aware "Direct
-    // needs no gh" verdict travels on its own field (`directNeedsNoGh`, what checkCodex
-    // consumes).
-    directNeedsNoGh: wiring.providerMode === "direct" && noGhNeeded,
-    ...wiring,
-    ...run.storeFacts(wiring.credential),
-    ...run.bakedCredentialFacts(wiring, () => bakedCodexToken(configRead, profile)),
-  };
-}
-
-async function gatherClaude(run: ProbeRun, facts: HealthFacts): Promise<void> {
-  const profile = run.profile;
-  const home = run.deps.claudeHome();
-  // A named profile answers from its own settings-<name>.json, read three-way
-  // (readTextResult) so an unreadable file classifies other/read-error, not "none".
-  const settingsPath = settingsPathFor(home, profile);
-  const settingsRead = fs.readTextResult(settingsPath);
-  // "direct" here means the credential shape truly is ours, addressed at THIS profile (never
-  // a stale/foreign/mis-addressed helper); directAuthFor then decides the gh probe.
-  const wiring = inspectClaudeWiring(settingsRead, run.wiringPort(), profile);
-  const { directAuth, noGhNeeded } = await run.directAuthFor(authShapeOf(wiring));
-  facts.claude = {
-    home,
-    settingsPath,
-    directAuth,
-    directUsesToken: wiring.providerMode === "direct" && noGhNeeded,
-    ...wiring,
-    ...run.storeFacts(wiring.credential),
-    ...run.bakedCredentialFacts(wiring, () => bakedClaudeToken(settingsRead)),
-  };
-  // The Desktop library spans the default AND every profile, so it is judged once, on the
-  // whole-environment run only.
-  if (profile === null) facts.claudeDesktop = claudeDesktopStatus();
 }
 
 async function gatherAuth(run: ProbeRun, facts: HealthFacts): Promise<void> {
@@ -699,16 +609,6 @@ async function gatherSetup(run: ProbeRun, facts: HealthFacts): Promise<void> {
     name: c.name,
     look: run.deps.commandLook(c.command),
   }));
-  const farm = codexHostFarm();
-  facts.codexHost = {
-    supported: process.platform !== "win32",
-    hostHome: farm.hostHome,
-    exists: farm.present,
-    wired: farm.wired,
-    probeError: farm.probeError,
-    active: farm.active,
-    enabled: new CopilotEnvConfig().codexHostEnabled(),
-  };
   facts.autoupdate = {
     ...new AutoupdateState().read(),
     enabled: new CopilotEnvConfig().autoUpdateEnabled(),
@@ -716,9 +616,34 @@ async function gatherSetup(run: ProbeRun, facts: HealthFacts): Promise<void> {
   };
 }
 
+/** Every agent's gather under its scopes (agents.ts), and, under `--live`, its smoke prompt against
+ *  its CONFIGURED home (a named profile's narrowing routes it through that profile's wiring), only
+ *  in the agent-focused scopes and only when asked for (a slow live model call). */
+function agentJobs(
+  run: ProbeRun,
+  scope: HealthScope,
+  facts: HealthFacts,
+  live: boolean,
+): Promise<void>[] {
+  const jobs: Promise<void>[] = [];
+  const liveFacts: NonNullable<HealthFacts["live"]> = {};
+  for (const id of HARNESS_IDS) {
+    const agent = AGENT_HEALTH[id];
+    if (agentScopes(id).includes(scope)) jobs.push(agent.gather(run, scope, facts));
+    if (!live || !agentLiveScopes(id).includes(scope)) continue;
+    facts.live = liveFacts;
+    jobs.push(
+      (async () => {
+        liveFacts[id] = await agent.live(run.deps, run.profile);
+      })(),
+    );
+  }
+  return jobs;
+}
+
 /** `opts.profile` narrows the run to ONE named profile: its runtime target, its credential slot,
  *  and its per-agent wiring. The account-wide fact groups (bootstrap, proxy package,
- *  shell/CLI/tool setup, autoupdate, codex.host) are not gathered at all, so they cannot leak
+ *  shell/CLI/tool setup, autoupdate, the agents' account-wide extras) are not gathered at all, so they cannot leak
  *  into a narrowed report. With no profile the run is the default's: its own daemon alone, as a
  *  named profile's run is its daemon alone (`agent health` gathers every profile's run itself). */
 export async function gatherFacts(
@@ -728,31 +653,12 @@ export async function gatherFacts(
 ): Promise<HealthFacts> {
   const run = new ProbeRun(opts.profile ?? null, { ...defaultProbeDeps(), ...overrides });
   const profile = run.profile;
-  const deps = run.deps;
   const facts: HealthFacts = { profile };
   const jobs: Promise<void>[] = [];
   if (RUNTIME_SCOPES.includes(scope)) jobs.push(gatherRuntime(run, scope, facts));
   if (profile === null && BOOTSTRAP_SCOPES.includes(scope)) jobs.push(gatherBootstrap(run, facts));
-  if (CODEX_SCOPES.includes(scope)) jobs.push(gatherCodex(run, facts));
-  if (CLAUDE_SCOPES.includes(scope)) jobs.push(gatherClaude(run, facts));
+  jobs.push(...agentJobs(run, scope, facts, Boolean(opts.live)));
   if (AUTH_SCOPES.includes(scope)) jobs.push(gatherAuth(run, facts));
-  // `--live` runs each agent's smoke prompt against its CONFIGURED home (a named profile's narrowing
-  // routes it through that profile's wiring), only in the agent-focused scopes and only when
-  // asked for (a slow live model call).
-  if (opts.live && CODEX_LIVE_SCOPES.includes(scope)) {
-    jobs.push(
-      (async () => {
-        facts.codexLive = await deps.codexLive(deps.codexHome(), profile);
-      })(),
-    );
-  }
-  if (opts.live && CLAUDE_LIVE_SCOPES.includes(scope)) {
-    jobs.push(
-      (async () => {
-        facts.claudeLive = await deps.claudeLive(deps.claudeHome(), profile);
-      })(),
-    );
-  }
   if (profile === null && SETUP_SCOPES.includes(scope)) jobs.push(gatherSetup(run, facts));
   await Promise.all(jobs);
   return facts;

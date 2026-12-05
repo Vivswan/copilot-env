@@ -1,4 +1,5 @@
 // The backend an agent's config selects, shared by the Codex and Claude writers so the type, the
+import { assertNever } from "../utils/assert.ts";
 // `--check` exit code (a `cl`/`cx` launcher contract), and the two managed-mode detail strings
 // cannot drift apart. The `other` and `none` details stay in each writer; those differ per agent.
 //   direct -> GitHub Copilot directly           proxy -> the local copilot-api proxy
@@ -43,4 +44,19 @@ export function providerModeExitCode(mode: AgentProviderMode): 0 | 1 | 2 {
   if (mode === "direct") return 0;
   if (mode === "other") return 1;
   return 2;
+}
+
+/** The `check --<agent>` line for a wiring verdict, the same words for every agent. */
+export function providerModeDetail(mode: "direct" | "proxy" | "other" | "none"): string {
+  switch (mode) {
+    case "direct":
+    case "proxy":
+      return `${mode} (${MANAGED_MODE_DETAIL[mode]})`;
+    case "other":
+      return "other (a provider copilot-env does not manage)";
+    case "none":
+      return "none (not wired)";
+    default:
+      return assertNever(mode);
+  }
 }

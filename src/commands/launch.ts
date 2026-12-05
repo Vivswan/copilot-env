@@ -1,4 +1,4 @@
-// The one implementation behind the cl/co/cx one-liners `agent profile env` emits on both
+// The one implementation behind the launcher one-liners `agent profile env` emits on both
 // platforms. The child env is composed here rather than inherited: the wiring step may have just
 // moved a port or built the farm, and nothing refreshes the shell's env between wiring and exec
 // inside one process.
@@ -8,13 +8,12 @@
 // (the write-report flush, the scratch cleanup).
 import { spawnSync } from "node:child_process";
 import { constants } from "node:os";
-import { resolveAgentCli } from "../agents/cli_install.ts";
-import { runClaude, runCodex } from "../agents/configure_defaults.ts";
-import { wireBothAgents } from "../agents/profile_wiring.ts";
-import { BASE_URL_ENV, managedClaudeBaseUrl } from "../claude/config.ts";
-import { resolveClaudeHome, settingsPathFor } from "../claude/paths.ts";
+import { type CliCommand, resolveAgentCli } from "../agents/cli_install.ts";
+import { runAgentConfig } from "../agents/configure_defaults.ts";
+import type { Harness, HarnessId, LaunchInput, LaunchPlan } from "../agents/harness.ts";
+import { wireManagedAgents } from "../agents/profile_wiring.ts";
+import { harnessByCli, harnesses, harnessFor } from "../agents/registry.ts";
 import { refreshCodexCatalogAndSync } from "../codex/catalog_reference.ts";
-import { narrateCodexHome, resolveCodexHome } from "../codex/host.ts";
 import { CopilotEnvState, type ProfileMode, partialSlotGap } from "../copilot_api/env_state.ts";
 import {
   type Profile,
@@ -25,14 +24,11 @@ import {
 import { childEnv } from "../utils/command.ts";
 import { caught, printWrappedToStderr } from "../utils/message.ts";
 import { deferWriteReports, flushWriteReports } from "../utils/report_write.ts";
-import type { ManagedEnvValue } from "../utils/shell_quote.ts";
 import { runDryRun } from "./dry_run.ts";
 import { proxyTokenDeps, resolveProxyToken } from "./proxy_token.ts";
 
-/** Each name is also the command spawned. */
-const LAUNCH_CLIS = ["claude", "codex", "copilot"] as const;
-
-type LaunchCliName = (typeof LAUNCH_CLIS)[number];
+/** The Copilot CLI: launched, never wired, so it is no harness. */
+const COPILOT_CLI = "copilot";
 
 export interface LaunchFlags {
   cli: string;
@@ -41,71 +37,46 @@ export interface LaunchFlags {
   relaxed?: boolean;
 }
 
-/** Copilot's arm carries no profile: profiles wire Codex and Claude, so a copilot profile launch is
+/** Copilot's arm carries no profile: profiles wire the harnesses, so a copilot profile launch is
  *  unrepresentable rather than silently ignored. */
 export type LaunchAction =
-  | { kind: "claude"; profile: Profile; relaxed: boolean; args: string[] }
-  | { kind: "codex"; profile: Profile; relaxed: boolean; args: string[] }
-  | { kind: "copilot"; relaxed: boolean; args: string[] };
+  | { kind: HarnessId; profile: Profile; relaxed: boolean; args: string[] }
+  | { kind: typeof COPILOT_CLI; relaxed: boolean; args: string[] };
 
-type ClaudeLaunch = Extract<LaunchAction, { kind: "claude" }>;
-type CodexLaunch = Extract<LaunchAction, { kind: "codex" }>;
-type CopilotLaunch = Extract<LaunchAction, { kind: "copilot" }>;
+type HarnessLaunchAction = Extract<LaunchAction, { profile: Profile }>;
+type CopilotLaunch = Extract<LaunchAction, { kind: typeof COPILOT_CLI }>;
+
+/** The CLI names a launch takes, in the spelling the error lists them. */
+function launchCliNames(): string[] {
+  return [...harnesses().map((harness) => harness.cli), COPILOT_CLI];
+}
 
 export function parseLaunchAction(flags: LaunchFlags): LaunchAction {
-  if (!(LAUNCH_CLIS as readonly string[]).includes(flags.cli)) {
-    throw new Error(`unknown agent CLI '${flags.cli}' (expected claude | codex | copilot)`);
+  const harness = harnessByCli(flags.cli);
+  if (harness === null && flags.cli !== COPILOT_CLI) {
+    throw new Error(`unknown agent CLI '${flags.cli}' (expected ${launchCliNames().join(" | ")})`);
   }
-  const cli = flags.cli as LaunchCliName;
   const relaxed = Boolean(flags.relaxed);
   let profile = parseProfileFlag(flags.profile);
   let args = [...flags.args];
+  if (harness === null) {
+    if (profile !== null) {
+      throw new Error(
+        `copilot takes no profile (profiles wire ${harnesses()
+          .map((h) => h.label)
+          .join(", ")})`,
+      );
+    }
+    return { kind: COPILOT_CLI, relaxed, args };
+  }
   // The one-line wrappers cannot split `cl --profile work ...`, so a LEADING pair is hoisted here
   // into the named profile; under a named verb the pair rides through to the agent CLI untouched.
   // co never hoists.
-  if (cli !== "copilot" && profile === null && args[0] === "--profile" && args[1]) {
+  if (profile === null && args[0] === "--profile" && args[1]) {
     profile = parseProfileName(args[1]);
     args = args.slice(2);
   }
-  if (cli === "copilot") {
-    if (profile !== null) {
-      throw new Error("copilot takes no profile (profiles wire Codex and Claude)");
-    }
-    return { kind: "copilot", relaxed, args };
-  }
-  return { kind: cli, profile, relaxed, args };
-}
-
-/** Pure data, so tests assert the composition without spawning an agent. */
-export interface LaunchPlan {
-  /** Resolved on PATH before anything is prepared (requireCli); the path found is what is spawned. */
-  command: LaunchCliName;
-
-  /** The managed flags first, the user's own after them. */
-  args: string[];
-
-  /** Laid over the inherited environment once `scrub` removed every casing of its names (childEnv). */
-  env: Record<string, string>;
-
-  /** Canonical UPPER-CASE names. */
-  scrub: string[];
-}
-
-const CLAUDE_MANAGED_FLAGS = ["--permission-mode", "auto", "--enable-auto-mode"] as const;
-
-/** Every inherited casing is scrubbed first: on Windows `Codex_Home` and `CODEX_HOME` would both
- *  reach the child and which one it reads is undefined (childEnv). The home is read AFTER
- *  the wiring step (resolveCodexHome): a proxy re-wire may have just built the farm, and a shell
- *  CODEX_HOME can never send Codex to a config other than the one copilot-env wrote. */
-function pinCodexHome(plan: LaunchPlan): void {
-  plan.scrub.push("CODEX_HOME");
-  plan.env.CODEX_HOME = narrateCodexHome(resolveCodexHome());
-}
-
-function applyManagedEnv(plan: LaunchPlan, key: string, value: ManagedEnvValue): void {
-  if (value === null) return;
-  if ("unset" in value) plan.scrub.push(key);
-  else plan.env[key] = value.value;
+  return { kind: harness.id, profile, relaxed, args };
 }
 
 /** The shared resolver matrix (resolveProxyToken) without `--yes`, so a down unmanaged proxy
@@ -132,102 +103,70 @@ async function ensureProfileReady(name: ProfileName): Promise<ProfileMode | null
   return slot.mode;
 }
 
-/** The default slot's recorded mode is the truth for both agents; the agent files are outputs. On a
- *  proxy or unrecorded default the proxy is ensured THEN the wiring re-synced, because a cold start
- *  may have moved the port: a fresh default (no recorded mode) lands BOTH agents (runAgentConfig's
- *  null-record rule), a recorded proxy re-renders the launching agent alone. Null = abort. */
-async function wireDefaultProvider(
-  agent: "claude" | "codex",
-): Promise<ProfileMode | "none" | null> {
+/** The default slot's recorded mode is the truth for every harness; the agent files are outputs.
+ *  On a proxy or unrecorded default the proxy is ensured THEN the wiring re-synced, because a cold
+ *  start may have moved the port: a fresh default (no recorded mode) lands EVERY harness
+ *  (runAgentConfig's null-record rule), a recorded proxy re-renders the launching harness alone.
+ *  Null = abort. */
+async function wireDefaultProvider(harness: Harness): Promise<ProfileMode | "none" | null> {
   const mode = new CopilotEnvState().readProfileSlot(null).mode ?? "none";
   if (mode === "proxy" || mode === "none") {
     if (!(await ensureProxyUp(null))) return null;
-    await (agent === "claude"
-      ? runClaude({ kind: "configure", mode: "proxy" })
-      : runCodex({ kind: "configure", mode: "proxy" }));
+    await runAgentConfig(harness.adapter, { kind: "configure", mode: "proxy" });
   }
   return mode;
 }
 
-/** The `cl --profile <name>` hook, run after the profile's daemon was ensured: both agents are
- *  re-rendered from the slot's pair (a Claude-only write could leave the two disagreeing), then the
- *  absolute path `claude --settings` gets. */
-export async function writeProfileSettings(name: ProfileName, mode: ProfileMode): Promise<string> {
-  await wireBothAgents(name, mode, true, "stored");
-  return settingsPathFor(resolveClaudeHome(), name);
+/** The named-profile hook, run after the profile's daemon was ensured: every harness is
+ *  re-rendered from the slot's pair (a one-harness write could leave them disagreeing), so a cold
+ *  start's moved port is what the files carry. Exported as the test seam for `cl --profile`'s
+ *  write. */
+export async function rewireNamedProfile(
+  harness: Harness,
+  name: ProfileName,
+  mode: ProfileMode,
+): Promise<void> {
+  try {
+    await wireManagedAgents(name, mode, true, "stored");
+  } catch (e) {
+    if (harness.launch.namedRewireFailure === "abort") throw e;
+    printWrappedToStderr(
+      caught(
+        e,
+        (message) =>
+          "agent profile launch: could not refresh the profile wiring; launching with the " +
+          `existing config (${message}).`,
+      ),
+    );
+  }
 }
 
-async function prepareClaudeLaunch(action: ClaudeLaunch): Promise<LaunchPlan | null> {
-  const { relaxed } = action;
-  const plan: LaunchPlan = {
-    command: "claude",
-    args: [],
-    env: { CLAUDE_CODE_NO_FLICKER: "1" },
-    scrub: [],
+async function prepareHarnessLaunch(action: HarnessLaunchAction): Promise<LaunchPlan | null> {
+  const harness = harnessFor(action.kind);
+  let mode: LaunchInput["mode"];
+  if (action.profile === null) {
+    const wired = await wireDefaultProvider(harness);
+    if (wired === null) return null;
+    mode = wired;
+  } else {
+    const ready = await ensureProfileReady(action.profile);
+    if (ready === null) return null;
+    await rewireNamedProfile(harness, action.profile, ready);
+    mode = ready;
+  }
+  const input: LaunchInput = {
+    profile: action.profile,
+    mode,
+    relaxed: action.relaxed,
+    args: action.args,
   };
-  // IS_SANDBOX tells Claude it runs sandboxed, so skipping permission prompts is acceptable.
-  if (relaxed) plan.env.IS_SANDBOX = "1";
-  const flags = [...CLAUDE_MANAGED_FLAGS, ...(relaxed ? ["--dangerously-skip-permissions"] : [])];
-  if (action.profile !== null) {
-    const mode = await ensureProfileReady(action.profile);
-    if (mode === null) return null;
-    const settings = await writeProfileSettings(action.profile, mode);
-    // The shell may carry the DEFAULT proxy's URL (from `agent profile env`), which would
-    // override the profile's own env block.
-    plan.scrub.push(BASE_URL_ENV);
-    plan.args = ["--settings", settings, ...flags, ...action.args];
-    return plan;
-  }
-  if ((await wireDefaultProvider("claude")) === null) return null;
-  // Read AFTER the wiring step so a fresh proxy port is what gets exported.
-  applyManagedEnv(plan, BASE_URL_ENV, managedClaudeBaseUrl(null));
-  plan.args = [...flags, ...action.args];
-  return plan;
-}
-
-async function prepareCodexLaunch(action: CodexLaunch): Promise<LaunchPlan | null> {
-  const plan: LaunchPlan = { command: "codex", args: [], env: {}, scrub: [] };
-  const flags = action.relaxed
-    ? ["--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust"]
-    : [];
-  if (action.profile !== null) {
-    const mode = await ensureProfileReady(action.profile);
-    if (mode === null) return null;
-    // After the daemon was ensured (a cold start may move its port), so this refresh bakes the
-    // port the daemon actually bound. A failed refresh warns and launches with the existing
-    // config.
-    try {
-      await wireBothAgents(action.profile, mode, true, "stored");
-    } catch (e) {
-      printWrappedToStderr(
-        caught(
-          e,
-          (message) =>
-            "agent profile launch: could not refresh the profile wiring; launching with the " +
-            `existing config (${message}).`,
-        ),
-      );
-    }
-    // Read AFTER the sync: the home its write resolved is the one the child must open.
-    pinCodexHome(plan);
-    plan.args = ["--profile", action.profile, ...flags, ...action.args];
-    return plan;
-  }
-  const mode = await wireDefaultProvider("codex");
-  if (mode === null) return null;
-  // Read AFTER the wiring step: a proxy re-wire may have just built the farm.
-  pinCodexHome(plan);
-  // Codex parses `model_catalog_json` at startup, so a catalog an upgraded codex rejects must be
-  // regenerated BEFORE it starts: a direct launch refreshes here first. The proxy launch
-  // refreshed inside ensureProxyUp's print step.
-  if (mode === "direct") await refreshCodexCatalogAndSync("direct");
-  plan.args = [...flags, ...action.args];
-  return plan;
+  await harness.launch.beforePlan?.(input);
+  return harness.launch.plan(input);
 }
 
 function copilotLaunchPlan(action: CopilotLaunch): LaunchPlan {
   return {
-    command: "copilot",
+    command: COPILOT_CLI,
     args: [
       "--autopilot",
       "--enable-reasoning-summaries",
@@ -242,14 +181,8 @@ function copilotLaunchPlan(action: CopilotLaunch): LaunchPlan {
 
 /** Null = abort with exit 1; the failing step already narrated on stderr. */
 export async function prepareLaunch(action: LaunchAction): Promise<LaunchPlan | null> {
-  switch (action.kind) {
-    case "claude":
-      return prepareClaudeLaunch(action);
-    case "codex":
-      return prepareCodexLaunch(action);
-    case "copilot":
-      return copilotLaunchPlan(action);
-  }
+  if (action.kind === COPILOT_CLI) return copilotLaunchPlan(action);
+  return prepareHarnessLaunch(action);
 }
 
 function spawnAgentCli(plan: LaunchPlan, file: string): number {
@@ -268,8 +201,14 @@ function spawnAgentCli(plan: LaunchPlan, file: string): number {
   return signalNumber === undefined ? 1 : 128 + signalNumber;
 }
 
+/** The command a launch spawns: the harness's CLI, or the Copilot CLI. */
+function launchCommand(action: LaunchAction): CliCommand {
+  if (action.kind === COPILOT_CLI) return COPILOT_CLI;
+  return harnessFor(action.kind).cli;
+}
+
 /** Before anything is prepared, real or dry run alike; the path found is the one spawned. */
-function requireCli(cli: LaunchAction["kind"]): string {
+function requireCli(cli: CliCommand): string {
   const look = resolveAgentCli(cli);
   if (look.kind === "absent") {
     throw new Error(
@@ -285,7 +224,7 @@ function requireCli(cli: LaunchAction["kind"]): string {
 export async function runLaunch(action: LaunchAction, dryRun = false): Promise<void> {
   // The one preparation (the refusal, the wiring, the plan); only what happens to the plan differs.
   const prepare = async (): Promise<{ plan: LaunchPlan; file: string } | null> => {
-    const file = requireCli(action.kind);
+    const file = requireCli(launchCommand(action));
     const plan = await prepareLaunch(action);
     if (plan === null) {
       process.exitCode = 1;

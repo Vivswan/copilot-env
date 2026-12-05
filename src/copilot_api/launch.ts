@@ -214,7 +214,7 @@ function judgeProxyFloor(): RunnableEntry {
       headline: `${PROXY_PACKAGE_NAME} ${floorStatus.version} is below the required ${floorStatus.floor} floor.`,
       evidence: [
         "a likely failed proxy float (offline?)",
-        "or both agents wired Direct, the float skipped",
+        "or every agent wired Direct, the float skipped",
       ],
       lead: "Pick one:",
       actions: [

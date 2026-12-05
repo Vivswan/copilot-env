@@ -14,6 +14,7 @@ import {
   type DesktopTarget,
   type DesktopTargetResolution,
   inspectClaudeDesktopWiring,
+  renderClaudeDesktopStatus,
 } from "../claude/desktop_status.ts";
 import { configDefaultBoolean } from "../copilot_api/config_registry.ts";
 import { Credential } from "../copilot_api/credential.ts";
@@ -23,7 +24,7 @@ import { CopilotApiPaths } from "../copilot_api/paths.ts";
 import { type ProfileName, profileLabel } from "../copilot_api/profile.ts";
 import { errMessage } from "../utils/error.ts";
 import { createStderrLogger, narrationMuted } from "../utils/logger.ts";
-import { caught, scannable } from "../utils/message.ts";
+import { caught, printKeyValue, printWrapped, scannable } from "../utils/message.ts";
 import { type ManagedWrite, resolveCredentialWiring, resolvedDirectToken } from "./configure.ts";
 import { renderDirectWiring } from "./profile_wiring.ts";
 
@@ -229,4 +230,14 @@ async function syncTarget({ profile, mode }: DesktopTarget): Promise<void> {
       ),
     );
   }
+}
+
+/** Tails the `--check` provider report (src/agents/configure.ts) on stdout; it never touches the
+ *  exit code. */
+export function printClaudeDesktopCheck(): void {
+  const { lines, fix } = renderClaudeDesktopStatus(claudeDesktopStatus());
+  const [head, ...rest] = lines;
+  printKeyValue("Claude Desktop", head ?? "");
+  for (const line of rest) printWrapped(`  ${line}`);
+  if (fix !== null) printWrapped(`  fix: ${fix}`);
 }

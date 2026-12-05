@@ -9,8 +9,8 @@
 // takes it out (applyManagedCredential).
 import * as path from "node:path";
 import {
-  type AgentAdapter,
   type CredentialWiring,
+  type DirectCapableAdapter,
   type DirectWiring,
   type ManagedWrite,
   reservePlannedPort,
@@ -854,10 +854,11 @@ export function detectClaudeDirect(
   );
 }
 
-export function claudeAdapter(): AgentAdapter {
+export function claudeAdapter(): DirectCapableAdapter {
   return {
     id: "claude",
     label: "Claude",
+    directCapable: true,
     check: checkClaudeConfig,
     detectDirect: detectClaudeDirect,
     // The skeleton passes the token it already resolved so gh-cli is not spawned twice.

@@ -3,6 +3,8 @@
 // `agent install`, `agent uninstall`, and `agent migrate`. Registered after the profile tree
 // (src/commands/profile_verbs.ts, profile_ops.ts), in this order, so the help groups keep theirs.
 import type { Command } from "commander";
+import { AGENT_CLIS } from "../agents/cli_install.ts";
+import { launcherNames } from "../agents/registry.ts";
 import { runCodexMobile } from "../codex/mobile.ts";
 import { runInstall } from "../install/installer.ts";
 import { runMigrations } from "../migrations/index.ts";
@@ -100,8 +102,8 @@ function registerCostCommand(program: Command): void {
     .helpGroup("Daemon:")
     .summary("Estimate token spend from proxy and agent logs")
     .description(
-      "Estimate your token spend from the proxy's usage databases and the Codex and Claude " +
-        "session logs, at OpenRouter rates with GitHub's Copilot rate card over them. " +
+      "Estimate your token spend from the proxy's usage databases and the agents' session " +
+        "logs, at OpenRouter rates with GitHub's Copilot rate card over them. " +
         "A request both the proxy and a log recorded counts once.",
     )
     .option("--days <days>", "Only the last N days; 0.5 = the last 12 hours.")
@@ -173,13 +175,13 @@ function registerShellCommand(program: Command): void {
     .summary("Wire your shell; --clis also installs the CLIs")
     .description(
       "Wire copilot-env into your shell: one block in your rc file or PowerShell $PROFILE " +
-        "defines `agent` and, with `shell.launchers` on, cl / co / cx. " +
+        `defines \`agent\` and, with \`shell.launchers\` on, ${launcherNames()}. ` +
         "--clis also installs or updates the agent CLIs through their vendors' installers and turns the launchers on.",
     )
     .option(
       "--clis",
-      "Also install or update the claude, codex, copilot CLIs through their vendors' installers, " +
-        "and turn the cl / co / cx launchers on (shell.launchers).",
+      `Also install or update the ${AGENT_CLIS.map((cli) => cli.command).join(", ")} CLIs through ` +
+        `their vendors' installers, and turn the ${launcherNames()} launchers on (shell.launchers).`,
     )
     .option(
       "--cooldown [days]",

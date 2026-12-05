@@ -136,6 +136,7 @@ function probeAdapter(id: HarnessId, verdict: boolean, trace: string[]): DirectC
       return Promise.resolve();
     },
     removeProfile: () => {},
+    planProfileRemoval: () => ({ targets: {}, apply: () => {} }),
   };
 }
 

@@ -5,11 +5,7 @@ import { consola } from "consola";
 import { Credential } from "../copilot/auth/credential.ts";
 import { ghAuthToken } from "../copilot/auth/gh_look.ts";
 import { directOverlay, storeProbedPair } from "../copilot/direct_pair.ts";
-import {
-  type AgentAdapter,
-  configuringLine,
-  type RemoveProfileOptions,
-} from "../harness/adapter.ts";
+import { type AgentAdapter, configuringLine, type ProfileRemovalPlan } from "../harness/adapter.ts";
 import type { Harness, HarnessId } from "../harness/harness.ts";
 import {
   configureDefaultAgents,
@@ -648,10 +644,11 @@ async function landNamed(
  *  anything is deleted (a dry run takes the same refusal and otherwise sends no signal); the store
  *  slot goes in one atomic write, credential and mode together. Every removal goes through the
  *  facade, so a dry run names each file and slot key it would take. Shared with
- *  `agent uninstall`. */
+ *  `agent uninstall`, which hands over the `removals` it planned before its first step
+ *  (planProfileRemoval); without them each agent removes the profile whole. */
 export async function deleteProfileEverywhere(
   name: ProfileName,
-  options: RemoveProfileOptions = {},
+  removals?: readonly ProfileRemovalPlan[],
 ): Promise<void> {
   const { stopped } = await stopTrackedProxy(DAEMON_SIGKILL_GRACE_MS, name);
   // Anything short of CONFIRMED stopped aborts (a kill survivor, or a stop refused because the pid
@@ -663,7 +660,8 @@ export async function deleteProfileEverywhere(
         `(\`${agentStopCommand(name)}\`) before deleting`,
     );
   }
-  for (const agent of managedAgents()) agent.removeProfile(name, options);
+  if (removals === undefined) for (const agent of managedAgents()) agent.removeProfile(name);
+  else for (const removal of removals) removal.apply();
   new CopilotEnvState().deleteProfile(name);
   new CopilotEnvConfig().deleteProfile(name);
   try {

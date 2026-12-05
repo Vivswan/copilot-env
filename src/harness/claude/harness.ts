@@ -23,7 +23,12 @@ import {
 } from "../provider_mode.ts";
 import { resolvedDirectToken } from "../wiring/credential.ts";
 import { directWiringFor } from "../wiring/direct.ts";
-import { configureClaudeConfig, removeClaudeDefaultWiring, removeClaudeProfile } from "./config.ts";
+import {
+  claudeProfileArtifacts,
+  configureClaudeConfig,
+  removeClaudeDefaultWiring,
+  removeClaudeProfile,
+} from "./config.ts";
 import { removeClaudeDesktopEntry, syncClaudeDesktopWiring } from "./desktop/entry.ts";
 import { printClaudeDesktopCheck, reconcileClaudeDesktopWiring } from "./desktop/reconcile.ts";
 import { detectClaudeDirect } from "./direct_probe.ts";
@@ -152,9 +157,17 @@ export function claudeAdapter(): DirectCapableAdapter {
             : options.directToken,
       });
     },
-    removeProfile(name, options) {
-      removeClaudeProfile(resolveClaudeHome(), name, options?.claudeArtifacts);
-      if (!options?.keepDesktopEntry) removeClaudeDesktopEntry(name);
+    removeProfile(name) {
+      removeClaudeProfile(resolveClaudeHome(), name);
+      removeClaudeDesktopEntry(name);
+    },
+    planProfileRemoval(name) {
+      const claudeHome = resolveClaudeHome();
+      const artifacts = claudeProfileArtifacts(claudeHome, name);
+      return {
+        targets: { artifacts },
+        apply: () => removeClaudeProfile(claudeHome, name, artifacts),
+      };
     },
   };
 }

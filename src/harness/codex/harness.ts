@@ -157,6 +157,10 @@ export function codexAdapter(): DirectCapableAdapter {
     removeProfile(name) {
       removeCodexProfile(effectiveCodexHome(), name);
     },
+    planProfileRemoval(name) {
+      const codexHome = effectiveCodexHome();
+      return { targets: { codexHome }, apply: () => removeCodexProfile(codexHome, name) };
+    },
   };
 }
 

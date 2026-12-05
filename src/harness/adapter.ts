@@ -57,12 +57,12 @@ export interface AgentProfileWriteOptions {
  *  and the Direct verdict consults; a proxy-only harness reaches Copilot through the proxy alone. */
 export type DirectCapableAgentId = StaticKeyAgent;
 
-export interface RemoveProfileOptions {
-  /** Leaves the Desktop entry to a caller removing it itself (uninstall). */
-  keepDesktopEntry?: boolean;
-
-  /** The caller's planned Claude files to remove (claudeProfileArtifacts); absent = resolve now. */
-  claudeArtifacts?: readonly string[];
+/** A named profile's removal under `agent uninstall`, resolved BEFORE any step runs as an
+ *  UninstallPlan is: `targets` names what goes (the plan/apply parity tests read them), `apply`
+ *  removes it. What uninstall sweeps itself (Claude Desktop's owned entries) stays out of it. */
+export interface ProfileRemovalPlan {
+  readonly targets: Readonly<Record<string, unknown>>;
+  apply(): void;
 }
 
 /**
@@ -89,9 +89,12 @@ interface ManagedAgentAdapter {
   check(): void;
 
   /** The profile's removal: the files it takes (the settings file, the provider table's keys, the
-   *  Desktop entry) go now, each named on stderr. `keepDesktopEntry` leaves the Claude Desktop
-   *  entry to a caller that removes it itself (uninstall). */
-  removeProfile(name: ProfileName, options?: RemoveProfileOptions): void;
+   *  Desktop entry) go now, each named on stderr. */
+  removeProfile(name: ProfileName): void;
+
+  /** The same files, resolved now and removed by the plan's apply (uninstall names every target
+   *  before its first step); the Desktop entry stays, since uninstall's own sweep takes it. */
+  planProfileRemoval(name: ProfileName): ProfileRemovalPlan;
 }
 
 // The Direct probe behind "auto" (detectDirect): can `ghToken` use Direct from this machine? The

@@ -113,6 +113,7 @@ function fakeAdapter(
       return Promise.resolve();
     },
     removeProfile: () => {},
+    planProfileRemoval: () => ({ targets: {}, apply: () => {} }),
   };
   return { adapter, recorded };
 }

@@ -9,6 +9,7 @@
 // disk side of the seam; the after-text is the volume's.
 import type { Stats } from "node:fs";
 import { extname, join, sep } from "node:path";
+import { diffArrays } from "diff";
 import { dottedKey, parseJsonRecord } from "../text/json.ts";
 import { isTomlTable, parseToml } from "../text/toml.ts";
 import * as disk from "./disk.ts";
@@ -311,48 +312,13 @@ export function textDiffLines(before: string | null, after: string): string[] {
     if (parts.at(-1) === "") parts.pop();
     return parts;
   };
-  const rows = lineDiff(before === null ? [] : lines(before), lines(after))
-    .filter(([kind]) => kind !== " ")
-    .map(([kind, line]) => `${kind} ${line}`);
+  const rows = diffArrays(before === null ? [] : lines(before), lines(after))
+    .filter((part) => part.added || part.removed)
+    .flatMap((part) => part.value.map((line) => `${part.added ? "+" : "-"} ${line}`));
   if (rows.length > TEXT_DIFF_MAX_LINES) {
     const removed = rows.filter((row) => row.startsWith("-")).length;
     return [`(${removed} lines removed, ${rows.length - removed} lines added)`];
   }
-  return rows;
-}
-
-type DiffKind = " " | "-" | "+";
-
-/** A line diff by longest common subsequence, in file order. The texts are rc files and helper
- *  scripts, so the quadratic table stays small. */
-function lineDiff(from: readonly string[], to: readonly string[]): [DiffKind, string][] {
-  const width = to.length + 1;
-  const table = new Uint32Array((from.length + 1) * width);
-  const common = (i: number, j: number): number => table[i * width + j] ?? 0;
-  for (let i = from.length - 1; i >= 0; i--) {
-    for (let j = to.length - 1; j >= 0; j--) {
-      table[i * width + j] =
-        from[i] === to[j] ? common(i + 1, j + 1) + 1 : Math.max(common(i + 1, j), common(i, j + 1));
-    }
-  }
-  const rows: [DiffKind, string][] = [];
-  let i = 0;
-  let j = 0;
-  for (let a = from[i], b = to[j]; a !== undefined && b !== undefined; a = from[i], b = to[j]) {
-    if (a === b) {
-      rows.push([" ", a]);
-      i++;
-      j++;
-    } else if (common(i + 1, j) >= common(i, j + 1)) {
-      rows.push(["-", a]);
-      i++;
-    } else {
-      rows.push(["+", b]);
-      j++;
-    }
-  }
-  for (const line of from.slice(i)) rows.push(["-", line]);
-  for (const line of to.slice(j)) rows.push(["+", line]);
   return rows;
 }
 

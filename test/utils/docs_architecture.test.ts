@@ -19,7 +19,7 @@ import {
 } from "../lint/architecture.ts";
 
 /** The architecture page, checkout-relative: a problem names it this way. */
-const PAGE = join("docs", "architecture.md");
+const PAGE = join("docs", "internals", "architecture.md");
 
 /** Bumped only on purpose: a fence a stray edit swallowed would otherwise vanish from every other check here. */
 const CONCEPT_DIAGRAMS = 7;

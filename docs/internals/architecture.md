@@ -6,7 +6,9 @@ order: 5
 
 # Architecture
 
-How copilot-env's code is arranged: the decisions a reader would otherwise reverse, each as one diagram over real files, then the layer map. Not a user guide (the other pages are), and the checks behind it prove existence only: every path a box names exists, every symbol after a path is exported by that file, and every `Demonstrated by:` link resolves. No check tests the claim a diagram makes.
+How copilot-env's code is arranged: the decisions a reader would otherwise reverse, each as one diagram over real files, then the layer map.
+
+Not a user guide (the other pages are). The checks behind it prove existence only: every path a box names exists, every symbol after a path is exported by that file, and every `Demonstrated by:` link resolves. No check tests the claim a diagram makes.
 
 Every concept diagram starts at what the flow reads and ends at what it writes or launches. A cylinder is a file or store on this machine, a double-edged box is a network endpoint or a process, and a plain box is code.
 
@@ -55,9 +57,9 @@ flowchart TD
 ```
 
 - **No implicit `gh` fallback:** a `none` slot resolves to null and the caller asks (`agent profile auth`); a named profile's reason names the profile.
-- **`static-key` is the one opt-in that bakes the value** ([authentication: static key](authentication.md#static-key) owns it): `resolveCredentialWiring()` resolves it once per agent at the write, and an unresolvable static credential is a failed write, never a silent return to the command shape.
+- **`static-key` is the one opt-in that bakes the value** ([authentication: static key](../wire/credential.md#static-key) owns it): `resolveCredentialWiring()` resolves it once per agent at the write, and an unresolvable static credential is a failed write, never a silent return to the command shape.
 
-Demonstrated by: [test/agents/configure.test.ts](../test/agents/configure.test.ts), [test/commands/auth.e2e.test.ts](../test/commands/auth.e2e.test.ts), [test/commands/auth_gh_cli.e2e.test.ts](../test/commands/auth_gh_cli.e2e.test.ts), [test/codex/codex_config.e2e.test.ts](../test/codex/codex_config.e2e.test.ts).
+Demonstrated by: [test/agents/configure.test.ts](../../test/agents/configure.test.ts), [test/commands/auth.e2e.test.ts](../../test/commands/auth.e2e.test.ts), [test/commands/auth_gh_cli.e2e.test.ts](../../test/commands/auth_gh_cli.e2e.test.ts), [test/codex/codex_config.e2e.test.ts](../../test/codex/codex_config.e2e.test.ts).
 
 ## Identity and host: state in the slot, rendered into the agent files
 
@@ -97,12 +99,14 @@ flowchart TD
 ```
 
 - **The probe memo is process-lifetime and never invalidated** (`verdictMemo` in `integration_identity.ts`, one verdict per token, host, and header set): a CLI run ends in seconds, and the MCP server keeps its verdicts until the transport closes. Injected I/O and a caller deadline bypass it.
-- **The slot is the truth, the agent files are outputs:** a re-render (`sync`, the `cl --profile` hook, the Desktop reconcile and its status) renders the slot's pair under the pin and literal in force, never reading a file back. A credential landing (`agent profile <name> auth`, `agent profile <name> add`, a settings import) probes and stores.
+- **The slot is the truth, the agent files are outputs:** a re-render (`sync`, the `cl --profile` hook, the Desktop reconcile and its status) renders the slot's pair under the pin and literal in force, never reading a file back.
+- **A credential landing** (`agent profile <name> auth`, `agent profile <name> add`, a settings import) probes and stores.
 - **A re-render makes no request while the pair is stored.** A missing pair is landed once through the landing path; the Desktop reconcile alone never lands, it names the repair.
 - **A credential write takes the previous pair with it,** so a definitive refusal leaves the files as they were and an empty pair: a credential refused under every identity works under none, and the next Direct landing probes again.
-- **A pin is configuration, an overlay:** it is rendered over the stored pair and never enters it, so setting or clearing it applies at the next re-render; a landing under a pin or literal stores only the half the probe answered, and the other half is probed once when the overlay is cleared.
+- **A pin is configuration, an overlay:** it is rendered over the stored pair and never enters it, so setting or clearing it applies at the next re-render.
+- **A landing under a pin or literal** stores only the half the probe answered, and the other half is probed once when the overlay is cleared.
 
-Demonstrated by: [test/copilot_api/integration_identity.test.ts](../test/copilot_api/integration_identity.test.ts), [test/copilot_api/copilot_host.e2e.test.ts](../test/copilot_api/copilot_host.e2e.test.ts), [test/copilot_api/profiles.e2e.test.ts](../test/copilot_api/profiles.e2e.test.ts).
+Demonstrated by: [test/copilot_api/integration_identity.test.ts](../../test/copilot_api/integration_identity.test.ts), [test/copilot_api/copilot_host.e2e.test.ts](../../test/copilot_api/copilot_host.e2e.test.ts), [test/copilot_api/profiles.e2e.test.ts](../../test/copilot_api/profiles.e2e.test.ts).
 
 ## Profiles are atomic units
 
@@ -129,11 +133,13 @@ flowchart LR
   codex -->|"writes model_provider, and the model_providers table: copilot-env-{name}, copilot-env for the default"| codexfile
 ```
 
-- **No fallback** ([authentication: profiles](authentication.md#profiles) owns the rule): `Credential.resolveWithReason()` names the profile in its reason, and a launch on a partial slot reports `partialSlotGap()` instead of guessing.
-- **The default is a profile too,** under the reserved `default` key. Its `mode` is the one mode both agents share. `commitDefaultWiring()` in `src/agents/configure_defaults.ts` records it (and the probed pair) after BOTH agents' writes succeeded, so a failed write leaves the previous record; `add` with no credential yet records the mode alone.
-- **A single-agent command re-renders the default** and never moves its record: with a pair stored it renders that pair; with no record, or a Direct record whose pair a credential write took, it lands both agents as `agent profile add` would. The record has two writers: the landing after both agents wrote, and `add` with no credential yet, which records the mode alone.
+- **No fallback** ([authentication: profiles](../wire/profiles.md) owns the rule): `Credential.resolveWithReason()` names the profile in its reason, and a launch on a partial slot reports `partialSlotGap()` instead of guessing.
+- **The default is a profile too,** under the reserved `default` key. Its `mode` is the one mode both agents share.
+- **`commitDefaultWiring()`** in `src/agents/configure_defaults.ts` records it (and the probed pair) after BOTH agents' writes succeeded, so a failed write leaves the previous record.
+- **A single-agent command re-renders the default** and never moves its record: with a pair stored it renders that pair; with no record, or a Direct record whose pair a credential write took, it lands both agents as `agent profile add` would.
+- **The record has two writers:** the landing after both agents wrote, and `add` with no credential yet, which records the mode alone.
 
-Demonstrated by: [test/copilot_api/profiles.e2e.test.ts](../test/copilot_api/profiles.e2e.test.ts), [test/codex/codex_profile_wiring.e2e.test.ts](../test/codex/codex_profile_wiring.e2e.test.ts).
+Demonstrated by: [test/copilot_api/profiles.e2e.test.ts](../../test/copilot_api/profiles.e2e.test.ts), [test/codex/codex_profile_wiring.e2e.test.ts](../../test/codex/codex_profile_wiring.e2e.test.ts).
 
 ## The proxy floats; runtime needs are preload shims
 
@@ -165,11 +171,13 @@ flowchart LR
 ```
 
 - **The daemon runs from the binary itself:** `process.execPath` spawned as a bun CLI (`BUN_BE_BUN=1` in the child's environment; without it a compiled binary would re-run its own entry). A checkout's execPath is bun already. Nothing else is downloaded.
-- **We never patch the package:** every shim wraps a runtime seam (`globalThis.fetch`, `Bun.serve`, `fs.createWriteStream`, `process.argv`) and touches none of copilot-api's files, so none of them pins the floated version. The /responses WebSocket handshake has no global seam (bun's built-in undici binds `WebSocket` natively), so the client-headers preload re-points the proxy chunks' `undici` import at `src/scripts/undici_identity.ts` through a load hook; the files stay untouched.
-- **`--no-install` at spawn gives no second chance,** which is why the float installs the shims' dependencies beside the proxy (and a compiled install running a `COPILOT_API_ENTRY` file installs them alone); every spawn carries the token, host, and client-header shims, since a launch without a credential is refused.
+- **We never patch the package:** every shim wraps a runtime seam (`globalThis.fetch`, `Bun.serve`, `fs.createWriteStream`, `process.argv`) and touches none of copilot-api's files, so none of them pins the floated version.
+- **The /responses WebSocket handshake** has no global seam (bun's built-in undici binds `WebSocket` natively), so the client-headers preload re-points the proxy chunks' `undici` import at `src/scripts/undici_identity.ts` through a load hook; the files stay untouched.
+- **`--no-install` at spawn gives no second chance,** which is why the float installs the shims' dependencies beside the proxy (and a compiled install running a `COPILOT_API_ENTRY` file installs them alone).
+- **Every spawn carries** the token, host, and client-header shims, since a launch without a credential is refused.
 - **The secret-carrying shims stay import-free** (`biome/no_shim_imports.grit`): a runtime import would drag CLI modules into the daemon process.
 
-Demonstrated by: [test/copilot_api/proxy_float.e2e.test.ts](../test/copilot_api/proxy_float.e2e.test.ts), [test/copilot_api/daemon_spawn.e2e.test.ts](../test/copilot_api/daemon_spawn.e2e.test.ts), [test/copilot_api/daemon_env_keys.test.ts](../test/copilot_api/daemon_env_keys.test.ts).
+Demonstrated by: [test/copilot_api/proxy_float.e2e.test.ts](../../test/copilot_api/proxy_float.e2e.test.ts), [test/copilot_api/daemon_spawn.e2e.test.ts](../../test/copilot_api/daemon_spawn.e2e.test.ts), [test/copilot_api/daemon_env_keys.test.ts](../../test/copilot_api/daemon_env_keys.test.ts).
 
 ## The config store: flag, then stored, then default
 
@@ -191,10 +199,11 @@ flowchart LR
 ```
 
 - **Every read site applies the precedence itself;** `resolveProvenanceDecision()` is one of them, taking the flag and the resolved key as two arguments so no stage re-derives the answer.
-- **`CopilotEnvConfig.read()` is strict:** an unreadable store throws, because wiring, the proxy pin, and the port knobs must never act on an unproven empty. The three accessors the daemon-side gates reach read degraded instead (`autoStartEnabled()`, `autoUpdateEnabled()`, `idleTimeoutSeconds()`): a throw there would kill the serving daemon, and their flatten is the safe direction (lifecycle off, default window, no self-update).
-- **One registry** (`CONFIG_REGISTRY`) owns each key's CLI name, storage key, parser, default, and description; [docs/configuration.md](configuration.md) is pinned against it by `test/copilot_api/docs_config.test.ts`.
+- **`CopilotEnvConfig.read()` is strict:** an unreadable store throws, because wiring, the proxy pin, and the port knobs must never act on an unproven empty.
+- **The three accessors** the daemon-side gates reach read degraded instead (`autoStartEnabled()`, `autoUpdateEnabled()`, `idleTimeoutSeconds()`): a throw there would kill the serving daemon, and their flatten is the safe direction (lifecycle off, default window, no self-update).
+- **One registry** (`CONFIG_REGISTRY`) owns each key's CLI name, storage key, parser, default, and description; [docs/reference/configuration.md](../reference/configuration.md) is pinned against it by `test/copilot_api/docs_config.test.ts`.
 
-Demonstrated by: [test/copilot_api/env_config.test.ts](../test/copilot_api/env_config.test.ts), [test/install/update_apply.e2e.test.ts](../test/install/update_apply.e2e.test.ts).
+Demonstrated by: [test/copilot_api/env_config.test.ts](../../test/copilot_api/env_config.test.ts), [test/install/update_apply.e2e.test.ts](../../test/install/update_apply.e2e.test.ts).
 
 ## Install, update, provenance
 
@@ -239,7 +248,7 @@ flowchart TD
 - **Trust on first use:** the installer never verifies the release it was fetched from (that would be circular). `agent update` proves origin with Sigstore and fails closed; `--no-verify` and the `update.verify-provenance` key are the two opt-outs, and the skip warning names the way back.
 - **Nothing before the commit is best-effort;** past the `current` flip the install has moved forward, so `agent migrate` and the GC (one previous version kept) may fail without stranding it.
 
-Demonstrated by: [test/install/installer.e2e.test.ts](../test/install/installer.e2e.test.ts), [test/install/update_apply.e2e.test.ts](../test/install/update_apply.e2e.test.ts), [test/install/provenance.test.ts](../test/install/provenance.test.ts).
+Demonstrated by: [test/install/installer.e2e.test.ts](../../test/install/installer.e2e.test.ts), [test/install/update_apply.e2e.test.ts](../../test/install/update_apply.e2e.test.ts), [test/install/provenance.test.ts](../../test/install/provenance.test.ts).
 
 ## The launch path
 
@@ -276,11 +285,13 @@ flowchart LR
 - **The managed values are re-read after wiring, never taken from the shell:** the wiring step may have moved a port or built the Codex host farm, and nothing refreshes the shell's env between wiring and exec inside one process. The rest of the environment passes through.
 - **No execve:** the agent runs as a child and its exit code (or 128 + signal) passes through; the wiring's write reports are deferred until the agent hands the terminal back.
 
-Demonstrated by: [test/commands/launch.e2e.test.ts](../test/commands/launch.e2e.test.ts), [test/commands/env.e2e.test.ts](../test/commands/env.e2e.test.ts), [test/shell/shell_integration.e2e.test.ts](../test/shell/shell_integration.e2e.test.ts).
+Demonstrated by: [test/commands/launch.e2e.test.ts](../../test/commands/launch.e2e.test.ts), [test/commands/env.e2e.test.ts](../../test/commands/env.e2e.test.ts), [test/shell/shell_integration.e2e.test.ts](../../test/shell/shell_integration.e2e.test.ts).
 
 ## The module map
 
-Each node is one layer, labelled with the paths it owns; an arrow means the layer imports the other. Rendered from `architecture.json` by `bun run docs:arch` (`--check` fails on drift), and the lint in `test/utils/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
+Each node is one layer, labelled with the paths it owns; an arrow means the layer imports the other.
+
+Rendered from `architecture.json` by `bun run docs:arch` (`--check` fails on drift), and the lint in `test/utils/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
 
 | Lint message                                                                     | What to do                                                                 |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |

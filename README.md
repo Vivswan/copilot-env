@@ -44,11 +44,11 @@ agent profile add    # wire Codex + Claude to GitHub Copilot
 agent start          # run the local proxy (only if the add picked it)
 ```
 
-Install from a release, not `main`. Why, the flags, a pinned version, and what the installer writes are on the [getting started page](docs/getting-started.md#install).
+Install from a release, not `main`. Why, the flags, a pinned version, and what the installer writes are on the [install page](docs/install/install.md).
 
 ## Documentation
 
-The [docs index](docs/README.md) lists every page by task. Start with [Getting started](docs/getting-started.md).
+The [docs index](docs/README.md) shows every page as a tree and lists them by task. Start with [Install](docs/install/install.md).
 
 ## Development
 
@@ -59,7 +59,7 @@ bash scripts/setup-env.sh
 bun run test:unit
 ```
 
-[Development](docs/development.md) covers the tasks and the env init; [CONTRIBUTING.md](CONTRIBUTING.md) covers how to submit a change; [AGENTS.md](AGENTS.md) holds the rules.
+[Development](docs/internals/development.md) covers the tasks and the env init; [CONTRIBUTING.md](CONTRIBUTING.md) covers how to submit a change; [AGENTS.md](AGENTS.md) holds the rules.
 
 ## License
 

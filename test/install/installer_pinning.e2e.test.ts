@@ -27,6 +27,7 @@ import {
 import { withPowershellChildEnv } from "../../src/lib/os/powershell.ts";
 import { readInstallMinimumReleaseAge, readProjectConfig } from "../../src/proxy/float/policy.ts";
 import { DAEMON_SHIM_DEPENDENCIES } from "../../src/proxy/float/shims.ts";
+import { fingerprintTree } from "../helpers/dry_run.ts";
 import { pathLedBy } from "../helpers/env.ts";
 import { ROOT, runScript, runSync, spawnChild } from "../helpers/run.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
@@ -288,23 +289,6 @@ const skipWin = test.skipIf(process.platform === "win32");
 /** What a marker-only root (no .git) carries: the first marker the binary refuses on. */
 const MARKER = CHECKOUT_MARKERS[0];
 
-/** Sorted relative paths + content hashes: byte-level proof a root was not touched. */
-function snapshotTree(dir: string, prefix = ""): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const rel = posix.join(prefix, entry.name);
-    if (entry.isDirectory()) {
-      out.push(`${rel}/`, ...snapshotTree(join(dir, entry.name), rel));
-    } else {
-      const hash = createHash("sha256")
-        .update(readFileSync(join(dir, entry.name)))
-        .digest("hex");
-      out.push(`${rel} ${hash}`);
-    }
-  }
-  return out.sort();
-}
-
 /** This platform's asset plus checksums.txt; the POSIX stand-in records its own invocation
  *  so a test can prove the handoff ran. */
 function makeDownloadDir(): string {
@@ -453,12 +437,12 @@ test("the installer refuses a checkout root and leaves it byte-identical", () =>
     for (const git of ["dir", "file"] as const) {
       const root = makeRoot("package.json", git);
       try {
-        const before = snapshotTree(root);
+        const before = fingerprintTree(root);
         const res = runInstaller(root, downloadDir);
         const why = evidence(res, root);
         expectRefused(res, why);
         expect(res.stderr, why).toContain("source checkout");
-        expect(snapshotTree(root), why).toEqual(before);
+        expect(fingerprintTree(root), why).toEqual(before);
       } finally {
         cleanup(root);
       }

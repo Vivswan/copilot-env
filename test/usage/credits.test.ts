@@ -6,7 +6,7 @@ import { describe } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runCredits, runCreditsEverywhere } from "../../src/commands/credits.ts";
-import type { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
+import type { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import {
   type CopilotCredits,
   CREDITS_TARGET_ENV,

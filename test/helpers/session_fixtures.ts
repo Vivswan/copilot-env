@@ -4,7 +4,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { RUN_DIR_NAME, SQLITE_DB_FILENAME } from "../../src/copilot_api/paths.ts";
+import { RUN_DIR_NAME, SQLITE_DB_FILENAME } from "../../src/store/paths.ts";
 
 // ---------- Codex ----------
 

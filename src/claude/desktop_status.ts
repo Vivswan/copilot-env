@@ -4,15 +4,15 @@
 import { join } from "node:path";
 import type { CredentialWiring, ManagedMode } from "../agents/configure.ts";
 import { renderDirectWiring } from "../agents/profile_wiring.ts";
-import type { DesktopEffortLevel } from "../copilot_api/config_registry.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import type { ProfileMode } from "../copilot_api/env_state.ts";
-import { copilotApiResolvePort, proxyLoopbackOrigin } from "../copilot_api/port.ts";
-import type { Profile } from "../copilot_api/profile.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { isRecord, sameStrings } from "../lib/text/json.ts";
+import { copilotApiResolvePort, proxyLoopbackOrigin } from "../proxy/port.ts";
+import type { DesktopEffortLevel } from "../store/config_registry.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
+import type { ProfileMode } from "../store/env_state.ts";
+import type { Profile } from "../store/profile.ts";
 import { type OwnedDesktopEntry, readOwnedLibrary } from "./desktop.ts";
 import {
   claudeDesktopInstalled,

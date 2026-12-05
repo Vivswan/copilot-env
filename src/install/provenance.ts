@@ -8,8 +8,8 @@ import { bundleFromJSON } from "@sigstore/bundle";
 import type { TrustedRoot } from "@sigstore/protobuf-specs";
 import { getTrustedRoot } from "@sigstore/tuf";
 import { toSignedEntity, toTrustMaterial, Verifier } from "@sigstore/verify";
-import { resolveRootHome } from "../copilot_api/paths.ts";
 import { rethrown } from "../lib/terminal/message.ts";
+import { resolveRootHome } from "../store/paths.ts";
 import {
   ATTESTATION_NAME,
   type AttestedSubject,

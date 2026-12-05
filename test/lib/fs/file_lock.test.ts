@@ -334,16 +334,16 @@ test("the lock primitives stay out of src/", () => {
   const allowedIn: Record<string, string[]> = {
     tryAcquireFileLock: [
       join(PROJECT_ROOT, "src", "lib", "fs", "file_lock.ts"),
-      join(PROJECT_ROOT, "src", "copilot_api", "daemon_lock.ts"),
+      join(PROJECT_ROOT, "src", "proxy", "daemon", "daemon_lock.ts"),
     ],
     probeFileLock: [
       join(PROJECT_ROOT, "src", "lib", "fs", "file_lock.ts"),
-      join(PROJECT_ROOT, "src", "copilot_api", "daemon_lock.ts"),
+      join(PROJECT_ROOT, "src", "proxy", "daemon", "daemon_lock.ts"),
       join(PROJECT_ROOT, "src", "lib", "fs", "dry_run.ts"),
     ],
     removeLeftoverLock: [
       join(PROJECT_ROOT, "src", "lib", "fs", "file_lock.ts"),
-      join(PROJECT_ROOT, "src", "copilot_api", "daemon_lock.ts"),
+      join(PROJECT_ROOT, "src", "proxy", "daemon", "daemon_lock.ts"),
     ],
     releaseFileLock: [join(PROJECT_ROOT, "src", "lib", "fs", "file_lock.ts")],
   };

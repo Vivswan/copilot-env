@@ -24,9 +24,9 @@ import {
   WINGET_UPDATE_NOT_APPLICABLE,
 } from "../../src/agents/cli_install.ts";
 import { runShell } from "../../src/commands/setup.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
 import { type CommandLook, findCommand } from "../../src/lib/os/command.ts";
 import { CI_RC_DIR_ENV, MARKER } from "../../src/shell/integration.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";

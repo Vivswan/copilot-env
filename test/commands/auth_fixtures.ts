@@ -1,8 +1,8 @@
 // What the auth e2e files share: the names a message carries, a gh account row, and the captured
 // channels as words. Each file keeps its own isolate(): the home sandbox is per process, and a
 // unit-shaped module may not reach it.
-import type { GhAccount } from "../../src/copilot_api/gh_cli.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
+import type { GhAccount } from "../../src/copilot/auth/gh_cli.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { captureChannels } from "../helpers/output.ts";
 
 /** A branded fixture name: parseProfileName is the only mint for ProfileName. */

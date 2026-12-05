@@ -2,9 +2,9 @@
 // and the launcher it goes through on each platform, one spelling for the writers and the
 // inspectors.
 import { join } from "node:path";
-import type { Profile } from "../copilot_api/profile.ts";
 import { powershellFileArgs } from "../lib/os/powershell.ts";
 import { PROJECT_ROOT } from "../lib/self/root.ts";
+import type { Profile } from "../store/profile.ts";
 
 /** The bash `agent` shim a program spawns directly; on Windows it is not executable. */
 const AGENT_LAUNCHER: string = join(PROJECT_ROOT, "bin", "agent");

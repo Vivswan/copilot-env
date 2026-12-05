@@ -15,18 +15,18 @@ import { managedProxyProvider } from "../codex/config.ts";
 import { knownCodexHomes } from "../codex/host.ts";
 import { CODEX_PROVIDER_ID, codexConfigPath } from "../codex/paths.ts";
 import { readCodexToml, saveCodexToml } from "../codex/toml_io.ts";
-import { CopilotApiConfig } from "../copilot_api/config.ts";
-import {
-  isValidProfileName,
-  type Profile,
-  type ProfileName,
-  parseProfileName,
-} from "../copilot_api/profile.ts";
 import { isEnoent } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { caught } from "../lib/terminal/message.ts";
 import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
 import { MARKER, MARKER_END, shellTargetFiles } from "../shell/integration.ts";
+import { JsonStore } from "../store/json_store.ts";
+import {
+  isValidProfileName,
+  type Profile,
+  type ProfileName,
+  parseProfileName,
+} from "../store/profile.ts";
 import type { Migration } from "./index.ts";
 
 /** Each file converts independently, but any file left unconverted fails the whole step, so
@@ -457,7 +457,7 @@ const LEGACY_ENABLED_KEY = "enabled";
 /** The strict read is the decision to skip: an unreadable file throws instead of reading as
  *  "nothing to drop". An absent file, or one without the field, is left untouched. */
 export function dropLegacyAutoupdateFlag(file: string): boolean {
-  const store = new CopilotApiConfig(file);
+  const store = new JsonStore(file);
   if (!(LEGACY_ENABLED_KEY in store.loadStrict())) return false;
   store.update((d) => {
     delete d[LEGACY_ENABLED_KEY];

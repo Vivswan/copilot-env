@@ -5,10 +5,10 @@ import { claudeDesktopStatus } from "../agents/claude_desktop.ts";
 import { bakedClaudeToken, inspectClaudeWiring } from "../claude/config.ts";
 import { type ClaudeDesktopStatus, renderClaudeDesktopStatus } from "../claude/desktop_status.ts";
 import { settingsPathFor } from "../claude/paths.ts";
-import { isDirectBaseUrl } from "../copilot_api/integration_identity.ts";
-import { agentStartCommand, type Profile } from "../copilot_api/profile.ts";
+import { isDirectBaseUrl } from "../copilot/integration_identity.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import * as fs from "../lib/fs/facade.ts";
+import { agentStartCommand, type Profile } from "../store/profile.ts";
 import type { AgentHealth } from "./agents.ts";
 import {
   bakedCredentialClause,

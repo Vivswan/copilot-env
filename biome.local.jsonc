@@ -80,15 +80,15 @@
     // proxy's import at it): its surface is undici's whole surface with one class replaced, so the re-export
     // is the module, not a barrel in front of one.
     {
-      "includes": ["src/scripts/undici_identity.ts"],
+      "includes": ["src/proxy/preload/undici_identity.ts"],
       "linter": { "rules": { "performance": { "noBarrelFile": "off", "noReExportAll": "off" } } }
     },
     {
       "includes": [
-        "src/scripts/token_argv_preload.ts",
-        "src/scripts/pat_passthrough_preload.ts",
-        "src/scripts/client_headers_preload.ts",
-        "src/scripts/copilot_host_preload.ts"
+        "src/proxy/preload/token_argv_preload.ts",
+        "src/proxy/preload/pat_passthrough_preload.ts",
+        "src/proxy/preload/client_headers_preload.ts",
+        "src/proxy/preload/copilot_host_preload.ts"
       ],
       "plugins": ["./biome/no_shim_imports.grit"]
     },

@@ -22,12 +22,12 @@ import { configureCodexConfig, detectCodexDirect } from "../../src/codex/config.
 import { type CodexWiringStatus, inspectCodexWiring } from "../../src/codex/inspect.ts";
 import { CI_NO_LIVE_LOOKUPS_ENV, FALLBACK_CODEX_UA_VERSION } from "../../src/codex/user_agent.ts";
 import { runDryRun } from "../../src/commands/dry_run.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
-import { DEFAULT_COPILOT_API_BASE } from "../../src/copilot_api/integration_identity.ts";
-import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
-import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
+import { DEFAULT_COPILOT_API_BASE } from "../../src/copilot/integration_identity.ts";
 import type { CommandLook } from "../../src/lib/os/command.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { OwnershipLedger } from "../../src/store/ownership.ts";
+import { CopilotApiPaths } from "../../src/store/paths.ts";
 import { linesNaming } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes } from "../helpers/env.ts";
 import { type FakeCodex, type FakeCodexProbe, fakeCodexOnPath } from "../helpers/fake_codex.ts";

@@ -4,17 +4,18 @@
 // The marker in OUR home is the claim, and the command line is what keeps a reboot's reused pid
 // (the marker outlives the daemon) from being signalled. Sweeping the marker a dead holder left
 // stays with the caller (clearDeadDaemonLock).
-import { daemonLockHold, daemonLockPath, daemonLockVerdict } from "../copilot_api/daemon_lock.ts";
+
+import * as fs from "../lib/fs/facade.ts";
+import { killCommand } from "../lib/os/kill_command.ts";
+import { pidAlive } from "../lib/os/pid.ts";
+import { sleepSync } from "../lib/time/time.ts";
+import { daemonLockHold, daemonLockPath, daemonLockVerdict } from "../proxy/daemon/daemon_lock.ts";
 import {
   DAEMON_SIGKILL_GRACE_MS,
   lookupCommandLine,
   type TerminateVerdict,
   terminatePid,
-} from "../copilot_api/process.ts";
-import * as fs from "../lib/fs/facade.ts";
-import { killCommand } from "../lib/os/kill_command.ts";
-import { pidAlive } from "../lib/os/pid.ts";
-import { sleepSync } from "../lib/time/time.ts";
+} from "../proxy/process_scan.ts";
 
 export type LockedDaemonOutcome =
   /** The lock is free (absent, or a marker a dead holder left). */

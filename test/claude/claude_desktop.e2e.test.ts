@@ -61,18 +61,18 @@ import {
 import { resolveClaudeHome } from "../../src/claude/paths.ts";
 import { rewireNamedProfile } from "../../src/commands/launch.ts";
 import { addProfile, syncNamedProfiles } from "../../src/commands/profile.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   setIntegrationProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
-import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
-import { CopilotApiPaths, resolveRootHome } from "../../src/copilot_api/paths.ts";
-import type { Profile } from "../../src/copilot_api/profile.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
+} from "../../src/copilot/integration_identity.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { OwnershipLedger } from "../../src/store/ownership.ts";
+import { CopilotApiPaths, resolveRootHome } from "../../src/store/paths.ts";
+import type { Profile } from "../../src/store/profile.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { dryRunChanges, linesNaming } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
 import { captureChannels } from "../helpers/output.ts";

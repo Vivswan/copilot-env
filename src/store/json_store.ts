@@ -1,0 +1,205 @@
+import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
+import * as fs from "../lib/fs/facade.ts";
+import { BOUNDED_LOCK_POLICY, withRequiredFileLockSync } from "../lib/fs/file_lock.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import { taggedLogger } from "../lib/terminal/logger.ts";
+import { ScannableError } from "../lib/terminal/message.ts";
+import { dottedKey, isRecord, stableStringify } from "../lib/text/json.ts";
+
+const logger = taggedLogger("copilot_api.config");
+
+const SECRET_STORE_LEAF =
+  /(^|\.)(githubToken|adminApiKey|apiKeys|"cost\.pricing-url"|"cost\.github-pricing-url")$/;
+
+/** The bytes save() lands, keys sorted. */
+function storeText(data: Record<string, unknown>): string {
+  return `${stableStringify(data)}\n`;
+}
+
+/** The dotted leaves of `doc` that SECRET_STORE_LEAF names, declared at the write so a dry run
+ *  redacts them wherever a slot puts them (`profiles.work.githubToken`). The leaves are the ones a
+ *  dry run redacts across every store this class fronts: a slot's GitHub token, the daemon's API
+ *  keys, and the two price-source URLs (either may embed a key). */
+function secretLeaves(doc: Record<string, unknown>, prefix: readonly string[] = []): string[] {
+  const out: string[] = [];
+  for (const [key, value] of Object.entries(doc)) {
+    const path = [...prefix, key];
+    if (isRecord(value)) out.push(...secretLeaves(value, path));
+    else if (SECRET_STORE_LEAF.test(dottedKey(path))) out.push(dottedKey(path));
+  }
+  return out;
+}
+
+/** One read of a store file; see JsonStore.read() for the kinds' meaning. */
+type StoreRead =
+  | { kind: "doc"; data: Record<string, unknown> }
+  | { kind: "unparseable"; error: string }
+  | { kind: "unreadable"; error: string };
+
+/** Junk content reads as empty (warned), never as a crash; both read-only loaders share the rule. */
+function dataOrDegrade(
+  path: string,
+  read: Exclude<StoreRead, { kind: "unreadable" }>,
+): Record<string, unknown> {
+  if (read.kind === "unparseable") {
+    logger.warn(`${path} is not valid JSON (${read.error}); treating as empty`);
+    return {};
+  }
+  return read.data;
+}
+
+/** V8's JSON.parse message quotes the file around the fault, so a parse failure forwards none of it (read()). */
+export const JSON_PARSE_DIAGNOSTIC =
+  "SyntaxError; the parser's message is withheld, the file may hold keys";
+
+// update()'s read-modify-write holds `<file>.lock` (lib/fs/file_lock.ts): the CLI, the daemon shims, and
+// several shells write the SAME store. A holder still there after BOUNDED_LOCK_POLICY's wait is an error
+// (LockBusyError), never an unlocked write.
+//   `start --record-event` heartbeat vs a fresh pid/port  -> without it, the heartbeat clobbers them
+//   two ensureApiKey callers                              -> without it, two keys minted
+
+/**
+ * Atomic JSON store under the copilot-env home: the proxy's `config.json` and the small state files.
+ * Schema-agnostic on purpose: unknown keys survive every write, so hand edits and new upstream fields
+ * in the daemon's config.json are never clobbered.
+ */
+export class JsonStore {
+  /** The store file, landed whole by rename on every save. */
+  readonly path: string;
+
+  /** The ROOT stores pass CopilotApiPaths' `locks/` path so permanent sidecars do not clutter the home. */
+  readonly lockPath: string;
+
+  constructor(path: string, lockPath?: string) {
+    this.path = path;
+    this.lockPath = lockPath ?? `${this.path}.lock`;
+  }
+
+  /**
+   * The kinds must not collapse: update() writes back what this returns, and persisting a failed
+   * or half-seen read as `{}` would WIPE the file (the daemon's api key, admin key, providers).
+   *   doc          -> the read COMPLETED: parsed, or the file is proven absent/empty
+   *   unparseable  -> content WAS seen and is not JSON, a proven fact about the file
+   *   unreadable   -> the read FAILED: neither absence nor contents were established
+   *
+   * A parse failure reports JSON_PARSE_DIAGNOSTIC and NOTHING of V8's message: it quotes the source
+   * around the fault, unescaped, and these stores hold the GitHub token and the daemon keys, so even
+   * a position lifted out of it could be a copy of the file's text.
+   */
+  protected read(): StoreRead {
+    // Through the facade: a dry run's earlier landing on this store is the state its later readers
+    // judge (a profile committed, then wired from its slot). Every writer of these stores, the
+    // daemon's config.json included, lands whole bytes by rename, so one read is the file's state.
+    let raw: string;
+    try {
+      raw = fs.readText(this.path);
+    } catch (e) {
+      // Absence is proven by the facade's lstat-backed look, never by ENOENT alone: a DANGLING
+      // SYMLINK reads ENOENT but the entry exists, and writing "absent" back would replace the
+      // user's link with a plain file.
+      if (isEnoentOrNotdir(e) && fs.readTextResult(this.path).kind === "absent") {
+        return { kind: "doc", data: {} };
+      }
+      return { kind: "unreadable", error: String(e) };
+    }
+    if (!raw.trim()) return { kind: "doc", data: {} };
+    try {
+      const data: unknown = JSON.parse(raw);
+      // A scalar or array root is content the store cannot interpret, so it takes the parse-failure
+      // path: a write-back would discard it.
+      if (isRecord(data)) return { kind: "doc", data };
+      return { kind: "unparseable", error: "JSON root not an object" };
+    } catch {
+      return { kind: "unparseable", error: JSON_PARSE_DIAGNOSTIC };
+    }
+  }
+
+  /** The flatten cannot tell an unreadable store from an empty one, so only readers whose degraded
+   *  answer is safe use it: display, preference reads that fall back to their built-in defaults, the
+   *  in-daemon gates that must never throw, and fast paths whose slow path re-checks. */
+  load(): Record<string, unknown> {
+    const read = this.read();
+    if (read.kind === "unreadable") {
+      logger.warn(`could not read ${this.path}: ${read.error}`);
+      return {};
+    }
+    return dataOrDegrade(this.path, read);
+  }
+
+  /** For DECISION-bearing readers (ownership take-backs, wiring, the proxy float pin, credential
+   *  resolution): a read that FAILED throws, since a destructive decision must never act on an
+   *  unproven empty. Unparseable CONTENT still degrades to `{}`: junk in the file is a proven fact. */
+  loadStrict(): Record<string, unknown> {
+    const read = this.read();
+    if (read.kind === "unreadable") {
+      throw new Error(
+        `Could not read ${this.path} (${read.error}); refusing to treat an unreadable store as empty.`,
+      );
+    }
+    return dataOrDegrade(this.path, read);
+  }
+
+  save(data: Record<string, unknown>): void {
+    this.land(data, secretLeaves(data));
+  }
+
+  /** Created 0600 from the start, so a secret it may hold (the GitHub token, the proxy admin key)
+   *  is never briefly readable at the default umask; the mode is set on an existing file too.
+   *  `secretKeys` are the leaves a dry run redacts, declared here at the write. */
+  private land(data: Record<string, unknown>, secretKeys: readonly string[]): void {
+    fs.writeText(this.path, storeText(data), { mode: 0o600, secretKeys });
+  }
+
+  /** REFUSES a store that could not be read OR parsed: treating either as empty would wipe every key
+   *  the file holds (the same direction as codex/toml_io.ts's "refusing to overwrite it"). Public so
+   *  a caller about to destroy its SOURCE can clear these refusals for the destination first. */
+  loadForUpdate(): Record<string, unknown> {
+    const read = this.read();
+    if (read.kind === "unreadable") {
+      throw new Error(
+        `Could not read ${this.path}; refusing to overwrite it (writing now would discard everything it holds).`,
+      );
+    }
+    if (read.kind === "unparseable") {
+      // A corrupt-but-readable file is NOT a reset candidate: a hand-edited store holds salvageable
+      // content. The reset stays an explicit user act: fix or delete the file.
+      throw new ScannableError({
+        headline: `${paintFor(colorEnabled()).cyan(this.path)} is not valid JSON.`,
+        evidence: [read.error, "overwrite refused", "a rewrite discarding its remaining content"],
+        lead: "Pick one:",
+        actions: [
+          ["fix the file", "keeps what it still holds"],
+          ["delete the file", "resets the store"],
+        ],
+      });
+    }
+    return read.data;
+  }
+
+  /**
+   * The read-modify-write: the mutation runs on a copy and the save lands it through the facade,
+   * which a dry run answers with the planned bytes instead of the disk (withRequiredFileLockSync
+   * takes no lock in one either). A secret leaf the mutation drops is declared from the document it
+   * leaves, so a dry run redacts both sides of its row.
+   */
+  update(mutate: (d: Record<string, unknown>) => void): Record<string, unknown> {
+    return withRequiredFileLockSync(this.lockPath, BOUNDED_LOCK_POLICY, () => {
+      const current = this.loadForUpdate();
+      const next = structuredClone(current);
+      mutate(next);
+      this.land(next, [...secretLeaves(current), ...secretLeaves(next)]);
+      return next;
+    });
+  }
+}
+
+/** Also the record-walk primitive for nested config.json writes (setProxyConfigValue in proxy/proxy_config.ts). */
+export function ensureDict(parent: Record<string, unknown>, key: string): Record<string, unknown> {
+  const value = parent[key];
+  if (isRecord(value)) {
+    return value;
+  }
+  const fresh: Record<string, unknown> = {};
+  parent[key] = fresh;
+  return fresh;
+}

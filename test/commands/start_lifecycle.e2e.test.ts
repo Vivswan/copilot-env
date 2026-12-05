@@ -16,31 +16,30 @@ import { type PreflightOptions, runPreflight } from "../../src/autoupdate/prefli
 import { AutoupdateState } from "../../src/autoupdate/state.ts";
 import { CI_NO_LIVE_LOOKUPS_ENV, resetCodexVersionMemo } from "../../src/codex/user_agent.ts";
 import { parseStartAction, renderStartSummary, runStart } from "../../src/commands/start.ts";
-import { Credential } from "../../src/copilot_api/credential.ts";
-import { portListening } from "../../src/copilot_api/daemon.ts";
-import { daemonLockHolderPid } from "../../src/copilot_api/daemon_lock.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
+import { Credential } from "../../src/copilot/auth/credential.ts";
 import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
-} from "../../src/copilot_api/integration_identity.ts";
-import { startLockPath } from "../../src/copilot_api/launch.ts";
-import { CopilotApiPaths, resolveRootHome } from "../../src/copilot_api/paths.ts";
-import { classifyDaemonPid } from "../../src/copilot_api/process.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
-import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
-import { installedProxyVersion, PROXY_PACKAGE_NAME } from "../../src/copilot_api/version.ts";
+} from "../../src/copilot/integration_identity.ts";
 import { probeFileLock, withFileLock } from "../../src/lib/fs/file_lock.ts";
 import { pidAlive } from "../../src/lib/os/pid.ts";
 import { packageVersion } from "../../src/lib/self/version.ts";
 import { MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
+import { daemonLockHolderPid } from "../../src/proxy/daemon/daemon_lock.ts";
+import { proxyHome, proxyInstallDir } from "../../src/proxy/float/home.ts";
 import {
-  proxyHome,
-  proxyInstallDir,
   readResolvedVersionRecord,
   writeResolvedVersionRecord,
-} from "../../src/proxy_float.ts";
+} from "../../src/proxy/float/record.ts";
+import { installedProxyVersion, PROXY_PACKAGE_NAME } from "../../src/proxy/float/version.ts";
+import { startLockPath } from "../../src/proxy/launch.ts";
+import { portListening } from "../../src/proxy/port.ts";
+import { classifyDaemonPid } from "../../src/proxy/process_scan.ts";
+import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { CopilotApiPaths, resolveRootHome } from "../../src/store/paths.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import {
   killAndAwaitExit,
   launchFakeDaemon,

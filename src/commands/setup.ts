@@ -1,8 +1,8 @@
 import { consola } from "consola";
 import { type CliInstallDeps, type CliSetup, installAgentClis } from "../agents/cli_install.ts";
-import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
 import { dryRunActive } from "../lib/fs/facade.ts";
 import { runShellIntegration } from "../shell/integration.ts";
+import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";
 import { assertNonNegativeDays } from "./days.ts";
 import { runDryRun } from "./dry_run.ts";
 

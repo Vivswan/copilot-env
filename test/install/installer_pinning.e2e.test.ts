@@ -12,7 +12,6 @@ import {
 import { basename, join, parse, posix, relative, sep } from "node:path";
 import { compiledHealthFailures } from "../../.github/scripts/installer-smoke.ts";
 import { INSTALLER_PINS } from "../../.github/scripts/release-assets.ts";
-import { DAEMON_SHIM_DEPENDENCIES } from "../../src/copilot_api/shims.ts";
 import {
   BUNDLED_ONLY_ASSETS,
   CHECKOUT_MARKERS,
@@ -26,8 +25,8 @@ import {
   releaseAssetName,
 } from "../../src/install/targets.ts";
 import { withPowershellChildEnv } from "../../src/lib/os/powershell.ts";
-import { readInstallMinimumReleaseAge } from "../../src/lib/self/bunfig.ts";
-import { readProjectConfig } from "../../src/lib/self/project_config.ts";
+import { readInstallMinimumReleaseAge, readProjectConfig } from "../../src/proxy/float/policy.ts";
+import { DAEMON_SHIM_DEPENDENCIES } from "../../src/proxy/float/shims.ts";
 import { pathLedBy } from "../helpers/env.ts";
 import { ROOT, runScript, runSync, spawnChild } from "../helpers/run.ts";
 import { moduleSpecifiers, parseModule, resolveRelative, visit } from "../helpers/syntax.ts";
@@ -179,7 +178,7 @@ describe("bundled-only assets are never read through PROJECT_ROOT", () => {
 });
 
 describe("the materialized files are the shims' import closure", () => {
-  // The shims in src/scripts run from real disk in the install root, so every local file their
+  // The shims in src/proxy/preload run from real disk in the install root, so every local file their
   // imports reach must be materialized beside them or the daemon dies at module load.
   //   in the closure, not in MATERIALIZED_ASSET_FILES  -> broken daemon on every install
   //   in MATERIALIZED_ASSET_FILES, not in the closure  -> dead weight nothing imports
@@ -230,13 +229,13 @@ describe("the materialized files are the shims' import closure", () => {
   test("MATERIALIZED_ASSET_FILES is exactly the closure outside the materialized dirs", () => {
     // Arm the walk first: a closure of only the seeds would mean the regex matched nothing and
     // the comparison below was checking empty sets of "outside" files by accident.
-    const control = localImportClosure(["src/scripts/daemon_runtime_preload.ts"]);
+    const control = localImportClosure(["src/proxy/preload/daemon_runtime_preload.ts"]);
     expect(control.size).toBeGreaterThan(1);
-    expect(control.has("src/copilot_api/config.ts")).toBe(true);
+    expect(control.has("src/store/json_store.ts")).toBe(true);
 
-    const seeds = readdirSync(join(ROOT, "src", "scripts"))
+    const seeds = readdirSync(join(ROOT, "src", "proxy", "preload"))
       .filter((name) => name.endsWith(".ts"))
-      .map((name) => `src/scripts/${name}`);
+      .map((name) => `src/proxy/preload/${name}`);
     expect(seeds.length).toBeGreaterThan(0);
     const closure = localImportClosure(seeds);
     const outside = [...closure].filter(
@@ -250,9 +249,9 @@ describe("the materialized files are the shims' import closure", () => {
   // package the closure imports but the list lacks kills the daemon at module load on every
   // install, while the suite (which resolves from the checkout) stays green.
   test("DAEMON_SHIM_DEPENDENCIES is exactly the closure's package imports", () => {
-    const seeds = readdirSync(join(ROOT, "src", "scripts"))
+    const seeds = readdirSync(join(ROOT, "src", "proxy", "preload"))
       .filter((name) => name.endsWith(".ts"))
-      .map((name) => `src/scripts/${name}`);
+      .map((name) => `src/proxy/preload/${name}`);
     const imported = bareImports(localImportClosure(seeds));
     expect(imported.length).toBeGreaterThan(0); // the walk saw real imports
     expect(imported).toEqual([...DAEMON_SHIM_DEPENDENCIES].sort());

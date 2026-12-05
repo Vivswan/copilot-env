@@ -72,8 +72,8 @@ function writeAssetSource(dir: string): void {
     mkdirSync(join(dir, assetDir), { recursive: true });
     writeFileSync(join(dir, assetDir, "payload.txt"), `content of ${assetDir}`);
   }
-  mkdirSync(join(dir, "src", "scripts"), { recursive: true });
-  writeFileSync(join(dir, "src", "scripts", "example.sh"), "#!/bin/sh\n");
+  mkdirSync(join(dir, "src", "proxy", "preload"), { recursive: true });
+  writeFileSync(join(dir, "src", "proxy", "preload", "example.sh"), "#!/bin/sh\n");
   for (const file of MATERIALIZED_ASSET_FILES) {
     mkdirSync(dirname(join(dir, file)), { recursive: true });
     writeFileSync(join(dir, file), `content of ${file}`);
@@ -588,7 +588,7 @@ function expectEveryMarkerRefused({ git, manifest, options }: CheckoutCase): voi
 
 describe("the checkout guard and the install manifest sentinel", () => {
   // An installed-mode plan can be aimed at a dev checkout through COPILOT_ENV_INSTALL_ROOT, and
-  // its writes would replace the checkout's bin/agent and src/scripts.
+  // its writes would replace the checkout's bin/agent and src/proxy/preload.
   //   .git present (dir or file)  -> a checkout: refuse
   test("refuses a root with a checkout marker and .git, as a dir or a worktree file, manifest or not", () => {
     // Order matters: the manifest row leaves a real install in dest, so it runs last.
@@ -638,7 +638,7 @@ describe("applyInstallPlan (assets-only)", () => {
 
     expect(statSync(join(dest, "bin", "agent")).mode & 0o111).not.toBe(0);
     // The .sh exec-bit rule, on this synthetic fixture (no shipped .sh lives there today).
-    expect(statSync(join(dest, "src", "scripts", "example.sh")).mode & 0o111).not.toBe(0);
+    expect(statSync(join(dest, "src", "proxy", "preload", "example.sh")).mode & 0o111).not.toBe(0);
     // The PowerShell shim is never exec'd by an OS loader, and no other asset is.
     expect(statSync(join(dest, "bin", "agent.ps1")).mode & 0o111).toBe(0);
     expect(statSync(join(dest, "shell", "payload.txt")).mode & 0o111).toBe(0);

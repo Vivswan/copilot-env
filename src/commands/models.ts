@@ -3,28 +3,28 @@ import { renderDirectWiring } from "../agents/profile_wiring.ts";
 import type { RequestedMode } from "../agents/provider_mode.ts";
 import { directWiringFor } from "../codex/config.ts";
 import { codexUserAgent } from "../codex/user_agent.ts";
-import { fetchRawModels } from "../copilot_api/catalog.ts";
-import { CODEX_IDENTITY_NAME } from "../copilot_api/config_registry.ts";
-import { Credential } from "../copilot_api/credential.ts";
-import { proxyStatus } from "../copilot_api/daemon.ts";
-import { discoverServableClaudeModels } from "../copilot_api/discovery.ts";
-import { knownProfile } from "../copilot_api/env_state.ts";
+import { Credential } from "../copilot/auth/credential.ts";
 import {
   COPILOT_CLI_INTEGRATION_ID,
   COPILOT_SANDBOX_INTEGRATION_ID,
   VSCODE_CHAT_INTEGRATION_ID,
-} from "../copilot_api/integration_identity.ts";
+} from "../copilot/integration_identity.ts";
+import { discoverServableClaudeModels } from "../copilot/models/discovery.ts";
 import {
   type DirectModelRow,
   type ModelListEntry,
   mergeDiscoveredModels,
   parseModelList,
-} from "../copilot_api/models.ts";
-import { agentAuthCommand, agentStartCommand, type Profile } from "../copilot_api/profile.ts";
+} from "../copilot/models/model_list.ts";
 import { colorEnabled, palette } from "../lib/terminal/ansi.ts";
 import { rethrown } from "../lib/terminal/message.ts";
 import { formatTable, type TableRow } from "../lib/terminal/table.ts";
 import { terminalWidth } from "../lib/terminal/wrap.ts";
+import { fetchRawModels } from "../proxy/catalog_source.ts";
+import { proxyStatus } from "../proxy/daemon.ts";
+import { CODEX_IDENTITY_NAME } from "../store/config_registry.ts";
+import { knownProfile } from "../store/env_state.ts";
+import { agentAuthCommand, agentStartCommand, type Profile } from "../store/profile.ts";
 
 /** The slot letter of each known identity; a pinned identity outside the table shows PINNED_LETTER. */
 const IDENTITY_LETTERS = new Map([

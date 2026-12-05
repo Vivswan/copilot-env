@@ -12,10 +12,10 @@ import {
   parseCopilotModels,
 } from "../../src/codex/catalog.ts";
 import { CI_NO_LIVE_LOOKUPS_ENV } from "../../src/codex/user_agent.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
 import { childEnv, resolveCommand } from "../../src/lib/os/command.ts";
 import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotApiPaths } from "../../src/store/paths.ts";
 import { envSnapshot, isolateAgentHomes } from "../helpers/env.ts";
 import { runSync } from "../helpers/run.ts";
 import { expect, test } from "../helpers/testing.ts";

@@ -3,16 +3,16 @@
 // and completions are unlimited), and the period is the calendar month ending at
 // 00:00 UTC on `quota_reset_date`, which is how GitHub's own meter counts it.
 
-import { configKeyDef } from "../copilot_api/config_registry.ts";
-import { Credential } from "../copilot_api/credential.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import { COPILOT_USER_URL } from "../copilot_api/integration_identity.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import { COPILOT_USER_URL } from "../copilot/integration_identity.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
 import { blue, cyan, green, red } from "../lib/terminal/ansi.ts";
 import { rethrown } from "../lib/terminal/message.ts";
 import { isRecord } from "../lib/text/json.ts";
 import { MILLISECONDS_PER_DAY as DAY_MS } from "../lib/time/time.ts";
+import { configKeyDef } from "../store/config_registry.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
 
 export interface CopilotCredits {
   /** The login the endpoint reports, when it does. */

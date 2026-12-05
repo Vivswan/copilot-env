@@ -16,7 +16,6 @@
 //   Claude-3p/claude_desktop_config.json  deploymentMode "3p"  -> boots third-party, no sign-in chooser
 //   Claude/developer_settings.json        allowDevTools true   -> Developer menu (the 3p copy too)
 import { isAbsolute, join } from "node:path";
-import { type Profile, WINDOWS_DEVICE_NAME_RE } from "../copilot_api/profile.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
@@ -24,6 +23,7 @@ import { type AppScan, appRunning } from "../lib/os/app_scan.ts";
 import { userHomeDir } from "../lib/os/home.ts";
 import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { isRecord } from "../lib/text/json.ts";
+import { type Profile, WINDOWS_DEVICE_NAME_RE } from "../store/profile.ts";
 
 const logger = createStderrLogger();
 

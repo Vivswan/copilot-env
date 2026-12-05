@@ -14,25 +14,27 @@ import {
   accountSourceLabel,
   Credential,
   credentialSourceLabel,
-  type GhAccountsLook,
-  type GhTokenLook,
-  ghAccountsLookFromSpawn,
-  ghAuthTokenLookVia,
-  ghTokenLookFromSpawn,
   liveCredentialSourceLabel,
-  runGhSpecAsync,
-} from "../../src/copilot_api/credential.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
+} from "../../src/copilot/auth/credential.ts";
 import {
   activeGhLogin,
   type GhSpawnSpec,
   ghAuthStatusSpawnSpec,
   ghAuthTokenSpawnSpec,
   parseGhAuthStatusAccounts,
-} from "../../src/copilot_api/gh_cli.ts";
-import { setGithubLoginFetch } from "../../src/copilot_api/github_login.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
+} from "../../src/copilot/auth/gh_cli.ts";
+import {
+  type GhAccountsLook,
+  type GhTokenLook,
+  ghAccountsLookFromSpawn,
+  ghAuthTokenLookVia,
+  ghTokenLookFromSpawn,
+  runGhSpecAsync,
+} from "../../src/copilot/auth/gh_look.ts";
+import { setGithubLoginFetch } from "../../src/copilot/auth/github_login.ts";
 import { errMessage } from "../../src/lib/errors/error.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
 import { stubGithubLogins } from "../helpers/fixtures.ts";

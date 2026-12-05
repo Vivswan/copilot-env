@@ -1,8 +1,7 @@
 // The `runtime` scope is the fast probe: each addressed target's readiness rows alone (every
 // profile's daemon under `agent health`, one daemon under `agent profile [<name>] health`), whose
 // exit code is a contract for scripts that branch on it (src/health/aggregate.ts, exitCodeFor).
-import { allProfileNames, knownProfile, type ProfileMode } from "../copilot_api/env_state.ts";
-import type { Profile } from "../copilot_api/profile.ts";
+
 import { buildHealthJson, exitCodeFor, isHealthScope } from "../health/aggregate.ts";
 import { evaluateAll } from "../health/checks.ts";
 import type { HealthFacts } from "../health/facts.ts";
@@ -10,6 +9,8 @@ import { gatherFacts } from "../health/probe.ts";
 import { renderReport } from "../health/report.ts";
 import type { CheckResult } from "../health/types.ts";
 import { HEALTH_SCOPES, type HealthScope } from "../health/types.ts";
+import { allProfileNames, knownProfile, type ProfileMode } from "../store/env_state.ts";
+import type { Profile } from "../store/profile.ts";
 
 interface HealthArgs {
   scope: string;

@@ -10,11 +10,11 @@ import type {
   UninstallPlan,
 } from "../agents/harness.ts";
 import { providerModeDetail, providerModeExitCode } from "../agents/provider_mode.ts";
-import { isDirectBaseUrl } from "../copilot_api/integration_identity.ts";
-import { copilotApiResolvePort } from "../copilot_api/port.ts";
-import type { ProfileName } from "../copilot_api/profile.ts";
+import { isDirectBaseUrl } from "../copilot/integration_identity.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { caught, printKeyValue, scannable } from "../lib/terminal/message.ts";
+import { copilotApiResolvePort } from "../proxy/port.ts";
+import type { ProfileName } from "../store/profile.ts";
 import {
   BASE_URL_ENV,
   claudeAdapter,

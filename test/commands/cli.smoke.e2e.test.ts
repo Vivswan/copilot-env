@@ -1,8 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { directHelperCommand, proxyHelperCommand } from "../../src/claude/config.ts";
-import { USAGE_INDEX_DIR_NAME } from "../../src/copilot_api/paths.ts";
-import { PROFILE_VERBS } from "../../src/copilot_api/profile.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { getSanitizedHostname } from "../../src/lib/os/hostname.ts";
@@ -11,6 +9,8 @@ import {
   CI_RC_DIR_ENV,
   MARKER as SHELL_MARKER,
 } from "../../src/shell/integration.ts";
+import { USAGE_INDEX_DIR_NAME } from "../../src/store/paths.ts";
+import { PROFILE_VERBS } from "../../src/store/profile.ts";
 import { loadPricing } from "../../src/usage/pricing.ts";
 import { agentHomeEnv } from "../helpers/env.ts";
 import { writeClaudeSettings, writeCodexConfigToml } from "../helpers/fixtures.ts";

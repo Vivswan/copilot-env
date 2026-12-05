@@ -20,13 +20,13 @@ Braces mark a value the run fills in: `{name}` the profile, `{host}` the Copilot
 flowchart TD
   credfile[("~/.local/share/copilot-env/state.json (profiles.<name>: the credential slot)")]
   prefs[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)")]
-  store["src/copilot_api/env_state.ts<br>CopilotEnvState StoredCredential ProvisionedCredential"]
-  cred["src/copilot_api/credential.ts<br>Credential"]
+  store["src/store/env_state.ts<br>CopilotEnvState StoredCredential ProvisionedCredential"]
+  cred["src/copilot/auth/credential.ts<br>Credential"]
   wiring["src/agents/configure.ts<br>resolveCredentialWiring() CredentialWiring ManagedMode ManagedWrite"]
   resolver["src/agents/launcher.ts<br>agentAuthGetArgs() proxyTokenCommand()"]
   direct["Direct: the agent config names the Copilot host and a resolver command"]
   proxy["proxy: the agent config names the local daemon, which holds the token in memory"]
-  daemon["src/copilot_api/launch.ts<br>resolveLaunchCredential() DaemonLaunchAuth"]
+  daemon["src/proxy/launch_credential.ts<br>resolveLaunchCredential() DaemonLaunchAuth"]
   proxycfg[("~/.local/share/copilot-env/profiles/{name}/config.json<br>the daemon's own auth.apiKeys<br>the default's is ~/.local/share/copilot-env/profiles/default")]
   gh[["gh auth token, spawned for a gh-cli slot"]]
   claudejson[("~/.claude.json")]
@@ -69,13 +69,13 @@ flowchart TD
   slotin[("~/.local/share/copilot-env/state.json (profiles.<name>: the credential slot)<br>the profile slot: token, mode, integrationIdentity, copilotHost (read at the start)")]
   models[["GET https://{host}/models"]]
   user[["GET https://api.github.com/copilot_internal/user"]]
-  config["src/copilot_api/env_config.ts<br>CopilotEnvConfig"]
-  state["src/copilot_api/env_state.ts<br>CopilotEnvState StoredDirectPair"]
+  config["src/store/env_config.ts<br>CopilotEnvConfig"]
+  state["src/store/env_state.ts<br>CopilotEnvState StoredDirectPair"]
   wire["src/agents/profile_wiring.ts<br>wireManagedAgents() DirectResolution resolveDirectWiring()"]
   probe["src/codex/config.ts<br>directWiringFor()"]
-  select["src/copilot_api/integration_identity.ts<br>selectDirectIdentityAndHost() IdentityAndHost probeIntegrationIdentity()"]
-  pair["src/copilot_api/direct_pair.ts<br>directOverlay() renderDirectPair() landDirectPair()"]
-  launch["src/copilot_api/launch.ts<br>resolveLaunchCredential()"]
+  select["src/copilot/integration_identity.ts<br>selectDirectIdentityAndHost() IdentityAndHost probeIntegrationIdentity()"]
+  pair["src/copilot/direct_pair.ts<br>directOverlay() renderDirectPair() landDirectPair()"]
+  launch["src/proxy/launch_credential.ts<br>resolveLaunchCredential()"]
   slotout[("~/.local/share/copilot-env/state.json (profiles.<name>: the credential slot)<br>the profile slot, its pair rewritten (written at the end)")]
   codexfile[("~/.codex/config.toml<br>base_url https://{host}, http_headers")]
   claudefile[("~/.claude/settings-{name}.json<br>env.ANTHROPIC_BASE_URL, env.ANTHROPIC_CUSTOM_HEADERS")]
@@ -95,7 +95,7 @@ flowchart TD
   config -->|"directOverlay(): the pin and the literal"| pair
   pair -->|"renderDirectPair(): pin ?? identity, literal ?? host; no request"| launch
   pair -->|"landDirectPair(): a half unknown, the same selection at daemon start"| select
-  pair -->|"setProfileDirectPair(): the probe's own halves, the one copilot_api write"| slotout
+  pair -->|"setProfileDirectPair(): the probe's own halves, the one store write"| slotout
 ```
 
 - **The probe memo is process-lifetime and never invalidated** (`verdictMemo` in `integration_identity.ts`, one verdict per token, host, and header set): a CLI run ends in seconds, and the MCP server keeps its verdicts until the transport closes. Injected I/O and a caller deadline bypass it.
@@ -106,7 +106,7 @@ flowchart TD
 - **A pin is configuration, an overlay:** it is rendered over the stored pair and never enters it, so setting or clearing it applies at the next re-render.
 - **A landing under a pin or literal** stores only the half the probe answered, and the other half is probed once when the overlay is cleared.
 
-Demonstrated by: [test/copilot_api/integration_identity.test.ts](../../test/copilot_api/integration_identity.test.ts), [test/copilot_api/copilot_host.e2e.test.ts](../../test/copilot_api/copilot_host.e2e.test.ts), [test/copilot_api/profiles.e2e.test.ts](../../test/copilot_api/profiles.e2e.test.ts).
+Demonstrated by: [test/copilot/integration_identity.test.ts](../../test/copilot/integration_identity.test.ts), [test/copilot/host.e2e.test.ts](../../test/copilot/host.e2e.test.ts), [test/store/profiles.e2e.test.ts](../../test/store/profiles.e2e.test.ts).
 
 ## Profiles are atomic units
 
@@ -114,7 +114,7 @@ Demonstrated by: [test/copilot_api/integration_identity.test.ts](../../test/copi
 flowchart LR
   credfile[("~/.local/share/copilot-env/state.json (profiles.<name>: the credential slot)")]
   prefs[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)")]
-  slot["src/copilot_api/env_state.ts<br>ProfileSlot ProfileMode partialSlotGap() assertProfileSlot()"]
+  slot["src/store/env_state.ts<br>ProfileSlot ProfileMode partialSlotGap() assertProfileSlot()"]
   wire["src/agents/profile_wiring.ts<br>wireManagedAgents() wireProfileAgents()"]
   registry["src/agents/registry.ts<br>managedAgents()"]
   adapter["src/agents/configure.ts<br>AgentAdapter"]
@@ -142,7 +142,7 @@ flowchart LR
 - **The record has two writers:** the landing after every agent wrote, and `add` with no credential yet, which records the mode alone.
 - **A proxy-only agent is a type, not a flag:** `AgentAdapter` is a Direct-capable arm or a proxy-only arm (`directCapable`), so the Direct verdict never consults a proxy-only agent, and the arm's `configureProfile` takes the proxy write alone (`ProxyWrite`).
 
-Demonstrated by: [test/copilot_api/profiles.e2e.test.ts](../../test/copilot_api/profiles.e2e.test.ts), [test/codex/codex_profile_wiring.e2e.test.ts](../../test/codex/codex_profile_wiring.e2e.test.ts).
+Demonstrated by: [test/store/profiles.e2e.test.ts](../../test/store/profiles.e2e.test.ts), [test/codex/codex_profile_wiring.e2e.test.ts](../../test/codex/codex_profile_wiring.e2e.test.ts).
 
 ## The proxy floats; runtime needs are preload shims
 
@@ -150,10 +150,10 @@ Demonstrated by: [test/copilot_api/profiles.e2e.test.ts](../../test/copilot_api/
 flowchart LR
   registry[["GET https://registry.npmjs.org/@jeffreycao%2Fcopilot-api"]]
   prefs[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)")]
-  float["src/proxy_float.ts<br>floatProxy() ensureShimDependencies() selectProxyVersion() renderProxyManifest() writeResolvedVersionRecord() readResolvedVersionRecord()"]
-  shims["src/copilot_api/shims.ts<br>DAEMON_SHIM_DEPENDENCIES shimPath()"]
-  spawn["src/copilot_api/process.ts<br>DaemonSpec resolveCopilotApiEntry() daemonArgv() daemonEnvironment() launchDaemon()"]
-  preloads["src/scripts/daemon_lock_preload.ts<br>src/scripts/token_argv_preload.ts<br>src/scripts/daemon_runtime_preload.ts<br>src/scripts/copilot_host_preload.ts<br>src/scripts/client_headers_preload.ts<br>src/scripts/pat_passthrough_preload.ts<br>src/scripts/idle_watchdog_preload.ts<br>src/scripts/log_mute_preload.ts"]
+  float["src/proxy/float/float.ts<br>floatProxy()<br>src/proxy/float/install.ts<br>ensureShimDependencies()<br>src/proxy/float/select.ts<br>selectProxyVersion()<br>src/proxy/float/home.ts<br>renderProxyManifest()<br>src/proxy/float/record.ts<br>writeResolvedVersionRecord() readResolvedVersionRecord()"]
+  shims["src/proxy/float/shims.ts<br>DAEMON_SHIM_DEPENDENCIES shimPath()"]
+  spawn["src/proxy/spawn.ts<br>DaemonSpec daemonArgv() daemonEnvironment() launchDaemon()<br>src/proxy/float/entry.ts<br>resolveCopilotApiEntry()"]
+  preloads["src/proxy/preload/daemon_lock_preload.ts<br>src/proxy/preload/token_argv_preload.ts<br>src/proxy/preload/daemon_runtime_preload.ts<br>src/proxy/preload/copilot_host_preload.ts<br>src/proxy/preload/client_headers_preload.ts<br>src/proxy/preload/pat_passthrough_preload.ts<br>src/proxy/preload/idle_watchdog_preload.ts<br>src/proxy/preload/log_mute_preload.ts"]
   cache[("~/.local/share/copilot-env/bun/cache<br>bun's download cache for the proxy home")]
   record[("~/.local/share/copilot-env/proxy/resolved-version.json")]
   pcfg[("copilot-env.config, bunfig.toml and package.json, embedded in the binary: PROXY_MIN_VERSION, PROXY_MAX_VERSION, the default cooldown, the shims' dependency ranges")]
@@ -175,12 +175,12 @@ flowchart LR
 
 - **The daemon runs from the binary itself:** `process.execPath` spawned as a bun CLI (`BUN_BE_BUN=1` in the child's environment; without it a compiled binary would re-run its own entry). A checkout's execPath is bun already. Nothing else is downloaded.
 - **We never patch the package:** every shim wraps a runtime seam (`globalThis.fetch`, `Bun.serve`, `fs.createWriteStream`, `process.argv`) and touches none of copilot-api's files, so none of them pins the floated version.
-- **The /responses WebSocket handshake** has no global seam (bun's built-in undici binds `WebSocket` natively), so the client-headers preload re-points the proxy chunks' `undici` import at `src/scripts/undici_identity.ts` through a load hook; the files stay untouched.
+- **The /responses WebSocket handshake** has no global seam (bun's built-in undici binds `WebSocket` natively), so the client-headers preload re-points the proxy chunks' `undici` import at `src/proxy/preload/undici_identity.ts` through a load hook; the files stay untouched.
 - **`--no-install` at spawn gives no second chance,** which is why the float installs the shims' dependencies beside the proxy (and a compiled install running a `COPILOT_API_ENTRY` file installs them alone).
 - **Every spawn carries** the token, host, and client-header shims, since a launch without a credential is refused.
 - **The secret-carrying shims stay import-free** (`biome/no_shim_imports.grit`): a runtime import would drag CLI modules into the daemon process.
 
-Demonstrated by: [test/copilot_api/proxy_float.e2e.test.ts](../../test/copilot_api/proxy_float.e2e.test.ts), [test/copilot_api/daemon_spawn.e2e.test.ts](../../test/copilot_api/daemon_spawn.e2e.test.ts), [test/copilot_api/daemon_env_keys.test.ts](../../test/copilot_api/daemon_env_keys.test.ts).
+Demonstrated by: [test/proxy/float/float.e2e.test.ts](../../test/proxy/float/float.e2e.test.ts), [test/proxy/spawn.e2e.test.ts](../../test/proxy/spawn.e2e.test.ts), [test/proxy/daemon/daemon_env.test.ts](../../test/proxy/daemon/daemon_env.test.ts).
 
 ## The config store: flag, then stored, then default
 
@@ -189,8 +189,8 @@ flowchart LR
   flag[("an explicit flag or env var: agent update --no-verify here, COPILOT_API_VERSION for the proxy pin")]
   cmd["src/commands/config.ts<br>runConfig() configTable()"]
   prefsin[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)<br>as stored (read at the start)")]
-  store["src/copilot_api/env_config.ts<br>CopilotEnvConfig<br>src/copilot_api/config_registry.ts<br>CONFIG_REGISTRY ConfigKeyDef"]
-  dflt["src/copilot_api/config_registry.ts<br>configDefaultValue() configDefaultBoolean() configDefaultNumber()"]
+  store["src/store/env_config.ts<br>CopilotEnvConfig<br>src/store/config_registry.ts<br>CONFIG_REGISTRY ConfigKeyDef"]
+  dflt["src/store/config_registry.ts<br>configDefaultValue() configDefaultBoolean() configDefaultNumber()"]
   site["src/autoupdate/apply.ts<br>resolveProvenanceDecision()"]
   prefsout[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)<br>rewritten whole (written at the end)")]
   cmd -->|"--set, --del, --get"| store
@@ -204,9 +204,9 @@ flowchart LR
 - **Every read site applies the precedence itself;** `resolveProvenanceDecision()` is one of them, taking the flag and the resolved key as two arguments so no stage re-derives the answer.
 - **`CopilotEnvConfig.read()` is strict:** an unreadable store throws, because wiring, the proxy pin, and the port knobs must never act on an unproven empty.
 - **The three accessors** the daemon-side gates reach read degraded instead (`autoStartEnabled()`, `autoUpdateEnabled()`, `idleTimeoutSeconds()`): a throw there would kill the serving daemon, and their flatten is the safe direction (lifecycle off, default window, no self-update).
-- **One registry** (`CONFIG_REGISTRY`) owns each key's CLI name, storage key, parser, default, and description; [docs/reference/configuration.md](../reference/configuration.md) is pinned against it by `test/copilot_api/docs_config.test.ts`.
+- **One registry** (`CONFIG_REGISTRY`) owns each key's CLI name, storage key, parser, default, and description; [docs/reference/configuration.md](../reference/configuration.md) is pinned against it by `test/store/docs_config.test.ts`.
 
-Demonstrated by: [test/copilot_api/env_config.test.ts](../../test/copilot_api/env_config.test.ts), [test/install/update_apply.e2e.test.ts](../../test/install/update_apply.e2e.test.ts).
+Demonstrated by: [test/store/env_config.test.ts](../../test/store/env_config.test.ts), [test/install/update_apply.e2e.test.ts](../../test/install/update_apply.e2e.test.ts).
 
 ## Install, update, provenance
 
@@ -352,8 +352,10 @@ graph TD
   agents["src/agents/"]
   claude["src/claude/"]
   codex["src/codex/"]
-  copilot_api["src/copilot_api/"]
-  proxy_float["src/proxy_float.ts"]
+  copilot["src/copilot/"]
+  proxy["src/proxy/"]
+  proxy_preload["src/proxy/preload/"]
+  store["src/store/"]
   health["src/health/"]
   install["src/install/"]
   autoupdate["src/autoupdate/"]
@@ -361,7 +363,6 @@ graph TD
   shell["src/shell/"]
   mcp["src/mcp/"]
   migrations["src/migrations/"]
-  scripts["src/scripts/"]
   lib["src/lib/"]
   cli --> commands
   cli --> lib
@@ -369,63 +370,77 @@ graph TD
   commands --> autoupdate
   commands --> claude
   commands --> codex
-  commands --> copilot_api
+  commands --> copilot
   commands --> health
   commands --> install
   commands --> mcp
   commands --> migrations
-  commands --> proxy_float
+  commands --> proxy
   commands --> shell
+  commands --> store
   commands --> usage
   commands --> lib
   agents --> claude
   agents --> codex
-  agents --> copilot_api
+  agents --> copilot
   agents --> install
+  agents --> proxy
+  agents --> store
   agents --> lib
   claude --> agents
   claude --> codex
-  claude --> copilot_api
+  claude --> copilot
   claude --> mcp
+  claude --> proxy
+  claude --> store
   claude --> lib
   codex --> agents
-  codex --> copilot_api
+  codex --> copilot
+  codex --> proxy
+  codex --> store
   codex --> lib
-  copilot_api --> proxy_float
-  copilot_api --> lib
-  proxy_float --> agents
-  proxy_float --> copilot_api
-  proxy_float --> lib
+  copilot --> store
+  copilot --> lib
+  proxy --> copilot
+  proxy --> store
+  proxy --> lib
+  proxy_preload --> proxy
+  proxy_preload --> store
+  store --> lib
   health --> agents
   health --> autoupdate
   health --> claude
   health --> codex
-  health --> copilot_api
-  health --> proxy_float
+  health --> copilot
+  health --> proxy
   health --> shell
+  health --> store
   health --> lib
-  install --> copilot_api
+  install --> store
   install --> shell
   install --> lib
-  autoupdate --> copilot_api
   autoupdate --> install
+  autoupdate --> store
   autoupdate --> lib
   usage --> agents
   usage --> claude
   usage --> codex
-  usage --> copilot_api
+  usage --> copilot
+  usage --> store
   usage --> lib
   shell --> lib
-  mcp --> copilot_api
+  mcp --> copilot
+  mcp --> store
   mcp --> lib
   migrations --> agents
   migrations --> autoupdate
   migrations --> claude
   migrations --> codex
-  migrations --> copilot_api
+  migrations --> copilot
+  migrations --> proxy
   migrations --> shell
+  migrations --> store
   migrations --> lib
-  scripts --> copilot_api
 ```
 
 <!-- END GENERATED: architecture-map -->

@@ -3,9 +3,9 @@
 // mode-mismatch line, and the `--live` row. The per-agent evaluators live beside their gatherers
 // in agent_<id>.ts; agents.ts registers them. No I/O, like checks.ts.
 import type { HarnessId } from "../agents/harness.ts";
-import type { AuthProvider, ProfileMode } from "../copilot_api/env_state.ts";
-import { agentAuthCommand, type Profile } from "../copilot_api/profile.ts";
 import { assertNever } from "../lib/errors/assert.ts";
+import type { AuthProvider, ProfileMode } from "../store/env_state.ts";
+import { agentAuthCommand, type Profile } from "../store/profile.ts";
 import type { BakedCredentialFreshness, CodexDirectAuthFacts, LiveProbeFacts } from "./facts.ts";
 import { type CheckResult, meta, profileAddFix } from "./types.ts";
 

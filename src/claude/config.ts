@@ -16,6 +16,7 @@ import {
   reservePlannedPort,
   resolvedDirectToken,
 } from "../agents/configure.ts";
+import { staticKeyDetail } from "../agents/credential_detail.ts";
 import type { ManagedEnvValue } from "../agents/harness.ts";
 import {
   agentAuthGetArgs,
@@ -32,35 +33,16 @@ import {
 } from "../agents/provider_mode.ts";
 import { directWiringFor } from "../codex/config.ts";
 import { codexUserAgent } from "../codex/user_agent.ts";
-import { Credential } from "../copilot_api/credential.ts";
-import { staticKeyDetail } from "../copilot_api/credential_detail.ts";
-import { directSmoke, type EndpointSmoke } from "../copilot_api/endpoint_smoke.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import { CopilotEnvState } from "../copilot_api/env_state.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import { directSmoke, type EndpointSmoke } from "../copilot/endpoint_smoke.ts";
 import {
   CODEX_EXEC_USER_AGENT,
   DEFAULT_COPILOT_API_BASE,
   directClientHeaders,
   isDirectBaseUrl,
-} from "../copilot_api/integration_identity.ts";
-import {
-  cheapestClaudeModel,
-  newestClaudeModel,
-  parseCatalogModels,
-} from "../copilot_api/models.ts";
-import { OwnershipLedger } from "../copilot_api/ownership.ts";
-import {
-  copilotApiResolvePort,
-  matchesProxyOrigin,
-  parseLoopbackProxyUrl,
-  proxyLoopbackOrigin,
-} from "../copilot_api/port.ts";
-import {
-  agentAuthCommand,
-  type Profile,
-  type ProfileName,
-  profileLabel,
-} from "../copilot_api/profile.ts";
+} from "../copilot/integration_identity.ts";
+import { cheapestClaudeModel, newestClaudeModel } from "../copilot/models/model_ids.ts";
+import { parseCatalogModels } from "../copilot/models/models.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
 import type { TextReadResult } from "../lib/fs/facade.ts";
@@ -70,6 +52,21 @@ import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { printKeyValue, rethrown, ScannableError, scannable } from "../lib/terminal/message.ts";
 import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
 import { quotePosix } from "../lib/text/shell_quote.ts";
+import {
+  copilotApiResolvePort,
+  matchesProxyOrigin,
+  parseLoopbackProxyUrl,
+  proxyLoopbackOrigin,
+} from "../proxy/port.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
+import { CopilotEnvState } from "../store/env_state.ts";
+import { OwnershipLedger } from "../store/ownership.ts";
+import {
+  agentAuthCommand,
+  type Profile,
+  type ProfileName,
+  profileLabel,
+} from "../store/profile.ts";
 import { removeClaudeDesktopEntry, syncClaudeDesktopWiring } from "./desktop.ts";
 import {
   claudeJsonPath,

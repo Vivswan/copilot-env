@@ -6,25 +6,23 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { abortable, poll } from "@std/async";
-import { acquireDaemonLockForLife, daemonLockPath } from "../../src/copilot_api/daemon_lock.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import {
-  DEFAULT_COPILOT_API_BASE,
-  daemonClientHeaders,
-} from "../../src/copilot_api/integration_identity.ts";
+import { DEFAULT_COPILOT_API_BASE } from "../../src/copilot/integration_identity.ts";
+import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
+import { pidAlive } from "../../src/lib/os/pid.ts";
+import { acquireDaemonLockForLife, daemonLockPath } from "../../src/proxy/daemon/daemon_lock.ts";
+import { proxyHome, proxyInstallDir, renderProxyManifest } from "../../src/proxy/float/home.ts";
+import { PROXY_PACKAGE_NAME } from "../../src/proxy/float/version.ts";
 import {
   type DaemonLaunchAuth,
+  daemonClientHeaders,
   type LaunchCredentialDeps,
   readLaunchToken,
   resolveLaunchCredential,
-} from "../../src/copilot_api/launch.ts";
-import { resolveRootHome } from "../../src/copilot_api/paths.ts";
-import { BUN_CLI_ENV, type DaemonCredential, launchDaemon } from "../../src/copilot_api/process.ts";
-import type { Profile, ProfileName } from "../../src/copilot_api/profile.ts";
-import { PROXY_PACKAGE_NAME } from "../../src/copilot_api/version.ts";
-import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
-import { pidAlive } from "../../src/lib/os/pid.ts";
-import { proxyHome, proxyInstallDir, renderProxyManifest } from "../../src/proxy_float.ts";
+} from "../../src/proxy/launch_credential.ts";
+import { BUN_CLI_ENV, type DaemonCredential, launchDaemon } from "../../src/proxy/spawn.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { resolveRootHome } from "../../src/store/paths.ts";
+import type { Profile, ProfileName } from "../../src/store/profile.ts";
 import { writeRunState } from "./fixtures.ts";
 import { bunRunArgs, ROOT, type RunOptions, runSync, spawnChild } from "./run.ts";
 import { tempDir, testAbortSignal } from "./testing.ts";

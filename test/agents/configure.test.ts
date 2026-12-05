@@ -18,9 +18,9 @@ import {
 } from "../../src/agents/configure.ts";
 import { runAgentConfig } from "../../src/agents/configure_defaults.ts";
 import type { RequestedMode } from "../../src/agents/provider_mode.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import { errMessage } from "../../src/lib/errors/error.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 

@@ -12,9 +12,6 @@ import {
 } from "../../src/commands/auth.ts";
 import { runDryRun } from "../../src/commands/dry_run.ts";
 import { addProfile } from "../../src/commands/profile.ts";
-import { CODEX_IDENTITY_NAME } from "../../src/copilot_api/config_registry.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { assertProfileSlot, CopilotEnvState } from "../../src/copilot_api/env_state.ts";
 import {
   COPILOT_OAUTH_CLIENT_ID,
   COPILOT_OAUTH_SCOPE,
@@ -22,12 +19,15 @@ import {
   githubDeviceFlowLogin,
   githubLoginLook,
   setGithubLoginFetch,
-} from "../../src/copilot_api/github_login.ts";
-import { setIntegrationProbeFetch } from "../../src/copilot_api/integration_identity.ts";
-import { CopilotApiPaths, profileHome } from "../../src/copilot_api/paths.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
+} from "../../src/copilot/auth/github_login.ts";
+import { setIntegrationProbeFetch } from "../../src/copilot/integration_identity.ts";
 import { errMessage } from "../../src/lib/errors/error.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
+import { CODEX_IDENTITY_NAME } from "../../src/store/config_registry.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { assertProfileSlot, CopilotEnvState } from "../../src/store/env_state.ts";
+import { CopilotApiPaths, profileHome } from "../../src/store/paths.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { stageRefusedStop } from "../helpers/daemon.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";

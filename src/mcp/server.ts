@@ -7,12 +7,12 @@
 // only JSON-RPC; logs go to stderr.
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport, serveStdio } from "@modelcontextprotocol/server/stdio";
-import type { Profile } from "../copilot_api/profile.ts";
-import { webSearch } from "../copilot_api/web_search.ts";
+import { webSearch } from "../copilot/web_search.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import { packageVersion } from "../lib/self/version.ts";
 import { createStderrLogger, redirectConsolaToStderr } from "../lib/terminal/logger.ts";
 import { caught } from "../lib/terminal/message.ts";
+import type { Profile } from "../store/profile.ts";
 
 const logger = createStderrLogger();
 

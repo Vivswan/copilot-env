@@ -17,8 +17,6 @@
 import { type StdioOptions, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { consola } from "consola";
-import { configDelCommand } from "../copilot_api/env_config.ts";
-
 import {
   ATTESTATION_NAME,
   type AttestedSubject,
@@ -52,6 +50,7 @@ import * as fs from "../lib/fs/facade.ts";
 import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
 import { installStateRoot, PROJECT_ROOT } from "../lib/self/root.ts";
 import { rethrown } from "../lib/terminal/message.ts";
+import { configDelCommand } from "../store/env_config.ts";
 
 /** Where the releases are fetched from when DOWNLOAD_BASE_ENV is unset. */
 const REPO = "Vivswan/copilot-env";

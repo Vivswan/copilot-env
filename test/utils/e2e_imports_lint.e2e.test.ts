@@ -114,7 +114,7 @@ const SOURCES: [source: string, diagnostics: number][] = [
     ['import { outputOf } from "./subprocess.ts";', 0],
     ['import { readGoldens } from "../usage/generator/goldens_reader.ts";', 0],
     // A src module that shares a helper's basename is what a unit test is for.
-    ['import { startDaemon } from "../../src/copilot_api/daemon.ts";', 0],
+    ['import { startDaemon } from "../../src/proxy/daemon.ts";', 0],
     ['import { registerMcp } from "../../src/commands/mcp.ts";', 0],
     ['import { registerMcp } from "../../src/./commands/mcp.ts";', 0],
     ['import * as env from "../helpers/env.ts"; env.isolateProxyHome("x");', 0],

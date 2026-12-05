@@ -9,12 +9,12 @@
 
 import { join } from "node:path";
 import { consola } from "consola";
-import { type GhAccountsLook, ghAccountsLook, ghAuthTokenLook } from "../copilot_api/credential.ts";
-import { CopilotEnvState } from "../copilot_api/env_state.ts";
-import { GH_COPILOT_HOST, GH_LOGIN_RE } from "../copilot_api/gh_cli.ts";
-import { resolveRootHome } from "../copilot_api/paths.ts";
-import type { Profile } from "../copilot_api/profile.ts";
+import { GH_COPILOT_HOST } from "../copilot/auth/gh_cli.ts";
+import { type GhAccountsLook, ghAccountsLook, ghAuthTokenLook } from "../copilot/auth/gh_look.ts";
 import * as fs from "../lib/fs/facade.ts";
+import { CopilotEnvState, GH_LOGIN_RE } from "../store/env_state.ts";
+import { resolveRootHome } from "../store/paths.ts";
+import type { Profile } from "../store/profile.ts";
 import type { Migration } from "./index.ts";
 
 /** The same pin-or-ask rule the auth flow settles with. An unproven look pins nothing, and so

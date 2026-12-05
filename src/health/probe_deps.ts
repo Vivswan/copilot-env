@@ -8,18 +8,18 @@ import { classifyAgentCli } from "../agents/cli_install.ts";
 import { jsonOutputReason, PROBE_TIMEOUT_MS, probeOutputLines } from "../agents/live_probe.ts";
 import { resolveClaudeHome } from "../claude/paths.ts";
 import { effectiveCodexHome } from "../codex/host.ts";
+import { activeGhLogin, ghAuthStatusSpawnSpec } from "../copilot/auth/gh_cli.ts";
 import {
   type GhTokenLook,
   ghAccountsLookFromSpawn,
   ghAuthTokenLookAsync,
   runGhSpecAsync,
-} from "../copilot_api/credential.ts";
-import { activeGhLogin, ghAuthStatusSpawnSpec } from "../copilot_api/gh_cli.ts";
-import { classifyOwnedDaemonPid } from "../copilot_api/process.ts";
-import type { Profile } from "../copilot_api/profile.ts";
+} from "../copilot/auth/gh_look.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { type CommandLook, childEnv, findCommand } from "../lib/os/command.ts";
+import { classifyOwnedDaemonPid } from "../proxy/process_scan.ts";
 import { shellTargetFiles } from "../shell/integration.ts";
+import type { Profile } from "../store/profile.ts";
 import type { CodexDirectAuthFacts, LiveProbeFacts } from "./facts.ts";
 import { claudeLiveLaunch, codexLiveLaunch, type LiveLaunch } from "./live_launch.ts";
 

@@ -4,7 +4,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { USAGE_INDEX_DIR_NAME } from "../../src/copilot_api/paths.ts";
+import { USAGE_INDEX_DIR_NAME } from "../../src/store/paths.ts";
 import { USAGE_INDEX_DB_NAME } from "../../src/usage/index.ts";
 
 /** `home` is the data home. */

@@ -24,11 +24,11 @@ export const FOLDER_WIDTH_CAP = 12;
 
 /** Today's folders over the cap, each until it is split by concept. */
 const WIDE_FOLDERS: readonly string[] = [
+  // 13 files: the agent adapters and the wiring, launch, and credential detail they share.
+  "src/agents",
   "src/commands",
-  "src/copilot_api",
   "src/usage",
   "test/commands",
-  "test/copilot_api",
   "test/helpers",
   "test/usage",
   "test/utils",

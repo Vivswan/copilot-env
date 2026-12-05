@@ -7,10 +7,7 @@ import { configureClaudeConfig } from "../../src/claude/config.ts";
 import { runAuth } from "../../src/commands/auth.ts";
 import { type IdentityTableInput, identityTableLines } from "../../src/commands/identity.ts";
 import { runPrintProxyToken } from "../../src/commands/proxy_token.ts";
-import { CODEX_IDENTITY_NAME } from "../../src/copilot_api/config_registry.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
-import { setGithubLoginFetch } from "../../src/copilot_api/github_login.ts";
+import { setGithubLoginFetch } from "../../src/copilot/auth/github_login.ts";
 import {
   COPILOT_CLI_INTEGRATION_ID,
   COPILOT_SANDBOX_INTEGRATION_ID,
@@ -18,9 +15,12 @@ import {
   INTEGRATION_ID_HEADER,
   setIntegrationProbeFetch,
   VSCODE_CHAT_INTEGRATION_ID,
-} from "../../src/copilot_api/integration_identity.ts";
-import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
+} from "../../src/copilot/integration_identity.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
+import { CODEX_IDENTITY_NAME } from "../../src/store/config_registry.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { CopilotApiPaths } from "../../src/store/paths.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
 import { requestUrl } from "../helpers/fetch_input.ts";

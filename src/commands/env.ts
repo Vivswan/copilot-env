@@ -11,10 +11,10 @@
 
 import type { ManagedEnvValue } from "../agents/harness.ts";
 import { harnesses, launchers } from "../agents/registry.ts";
-import { CopilotEnvConfig } from "../copilot_api/env_config.ts";
-import { assertKnownProfile } from "../copilot_api/env_state.ts";
-import { type Profile, parseProfileFlag } from "../copilot_api/profile.ts";
 import { quotePosix, quotePowerShell } from "../lib/text/shell_quote.ts";
+import { CopilotEnvConfig } from "../store/env_config.ts";
+import { assertKnownProfile } from "../store/env_state.ts";
+import { type Profile, parseProfileFlag } from "../store/profile.ts";
 
 interface EnvArgs {
   format?: string;

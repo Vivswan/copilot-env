@@ -29,12 +29,7 @@ import {
   resolveUninstallContext,
   runUninstall,
 } from "../../src/commands/uninstall.ts";
-import { Credential } from "../../src/copilot_api/credential.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
-import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
-import { CopilotApiPaths, profileHome, resolveRootHome } from "../../src/copilot_api/paths.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
-import { CopilotEnvRunState } from "../../src/copilot_api/run_state.ts";
+import { Credential } from "../../src/copilot/auth/credential.ts";
 import { pointCurrentAt } from "../../src/install/installer.ts";
 import { INSTALL_MANIFEST_FILE } from "../../src/install/manifest.ts";
 import type { FileChange } from "../../src/lib/fs/dry_run.ts";
@@ -42,7 +37,9 @@ import { deferWriteReports, flushWriteReports } from "../../src/lib/fs/report_wr
 import type { RootMode } from "../../src/lib/self/root.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
 import { quotePosix, quotePowerShell } from "../../src/lib/text/shell_quote.ts";
-import { proxyBunCacheDir, writeResolvedVersionRecord } from "../../src/proxy_float.ts";
+import { proxyBunCacheDir } from "../../src/proxy/float/home.ts";
+import { writeResolvedVersionRecord } from "../../src/proxy/float/record.ts";
+import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
 import {
   CI_PS_DOCUMENTS_DIR_ENV,
   CI_RC_DIR_ENV,
@@ -50,6 +47,10 @@ import {
   MARKER as SHELL_MARKER,
   shellTargetFiles,
 } from "../../src/shell/integration.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { OwnershipLedger } from "../../src/store/ownership.ts";
+import { CopilotApiPaths, profileHome, resolveRootHome } from "../../src/store/paths.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { stageRefusedStop } from "../helpers/daemon.ts";
 import { dryRunChanges } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
@@ -93,7 +94,7 @@ function sandboxRoot(kind: RootMode["kind"] = "compiled"): RootMode {
   const root = join(dir, "install-root");
   // Carry the marker layout looksLikeInstallRoot() requires, so the delete step sees a
   // root shaped like a real one rather than being turned away by the safety guard.
-  for (const marker of ["bin", "shell", join("src", "scripts")]) {
+  for (const marker of ["bin", "shell", join("src", "proxy", "preload")]) {
     mkdirSync(join(root, marker), { recursive: true });
   }
   writeFileSync(join(root, "bin", "copilot-env"), "#!/bin/sh\n");

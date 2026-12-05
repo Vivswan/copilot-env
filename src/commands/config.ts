@@ -1,9 +1,19 @@
 // The preference verbs behind `agent config set|get|unset` and `agent profile [<name>] set|get|unset`:
 // one body, told which face called it. configTable() is the listing a keyless `get` prints, in the
 // view of the face (the machine's keys and the shared defaults, or one profile's keys); `agent
-// config --help` prints the config view. The key registry is src/copilot_api/config_registry.ts.
+// config --help` prints the config view. The key registry is src/store/config_registry.ts.
 import { consola } from "consola";
 import stringWidth from "string-width";
+import { assertNever } from "../lib/errors/assert.ts";
+import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
+import {
+  rethrown,
+  ScannableError,
+  type ScannableMessage,
+  scannable,
+} from "../lib/terminal/message.ts";
+import { terminalWidth, wrapMessage } from "../lib/terminal/wrap.ts";
+import { anyTrackedDaemonAlive, trackedDaemonAlive } from "../proxy/daemon.ts";
 import {
   CONFIG_GROUPS,
   CONFIG_REGISTRY,
@@ -16,8 +26,7 @@ import {
   configGroup,
   configKeyDef,
   isProxyProjected,
-} from "../copilot_api/config_registry.ts";
-import { anyTrackedDaemonAlive, trackedDaemonAlive } from "../copilot_api/daemon.ts";
+} from "../store/config_registry.ts";
 import {
   CopilotEnvConfig,
   type CopilotEnvConfigData,
@@ -31,29 +40,16 @@ import {
   resolveSettingIn,
   type SettingSource,
   type SettingTarget,
-} from "../copilot_api/env_config.ts";
-import {
-  assertKnownProfile,
-  GLOBAL_STATE_KEYS,
-  PROFILE_STATE_KEYS,
-} from "../copilot_api/env_state.ts";
-import { LEDGER_KEY_NAMES } from "../copilot_api/ownership.ts";
+} from "../store/env_config.ts";
+import { assertKnownProfile, GLOBAL_STATE_KEYS, PROFILE_STATE_KEYS } from "../store/env_state.ts";
+import { LEDGER_KEY_NAMES } from "../store/ownership.ts";
 import {
   agentStartCommand,
   agentStopCommand,
   type Profile,
   profileKey,
   profileLabel,
-} from "../copilot_api/profile.ts";
-import { assertNever } from "../lib/errors/assert.ts";
-import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
-import {
-  rethrown,
-  ScannableError,
-  type ScannableMessage,
-  scannable,
-} from "../lib/terminal/message.ts";
-import { terminalWidth, wrapMessage } from "../lib/terminal/wrap.ts";
+} from "../store/profile.ts";
 import { runDryRun } from "./dry_run.ts";
 
 /** Which face called: `agent config` (the machine's keys and the shared default of every

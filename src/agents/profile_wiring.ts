@@ -1,10 +1,10 @@
 // The write half of a NAMED profile: every harness from the store slot (the source of truth), the
 // direct identity resolved once and baked into each. The harness list is the registry's.
 import { directWiringFor } from "../codex/config.ts";
-import { type DirectOverlay, directOverlay, renderDirectPair } from "../copilot_api/direct_pair.ts";
-import type { ProfileMode } from "../copilot_api/env_state.ts";
-import { type Profile, type ProfileName, profileLabel } from "../copilot_api/profile.ts";
+import { type DirectOverlay, directOverlay, renderDirectPair } from "../copilot/direct_pair.ts";
 import { caught, type Message, ScannableError } from "../lib/terminal/message.ts";
+import type { ProfileMode } from "../store/env_state.ts";
+import { type Profile, type ProfileName, profileLabel } from "../store/profile.ts";
 import {
   type AgentAdapter,
   type CredentialWiring,

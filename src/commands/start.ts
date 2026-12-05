@@ -1,42 +1,7 @@
 import { consola } from "consola";
 import { type PreflightOptions, runPreflight } from "../autoupdate/preflight.ts";
 import { codexUserAgent } from "../codex/user_agent.ts";
-import { CopilotApiConfig } from "../copilot_api/config.ts";
-import { Credential, credentialSourceLabel } from "../copilot_api/credential.ts";
-import { proxyStatus, recordHeartbeat } from "../copilot_api/daemon.ts";
-import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
-import { assertProfileSlot } from "../copilot_api/env_state.ts";
-import { idleTimeoutMs } from "../copilot_api/idle_watchdog.ts";
-import {
-  applyDefaultConfig,
-  awaitReadiness,
-  ensureProxyFloor,
-  entryProxyVersion,
-  type LaunchToken,
-  previewProxyFloor,
-  readLaunchToken,
-  resolveLaunchCredential,
-  resolveStartPort,
-  spawnConfiguredDaemon,
-  syncCatalogAfterStart,
-  withStartLock,
-} from "../copilot_api/launch.ts";
-import {
-  type CleanupAction,
-  cleanupExistingProxies,
-  planCleanup,
-} from "../copilot_api/launch_cleanup.ts";
-import { CopilotApiPaths } from "../copilot_api/paths.ts";
-import { daemonPolicy } from "../copilot_api/port.ts";
-import type { CopilotApiEntry } from "../copilot_api/process.ts";
-import {
-  agentStartCommand,
-  agentStopCommand,
-  type Profile,
-  parseProfileFlag,
-} from "../copilot_api/profile.ts";
-import { CopilotEnvRunState } from "../copilot_api/run_state.ts";
-import { PROXY_PACKAGE_NAME } from "../copilot_api/version.ts";
+import { Credential, credentialSourceLabel } from "../copilot/auth/credential.ts";
 import * as fs from "../lib/fs/facade.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { PROJECT_ROOT } from "../lib/self/root.ts";
@@ -46,7 +11,41 @@ import { caught, scannable } from "../lib/terminal/message.ts";
 import { formatTable } from "../lib/terminal/table.ts";
 import { terminalWidth } from "../lib/terminal/wrap.ts";
 import { formatDuration } from "../lib/time/time.ts";
-import type { ProxyFloatDeps } from "../proxy_float.ts";
+import { idleTimeoutMs } from "../proxy/daemon/idle_watchdog.ts";
+import { proxyStatus, recordHeartbeat } from "../proxy/daemon.ts";
+import type { CopilotApiEntry } from "../proxy/float/entry.ts";
+import { ensureProxyFloor, entryProxyVersion, previewProxyFloor } from "../proxy/float/floor.ts";
+import type { ProxyFloatDeps } from "../proxy/float/policy.ts";
+import { PROXY_PACKAGE_NAME } from "../proxy/float/version.ts";
+import {
+  awaitReadiness,
+  resolveStartPort,
+  spawnConfiguredDaemon,
+  withStartLock,
+} from "../proxy/launch.ts";
+import {
+  type CleanupAction,
+  cleanupExistingProxies,
+  planCleanup,
+} from "../proxy/launch_cleanup.ts";
+import {
+  type LaunchToken,
+  readLaunchToken,
+  resolveLaunchCredential,
+} from "../proxy/launch_credential.ts";
+import { syncCatalogAfterStart } from "../proxy/model_aliases.ts";
+import { daemonPolicy } from "../proxy/port.ts";
+import { applyDefaultConfig, ProxyConfig } from "../proxy/proxy_config.ts";
+import { CopilotEnvRunState } from "../proxy/run_state.ts";
+import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";
+import { assertProfileSlot } from "../store/env_state.ts";
+import { CopilotApiPaths } from "../store/paths.ts";
+import {
+  agentStartCommand,
+  agentStopCommand,
+  type Profile,
+  parseProfileFlag,
+} from "../store/profile.ts";
 import { runDryRun } from "./dry_run.ts";
 
 export interface StartFlags {
@@ -111,7 +110,7 @@ function isIdempotentNoOp(
 interface LaunchContext {
   profile: Profile;
   paths: CopilotApiPaths;
-  config: CopilotApiConfig;
+  config: ProxyConfig;
   envConfig: CopilotEnvConfig;
   state: CopilotEnvRunState;
   logFile: string;
@@ -377,7 +376,7 @@ export async function runStart(
     return {
       profile,
       paths,
-      config: CopilotApiConfig.forProfile(profile),
+      config: ProxyConfig.forProfile(profile),
       envConfig: new CopilotEnvConfig(),
       state: CopilotEnvRunState.forProfile(profile),
       logFile: paths.logFile,

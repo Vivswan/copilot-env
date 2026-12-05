@@ -5,7 +5,7 @@
 // Portable is exactly the settings (CopilotEnvConfig) and the credential slots (CopilotEnvState) of
 // the account-wide store (state.json). Everything else is re-derived on import, never copied:
 // agent config files, daemon homes, port reservations, the Codex catalog cache fields, and the
-// machine-local ownership ledger (src/copilot_api/ownership.ts).
+// machine-local ownership ledger (src/store/ownership.ts).
 //
 // The bundle wins where it resolves: a bundle credential this machine can resolve REPLACES the
 // local slot, and a store write is not rolled back when the wiring after it fails (the slot
@@ -17,34 +17,9 @@
 //   bundle mode "none"                  -> that agent left alone
 import { basename, join, posix, win32 } from "node:path";
 import * as v from "valibot";
-import {
-  CONFIG_REGISTRY,
-  type ConfigKeyDef,
-  type ConfigValue,
-  type GlobalConfigData,
-  type GlobalMapKey,
-  type ProfileConfigData,
-} from "../copilot_api/config_registry.ts";
-import { Credential, ghAuthToken } from "../copilot_api/credential.ts";
-import { directOverlayIn } from "../copilot_api/direct_pair.ts";
-import { CopilotEnvConfig, type CopilotEnvConfigData } from "../copilot_api/env_config.ts";
-import {
-  AUTH_PROVIDERS,
-  CopilotEnvState,
-  PROFILE_MODES,
-  type ProfileCredentialData,
-  type ProfileSlotData,
-  type ProvisionedCredential,
-} from "../copilot_api/env_state.ts";
-import { GH_LOGIN_RE } from "../copilot_api/gh_cli.ts";
-import { resolveRootHome } from "../copilot_api/paths.ts";
-import {
-  DEFAULT_PROFILE_NAME,
-  isValidProfileName,
-  type Profile,
-  type ProfileName,
-  parseProfileName,
-} from "../copilot_api/profile.ts";
+import { Credential } from "../copilot/auth/credential.ts";
+import { ghAuthToken } from "../copilot/auth/gh_look.ts";
+import { directOverlayIn } from "../copilot/direct_pair.ts";
 import { type FileChange, underDryRunMarker, withDryRun } from "../lib/fs/dry_run.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { underInternalRoot } from "../lib/fs/report_write.ts";
@@ -52,6 +27,32 @@ import { withNarrationMuted } from "../lib/terminal/logger.ts";
 import { caught, type Message, scannable } from "../lib/terminal/message.ts";
 import { isRecord } from "../lib/text/json.ts";
 import { quotePosix, quotePowerShell } from "../lib/text/shell_quote.ts";
+import {
+  CONFIG_REGISTRY,
+  type ConfigKeyDef,
+  type ConfigValue,
+  type GlobalConfigData,
+  type GlobalMapKey,
+  type ProfileConfigData,
+} from "../store/config_registry.ts";
+import { CopilotEnvConfig, type CopilotEnvConfigData } from "../store/env_config.ts";
+import {
+  AUTH_PROVIDERS,
+  CopilotEnvState,
+  GH_LOGIN_RE,
+  PROFILE_MODES,
+  type ProfileCredentialData,
+  type ProfileSlotData,
+  type ProvisionedCredential,
+} from "../store/env_state.ts";
+import { resolveRootHome } from "../store/paths.ts";
+import {
+  DEFAULT_PROFILE_NAME,
+  isValidProfileName,
+  type Profile,
+  type ProfileName,
+  parseProfileName,
+} from "../store/profile.ts";
 import { reconcileClaudeDesktopWiring } from "./claude_desktop.ts";
 import { configureDefaultAgents } from "./configure_defaults.ts";
 import { directPairIncomplete, wireManagedAgents } from "./profile_wiring.ts";

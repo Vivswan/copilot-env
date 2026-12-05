@@ -5,10 +5,10 @@
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PROXY_PACKAGE_NAME } from "../../src/copilot_api/version.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
-import type { InstallRunner } from "../../src/proxy_float.ts";
+import type { InstallRunner } from "../../src/proxy/float/policy.ts";
+import { PROXY_PACKAGE_NAME } from "../../src/proxy/float/version.ts";
 
 /** The float's clock in every fixture, so publish ages and record ages agree. */
 export const NOW_MS = Date.parse("2026-06-10T00:00:00.000Z");

@@ -10,8 +10,8 @@ import {
   type ProxyTokenDeps,
   resolveProxyToken,
 } from "../../src/commands/proxy_token.ts";
-import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
-import { type Profile, parseProfileName } from "../../src/copilot_api/profile.ts";
+import { CopilotApiPaths } from "../../src/store/paths.ts";
+import { type Profile, parseProfileName } from "../../src/store/profile.ts";
 import { spawnDaemonShapedChild } from "../helpers/daemon.ts";
 import { agentHomeEnv, envSnapshot } from "../helpers/env.ts";
 import { writeRunState } from "../helpers/fixtures.ts";

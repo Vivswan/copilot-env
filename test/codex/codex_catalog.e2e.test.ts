@@ -21,13 +21,13 @@ import {
   resetCodexVersionMemo,
 } from "../../src/codex/user_agent.ts";
 import { runDryRun } from "../../src/commands/dry_run.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import { CopilotEnvState } from "../../src/copilot_api/env_state.ts";
-import { directClientHeaders } from "../../src/copilot_api/integration_identity.ts";
-import { OwnershipLedger } from "../../src/copilot_api/ownership.ts";
-import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
+import { directClientHeaders } from "../../src/copilot/integration_identity.ts";
 import { withDryRun } from "../../src/lib/fs/dry_run.ts";
 import { MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { OwnershipLedger } from "../../src/store/ownership.ts";
+import { CopilotApiPaths } from "../../src/store/paths.ts";
 import { linesNaming } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import {

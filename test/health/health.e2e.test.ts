@@ -1,12 +1,7 @@
+import { describe } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { directHelperCommand } from "../../src/claude/config.ts";
-import { CopilotEnvConfig } from "../../src/copilot_api/env_config.ts";
-import {
-  markInference,
-  resetInferenceActivityForTests,
-} from "../../src/copilot_api/inference_activity.ts";
-import { parseProfileName } from "../../src/copilot_api/profile.ts";
 import { checkClaude } from "../../src/health/agent_claude.ts";
 import { checkCodex } from "../../src/health/agent_codex.ts";
 import {
@@ -42,11 +37,17 @@ import {
   type WatchdogFacts,
 } from "../../src/health/facts.ts";
 import { codexLiveLaunch } from "../../src/health/live_launch.ts";
-import { gatherFacts } from "../../src/health/probe.ts";
+import { gatherFacts, proxyFloatSkips } from "../../src/health/probe.ts";
 import { type ProbeDeps, runLiveCli } from "../../src/health/probe_deps.ts";
 import { renderReport } from "../../src/health/report.ts";
 import type { CheckId, CheckResult, CheckStatus, HealthScope } from "../../src/health/types.ts";
 import type { CommandLook } from "../../src/lib/os/command.ts";
+import {
+  markInference,
+  resetInferenceActivityForTests,
+} from "../../src/proxy/daemon/inference_activity.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { parseProfileName } from "../../src/store/profile.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import {
@@ -1501,4 +1502,45 @@ test("evaluateAll: each scope yields its own check ids", () => {
     if (row.exactly) expect(ids, row.scope).toEqual(row.exactly);
     for (const id of row.includes ?? []) expect(ids, row.scope).toContain(id);
   }
+});
+
+// proxyFloatSkips backs the health engine's Direct-only skip report.
+// The wiring-level answer (proxyUnusedEverywhere) and its edge cases live in
+// test/agents/agents_wiring.test.ts; this pins the env-pin override the float adds.
+describe("proxyFloatSkips", () => {
+  const CODEX_DIRECT_TOML = [
+    'model_provider = "copilot-env"',
+    "",
+    "[model_providers.copilot-env]",
+    'base_url = "https://api.githubcopilot.com"',
+    "",
+  ].join("\n");
+
+  test("direct-only skips, but a COPILOT_API_VERSION pin forces the float", () => {
+    const dir = tempDir("copilot-health-skips-");
+    const restoreEnv = envSnapshot(["COPILOT_API_VERSION"]);
+    delete process.env.COPILOT_API_VERSION; // an inherited pin would force the float
+    try {
+      const codexHome = join(dir, "codex-home");
+      mkdirSync(codexHome, { recursive: true });
+      writeFileSync(join(codexHome, "config.toml"), CODEX_DIRECT_TOML);
+      const claudeHome = join(dir, "claude-home");
+      mkdirSync(claudeHome, { recursive: true });
+      writeFileSync(
+        join(claudeHome, "settings.json"),
+        JSON.stringify({
+          apiKeyHelper: directHelperCommand(),
+          env: { ANTHROPIC_BASE_URL: "https://api.githubcopilot.com" },
+        }),
+      );
+      expect(proxyFloatSkips({ codex: codexHome, claude: claudeHome })).toBe(true);
+      // An env pin is per-invocation intent: the float must run (and health's
+      // bounds exemption must not fire) even on a direct-only machine.
+      process.env.COPILOT_API_VERSION = "1.2.3";
+      expect(proxyFloatSkips({ codex: codexHome, claude: claudeHome })).toBe(false);
+    } finally {
+      restoreEnv();
+      removeDir(dir);
+    }
+  });
 });

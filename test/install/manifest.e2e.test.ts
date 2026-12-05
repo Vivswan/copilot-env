@@ -19,7 +19,7 @@ test("looksLikeInstallRoot gates the recursive delete on the marker layout or a 
   expect(looksLikeInstallRoot(homedir())).toBe(false);
   expect(looksLikeInstallRoot(parse(PROJECT_ROOT).root)).toBe(false); // a filesystem root
   const strayBinOnly = join(PROJECT_ROOT, "bin");
-  expect(looksLikeInstallRoot(strayBinOnly)).toBe(false); // has no shell/ or src/scripts
+  expect(looksLikeInstallRoot(strayBinOnly)).toBe(false); // has no shell/ or src/proxy/preload
 
   // The manifest `agent install` writes is the install's own record: a valid one
   // qualifies the root by itself, so a user-deleted asset dir cannot make a real
@@ -56,12 +56,12 @@ test("looksLikeInstallRoot gates the recursive delete on the marker layout or a 
     }
     expect(looksLikeInstallRoot(root)).toBe(true); // invalid manifest: markers decide
 
-    // The preload shims' dir is the one marker with two spellings: a release past their move
-    // lays them at src/proxy/preload, and an install of it has no src/scripts. Either spelling
-    // completes the layout; bin and shell alone never do.
+    // The preload shims' dir is the one marker with two spellings: an install made before their
+    // move lays them at src/scripts and has no src/proxy/preload. Either spelling completes the
+    // layout; bin and shell alone never do.
     rmSync(join(root, "src"), { recursive: true });
     expect(looksLikeInstallRoot(root)).toBe(false);
-    mkdirSync(join(root, "src", "proxy", "preload"), { recursive: true });
+    mkdirSync(join(root, "src", "scripts"), { recursive: true });
     expect(looksLikeInstallRoot(root)).toBe(true);
 
     // Unreadable is NOT absent: a manifest we cannot read leaves ownership

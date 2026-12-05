@@ -1,16 +1,16 @@
 import { consola } from "consola";
-import { stopTrackedProxy } from "../copilot_api/daemon.ts";
-import { profileHomeNames } from "../copilot_api/paths.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { dryRunActive } from "../lib/fs/facade.ts";
+import { PROJECT_ROOT } from "../lib/self/root.ts";
+import { colorEnabled, statusPaint } from "../lib/terminal/ansi.ts";
+import { stopTrackedProxy } from "../proxy/daemon.ts";
+import { profileHomeNames } from "../store/paths.ts";
 import {
   type Profile,
   type ProfileName,
   parseProfileFlag,
   profileLabel,
-} from "../copilot_api/profile.ts";
-import { assertNever } from "../lib/errors/assert.ts";
-import { dryRunActive } from "../lib/fs/facade.ts";
-import { PROJECT_ROOT } from "../lib/self/root.ts";
-import { colorEnabled, statusPaint } from "../lib/terminal/ansi.ts";
+} from "../store/profile.ts";
 import { runDryRun } from "./dry_run.ts";
 
 /** A status word in its tone, the edge's colorEnabled() resolved once here. */

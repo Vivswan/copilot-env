@@ -16,9 +16,9 @@ import {
   resolveAgentCli,
 } from "../../src/agents/cli_install.ts";
 import { launcherFunctionLines } from "../../src/commands/env.ts";
-import { CopilotApiPaths } from "../../src/copilot_api/paths.ts";
 import { installedBinaryName } from "../../src/install/targets.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
+import { CopilotApiPaths } from "../../src/store/paths.ts";
 
 const step = process.argv[2];
 const isWindows = process.platform === "win32";

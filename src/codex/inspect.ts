@@ -5,13 +5,13 @@
 
 import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../agents/launcher.ts";
 import { type AgentProviderMode, MANAGED_MODE_DETAIL } from "../agents/provider_mode.ts";
-import { DEFAULT_COPILOT_API_BASE, isDirectBaseUrl } from "../copilot_api/integration_identity.ts";
-import { matchesProxyOrigin } from "../copilot_api/port.ts";
-import type { Profile, ProfileName } from "../copilot_api/profile.ts";
+import { DEFAULT_COPILOT_API_BASE, isDirectBaseUrl } from "../copilot/integration_identity.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import type { TextReadResult } from "../lib/fs/facade.ts";
 import { isRecord, sameStrings } from "../lib/text/json.ts";
 import { parseToml } from "../lib/text/toml.ts";
+import { matchesProxyOrigin } from "../proxy/port.ts";
+import type { Profile, ProfileName } from "../store/profile.ts";
 import { codexProviderId } from "./paths.ts";
 
 // The same OpenAI-wire name `env.ts` exports, reported as a fact about the home: no managed wiring needs it.

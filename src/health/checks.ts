@@ -2,24 +2,24 @@
 // gathered by probe.ts, so each check is independently unit-testable.
 
 import { HARNESS_IDS } from "../agents/harness.ts";
-import { configGetCommand, configSetCommand } from "../copilot_api/env_config.ts";
+import { assertNever } from "../lib/errors/assert.ts";
+import { byCodeUnit } from "../lib/text/order.ts";
+import { formatDuration, SECONDS_PER_DAY } from "../lib/time/time.ts";
+import { lastActivityMs } from "../proxy/daemon/idle_watchdog.ts";
+import { PROXY_PACKAGE_NAME, type ProxyVersionStatus } from "../proxy/float/version.ts";
+import { configGetCommand, configSetCommand } from "../store/env_config.ts";
 import {
   type AuthProvider,
   type ProfileMode,
   type StoredCredential,
   storedCredentialKind,
-} from "../copilot_api/env_state.ts";
-import { lastActivityMs } from "../copilot_api/idle_watchdog.ts";
+} from "../store/env_state.ts";
 import {
   agentAuthCommand,
   agentStartCommand,
   agentStopCommand,
   type Profile,
-} from "../copilot_api/profile.ts";
-import { PROXY_PACKAGE_NAME, type ProxyVersionStatus } from "../copilot_api/version.ts";
-import { assertNever } from "../lib/errors/assert.ts";
-import { byCodeUnit } from "../lib/text/order.ts";
-import { formatDuration, SECONDS_PER_DAY } from "../lib/time/time.ts";
+} from "../store/profile.ts";
 import { AGENT_HEALTH } from "./agents.ts";
 import { filterByScope } from "./aggregate.ts";
 import { ghAccountClause, ghCouldNotCheck } from "./checks_agents.ts";
@@ -65,7 +65,7 @@ function checkCliVersion(f: BootstrapFacts): CheckResult {
 }
 
 /** Health runs on bun, so the runtime is always present, and the proxy daemon runs from the same
- *  executable (src/copilot_api/process.ts spawns it as a bun CLI): one row names both. */
+ *  executable (src/proxy/spawn.ts spawns it as a bun CLI): one row names both. */
 export function checkRuntime(f: BootstrapFacts): CheckResult {
   return {
     ...meta("bootstrap.runtime"),

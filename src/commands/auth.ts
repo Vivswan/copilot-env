@@ -1,50 +1,28 @@
-// The credential domain is the `Credential` class (src/copilot_api/credential.ts); this is the
+// The credential domain is the `Credential` class (src/copilot/auth/credential.ts); this is the
 // command and interactive layer. The agent Direct configs shell into `agent auth --get` at fetch
 // time, so this command is also their resolver.
 import { wireManagedAgents } from "../agents/profile_wiring.ts";
-import type { StaticKeyScope } from "../copilot_api/config_registry.ts";
-import {
-  accountSourceLabel,
-  Credential,
-  type GhAccountsLook,
-  type GhTokenLook,
-  ghAccountsLook,
-  ghAuthTokenLook,
-} from "../copilot_api/credential.ts";
-import { stopTrackedProxy } from "../copilot_api/daemon.ts";
-import { CopilotEnvConfig, configSetCommand } from "../copilot_api/env_config.ts";
-import {
-  AUTH_PROVIDERS,
-  type AuthProvider,
-  assertProfileSlot,
-  CopilotEnvState,
-  missingProfileSlotError,
-  type ProvisionedCredential,
-} from "../copilot_api/env_state.ts";
+import { accountSourceLabel, Credential } from "../copilot/auth/credential.ts";
 import {
   activeGhLogin,
   GH_COPILOT_HOST,
-  GH_LOGIN_RE,
   type GhAccount,
   type GhEnvToken,
   ghTokenEnvVarsLabel,
   ghTokenEnvVarsList,
   ghTokensInEnv,
-} from "../copilot_api/gh_cli.ts";
+} from "../copilot/auth/gh_cli.ts";
+import {
+  type GhAccountsLook,
+  type GhTokenLook,
+  ghAccountsLook,
+  ghAuthTokenLook,
+} from "../copilot/auth/gh_look.ts";
 import {
   type GithubLoginLook,
   githubDeviceFlowLogin,
   githubLoginLook,
-} from "../copilot_api/github_login.ts";
-import { DAEMON_SIGKILL_GRACE_MS } from "../copilot_api/process.ts";
-import {
-  agentAuthCommand,
-  agentStopCommand,
-  type Profile,
-  type ProfileName,
-  parseProfileFlag,
-  profileLabel,
-} from "../copilot_api/profile.ts";
+} from "../copilot/auth/github_login.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { PLANNED_SECRET } from "../lib/fs/dry_run.ts";
 import { dryRunActive } from "../lib/fs/facade.ts";
@@ -57,6 +35,27 @@ import {
   scannable,
 } from "../lib/terminal/message.ts";
 import { prompt, promptSecret } from "../lib/terminal/prompt.ts";
+import { stopTrackedProxy } from "../proxy/daemon.ts";
+import { DAEMON_SIGKILL_GRACE_MS } from "../proxy/process_scan.ts";
+import type { StaticKeyScope } from "../store/config_registry.ts";
+import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";
+import {
+  AUTH_PROVIDERS,
+  type AuthProvider,
+  assertProfileSlot,
+  CopilotEnvState,
+  GH_LOGIN_RE,
+  missingProfileSlotError,
+  type ProvisionedCredential,
+} from "../store/env_state.ts";
+import {
+  agentAuthCommand,
+  agentStopCommand,
+  type Profile,
+  type ProfileName,
+  parseProfileFlag,
+  profileLabel,
+} from "../store/profile.ts";
 import { runDryRun } from "./dry_run.ts";
 import {
   chooseIdentity,

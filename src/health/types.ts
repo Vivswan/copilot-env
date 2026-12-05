@@ -4,7 +4,7 @@
 // aggregation/evaluation layers import only from here.
 import { HARNESS_IDS, type HarnessId } from "../agents/harness.ts";
 import { harnesses, launcherNames } from "../agents/registry.ts";
-import type { ProfileName } from "../copilot_api/profile.ts";
+import type { ProfileName } from "../store/profile.ts";
 
 export type CheckStatus = "ok" | "warn" | "fail";
 

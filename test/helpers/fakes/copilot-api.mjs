@@ -16,9 +16,16 @@
 // only recognizes (and signals) this process when its launch path reads as that
 // entry. Do not rename it to something without the "copilot-api" prefix.
 import { createServer } from "node:http";
+import { parseArgs } from "node:util";
 
-const portIdx = process.argv.indexOf("--port");
-const port = portIdx === -1 ? 4141 : Number(process.argv[portIdx + 1]);
+// Non-strict with positionals, as the real proxy's parser takes them: `start` and `--verbose` pass.
+const { values } = parseArgs({
+  args: process.argv.slice(2),
+  options: { port: { type: "string" } },
+  allowPositionals: true,
+  strict: false,
+});
+const port = values.port === undefined ? 4141 : Number(values.port);
 
 function json(res, status, obj) {
   // The real copilot-api stamps every response with an x-trace-id header;

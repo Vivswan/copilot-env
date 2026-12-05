@@ -26,9 +26,7 @@ function runPreloaded(
   const env: Record<string, string> = { ...process.env } as Record<string, string>;
   if (token === undefined) delete env[ENV_KEY];
   else env[ENV_KEY] = token;
-  const res = runWithPreload(SHIM, source, { env, args: argv });
-  if (res.exitCode !== 0) throw new Error(`preloaded target failed: ${res.stderr}`);
-  return JSON.parse(res.stdout.trim());
+  return JSON.parse(runWithPreload(SHIM, source, { env, args: argv }));
 }
 
 // The shim's copied env-var literal is pinned against launchDaemon's DAEMON_GH_TOKEN_ENV

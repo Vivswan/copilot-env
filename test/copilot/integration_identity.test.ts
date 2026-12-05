@@ -19,7 +19,7 @@ import { codexUserAgent } from "../../src/harness/wiring/direct_user_agent.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { withNarrationMuted } from "../../src/lib/terminal/logger.ts";
 import { CODEX_IDENTITY_NAME } from "../../src/store/config_registry.ts";
-import { requestUrl } from "../helpers/fetch_input.ts";
+import { fetchStub, requestUrl } from "../helpers/fetch_input.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, test } from "../helpers/testing.ts";
 
@@ -27,16 +27,14 @@ import { expect, test } from "../helpers/testing.ts";
 const CANDIDATES = identityCandidates("codex_exec/1");
 
 function stubFetch(opts: { accept: (id: string | null) => boolean; seen?: string[] }): Fetch {
-  return (_input, init) => {
+  return fetchStub((_url, init) => {
     const headers = new Headers(init?.headers);
     const id = headers.get(INTEGRATION_ID_HEADER);
     opts.seen?.push(id ?? "<none>");
-    return Promise.resolve(
-      opts.accept(id)
-        ? new Response(JSON.stringify({ data: [] }), { status: 200 })
-        : new Response("bad request: Personal Access Tokens are not supported", { status: 400 }),
-    );
-  };
+    return opts.accept(id)
+      ? new Response(JSON.stringify({ data: [] }), { status: 200 })
+      : new Response("bad request: Personal Access Tokens are not supported", { status: 400 });
+  }).fetch;
 }
 
 test("probeIntegrationIdentity: first accepted candidate wins, in the one order: codex, cli, sandbox, vscode-chat", async () => {

@@ -20,6 +20,7 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { zstdDecompressSync } from "node:zlib";
+import { Command, InvalidArgumentError } from "commander";
 import { resolveClaudeHome } from "../../src/harness/claude/paths.ts";
 import { knownCodexHomes } from "../../src/harness/codex/home.ts";
 import { must } from "../../src/lib/errors/assert.ts";
@@ -61,14 +62,27 @@ const CLAUDE_MAX_DEPTH = 8;
 /** This checkout, symlinks resolved: the one place the profile must never be written. */
 const REPO_ROOT = realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
 
-function usage(): string {
-  return `Usage: bun run usage:profile --out FILE [--seed N]
+/** The flags; `--out` stays optional so the refusal below keeps its words (integerSeed is hoisted). */
+const program = new Command()
+  .name("bun run usage:profile")
+  .usage("--out FILE [--seed N]")
+  .description(
+    [
+      "Walks the Codex session roots (sessions/, archived_sessions/ under every known",
+      "Codex home) and the Claude transcript root (<claude-home>/projects) read-only",
+      "and writes a distributions-only profile to FILE. The profile is personal data",
+      "(this machine's usage fingerprint): FILE is required and must lie outside the",
+      "repository; a path inside this checkout is refused.",
+    ].join(" "),
+  )
+  .option("--out <file>", "where the profile goes, outside the repository")
+  .option("--seed <n>", "the reservoir sampler's seed", integerSeed, 1)
+  .showHelpAfterError();
 
-Walks the Codex session roots (sessions/, archived_sessions/ under every known
-Codex home) and the Claude transcript root (<claude-home>/projects) read-only
-and writes a distributions-only profile to FILE. The profile is personal data
-(this machine's usage fingerprint): FILE is required and must lie outside the
-repository; a path inside this checkout is refused.`;
+function integerSeed(value: string): number {
+  const seed = Number(value);
+  if (!Number.isInteger(seed)) throw new InvalidArgumentError("must be an integer");
+  return seed;
 }
 
 function die(message: string): never {
@@ -105,29 +119,11 @@ function insideRepository(file: string): boolean {
   return rel === "" || (!path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${path.sep}`));
 }
 
-function integerSeed(value: string): number {
-  const seed = Number(value);
-  if (!Number.isInteger(seed)) die(`--seed must be an integer, got '${value}'`);
-  return seed;
-}
-
 function parseArgs(argv: string[]): Args {
-  let out: string | undefined;
-  let seed = 1;
-  for (let i = 0; i < argv.length; i += 2) {
-    const arg = argv[i];
-    if (arg === "--help" || arg === "-h") {
-      console.log(usage());
-      process.exit(0);
-    }
-    const value = argv[i + 1];
-    if ((arg !== "--out" && arg !== "--seed") || value === undefined) {
-      die(`unknown argument '${arg}'\n\n${usage()}`);
-    }
-    if (arg === "--out") out = value;
-    else seed = integerSeed(value);
-  }
-  if (out === undefined) die(`--out FILE is required\n\n${usage()}`);
+  const { out, seed } = program
+    .parse(argv, { from: "user" })
+    .opts<{ out?: string; seed: number }>();
+  if (out === undefined) die(`--out FILE is required\n\n${program.helpInformation()}`);
   if (insideRepository(out)) {
     die(
       `refusing to write ${out}: it lies inside the repository checkout (${REPO_ROOT}); the profile is personal data, name a path outside it`,

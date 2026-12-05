@@ -148,19 +148,24 @@ export function spawnDaemonShapedChild(
 }
 
 /** `source` written under a fresh temp dir and run with `--preload shim` ahead of it, the way the
- *  daemon launcher loads the shims; `args` follow the target on its argv. */
+ *  daemon launcher loads the shims; `args` follow the target on its argv. Returns the target's
+ *  trimmed stdout: a target that exits non-zero is a broken fixture, thrown with its stderr. */
 export function runWithPreload(
   shim: string,
   source: string,
   opts: RunOptions & { args?: string[]; targetDir?: string } = {},
-): ReturnType<typeof runSync> {
+): string {
   const { args = [], targetDir = tempDir("preload-target-"), ...run } = opts;
   const target = join(targetDir, "target.ts");
   writeFileSync(target, source);
-  return runSync(process.execPath, [...bunRunArgs("--preload", shim), target, ...args], {
+  const res = runSync(process.execPath, [...bunRunArgs("--preload", shim), target, ...args], {
     ...run,
     env: { ...(run.env ?? process.env), ...BUN_CLI_ENV },
   });
+  if (res.exitCode !== 0) {
+    throw new Error(`target under --preload ${shim} failed (exit ${res.exitCode}): ${res.stderr}`);
+  }
+  return res.stdout.trim();
 }
 
 /**

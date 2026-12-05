@@ -110,7 +110,7 @@ async function runPreloaded(
     copyFileSync(SHIM, shim);
     copyFileSync(IDENTITY_MODULE, join(targetDir, "undici_identity.ts"));
   }
-  const res = runWithPreload(shim, source, {
+  const stdout = runWithPreload(shim, source, {
     targetDir,
     env: {
       ...process.env,
@@ -119,8 +119,7 @@ async function runPreloaded(
       COPILOT_ENV_DAEMON_COPILOT_HOST: `http://127.0.0.1:${pinned}`,
     },
   });
-  if (res.exitCode !== 0) throw new Error(`target failed (${layout}): ${res.stderr}`);
-  return JSON.parse(res.stdout.trim());
+  return JSON.parse(stdout);
 }
 
 test("the daemon sends the resolved identity on fetch and on the WebSocket handshake to its Copilot host, whatever the handshake's init and the shims' layout, and nothing else changes (a CommonJS dependency beside the entry included)", async () => {

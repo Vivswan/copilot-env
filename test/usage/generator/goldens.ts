@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { zstdDecompressSync } from "node:zlib";
+import { diffArrays } from "diff";
 import * as v from "valibot";
 import { must } from "../../../src/lib/errors/assert.ts";
 import { stableStringify } from "../../../src/lib/text/json.ts";
@@ -369,18 +370,17 @@ export function expectedCurrent(
 
 // ---------- serialization and comparison ----------
 
+/** The lines of `actual`'s stable JSON that `expected`'s lacks (`+`) or has instead (`-`), or null
+ *  when the two agree. */
 export function describeMismatch(actual: unknown, expected: unknown): string | null {
-  const a = stableStringify(actual).split("\n");
-  const e = stableStringify(expected).split("\n");
-  const n = Math.max(a.length, e.length);
-  for (let i = 0; i < n; i++) {
-    if (a[i] !== e[i]) {
-      return `line ${i + 1}: expected ${JSON.stringify(e[i] ?? "<end>")}, got ${JSON.stringify(
-        a[i] ?? "<end>",
-      )}`;
-    }
-  }
-  return null;
+  const changes = diffArrays(
+    stableStringify(expected).split("\n"),
+    stableStringify(actual).split("\n"),
+  );
+  const lines = changes
+    .filter((change) => change.added || change.removed)
+    .flatMap((change) => change.value.map((line) => `${change.added ? "+" : "-"} ${line}`));
+  return lines.length === 0 ? null : lines.join("\n");
 }
 
 /** The current implementation's run metadata, which the old one never emitted; parseCostPayload drops the key. */

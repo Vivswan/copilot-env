@@ -13,8 +13,8 @@ const TURN_TIMEOUT_MS = 40_000;
 /** How long a killed child tree may take to report its exit before that counts as a failure. */
 const KILL_GRACE_MS = 5_000;
 
-/** Inherited variables a CLI needs to run at all; everything else stays out. */
-const BASE_ENV_KEYS = [
+/** Inherited variables a CLI needs to run at all, HOME and PATH aside (set by hand below); everything else stays out. */
+export const BASE_ENV_KEYS = [
   "TZ",
   "LANG",
   "LC_ALL",

@@ -28,6 +28,7 @@ import { colorEnabled, palette } from "../../lib/terminal/ansi.ts";
 import { rethrown } from "../../lib/terminal/message.ts";
 import { formatTable, type TableRow } from "../../lib/terminal/table.ts";
 import { terminalWidth } from "../../lib/terminal/wrap.ts";
+import { byCodeUnit } from "../../lib/text/order.ts";
 import { fetchRawModels } from "../../proxy/catalog_source.ts";
 import { CODEX_IDENTITY_NAME } from "../../store/config_registry.ts";
 import { knownProfile } from "../../store/env_state.ts";
@@ -122,7 +123,7 @@ function refusedInForce(entry: DirectModelRow, column: IdentityColumn): boolean 
 function vendorGroups<T extends ModelListEntry>(models: T[]): [string, T[]][] {
   const byVendor = Map.groupBy(models, (model) => model.vendor ?? "Other");
   return [...byVendor.entries()].sort(
-    ([a], [b]) => Number(a === "Other") - Number(b === "Other") || a.localeCompare(b),
+    ([a], [b]) => Number(a === "Other") - Number(b === "Other") || byCodeUnit(a, b),
   );
 }
 
@@ -133,7 +134,7 @@ function orderWithinVendor<T extends ModelListEntry>(group: T[], refused: (e: T)
   const chatFirst = (e: T): number => (e.type === null || e.type === "chat" ? 0 : 1);
   return [...group].sort(
     (a, b) =>
-      refusedLast(a) - refusedLast(b) || chatFirst(a) - chatFirst(b) || a.id.localeCompare(b.id),
+      refusedLast(a) - refusedLast(b) || chatFirst(a) - chatFirst(b) || byCodeUnit(a.id, b.id),
   );
 }
 

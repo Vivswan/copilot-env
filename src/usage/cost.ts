@@ -10,6 +10,7 @@ import {
   scannable,
 } from "../lib/terminal/message.ts";
 import { type Align, printTable } from "../lib/terminal/table.ts";
+import { byCodeUnit } from "../lib/text/order.ts";
 import { CopilotEnvConfig } from "../store/env_config.ts";
 import {
   emptyIndexStats,
@@ -944,7 +945,7 @@ function buildModelRows(
   const models = [...byModel.keys()].sort((a, b) => {
     const costA = estimate.perModel[a]?.estimatedCostUsd ?? -1;
     const costB = estimate.perModel[b]?.estimatedCostUsd ?? -1;
-    return costB - costA || a.localeCompare(b);
+    return costB - costA || byCodeUnit(a, b);
   });
   const sum: CostSums = {
     reqs: 0,
@@ -1214,7 +1215,7 @@ export function buildSourceJson(
     ...(opts.perDay
       ? {
           perDay: [...dayMetrics]
-            .sort((a, b) => a.day.localeCompare(b.day))
+            .sort((a, b) => byCodeUnit(a.day, b.day))
             .map((d) => ({
               day: d.day,
               requests: d.reqs,

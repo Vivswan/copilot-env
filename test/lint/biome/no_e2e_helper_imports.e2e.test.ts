@@ -110,8 +110,8 @@ const SOURCES: [source: string, diagnostics: number][] = [
     ['import { readGoldens } from "../usage/generator/goldens_reader.ts";', 0],
     // A src module that shares a helper's basename is what a unit test is for.
     ['import { startDaemon } from "../../src/proxy/daemon.ts";', 0],
-    ['import { registerMcp } from "../../src/commands/mcp.ts";', 0],
-    ['import { registerMcp } from "../../src/./commands/mcp.ts";', 0],
+    ['import { runEnv } from "../../src/commands/run/env.ts";', 0],
+    ['import { runEnv } from "../../src/./commands/run/env.ts";', 0],
     ['import * as env from "../helpers/env.ts"; env.isolateProxyHome("x");', 0],
     ["const home = homes.dir;", 0],
     // Bun's other members, a stubbed HTTP client, and a type reference to a Bun class.

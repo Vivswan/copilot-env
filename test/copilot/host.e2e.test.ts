@@ -7,7 +7,7 @@ import { afterEach } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import { runConfig } from "../../src/commands/config.ts";
+import { runConfig } from "../../src/commands/settings/config.ts";
 import { Credential } from "../../src/copilot/auth/credential.ts";
 import {
   COPILOT_CLI_INTEGRATION_ID,

@@ -1,0 +1,153 @@
+// `agent profile [<name>] <verb> ...`: one tree for everything about one profile, each verb
+// registered by its own command file (wire/add.ts, auth/auth.ts, run/start.ts, ...) on the
+// Profile it targets: no name is the default profile, null. The verbs are reserved words for a NEW
+// profile (src/store/profile.ts), so `agent profile <word>` routes by the word alone. This module
+// splits the name off, validates the stray words, and hands each verb its context; the verbs write.
+import type { Command } from "commander";
+import type { HarnessId } from "../../harness/harness.ts";
+import { harnesses } from "../../harness/registry.ts";
+import {
+  isReservedProfileWord,
+  PROFILE_VERBS,
+  type Profile,
+  type ProfileVerb,
+  parseProfileName,
+} from "../../store/profile.ts";
+import type { Opts } from "../registration.ts";
+import { listProfiles } from "./list.ts";
+
+// The verbs as the "takes a verb" error lists them.
+const VERB_LIST = PROFILE_VERBS.join(" | ");
+
+export interface ProfileInvocation {
+  /** The user's arguments with the name taken out, for Commander. */
+  args: string[];
+
+  /** The bare word after `profile` when not a verb, left a string: the owning function validates it in its order. */
+  profile: string | null;
+}
+
+/** Pulls `<name>` out of `profile <name> <verb> ...`. Total: any bare word after `profile` that is
+ *  not a verb (or Commander's `help`) is the name; a flag or a verb there means the default. */
+export function splitProfileInvocation(args: readonly string[]): ProfileInvocation {
+  const [command, word, ...rest] = args;
+  if (
+    command !== "profile" ||
+    word === undefined ||
+    word.startsWith("-") ||
+    isReservedProfileWord(word)
+  ) {
+    return { args: [...args], profile: null };
+  }
+  return { args: ["profile", ...rest], profile: word };
+}
+
+export function reservedWordError(word: string): Error {
+  return new Error(
+    `'${word}' is a reserved word (it is a verb of \`agent profile\`), not a profile name`,
+  );
+}
+
+/** A verb's stray operand is a name in the wrong place or a verb used as a name; the verbs take
+ *  excess arguments only so this can say which. */
+function refuseStrayWords(cmd: Command, verb: ProfileVerb, rawProfile: string | null): void {
+  const [word] = cmd.args.slice(cmd.registeredArguments.length);
+  if (word === undefined) return;
+  if (isReservedProfileWord(word)) throw reservedWordError(word);
+  if (rawProfile === null) {
+    throw new Error(`the profile name goes before the verb: \`agent profile ${word} ${verb} ...\``);
+  }
+  throw new Error(`\`agent profile ${rawProfile} ${verb}\` takes no '${word}' argument`);
+}
+
+/** The `--<id>` flags, one per harness; at most one may be given. */
+export function agentFlag(opts: Opts): HarnessId | null {
+  const given = harnesses().filter((harness) => opts[harness.id]);
+  if (given.length > 1) {
+    throw new Error(`${given.map((h) => `--${h.id}`).join(" and ")} are mutually exclusive`);
+  }
+  return given[0]?.id ?? null;
+}
+
+/** One `--<id>` option per harness, its help the harness's own words for `verb`. */
+export function withAgentOptions(command: Command, help: "sync" | "check"): Command {
+  for (const harness of harnesses()) {
+    command.option(`--${harness.id}`, harness.flags[help]);
+  }
+  return command;
+}
+
+/** What a verb's registration needs, handed to each command file by src/cli.ts in listing order. */
+export interface ProfileVerbContext {
+  /** The name as the word position gave it, left a string: each verb validates it in its own order. */
+  rawProfile: string | null;
+
+  /** The name minted (parseProfileName), or null for the default profile. */
+  minted(): Profile;
+
+  /** A verb on the `profile` tree: `summary` is its one-line row in the listings, `description` its own help. */
+  verb(name: ProfileVerb, summary: string, description: string): Command;
+
+  /** A verb's stray operand is a name in the wrong place or a verb used as a name. */
+  refuseStrayWords(cmd: Command, verb: ProfileVerb): void;
+}
+
+/** The `profile` command and the context its verbs register with. */
+export interface ProfileTree {
+  command: Command;
+  verbs: ProfileVerbContext;
+}
+
+/** The name from the word position is passed on as the string the owning function takes, so both
+ *  it and the verb validate the name in one order; a verb that owns its own read mints it. The
+ *  root `agent --help` (src/cli.ts) lists the verbs under their `Profile:` group. */
+export function registerProfileCommand(program: Command, rawProfile: string | null): ProfileTree {
+  const profile = program
+    .command("profile")
+    .helpGroup("Settings:")
+    .usage("[<name>] <verb> [options]")
+    // The verbs' flags stay theirs: without this the parent would eat an `--direct` after `add`.
+    .enablePositionalOptions()
+    // A first word that is no verb (a reserved runtime name, a typo) carries the rest into the
+    // bare action, whose diagnostic names the word; Commander would otherwise reject the flag
+    // after it as unknown first.
+    .passThroughOptions()
+    // The bare action handler would otherwise suppress `agent profile help <verb>`.
+    .helpCommand(true)
+    .summary("Manage one profile; its verbs are listed below")
+    .description(
+      "Manage one profile, `agent profile [<name>] <verb>`: one Copilot credential and one mode, " +
+        "wired into both Codex and Claude. No name is the default profile; bare `agent profile` " +
+        "lists them all.",
+    )
+    .allowExcessArguments()
+    .action((_opts: Opts, cmd: Command) => {
+      if (rawProfile !== null) {
+        throw new Error(`\`agent profile ${rawProfile}\` takes a verb (${VERB_LIST})`);
+      }
+      // A reserved word that is not a verb (`list`, a runtime command's name) lands here.
+      const [word] = cmd.args;
+      if (word === "list") {
+        throw new Error(
+          "'list' is a reserved word; the listing is `agent list` (or bare `agent profile`)",
+        );
+      }
+      if (word !== undefined) throw reservedWordError(word);
+      return listProfiles();
+    });
+
+  const verbs: ProfileVerbContext = {
+    rawProfile,
+    minted: () => (rawProfile === null ? null : parseProfileName(rawProfile)),
+    // The summary is the one-line row of the verb listings; the description is the verb's own help.
+    verb: (name, summary, description) =>
+      profile
+        .command(name)
+        .helpGroup("Profile:")
+        .summary(summary)
+        .description(description)
+        .allowExcessArguments(),
+    refuseStrayWords: (cmd, verb) => refuseStrayWords(cmd, verb, rawProfile),
+  };
+  return { command: profile, verbs };
+}

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { runConfig } from "../../src/commands/config.ts";
+import { runConfig } from "../../src/commands/settings/config.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { OwnershipLedger } from "../../src/store/ownership.ts";

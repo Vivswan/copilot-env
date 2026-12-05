@@ -10,6 +10,7 @@ import {
   CONFIG_REGISTRY,
   type ConfigKeyDef,
   type ConfigValue,
+  configKeyDef,
   type GlobalConfigData,
   type GlobalMapKey,
   type ProfileConfigData,
@@ -23,7 +24,12 @@ import {
   type ProfileCredentialData,
   type ProfileSlotData,
 } from "../../store/env_state.ts";
-import { DEFAULT_PROFILE_NAME, isValidProfileName } from "../../store/profile.ts";
+import {
+  DEFAULT_PROFILE_NAME,
+  isValidProfileName,
+  type Profile,
+  profileKey,
+} from "../../store/profile.ts";
 import type { DirectCapableAgentId } from "../adapter.ts";
 import { AGENT_PROVIDER_MODES, type AgentProviderMode } from "../provider_mode.ts";
 
@@ -378,4 +384,84 @@ export function parseSettingsBundle(raw: unknown): SettingsBundle {
   const result = v.safeParse(BUNDLE_SCHEMA, input, { abortEarly: true });
   if (!result.success) throw bundleError(result.issues[0]);
   return { ...result.output, skippedConfig: skipped };
+}
+
+// --- one profile's bundle ------------------------------------------------------------------------
+
+/** A shared profile default (scope "profile-default") lives in the global map beside the machine's
+ *  own keys; the default profile's bundle carries the former and never the latter. */
+function isSharedDefaultKey(key: string): boolean {
+  return configKeyDef(key)?.scope === "profile-default";
+}
+
+function pickGlobal(global: GlobalConfigData, keep: (key: string) => boolean): GlobalConfigData {
+  return Object.fromEntries(
+    Object.entries(global).filter(([key]) => keep(key)),
+  ) as GlobalConfigData;
+}
+
+function pickSection<T>(sections: Record<string, T>, key: string): Record<string, T> {
+  return key in sections ? { [key]: sections[key] as T } : {};
+}
+
+/** The whole store's bundle narrowed to one profile. */
+export function profileBundle(whole: SettingsBundle, profile: Profile): SettingsBundle {
+  const section = pickSection(whole.config.profiles, profileKey(profile));
+  if (profile === null) {
+    return {
+      formatVersion: whole.formatVersion,
+      config: { global: pickGlobal(whole.config.global, isSharedDefaultKey), profiles: section },
+      credential: whole.credential,
+      profiles: {},
+      modes: whole.modes,
+    };
+  }
+  return {
+    formatVersion: whole.formatVersion,
+    config: { global: {}, profiles: section },
+    credential: { githubToken: null, authProvider: null, ghUser: null },
+    profiles: pickSection(whole.profiles, profile),
+    modes: { codex: "none", claude: "none" },
+  };
+}
+
+/** What a bundle carries beyond `profile`'s own parts, each named as the refusal lists it. */
+export function strayBundleParts(bundle: SettingsBundle, profile: Profile): string[] {
+  const key = profileKey(profile);
+  const stray: string[] = [];
+  const foreignSections = Object.keys(bundle.config.profiles).filter((k) => k !== key);
+  if (foreignSections.length > 0) stray.push(`preferences of ${foreignSections.join(", ")}`);
+  const foreignGlobal = Object.keys(bundle.config.global).filter(
+    (k) => profile !== null || !isSharedDefaultKey(k),
+  );
+  if (foreignGlobal.length > 0) stray.push(`machine preferences (${foreignGlobal.join(", ")})`);
+  const foreignSlots = Object.keys(bundle.profiles).filter((k) => k !== profile);
+  if (foreignSlots.length > 0) stray.push(`the profiles ${foreignSlots.join(", ")}`);
+  if (profile !== null) {
+    const { githubToken, authProvider, ghUser } = bundle.credential;
+    if (githubToken !== null || authProvider !== null || ghUser !== null) {
+      stray.push("the default credential");
+    }
+    if (bundle.modes.codex !== "none" || bundle.modes.claude !== "none") {
+      stray.push("the default wiring modes");
+    }
+  }
+  return stray;
+}
+
+/** The profile's bundle as a store-shaped document over the CURRENT store, so the one import
+ *  (preferences full-replace, credentials preserve-if-absent) changes this profile's parts alone:
+ *  every other section and the machine's keys are the store's own values, and no other slot
+ *  travels. */
+export function widenToStore(bundle: SettingsBundle, profile: Profile): SettingsBundle {
+  const current = new CopilotEnvConfig().read();
+  const key = profileKey(profile);
+  const profiles = { ...current.profiles };
+  delete profiles[key];
+  Object.assign(profiles, pickSection(bundle.config.profiles, key));
+  const global =
+    profile === null
+      ? { ...pickGlobal(current.global, (k) => !isSharedDefaultKey(k)), ...bundle.config.global }
+      : current.global;
+  return { ...bundle, config: { global, profiles } };
 }

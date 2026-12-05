@@ -1,4 +1,4 @@
-// The `agent start` launch pipeline, one named function per step; src/commands/start.ts orchestrates
+// The `agent start` launch pipeline, one named function per step; src/commands/run/start.ts orchestrates
 // them. String literals here are external contracts (config-file keys, copilot-api model ids, log
 // markers): never change them in a refactor.
 import { dirname, join } from "node:path";
@@ -50,7 +50,7 @@ export function startLockPath(): string {
  *  So a live holder keeps every other start waiting for as long as it runs -- and an uncreatable
  *  `.start.lock` (EACCES) retries forever, with no holder. fn ALWAYS runs held: the launch critical
  *  section (ensureProxyFloor, cleanupExistingProxies) runs inside it, an order its one caller
- *  (commands/start.ts) keeps. */
+ *  (commands/run/start.ts) keeps. */
 export function withStartLock<T>(fn: () => Promise<T>): Promise<T> {
   const lockPath = startLockPath();
   fs.mkdir(dirname(lockPath));
@@ -132,6 +132,17 @@ async function nextFreePort(base: number, announce: boolean): Promise<number> {
   }
   if (announce) consola.success(`Using alternative port: ${port}`);
   return port;
+}
+
+/** Idempotent only in the managed lifecycle: there the resolver auto-starts and the watchdog
+ *  auto-stops, so a redundant manual `start` must leave the running daemon (and any connected
+ *  agent) alone. Unmanaged, `start` is an explicit (re)start; `--force` and an explicit `--port`
+ *  always (re)launch. */
+export function isIdempotentNoOp(
+  action: { force: boolean; port?: number },
+  envConfig: CopilotEnvConfig,
+): boolean {
+  return !action.force && action.port === undefined && envConfig.autoStartEnabled();
 }
 
 /**

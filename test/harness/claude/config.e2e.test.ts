@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { runMcp } from "../../../src/commands/mcp.ts";
+import { runMcp } from "../../../src/commands/agents/claude.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   setIntegrationProbeFetch,

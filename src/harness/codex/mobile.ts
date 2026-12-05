@@ -23,18 +23,17 @@ import { prompt } from "../../lib/terminal/prompt.ts";
 import { isRecord } from "../../lib/text/json.ts";
 import { parseToml, stringifyToml } from "../../lib/text/toml.ts";
 import { inspectCatalogFile } from "./catalog/file.ts";
-import { effectiveCodexHome } from "./home.ts";
-import { CODEX_PROVIDER_ID, codexConfigPath } from "./paths.ts";
+import { CODEX_PROVIDER_ID } from "./paths.ts";
 import { codexBearerLeaf } from "./toml_io.ts";
 
 // Narration to stderr, the pairing's instruction boxes included.
 const logger = createStderrLogger();
 
-// The desktop app's name as `open -a`, osascript, pgrep/pkill, Get-Process, and Get-StartApps see it.
-const APP_NAME = "Codex";
+/** The desktop app's name as `open -a`, osascript, pgrep/pkill, Get-Process, and Get-StartApps see it. */
+export const APP_NAME = "Codex";
 
 /** The one leaf a preview of the pairing's config writes must redact. */
-const CONFIG_SECRETS: readonly string[] = [codexBearerLeaf(CODEX_PROVIDER_ID)];
+export const CONFIG_SECRETS: readonly string[] = [codexBearerLeaf(CODEX_PROVIDER_ID)];
 
 // Between process looks after the quit request; only a PROVEN absence ends the wait (quitApp).
 const QUIT_POLL_MS = 500;
@@ -171,7 +170,7 @@ export function runningState(): Promise<AppScan> {
 /** On Windows, falls back to a manual prompt if it can't launch. The app this starts inherits
  *  the spawn's environment, so the launch runs under the user's own profile, never the scans'
  *  scratch one. */
-async function openApp(): Promise<void> {
+export async function openApp(): Promise<void> {
   if (process.platform === "win32") {
     const r = await withPowershellChildEnv("powershell", (env) =>
       runCaptured(
@@ -222,13 +221,13 @@ export async function quitApp(): Promise<void> {
 
 /** The config as the pairing found it: its text, the provider to put back, and the catalog
  *  reference captured alongside so the restore puts BOTH keys back. */
-interface PairingConfig {
+export interface PairingConfig {
   original: string;
   provider: string;
   catalogPath: string | null;
 }
 
-function readPairingConfig(configPath: string): PairingConfig {
+export function readPairingConfig(configPath: string): PairingConfig {
   let original: string;
   try {
     original = fs.readText(configPath);
@@ -249,42 +248,9 @@ function readPairingConfig(configPath: string): PairingConfig {
   return { original, provider, catalogPath: readTopLevelString(original, "model_catalog_json") };
 }
 
-/** False when the pairing stops here: the app is not installed, or the scan could not tell and the
- *  user declines. */
-async function confirmAppInstalled(): Promise<boolean> {
-  const gate = installGateFromScan(await installedState());
-  if (gate.kind === "proceed") return true;
-  logger.warn(gate.warn);
-  if (gate.kind === "abort") {
-    logger.info(gate.info);
-    return false;
-  }
-  const cont = await prompt(gate.prompt, { type: "confirm", initial: true });
-  if (!cont) {
-    logger.info("Aborted - nothing was changed.");
-    return false;
-  }
-  return true;
-}
-
-/** The app is closed first (asked, default yes) so the config swap is clean; false when the user
- *  declines. */
-async function confirmAppClosed(): Promise<boolean> {
-  const gate = closeGateFromScan(await runningState());
-  if (!gate.close) return true;
-  if (gate.warn !== null) logger.warn(gate.warn);
-  const close = await prompt(gate.prompt, { type: "confirm", initial: true });
-  if (!close) {
-    logger.info("Aborted - the app must be closed to re-pair. Nothing was changed.");
-    return false;
-  }
-  await quitApp();
-  return true;
-}
-
 /** A durable backup so a hard kill mid-pairing leaves a recovery file rather than a Codex with no
  *  provider; false when it could not be written. Removed on a clean finish. */
-function writePairingBackup(backupPath: string, original: string): boolean {
+export function writePairingBackup(backupPath: string, original: string): boolean {
   try {
     fs.writeText(backupPath, original, {
       atomic: false,
@@ -298,7 +264,7 @@ function writePairingBackup(backupPath: string, original: string): boolean {
   }
 }
 
-function removePairingBackup(backupPath: string): void {
+export function removePairingBackup(backupPath: string): void {
   try {
     fs.rm(backupPath, { force: true, detail: "pairing finished" });
   } catch {
@@ -309,7 +275,7 @@ function removePairingBackup(backupPath: string): void {
 /** The restore the `finally` and the signal handler share: once, re-applied onto the current file
  *  (the app may have edited it), falling back to the pre-flow config when that is now unreadable or
  *  invalid. */
-function pairingRestore(
+export function pairingRestore(
   configPath: string,
   config: PairingConfig,
 ): { restore: () => void; onSignal: () => void } {
@@ -356,83 +322,4 @@ function pairingRestore(
     process.exit(130);
   };
   return { restore, onSignal };
-}
-
-/** Interactive (TTY required). Restore re-applies onto the current file and falls back to the
- *  pre-flow one; it runs in a `finally` and again on SIGINT/SIGTERM, and those two paths part
- *  company once the write itself fails.
- *
- *    on the signal  -> one retry, then exit 130 either way
- *    in `finally`   -> the error propagates, leaving config.toml with no provider
- *
- *  Both leave the best-effort backup beside config.toml as the recovery. */
-export async function runCodexMobile(): Promise<void> {
-  if (process.platform !== "darwin" && process.platform !== "win32") {
-    logger.info(
-      `The ${APP_NAME} desktop app isn't available on ${process.platform} - \`codex --mobile\` is macOS/Windows only.`,
-    );
-    process.exitCode = 1;
-    return;
-  }
-  if (!process.stdin.isTTY) {
-    throw new ScannableError({
-      headline: "`agent codex-mobile` is interactive.",
-      lead: "Fix:",
-      actions: [["agent codex-mobile", "run it in a terminal"]],
-    });
-  }
-
-  const configPath = codexConfigPath(effectiveCodexHome());
-  const config = readPairingConfig(configPath);
-  if (!(await confirmAppInstalled())) return;
-  if (!(await confirmAppClosed())) return;
-
-  const backupPath = `${configPath}.copilot-env-mobile.bak`;
-  const backupWritten = writePairingBackup(backupPath, config.original);
-  const { restore, onSignal } = pairingRestore(configPath, config);
-  process.once("SIGINT", onSignal);
-  process.once("SIGTERM", onSignal);
-  try {
-    // The restore below rewrites the same path silently (the seam names a path once per process),
-    // so this line names the act and nothing about a write not yet made.
-    fs.writeText(configPath, stripModelProvider(config.original), {
-      atomic: false,
-      secretKeys: CONFIG_SECRETS,
-      detail: `Codex config, rewritten around the pairing (model_provider "${config.provider}")`,
-    });
-
-    await openApp();
-    logger.box(
-      [
-        "Pairing",
-        "",
-        `  1. In the ${APP_NAME} app, complete the phone remote-control / sign-in flow.`,
-        "  2. When your phone is connected, come back here.",
-      ].join("\n"),
-    );
-    await prompt("Press Enter once you've finished pairing on your phone.", {
-      type: "text",
-    });
-
-    // Restore itself is swap-tolerant (it re-reads the current file and falls back to the pre-flow
-    // config), so an unproven look here only warns.
-    const afterPairing = postPairingCloseFromScan(await runningState());
-    if (afterPairing.warn !== null) logger.warn(afterPairing.warn);
-    if (afterPairing.quit) await quitApp();
-  } finally {
-    process.off("SIGINT", onSignal);
-    process.off("SIGTERM", onSignal);
-    restore();
-    if (backupWritten) removePairingBackup(backupPath);
-  }
-
-  await openApp();
-  logger.box(
-    [
-      "Done",
-      "",
-      `  The ${APP_NAME} app is reopening. Check that it's connected to your phone`,
-      `  and using your configured provider ("${config.provider}").`,
-    ].join("\n"),
-  );
 }

@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, delimiter, dirname, join, sep } from "node:path";
-import { importRestartHints, runSettings } from "../../../src/commands/settings.ts";
+import { importRestartHints, runSettings } from "../../../src/commands/settings/settings.ts";
 import { Credential } from "../../../src/copilot/auth/credential.ts";
 import {
   DEFAULT_COPILOT_API_BASE,

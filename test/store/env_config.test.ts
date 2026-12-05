@@ -2,13 +2,12 @@ import { afterEach } from "bun:test";
 import { chmodSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as v from "valibot";
+import { refuseKeyOfOtherFace, runConfig } from "../../src/commands/settings/config.ts";
 import {
   type ConfigView,
   configTable,
   configTableOutput,
-  refuseProfileKey,
-  runConfig,
-} from "../../src/commands/config.ts";
+} from "../../src/commands/settings/config_table.ts";
 import { type AvailableModel, RESPONSES_ENDPOINT } from "../../src/copilot/models/models.ts";
 import { DEFAULT_WEB_SEARCH_MODEL } from "../../src/copilot/web_search.ts";
 import { colorEnabled } from "../../src/lib/terminal/ansi.ts";
@@ -71,7 +70,7 @@ const CONFIG: ConfigView = { kind: "config" };
 
 test("a profile key under `agent config` is refused with its three profile verbs as a table, at 80 columns", () => {
   process.env.COLUMNS = "80";
-  expect(() => refuseProfileKey("identity")).toThrow(
+  expect(() => refuseKeyOfOtherFace("identity", "config")).toThrow(
     [
       "'identity' is a profile preference, not a machine key.",
       "  bound to the credential",

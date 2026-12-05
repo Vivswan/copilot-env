@@ -15,7 +15,7 @@ if [ -x "${_COPILOT_BUN_BIN}/bun" ] && ! command -v bun > /dev/null 2>&1; then
 fi
 unset _COPILOT_BUN_BIN
 
-# `agent profile env` is the ONLY output this file ever evals (src/commands/env.ts owns what it
+# `agent profile env` is the ONLY output this file ever evals (src/commands/run/env.ts owns what it
 # prints; the default profile's directives), so a new subcommand never touches this wrapper.
 function agent {
     "${_COPILOT_AGENTS_DIR}/bin/agent" "$@" || return $?

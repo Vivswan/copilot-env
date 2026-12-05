@@ -360,7 +360,7 @@ async function reauthProfile(
  *
  *   a crash mid-import   -> at worst a complete-but-unwired slot, re-derived by `agent sync`
  *   a proxy-mode profile -> still needs its OWN resolvable credential, unlike the default slot
- *                           (the rule runAdd enforces in src/commands/profile.ts)
+ *                           (the rule addNamed enforces in src/commands/wire/add.ts)
  */
 async function importProfiles(plan: ImportPlan, outcome: ImportOutcome): Promise<void> {
   const state = new CopilotEnvState();

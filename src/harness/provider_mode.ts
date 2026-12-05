@@ -1,5 +1,7 @@
 // The backend an agent's config selects, shared by the Codex and Claude writers so the type, the
 import { assertNever } from "../lib/errors/assert.ts";
+import { proxyStatus } from "../proxy/daemon.ts";
+import { agentStartCommand, type Profile } from "../store/profile.ts";
 // `--check` exit code (a `cl`/`cx` launcher contract), and the two managed-mode detail strings
 // cannot drift apart. The `other` and `none` details stay in each writer; those differ per agent.
 //   direct -> GitHub Copilot directly           proxy -> the local copilot-api proxy
@@ -59,4 +61,28 @@ export function providerModeDetail(mode: "direct" | "proxy" | "other" | "none"):
     default:
       return assertNever(mode);
   }
+}
+
+/** Where a catalog listing reads from: Copilot directly, or the profile's running proxy. */
+export type ResolvedSource = { source: "direct" } | { source: "proxy"; port: number };
+
+/** On "auto" the proxy wins when it is up, so the listing reflects what the proxy-wired agents see.
+ */
+export async function resolveSource(
+  mode: RequestedMode,
+  profile: Profile,
+): Promise<ResolvedSource> {
+  if (mode === "direct") {
+    return { source: "direct" };
+  }
+  const status = await proxyStatus(profile);
+  if (mode === "proxy") {
+    if (!status.up) {
+      const whose = profile === null ? "" : ` for profile '${profile}'`;
+      const start = agentStartCommand(profile);
+      throw new Error(`the local proxy${whose} is not running (run \`${start}\`, or use --direct)`);
+    }
+    return { source: "proxy", port: status.port };
+  }
+  return status.up ? { source: "proxy", port: status.port } : { source: "direct" };
 }

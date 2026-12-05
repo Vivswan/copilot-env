@@ -28,7 +28,7 @@ export function entryProxyVersion(entry: CopilotApiEntry): string | null {
 }
 
 /**
- * Runs INSIDE the start lock (withStartLock, held by its one caller in commands/start.ts) so two
+ * Runs INSIDE the start lock (withStartLock, held by its one caller in commands/run/start.ts) so two
  * concurrent starts never re-warm the float's cache over each other, and BEFORE spawnConfiguredDaemon,
  * which runs the entry judged here. The float is best-effort (offline keeps what is cached), but the
  * floor is a hard contract: fail-closed, before disturbing any running daemon. A `COPILOT_API_ENTRY`

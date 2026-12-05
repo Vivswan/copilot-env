@@ -47,15 +47,6 @@ export function parseDaysWindow(raw: string): DaysWindow {
   return { kind, days };
 }
 
-/** The window `agent cost` prices, from its two flags; neither is all time. */
-export function parseWindowFlags(days: string | undefined, month: boolean): DaysWindow | undefined {
-  if (month && days !== undefined) {
-    throw new Error("--month and --days name two windows; pass one");
-  }
-  if (month) return { kind: "month" };
-  return days === undefined ? undefined : parseDaysWindow(days);
-}
-
 /** A calendar window starts at a real local midnight, so its first day is never partial; the month
  *  starts at 00:00 UTC on the 1st, where GitHub's meter starts it. `timeZone` is the zone the
  *  per-day split uses (the process zone when absent), so the cutoff never falls mid-bucket. */

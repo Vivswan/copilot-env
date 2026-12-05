@@ -15,8 +15,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import { rewireNamedProfile } from "../../../../src/commands/launch.ts";
-import { addProfile, syncNamedProfiles } from "../../../../src/commands/profile.ts";
+import { rewireNamedProfile } from "../../../../src/commands/run/launch.ts";
+import { addProfile } from "../../../../src/commands/wire/add.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   setIntegrationProbeFetch,
@@ -65,8 +65,10 @@ import { runHarness } from "../../../../src/harness/landing.ts";
 import { agentLauncherCommand } from "../../../../src/harness/launcher.ts";
 import { harnessFor } from "../../../../src/harness/registry.ts";
 import { directWiring } from "../../../../src/harness/wiring/direct.ts";
+import { syncNamedProfiles } from "../../../../src/harness/wiring/named.ts";
 import { must } from "../../../../src/lib/errors/assert.ts";
 import type { Fetch } from "../../../../src/lib/net/fetch.ts";
+import { createStderrLogger } from "../../../../src/lib/terminal/logger.ts";
 import { CopilotEnvConfig } from "../../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../../src/store/env_state.ts";
 import { OwnershipLedger } from "../../../../src/store/ownership.ts";
@@ -77,6 +79,13 @@ import { dryRunChanges, linesNaming } from "../../../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../../../helpers/env.ts";
 import { captureChannels } from "../../../helpers/output.ts";
 import { expect, removeDir, step, test } from "../../../helpers/testing.ts";
+
+// Narration to stderr, as `agent sync` says each profile the sweep could not sync.
+const syncLogger = createStderrLogger();
+
+/** The named sweep as `agent sync` runs it, each failure said on stderr. */
+const syncNamed = (): ReturnType<typeof syncNamedProfiles> =>
+  syncNamedProfiles((failure) => syncLogger.warn(failure));
 
 /** Taken at load; afterEach restores it, so a case's env edits never leak into the next. */
 const restoreEnv = envSnapshot();
@@ -1968,7 +1977,7 @@ async function syncNamedProfilesWithFetchForbidden(online: typeof fetch): Promis
   }) as unknown as typeof fetch;
   try {
     return await captureAllWrites(async () => {
-      await syncNamedProfiles();
+      await syncNamed();
     });
   } finally {
     globalThis.fetch = online;
@@ -2046,7 +2055,7 @@ test("call sites reconcile the whole library: init, agent sync, the launcher's p
   new CopilotEnvConfig().set({ "claude.desktop": false });
   step("agent sync, zero profiles, key off");
   await captureAllWrites(async () => {
-    await syncNamedProfiles();
+    await syncNamed();
   });
   expect(names()).toEqual(["copilot-env"]);
   // ... and with the key on, the launcher hot path never runs model discovery: a proxy

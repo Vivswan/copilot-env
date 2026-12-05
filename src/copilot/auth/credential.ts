@@ -1,6 +1,9 @@
 // The Direct-mode GitHub credential over the shared state store (env_state.ts). The domain lives here
 // so the agent config writers, health, and the daemon never import the `commands/` layer; the
-// interactive surface (provider prompt, device flow, `runAuth`) is src/commands/auth.ts on top.
+// interactive surface (the provider prompt, the device flow) is src/commands/auth/sign_in.ts on top,
+// and the command (`runAuth`) src/commands/auth/auth.ts.
+import { PLANNED_SECRET } from "../../lib/fs/dry_run.ts";
+import { dryRunActive } from "../../lib/fs/facade.ts";
 import {
   type AuthProvider,
   CopilotEnvState,
@@ -177,4 +180,25 @@ export async function accountSourceLabel(
   if (who.login !== null) return `${credential.provider} as ${who.login}`;
   const detail = who.detail.replace(/\s*\(/g, ", ").replace(/\)/g, "");
   return `${credential.provider}; account unverified: ${detail}`;
+}
+
+/** A credential that resolves now, with its token. */
+export interface ResolvedProvisioned {
+  credential: ProvisionedCredential;
+  token: string;
+}
+
+export function resolveProvisioned(credential: StoredCredential): ResolvedProvisioned | null {
+  if (credential.kind === "stored") return { credential, token: credential.token };
+  if (credential.kind === "gh-cli") {
+    const token = ghAuthToken(credential.ghUser);
+    return token === null ? null : { credential, token };
+  }
+  return null;
+}
+
+/** Whether `credential` is a dry run's stand-in for a login that did not run (PLANNED_SECRET).
+ *  Only inside a dry run: a real token spelled like the placeholder is a token. */
+export function isPlannedCredential(credential: ProvisionedCredential): boolean {
+  return dryRunActive() && credential.kind === "stored" && credential.token === PLANNED_SECRET;
 }

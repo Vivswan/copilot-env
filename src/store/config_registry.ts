@@ -157,7 +157,7 @@ interface ConfigKeyDefCore<K extends ConfigKey = ConfigKey> {
   /** Which maps may hold the key; ScopeFor fixes the type from the name, so a wrong scope does not compile. */
   scope: ScopeFor<K>;
 
-  /** The config table's description cell (src/commands/config.ts). */
+  /** The config table's description cell (src/commands/settings/config_table.ts). */
   describe: string;
 
   /** The config table's `[type]` cell: `bool`, `1-65535`, `model id`, ... */

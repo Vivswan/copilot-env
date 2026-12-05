@@ -1,7 +1,7 @@
 import { describe } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { prepareLaunch } from "../../src/commands/launch.ts";
+import { prepareLaunch } from "../../src/commands/run/launch.ts";
 import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,

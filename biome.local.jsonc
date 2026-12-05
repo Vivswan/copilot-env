@@ -118,7 +118,7 @@
         "!test/helpers/fakes/daemon.ts",
         "!test/helpers/fakes/model_endpoint_cli.ts",
         "!test/mcp/mcp.ts",
-        "!test/helpers/scratch_home.ts"
+        "!test/commands/wire/scratch_home.ts"
       ],
       "plugins": ["./biome/no_e2e_helper_imports.grit"]
     }

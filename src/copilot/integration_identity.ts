@@ -22,6 +22,7 @@ import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
 import { narrationMuted } from "../lib/terminal/logger.ts";
 import { isRecord } from "../lib/text/json.ts";
 import { CODEX_IDENTITY_NAME } from "../store/config_registry.ts";
+import type { StoredDirectPair } from "../store/env_state.ts";
 import { fetchModelCatalog, type ModelCatalogOutcome } from "./models/models_fetch.ts";
 
 /** The gating header. Its VALUES below are external contracts: never rename. */
@@ -670,4 +671,82 @@ export async function selectDirectIdentityAndHost(
     (identityOpts.pinned ?? null) === null &&
     apiBase !== DEFAULT_COPILOT_API_BASE;
   return { integrationId: moved ? await identityOn(apiBase) : first, apiBase };
+}
+
+/** The verdict `column` holds for the identity `name`; undefined while it was not probed there. */
+export function verdictOf(column: IdentityHostSurvey, name: string): IdentityVerdict | undefined {
+  return column.verdicts.find((v) => v.name === name)?.verdict;
+}
+
+/** Every identity any host of the survey probed, in first-seen order. */
+export function surveyedNames(survey: IdentitySurvey): string[] {
+  return [...new Set(survey.hosts.flatMap((h) => h.verdicts.map((v) => v.name)))];
+}
+
+export function sameOrigin(a: string, b: string): boolean {
+  return URL.canParse(a) && URL.canParse(b) && new URL(a).origin === new URL(b).origin;
+}
+
+/** `ids` not already among `builtins` are appended, so a row the star or the pin lands on always
+ *  carries a probed verdict, whether or not it is a built-in candidate on that host. */
+export function withExtraCandidates(
+  builtins: readonly IntegrationIdentity[],
+  ids: readonly (string | null)[],
+  build: (id: string) => IntegrationIdentity,
+): IntegrationIdentity[] {
+  const seen = new Set(builtins.map((c) => c.name));
+  const extras: IntegrationIdentity[] = [];
+  for (const id of ids) {
+    if (id === null || seen.has(id)) continue;
+    seen.add(id);
+    extras.push(build(id));
+  }
+  return [...builtins, ...extras];
+}
+
+/** The identity a landing on `hostInUse` would select from these verdicts: the first candidate
+ *  accepted there, in candidate order (probeIntegrationIdentity's rule). Null when none is. */
+export function nextLandingPick(
+  survey: IdentitySurvey,
+  hostInUse: string,
+  candidates: readonly IntegrationIdentity[],
+): string | null {
+  const column = survey.hosts.find((h) => sameOrigin(h.apiBase, hostInUse));
+  if (column === undefined) return null;
+  return candidates.find((c) => verdictOf(column, c.name)?.kind === "accepted")?.name ?? null;
+}
+
+/** What the slot decides for this credential, resolved once where the pair is read (readSlot) so
+ *  the table never re-derives it from the halves. */
+export type SlotReading =
+  /** Both halves known: the pin over the stored identity, on the literal over the stored host;
+   *  what every Direct re-render bakes AND what a daemon launch sends. */
+  | { kind: "in-use"; identity: string }
+  /** No pin and nothing stored: the next landing selects afresh on the host in use, so its pick
+   *  (the first candidate accepted there, in probe order; null when none is) can be previewed. */
+  | { kind: "empty"; wouldPick: string | null }
+  /** One half known (a pin without a stored host, or a stored half whose overlay cleared): the
+   *  next landing probes again from the generic host, so there is no pick to preview here. */
+  | { kind: "half"; missing: "identity" | "host" };
+
+/** THE identity in use and where, as every re-render and daemon launch read it: the pin over the
+ *  slot's stored pair, the literal over its host. A pinned landing stores only the host and a
+ *  landing under a literal only the identity, so a cleared overlay leaves ONE half: the next
+ *  landing then re-selects from the generic host, not the host in use, and only the empty slot's
+ *  pick (`wouldPick`) is previewed. */
+export function readSlot(
+  pinned: string | null,
+  stored: StoredDirectPair,
+  configuredHost: string | null,
+  wouldPick: string | null,
+): SlotReading {
+  const identity = pinned ?? stored.integrationId;
+  const host = configuredHost ?? stored.host;
+  if (identity !== undefined && host !== undefined) {
+    return { kind: "in-use", identity: identity ?? CODEX_IDENTITY_NAME };
+  }
+  if (pinned === null && stored.integrationId === undefined && stored.host === undefined) {
+    return { kind: "empty", wouldPick };
+  }
+  return { kind: "half", missing: host === undefined ? "host" : "identity" };
 }

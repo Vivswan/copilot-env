@@ -1,25 +1,46 @@
 // The entry behind bin/agent, bin/agent.ps1, and the compiled binary. Commander rather than
 // citty so unknown flags are rejected (`error: unknown option '--x'`, exit 1) instead of silently
-// accepted, and so help wraps to the terminal width natively. Every command registers from
-// src/commands/ (profile_verbs.ts, profile_ops.ts, machine.ts); this file owns the program alone.
+// accepted, and so help wraps to the terminal width natively. Every command registers from its
+// own file under src/commands/ (one folder per help group); this file owns the program and the
+// order alone.
 import "./lib/self/dotenv.ts";
 import { Command, Help, type Option } from "commander";
 import { consola } from "consola";
-import { registerMachineCommands } from "./commands/machine.ts";
-import {
-  registerDaemonAliases,
-  registerEverywhereCommands,
-  registerModelsCommand,
-} from "./commands/profile_ops.ts";
+import { registerMcpVerb } from "./commands/agents/claude.ts";
+import { registerCodexMobileCommand } from "./commands/agents/codex.ts";
 import {
   registerAuthCommand,
+  registerAuthVerb,
   registerIdentityCommand,
-  registerInitCommand,
-  registerListCommand,
-  registerProfileCommand,
-  registerSyncCommand,
-  splitProfileInvocation,
-} from "./commands/profile_verbs.ts";
+  registerIdentityVerb,
+} from "./commands/auth/auth.ts";
+import { registerCostCommand } from "./commands/look/cost.ts";
+import { registerCreditsCommand, registerCreditsVerb } from "./commands/look/credits.ts";
+import { registerHealthCommand, registerHealthVerb } from "./commands/look/health.ts";
+import { registerModelsCommand, registerModelsVerb } from "./commands/look/models.ts";
+import { registerInstallCommand } from "./commands/maintain/install.ts";
+import { registerMigrateCommand } from "./commands/maintain/migrate.ts";
+import { registerShellCommand } from "./commands/maintain/shell.ts";
+import { registerUninstallCommand } from "./commands/maintain/uninstall.ts";
+import { registerUpdateCommand } from "./commands/maintain/update.ts";
+import { registerEnvVerb } from "./commands/run/env.ts";
+import { registerLaunchVerb } from "./commands/run/launch.ts";
+import { registerProxyTokenVerb } from "./commands/run/proxy_token.ts";
+import { registerStartCommand, registerStartVerb } from "./commands/run/start.ts";
+import { registerStopCommand, registerStopVerb } from "./commands/run/stop.ts";
+import {
+  registerConfigCommand,
+  registerGetVerb,
+  registerSetVerb,
+  registerUnsetVerb,
+} from "./commands/settings/config.ts";
+import { registerSettingsCommand, registerSettingsVerb } from "./commands/settings/settings.ts";
+import { registerAddVerb, registerInitCommand } from "./commands/wire/add.ts";
+import { registerCheckVerb } from "./commands/wire/check.ts";
+import { registerDelVerb } from "./commands/wire/del.ts";
+import { registerListCommand, registerShowVerb } from "./commands/wire/list.ts";
+import { registerProfileCommand, splitProfileInvocation } from "./commands/wire/profile.ts";
+import { registerSyncCommand, registerSyncVerb } from "./commands/wire/sync.ts";
 import { spawnedByDryRun, withDryRun } from "./lib/fs/dry_run.ts";
 import { packageVersion } from "./lib/self/version.ts";
 import { bold, cyan, dim } from "./lib/terminal/ansi.ts";
@@ -93,17 +114,49 @@ const HELP_STYLES = {
 // plain text on their own; Commander still owns all layout and width-wrapping.
 program.configureHelp(HELP_STYLES);
 
-// Commander renders help groups in first-appearance order, so `init` and `profile` come first.
+// The command tree, in the order the help lists it. Commander renders help groups in
+// first-appearance order and each group's rows in registration order, so these two lists ARE the
+// `agent --help` and `agent profile --help` listings.
 registerInitCommand(program);
-const profile = registerProfileCommand(program, invocation.profile);
+const { command: profile, verbs } = registerProfileCommand(program, invocation.profile);
+registerAddVerb(verbs);
+registerDelVerb(verbs);
+registerShowVerb(verbs);
+registerAuthVerb(verbs);
+registerSetVerb(verbs);
+registerUnsetVerb(verbs);
+registerGetVerb(verbs);
+registerIdentityVerb(verbs);
+registerSyncVerb(verbs);
+registerCheckVerb(verbs);
+registerLaunchVerb(verbs);
+registerEnvVerb(verbs);
+registerProxyTokenVerb(verbs);
+registerMcpVerb(verbs);
+registerStartVerb(verbs);
+registerStopVerb(verbs);
+registerHealthVerb(verbs);
+registerModelsVerb(verbs);
+registerCreditsVerb(verbs);
+registerSettingsVerb(verbs);
 registerAuthCommand(program);
 registerIdentityCommand(program);
 registerModelsCommand(program);
 registerListCommand(program);
 registerSyncCommand(program);
-registerDaemonAliases(program);
-registerEverywhereCommands(program);
-registerMachineCommands(program);
+registerStartCommand(program);
+registerStopCommand(program);
+registerHealthCommand(program);
+registerCreditsCommand(program);
+registerSettingsCommand(program);
+registerConfigCommand(program);
+registerCostCommand(program);
+registerCodexMobileCommand(program);
+registerUpdateCommand(program);
+registerShellCommand(program);
+registerInstallCommand(program);
+registerUninstallCommand(program);
+registerMigrateCommand(program);
 
 // The stock renderer the root listing reads its rows and terms from.
 const plainHelp = new Help();

@@ -21,6 +21,7 @@ import {
 } from "../../../src/commands/maintain/uninstall.ts";
 import { Credential } from "../../../src/copilot/auth/credential.ts";
 import { configureClaudeConfig } from "../../../src/harness/claude/config.ts";
+import type { ClaudeDesktopOwnedArtifacts } from "../../../src/harness/claude/desktop/entry.ts";
 import {
   CLAUDE_DESKTOP_DIR_ENV,
   desktopLibraryDirUnder,
@@ -571,6 +572,11 @@ function harnessTargets(ctx: UninstallCtx, id: HarnessId): Readonly<Record<strin
   return found.plan.targets;
 }
 
+/** The Desktop artifacts Claude's own plan resolved (Harness.uninstall). */
+function plannedDesktopArtifacts(ctx: UninstallCtx): ClaudeDesktopOwnedArtifacts {
+  return harnessTargets(ctx, "claude").desktop as ClaudeDesktopOwnedArtifacts;
+}
+
 /** The Claude settings files a named profile's planned removal names (planProfileRemoval). */
 function plannedClaudeArtifacts(ctx: UninstallCtx, name: ProfileName): string[] {
   const profile = ctx.targets.profiles.find((p) => p.name === name);
@@ -655,11 +661,11 @@ function plantPlanFixture(proxyHome: string, claudeHome: string, codexHome: stri
  *  file (it follows CLAUDE_CONFIG_DIR, the isolated home, and holds our entry, so the plan names
  *  the rewrite), the meta rewrite, and the work profile's Claude artifact. */
 function expectPlanNamesFixture(ctx: UninstallCtx, fx: PlanFixture, claudeHome: string): void {
-  expect(ctx.targets.desktop.staleClaims).toEqual([join(fx.library, "gone.json")]);
+  expect(plannedDesktopArtifacts(ctx).staleClaims).toEqual([join(fx.library, "gone.json")]);
   expect(ctx.targets.shellFiles).toEqual([fx.rc]);
   expect(claudeJsonPath()).toBe(join(claudeHome, ".claude.json"));
   expect(harnessTargets(ctx, "claude").mcpRegistration).toBe(claudeJsonPath());
-  expect(ctx.targets.desktop.metaRewrite).toBe(join(fx.library, "_meta.json"));
+  expect(plannedDesktopArtifacts(ctx).metaRewrite).toBe(join(fx.library, "_meta.json"));
   expect(ctx.targets.profiles.map((p) => p.name)).toEqual([WORK]);
   expect(plannedClaudeArtifacts(ctx, WORK)).toEqual([settingsPathFor(claudeHome, WORK)]);
 }
@@ -724,7 +730,7 @@ function expectPlanParity(ctx: UninstallCtx, run: PlanAndRun, codexHome: string)
   expect(deleted.has(workCodexFile)).toBe(true);
   expect(named.has(workCodexFile)).toBe(true);
   const planned = [
-    ...ctx.targets.desktop.entries,
+    ...plannedDesktopArtifacts(ctx).entries,
     ...ctx.targets.floatArtifacts,
     ...ctx.targets.profiles.flatMap((p) => [
       ...plannedClaudeArtifacts(ctx, p.name),

@@ -14,7 +14,9 @@ import { CopilotEnvRunState } from "../../../src/proxy/run_state.ts";
 import { launchDaemon } from "../../../src/proxy/spawn.ts";
 import { CopilotApiPaths } from "../../../src/store/paths.ts";
 import { parseProfileName } from "../../../src/store/profile.ts";
+import { writeRunState } from "../../helpers/agent_files.ts";
 import { withColumns } from "../../helpers/columns.ts";
+import { defaultHomeDir, envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
 import {
   FAKE_DAEMON_CREDENTIAL,
   FAKE_DAEMON_HOST,
@@ -22,9 +24,7 @@ import {
   spawnDaemonShapedChild,
   until,
   withUnprovablePidProbe,
-} from "../../helpers/daemon.ts";
-import { defaultHomeDir, envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
-import { writeRunState } from "../../helpers/fixtures.ts";
+} from "../../helpers/fakes/daemon.ts";
 import { closeServer, freePort, listenEphemeral } from "../../helpers/net.ts";
 import { captureAllWrites } from "../../helpers/output.ts";
 import {

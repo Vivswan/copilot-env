@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { TAIL_PROBE_BYTES } from "../../src/usage/contribution.ts";
 import type { CostRuntime } from "../../src/usage/cost.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
-import { generateUsageTree } from "../helpers/usage_fixtures.ts";
-import { runCurrentCost, utcPinnable } from "../helpers/usage_goldens.ts";
-import { indexBytesOnDisk, indexDbFile, storedIndexPaths } from "../helpers/usage_index.ts";
+import { generateUsageTree } from "./generator/generator.ts";
+import { runCurrentCost, utcPinnable } from "./generator/goldens.ts";
+import { indexBytesOnDisk, indexDbFile, storedIndexPaths } from "./index/index_db.ts";
 
 const DEFAULT_MB = 30;
 const MB = fixtureMb(process.env.COPILOT_ENV_USAGE_FIXTURE_MB);

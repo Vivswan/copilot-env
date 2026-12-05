@@ -6,16 +6,16 @@ import {
   DAEMON_COPILOT_HOST_ENV,
   DAEMON_GH_TOKEN_ENV,
 } from "../../../src/proxy/daemon/daemon_env.ts";
-import { parseModule, visit } from "../../helpers/syntax.ts";
 import { expect, test } from "../../helpers/testing.ts";
-import { tsFilesUnder } from "../../helpers/tree.ts";
+import { parseModule, visit } from "../../lint/syntax.ts";
+import { tsFilesUnder } from "../../lint/tree.ts";
 
 // Some `--preload` shims run import-free inside the proxy daemon (a CLI import would drag that
 // layer into the daemon), so each env-var contract between launchDaemon and such a shim is spelled
 // twice, and a drift fails silently at launch (a token-less daemon, a daemon under the proxy's own identity).
 //   the shim's literal, read as text  -> must equal the CLI constant (importing the shim would defeat the design)
 //   the shim's runtime imports        -> none; `biome ci` runs biome/no_shim_imports.grit over them
-//                                        (scope and teeth pinned by test/utils/shim_imports_lint.e2e.test.ts)
+//                                        (scope and teeth pinned by test/lint/biome/no_shim_imports.e2e.test.ts)
 
 /** The CLI side: the sweep reads every file under it that is not a shim. */
 const SRC_DIR = join(PROJECT_ROOT, "src");

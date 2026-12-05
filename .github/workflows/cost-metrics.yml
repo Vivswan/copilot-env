@@ -16,8 +16,8 @@ on:
     paths:
       - "src/usage/**"
       - "scripts/usage/fixtures.ts"
-      - "test/helpers/usage_fixtures.ts"
-      - "test/fixtures/usage/**"
+      - "test/usage/generator/generator.ts"
+      - "test/usage/fixtures/**"
       - "package.json"
       - "bun.lock"
       - ".github/scripts/cost-metrics.ts"

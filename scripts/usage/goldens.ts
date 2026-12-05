@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { stableStringify } from "../../src/lib/text/json.ts";
-import { FIXTURES_DIR } from "../../test/helpers/usage_fixtures.ts";
+import { FIXTURES_DIR } from "../../test/usage/generator/generator.ts";
 import {
   describeMismatch,
   expectedCurrent,
@@ -26,12 +26,12 @@ import {
   treeSha256,
   usageTreeEnv,
   utcPinnable,
-} from "../../test/helpers/usage_goldens.ts";
+} from "../../test/usage/generator/goldens.ts";
 
 function usage(): string {
   return `Usage: bun run usage:goldens [--out DIR]
 
-Records test/fixtures/usage/<name>.json (the old cli's payload) and <name>.recording.json
+Records test/usage/fixtures/<name>.json (the old cli's payload) and <name>.recording.json
 for every entry of the golden matrix. Nothing is written unless every entry passes: the old
 cli read both sources, and the current implementation printed the same payload (plus exactly
 the planted lines' usage for the split case). The old code is a deno checkout: it runs from a

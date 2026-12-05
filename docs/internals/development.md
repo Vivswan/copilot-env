@@ -18,7 +18,7 @@ bash scripts/setup-env.sh   # one-shot env/worktree init (bun install --frozen-l
 ```
 
 - **Tasks:** run `bun run` for the list (typecheck, test, bench, lint, check). They are the `scripts` of `package.json`; the toolchain is Bun at the version in `.bun-version`.
-- **Tests:** `bun run test` is `scripts/run_tests.ts`, which runs one bun process per test file. Name files to run a subset: `bun run test test/usage/usage.test.ts`. `bun run test:unit` runs the unit files alone ([below](#unit-tests-and-e2e-tests)).
+- **Tests:** `bun run test` is `scripts/suite/run_tests.ts`, which runs one bun process per test file. Name files to run a subset: `bun run test test/usage/usage.test.ts`. `bun run test:unit` runs the unit files alone ([below](#unit-tests-and-e2e-tests)).
 - **A stalled test:** every body runs under a per-test deadline, 15 s by default (`test/helpers/testing.ts`); a body that may stall marks `step("...")` before each await or spawn, and the deadline error then names the step it was in and how long each earlier step took.
 - **The daemon:** the proxy daemon runs on the same bun as the CLI: a checkout spawns the `bun` it runs under, a release spawns its own binary as a bun CLI (`BUN_BE_BUN=1`). Nothing else is downloaded; the float installs the proxy with `bun install` into the data home.
 - **Env init:** `scripts/setup-env.sh` (`setup-env.ps1` on Windows) is the single initializer. The Copilot coding agent and Codespaces / Dev Containers both run it.
@@ -43,7 +43,7 @@ The refusal answers an incident. Bun resolves `os.homedir()` once at startup, so
 Two guards keep it from recurring:
 
 - **The launcher** starts every test file under a scratch HOME (or the one `COPILOT_ENV_TEST_HOME` names) and sets `COPILOT_ENV_TEST_HOME` to it.
-- **`test/helpers/home_guard.ts`,** loaded before every test file, refuses a file whose HOME that variable does not name, so a bare `bun test <file>` is refused with the launcher command to use instead.
+- **`test/helpers/preload/home_guard.ts`,** loaded before every test file, refuses a file whose HOME that variable does not name, so a bare `bun test <file>` is refused with the launcher command to use instead.
 
 The boundary is linted by `biome/no_e2e_helper_imports.grit` over every `.ts` file under `test/`, so a helper that re-exports a banned one is flagged as it is written.
 
@@ -51,7 +51,7 @@ Out of its scope: the `*.e2e.test.ts` files, the banned helpers themselves, and 
 
 The fix for a finding is the rename to `.e2e.test.ts`. A file in scope may not:
 
-- import a banned helper: `run.ts`, `daemon.ts`, `mcp.ts`, `scratch_home.ts`, `fake_codex.ts`, `fake_endpoint.ts`, `fake_model_endpoint.ts`, `net.ts`, `biome_plugin.ts`, `usage_goldens.ts` (the files that spawn, listen, or point HOME somewhere, closed under import)
+- import a banned helper: `run.ts`, `daemon.ts`, `mcp.ts`, `scratch_home.ts`, `fake_codex.ts`, `model_endpoint_cli.ts`, `model_endpoint.ts`, `net.ts`, `biome_plugin.ts`, `goldens.ts` (the files that spawn, listen, or point HOME somewhere, closed under import)
 - import `node:child_process` or a listener module (`node:net`, `http`, `https`, `http2`, `dgram`)
 - reach `Bun.spawn`, `spawnSync`, `serve`, `listen`, or `connect`, under any spelling, or import any value from the `bun` module (its `$` shell spawns too)
 - reach `isolateAgentHomes` or `agentHomeEnv` from `env.ts`, or use `require`
@@ -60,10 +60,10 @@ The fix for a finding is the rename to `.e2e.test.ts`. A file in scope may not:
 
 Two loopback fakes let the suite and CI run with no Copilot credential and no network:
 
-| Fake                                  | Stands in for                                                                                                          | Used by                                              |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `test/copilot-api-fake.mjs`           | the copilot-api daemon: its admin routes and the `Listening on:` marker                                                | the start/stop lifecycle smoke (`COPILOT_API_ENTRY`) |
-| `test/helpers/fake_model_endpoint.ts` | the model endpoint: Anthropic Messages, OpenAI Responses and chat completions (streaming and not), Copilot's `/models` | the Direct smoke test, the real-CLI tests            |
+| Fake                                   | Stands in for                                                                                                          | Used by                                              |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `test/helpers/fakes/copilot-api.mjs`   | the copilot-api daemon: its admin routes and the `Listening on:` marker                                                | the start/stop lifecycle smoke (`COPILOT_API_ENTRY`) |
+| `test/helpers/fakes/model_endpoint.ts` | the model endpoint: Anthropic Messages, OpenAI Responses and chat completions (streaming and not), Copilot's `/models` | the Direct smoke test, the real-CLI tests            |
 
 ### The fake model endpoint
 
@@ -71,7 +71,7 @@ Two loopback fakes let the suite and CI run with no Copilot credential and no ne
 
 The front serves the one route aimock lacks in Copilot's shape, the root `/models` catalog with the picker fields both smoke pickers read, and proxies everything else byte for byte. The real `claude` and `codex` binaries talk to it over `ANTHROPIC_BASE_URL` / a Codex provider `base_url`.
 
-A scenario selects one request's reply through the header aimock matches exactly, `X-AIMock-Context: <name>`; claude forwards it from `ANTHROPIC_CUSTOM_HEADERS`, codex from `model_providers.<id>.http_headers`. The table lives in `test/helpers/fake_endpoint.ts`:
+A scenario selects one request's reply through the header aimock matches exactly, `X-AIMock-Context: <name>`; claude forwards it from `ANTHROPIC_CUSTOM_HEADERS`, codex from `model_providers.<id>.http_headers`. The table lives in `test/helpers/fakes/model_endpoint_cli.ts`:
 
 | Scenario                     | Reply                                                                                       |
 | ---------------------------- | ------------------------------------------------------------------------------------------- |

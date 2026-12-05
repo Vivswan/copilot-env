@@ -37,14 +37,14 @@ import {
   noProxyWithLoopback,
   renderDaemonPreload,
 } from "../../src/proxy/spawn.ts";
+import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import {
   FAKE_DAEMON_CREDENTIAL,
   FAKE_DAEMON_HOST,
   fakeProxyEntry,
   plantProxyInstall,
   until,
-} from "../helpers/daemon.ts";
-import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
+} from "../helpers/fakes/daemon.ts";
 import {
   bunRunArgs,
   CHILD_VALUES,
@@ -78,7 +78,7 @@ afterEach(() => {
   restoreEnv();
 });
 
-const FAKE = join(ROOT, "test", "copilot-api-fake.mjs");
+const FAKE = join(ROOT, "test", "helpers", "fakes", "copilot-api.mjs");
 
 const BASE: DaemonSpec = {
   port: 4141,
@@ -331,10 +331,10 @@ test("resolveCopilotApiEntry: the float's record runs its installed bin; an over
   // because the daemon's own cwd is the proxy home.
   process.env.COPILOT_API_ENTRY = FAKE;
   expect(resolveCopilotApiEntry()).toEqual({ kind: "file", path: FAKE, ...home });
-  process.env.COPILOT_API_ENTRY = "./test/copilot-api-fake.mjs";
+  process.env.COPILOT_API_ENTRY = "./test/helpers/fakes/copilot-api.mjs";
   expect(resolveCopilotApiEntry()).toEqual({
     kind: "file",
-    path: resolve("./test/copilot-api-fake.mjs"),
+    path: resolve("./test/helpers/fakes/copilot-api.mjs"),
     ...home,
   });
 });

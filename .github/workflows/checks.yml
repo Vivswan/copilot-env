@@ -46,7 +46,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       # The real claude and codex CLIs run against the fake model endpoint
-      # (test/helpers/fake_model_endpoint.ts) inside the suite; the opt-in below makes a missing
+      # (test/helpers/fakes/model_endpoint.ts) inside the suite; the opt-in below makes a missing
       # binary a failure there, never a skip. Same install as the nightly (nightly.yml).
       - uses: ./.github/actions/install-agent-clis
 
@@ -79,7 +79,7 @@ jobs:
       - name: Start/stop + health lifecycle (fake proxy)
         timeout-minutes: 3
         env:
-          COPILOT_API_ENTRY: ${{ github.workspace }}/test/copilot-api-fake.mjs
+          COPILOT_API_ENTRY: ${{ github.workspace }}/test/helpers/fakes/copilot-api.mjs
         run: bun .github/scripts/lifecycle-smoke.ts
 
       - name: Shell lint (shellcheck)
@@ -202,7 +202,7 @@ jobs:
               - .github/scripts/floated-smoke.ts
               - .github/scripts/lifecycle-smoke.ts
               - .github/scripts/smoke-support.ts
-              - scripts/test_docker.ts
+              - scripts/suite/test_docker.ts
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: github.event_name != 'pull_request' || steps.scope.outputs.float == 'true'
@@ -231,7 +231,7 @@ jobs:
   # The session-log readers parse what the REAL Claude Code and Codex CLIs write
   # today, so this is the one job that can catch a log-format drift: it installs
   # the current CLI releases, drives them against a fake inference backend under
-  # a throwaway HOME (scripts/usage/corpus.ts over scripts/usage/corpus/), then
+  # a throwaway HOME (scripts/usage/corpus/main.ts), then
   # asserts `agent cost` still sees usage from both.
   session-log-drift:
     name: session-log format drift smoke (real CLIs, fake backend)
@@ -261,7 +261,7 @@ jobs:
       - name: Recorder end to end (real CLIs, fake backend)
         env:
           COPILOT_ENV_LIVE_CORPUS: "1"
-        run: bun run test test/usage/usage_corpus.e2e.test.ts
+        run: bun run test test/scripts/usage/corpus.e2e.test.ts
 
       # The corpus task prints one JSON summary line last and leaves a runnable
       # HOME at <out>/home. HOME moves for the `agent cost` run so nothing on the

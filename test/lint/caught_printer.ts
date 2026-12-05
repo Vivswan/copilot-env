@@ -7,9 +7,9 @@
 //
 // Syntactic and per clause: the latest binding decides a name's kind, a conditional reassignment
 // counts as the binding, and a value passed through an intermediate object is not followed. One
-// pass per file, pinned by test/utils/caught_lint.test.ts, which fails on any finding under src/.
+// pass per file, pinned by test/lint/caught_printer.test.ts, which fails on any finding under src/.
 import { type Expression, visitorKeys } from "oxc-parser";
-import { parseModule, visit } from "../helpers/syntax.ts";
+import { parseModule, visit } from "./syntax.ts";
 
 /** The consola and logger methods and the notify seam, called on any receiver. */
 const PRINTER_METHODS = new Set([

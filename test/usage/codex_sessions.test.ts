@@ -22,6 +22,7 @@ import { dedupKey, parseEveryCandidate, type WalkedFile } from "../../src/usage/
 import { dayKeyIn } from "../../src/usage/day_key.ts";
 import { estimateCost, type PricingTier, withGitHubRates } from "../../src/usage/pricing.ts";
 import { captureAllWrites } from "../helpers/output.ts";
+import { expect, tempDir, test } from "../helpers/testing.ts";
 import {
   rolloutLine,
   sessionMeta,
@@ -29,9 +30,8 @@ import {
   turnContext,
   codexUsage as usage,
   writeRollout,
-} from "../helpers/session_fixtures.ts";
-import { CODEX_SCENARIOS, scenarioNamed } from "../helpers/session_scenarios.ts";
-import { expect, tempDir, test } from "../helpers/testing.ts";
+} from "./sessions/session_lines.ts";
+import { CODEX_SCENARIOS, scenarioNamed } from "./sessions/session_scenarios.ts";
 
 test("readCodexSessions counts an unterminated final line once its LF lands", async () => {
   const scenario = scenarioNamed(CODEX_SCENARIOS, "does not count an unterminated final line");

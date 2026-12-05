@@ -28,10 +28,10 @@ import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { assertProfileSlot, CopilotEnvState } from "../../src/store/env_state.ts";
 import { CopilotApiPaths, profileHome } from "../../src/store/paths.ts";
 import { parseProfileName } from "../../src/store/profile.ts";
+import { stubGithubLogins } from "../helpers/agent_files.ts";
 import { withColumns } from "../helpers/columns.ts";
-import { stageRefusedStop } from "../helpers/daemon.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
-import { stubGithubLogins } from "../helpers/fixtures.ts";
+import { stageRefusedStop } from "../helpers/fakes/daemon.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, removeDir, test } from "../helpers/testing.ts";
 import {

@@ -204,7 +204,7 @@ flowchart LR
 - **Every read site applies the precedence itself;** `resolveProvenanceDecision()` is one of them, taking the flag and the resolved key as two arguments so no stage re-derives the answer.
 - **`CopilotEnvConfig.read()` is strict:** an unreadable store throws, because wiring, the proxy pin, and the port knobs must never act on an unproven empty.
 - **The three accessors** the daemon-side gates reach read degraded instead (`autoStartEnabled()`, `autoUpdateEnabled()`, `idleTimeoutSeconds()`): a throw there would kill the serving daemon, and their flatten is the safe direction (lifecycle off, default window, no self-update).
-- **One registry** (`CONFIG_REGISTRY`) owns each key's CLI name, storage key, parser, default, and description; [docs/reference/configuration.md](../reference/configuration.md) is pinned against it by `test/store/docs_config.test.ts`.
+- **One registry** (`CONFIG_REGISTRY`) owns each key's CLI name, storage key, parser, default, and description; [docs/reference/configuration.md](../reference/configuration.md) is pinned against it by `test/docs/config_page.test.ts`.
 
 Demonstrated by: [test/store/env_config.test.ts](../../test/store/env_config.test.ts), [test/install/update_apply.e2e.test.ts](../../test/install/update_apply.e2e.test.ts).
 
@@ -332,7 +332,7 @@ Demonstrated by: [test/commands/launch.e2e.test.ts](../../test/commands/launch.e
 
 Each node is one layer, labelled with the paths it owns; an arrow means the layer imports the other.
 
-Rendered from `architecture.json` by `bun run docs:arch` (`--check` fails on drift), and the lint in `test/utils/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
+Rendered from `architecture.json` by `bun run docs:arch` (`--check` fails on drift), and the lint in `test/lint/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
 
 | Lint message                                                                     | What to do                                                                 |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |

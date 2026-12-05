@@ -44,7 +44,9 @@ import { CopilotEnvConfig, type GlobalPatch } from "../../src/store/env_config.t
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { CopilotApiPaths, profileHome } from "../../src/store/paths.ts";
 import { type Profile, parseProfileName } from "../../src/store/profile.ts";
+import { writeRunState } from "../helpers/agent_files.ts";
 import { withColumns } from "../helpers/columns.ts";
+import { defaultHomeDir, envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import {
   killAndAwaitExit,
   launchAuth,
@@ -52,10 +54,8 @@ import {
   spawnDaemonShapedChild,
   until,
   withUnprovablePidProbe,
-} from "../helpers/daemon.ts";
-import { defaultHomeDir, envSnapshot, isolateProxyHome } from "../helpers/env.ts";
+} from "../helpers/fakes/daemon.ts";
 import { requestUrl } from "../helpers/fetch_input.ts";
-import { writeRunState } from "../helpers/fixtures.ts";
 import { closeServer, freePort } from "../helpers/net.ts";
 import { captureAllWrites, captureChannels } from "../helpers/output.ts";
 import {
@@ -616,7 +616,7 @@ test("planCleanup: a tracked pre-lock daemon (no lock) plans the argv-gated stop
   const home = tmpHome();
   // The fake proxy WITHOUT the daemon preloads: daemon-shaped argv, no daemon.lock --
   // exactly the "unproven" verdict the argv-gated tracked stop exists for.
-  const child = spawnDaemonShapedChild(join(ROOT, "test", "copilot-api-fake.mjs"));
+  const child = spawnDaemonShapedChild(join(ROOT, "test", "helpers", "fakes", "copilot-api.mjs"));
   try {
     // Wait until the argv scan can actually see the spawn (the plan's identity gate).
     await until(() => isCopilotApiPid(child.pid));
@@ -691,7 +691,7 @@ test("cleanupExistingProxies: a pre-lock daemon (no lock) with lost run state is
   const port = await freePort();
   // The fake proxy WITHOUT the daemon preloads -- exactly what a pre-lock release
   // launched: daemon-shaped argv, no daemon.lock.
-  const child = spawnDaemonShapedChild(join(ROOT, "test", "copilot-api-fake.mjs"), [
+  const child = spawnDaemonShapedChild(join(ROOT, "test", "helpers", "fakes", "copilot-api.mjs"), [
     "start",
     "--port",
     String(port),
@@ -1448,7 +1448,7 @@ test("classifyOwnedDaemonPid: confirms our daemon-shaped child, denies self and 
   tmpHome();
   // The lockless daemon-shaped fake (argv signature, no daemon.lock) -- the shape
   // the courtesy stop's default classifier must confirm as OURS.
-  const child = spawnDaemonShapedChild(join(ROOT, "test", "copilot-api-fake.mjs"));
+  const child = spawnDaemonShapedChild(join(ROOT, "test", "helpers", "fakes", "copilot-api.mjs"));
   try {
     await until(async () => (await classifyOwnedDaemonPid(child.pid)) === "yes");
     // Controls: a live NON-daemon (this test process) and a dead pid read "no".

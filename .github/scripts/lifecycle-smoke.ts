@@ -1,4 +1,4 @@
-// End-to-end daemon lifecycle against the fake proxy (COPILOT_API_ENTRY -> test/copilot-api-fake.mjs),
+// End-to-end daemon lifecycle against the fake proxy (COPILOT_API_ENTRY -> test/helpers/fakes/copilot-api.mjs),
 // so no Copilot auth is needed. It rewires agent configs in whatever HOME it sees, so it refuses
 // to run outside a container or a CI runner. On a developer machine:
 //   bun run test:docker --lifecycle

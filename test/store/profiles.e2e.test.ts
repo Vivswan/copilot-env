@@ -50,10 +50,10 @@ import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { CopilotApiPaths, profileHome, profileHomeNames } from "../../src/store/paths.ts";
 import { parseProfileName } from "../../src/store/profile.ts";
-import { stageRefusedStop } from "../helpers/daemon.ts";
+import { stubGithubLogins } from "../helpers/agent_files.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
+import { stageRefusedStop } from "../helpers/fakes/daemon.ts";
 import { requestUrl } from "../helpers/fetch_input.ts";
-import { stubGithubLogins } from "../helpers/fixtures.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import { expect, removeDir, test } from "../helpers/testing.ts";
 

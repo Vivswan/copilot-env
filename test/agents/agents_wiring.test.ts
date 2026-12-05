@@ -22,8 +22,8 @@ import { codexConfigPath } from "../../src/codex/paths.ts";
 import { readTextResult } from "../../src/lib/fs/facade.ts";
 import { copilotApiResolvePort } from "../../src/proxy/port.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { writeClaudeSettings, writeCodexConfigToml } from "../helpers/agent_files.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
-import { writeClaudeSettings, writeCodexConfigToml } from "../helpers/fixtures.ts";
 import { expect, test } from "../helpers/testing.ts";
 
 /** The two default modes as the classifiers read them (a test-side view: src reads no agent file

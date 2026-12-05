@@ -21,10 +21,10 @@ import { CODEX_IDENTITY_NAME } from "../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { CopilotApiPaths } from "../../src/store/paths.ts";
+import { stubGithubLogins, writeRunState } from "../helpers/agent_files.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
 import { requestUrl } from "../helpers/fetch_input.ts";
-import { stubGithubLogins, writeRunState } from "../helpers/fixtures.ts";
 import { expect, test } from "../helpers/testing.ts";
 import { captureStderr, captureStdout, OCTOCAT_LOGINS } from "./auth_fixtures.ts";
 

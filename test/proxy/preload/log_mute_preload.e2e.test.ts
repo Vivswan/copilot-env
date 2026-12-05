@@ -9,10 +9,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { runWithPreload } from "../../helpers/daemon.ts";
+import { runWithPreload } from "../../helpers/fakes/daemon.ts";
 import { ROOT, resolvePackageDir } from "../../helpers/run.ts";
-import { parseModule, visit } from "../../helpers/syntax.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
+import { parseModule, visit } from "../../lint/syntax.ts";
 
 // The shim patches `node:fs` at import, so any import would show it; the subprocess proves it
 // loads the way production does, through `--preload` (src/proxy/spawn.ts).

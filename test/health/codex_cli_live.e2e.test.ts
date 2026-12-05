@@ -15,6 +15,7 @@ import { CODEX_PROBE, PROBE_PROMPT, summarizeProbeFailure } from "../../src/agen
 import { codexLiveLaunch } from "../../src/health/live_launch.ts";
 import { resolveCommand } from "../../src/lib/os/command.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
+import type { FakeModelEndpoint } from "../helpers/fakes/model_endpoint.ts";
 import {
   FAKE_CODEX_MODEL,
   FAKE_USER_AGENT,
@@ -23,8 +24,7 @@ import {
   type ScenarioName,
   startFakeEndpoint,
   writeCodexFakeConfig,
-} from "../helpers/fake_endpoint.ts";
-import type { FakeModelEndpoint } from "../helpers/fake_model_endpoint.ts";
+} from "../helpers/fakes/model_endpoint_cli.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
 const LIVE_ENV = "COPILOT_ENV_LIVE_CLIS";

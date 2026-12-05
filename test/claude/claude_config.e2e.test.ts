@@ -41,9 +41,9 @@ import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { OwnershipLedger } from "../../src/store/ownership.ts";
 import { CopilotApiPaths } from "../../src/store/paths.ts";
 import { parseProfileName } from "../../src/store/profile.ts";
+import { writeClaudeSettings } from "../helpers/agent_files.ts";
 import { linesNaming } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes } from "../helpers/env.ts";
-import { writeClaudeSettings } from "../helpers/fixtures.ts";
 import { captureChannels, captureChannelsSync } from "../helpers/output.ts";
 import { expect, removeDir, test } from "../helpers/testing.ts";
 

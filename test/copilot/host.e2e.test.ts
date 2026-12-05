@@ -31,10 +31,10 @@ import { configKeyDef } from "../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { parseProfileName } from "../../src/store/profile.ts";
-import { launchAuth } from "../helpers/daemon.ts";
+import { codexConfigToml } from "../helpers/agent_files.ts";
 import { envSnapshot, isolateAgentHomes } from "../helpers/env.ts";
+import { launchAuth } from "../helpers/fakes/daemon.ts";
 import { requestUrl } from "../helpers/fetch_input.ts";
-import { codexConfigToml } from "../helpers/fixtures.ts";
 import { expect, test } from "../helpers/testing.ts";
 
 const restoreEnv = envSnapshot();

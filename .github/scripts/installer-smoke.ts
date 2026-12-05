@@ -357,7 +357,9 @@ function sameExecutable(a: string, b: string): boolean {
 function verifyDaemonSpawn(launcher: string): void {
   const binary = installedBinary();
   const entryEnv = {
-    COPILOT_API_ENTRY: fileURLToPath(new URL("../../test/copilot-api-fake.mjs", import.meta.url)),
+    COPILOT_API_ENTRY: fileURLToPath(
+      new URL("../../test/helpers/fakes/copilot-api.mjs", import.meta.url),
+    ),
   };
   // `agent start` refuses without a credential; the fake proxy never reads the token, and the
   // identity pin and host literal keep the launch from probing Copilot with it.
@@ -366,7 +368,7 @@ function verifyDaemonSpawn(launcher: string): void {
   runLauncher(launcher, ["auth", "--set", "fake-default-token"], entryEnv);
   runLauncher(launcher, ["start"], entryEnv);
   runLauncher(launcher, ["stop"], entryEnv);
-  // The fake's "Runtime:" line (test/copilot-api-fake.mjs) is process.execPath inside the daemon.
+  // The fake's "Runtime:" line (test/helpers/fakes/copilot-api.mjs) is process.execPath inside the daemon.
   const logFile = new CopilotApiPaths().logFile;
   let log: string;
   try {

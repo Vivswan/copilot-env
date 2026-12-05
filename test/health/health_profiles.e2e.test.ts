@@ -39,11 +39,11 @@ import { openaiBaseUrl, proxyLoopbackOrigin } from "../../src/proxy/port.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { profileHome } from "../../src/store/paths.ts";
 import { type Profile, type ProfileName, parseProfileName } from "../../src/store/profile.ts";
+import { writeRunState } from "../helpers/agent_files.ts";
 import { dryRunChanges } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, isolateProxyHome } from "../helpers/env.ts";
-import { writeRunState } from "../helpers/fixtures.ts";
-import { probeOf, runIdentity, runOrphan, runPid, runPort } from "../helpers/health.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
+import { probeOf, runIdentity, runOrphan, runPid, runPort } from "./probe_fixture.ts";
 
 // --- fixtures -----------------------------------------------------------------
 

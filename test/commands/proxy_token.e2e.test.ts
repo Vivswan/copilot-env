@@ -12,9 +12,9 @@ import {
 } from "../../src/commands/proxy_token.ts";
 import { CopilotApiPaths } from "../../src/store/paths.ts";
 import { type Profile, parseProfileName } from "../../src/store/profile.ts";
-import { spawnDaemonShapedChild } from "../helpers/daemon.ts";
+import { writeRunState } from "../helpers/agent_files.ts";
 import { agentHomeEnv, envSnapshot } from "../helpers/env.ts";
-import { writeRunState } from "../helpers/fixtures.ts";
+import { spawnDaemonShapedChild } from "../helpers/fakes/daemon.ts";
 import { importSpecifier, ROOT, runCli, runScript } from "../helpers/run.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 

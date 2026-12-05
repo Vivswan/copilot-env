@@ -48,18 +48,18 @@ import {
 } from "../../src/proxy/daemon/inference_activity.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { parseProfileName } from "../../src/store/profile.ts";
-import { withColumns } from "../helpers/columns.ts";
-import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import {
   type ClaudeSettingsOptions,
   type CodexConfigTomlOptions,
   writeClaudeSettings,
   writeCodexConfigToml,
   writeRunState,
-} from "../helpers/fixtures.ts";
-import { probeOf, runIdentity, runOrphan, runPid, runPort } from "../helpers/health.ts";
+} from "../helpers/agent_files.ts";
+import { withColumns } from "../helpers/columns.ts";
+import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
+import { probeOf, runIdentity, runOrphan, runPid, runPort } from "./probe_fixture.ts";
 
 // --- fixtures ---------------------------------------------------------------
 

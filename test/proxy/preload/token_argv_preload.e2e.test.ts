@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { DAEMON_GH_TOKEN_ENV } from "../../../src/proxy/daemon/daemon_env.ts";
-import { runWithPreload } from "../../helpers/daemon.ts";
+import { runWithPreload } from "../../helpers/fakes/daemon.ts";
 import { ROOT } from "../../helpers/run.ts";
 import { expect, test } from "../../helpers/testing.ts";
 

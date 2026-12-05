@@ -8,9 +8,9 @@ import { Client as ClientV2 } from "@modelcontextprotocol/client";
 import { StdioClientTransport as StdioTransportV2 } from "@modelcontextprotocol/client/stdio";
 import { Client as ClientV1 } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport as StdioTransportV1 } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { cleanupTmpDirs, mcpEnv } from "../helpers/mcp.ts";
 import { bunRunArgs, CLI_ENTRY } from "../helpers/run.ts";
 import { expect, test } from "../helpers/testing.ts";
+import { cleanupTmpDirs, mcpEnv } from "./mcp.ts";
 
 afterEach(cleanupTmpDirs);
 

@@ -60,10 +60,10 @@ import {
 import { OwnershipLedger } from "../../src/store/ownership.ts";
 import { resolveRootHome } from "../../src/store/paths.ts";
 import { type ProfileName, parseProfileName } from "../../src/store/profile.ts";
+import { writeRunState } from "../helpers/agent_files.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { changedPaths, fingerprintTree } from "../helpers/dry_run.ts";
 import { type AgentHomes, envSnapshot, isolateAgentHomes, resetExitCode } from "../helpers/env.ts";
-import { writeRunState } from "../helpers/fixtures.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, test } from "../helpers/testing.ts";
 

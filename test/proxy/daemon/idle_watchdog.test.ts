@@ -20,8 +20,8 @@ import {
 import { CopilotEnvRunState } from "../../../src/proxy/run_state.ts";
 import { configDefaultNumber } from "../../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
+import { writeRunState } from "../../helpers/agent_files.ts";
 import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
-import { writeRunState } from "../../helpers/fixtures.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
 const restoreEnv = envSnapshot([IDLE_TIMEOUT_ENV, DAEMON_KEEP_PORT_ENV]);

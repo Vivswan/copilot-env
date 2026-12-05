@@ -13,7 +13,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pidAlive } from "../../src/lib/os/pid.ts";
 import { type TerminateVerdict, terminatePid } from "../../src/proxy/process_scan.ts";
-import { killAndAwaitExit, until, withUnprovablePidProbe } from "../helpers/daemon.ts";
+import { killAndAwaitExit, until, withUnprovablePidProbe } from "../helpers/fakes/daemon.ts";
 import { captureAllWrites as withCapturedOutput } from "../helpers/output.ts";
 import { bunRunArgs, CHILD_VALUES, childValuesEnv, spawnChild } from "../helpers/run.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";

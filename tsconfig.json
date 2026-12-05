@@ -15,5 +15,5 @@
     "allowJs": true,
     "customConditions": ["node"]
   },
-  "include": ["src", "test", "scripts", "bench", ".github/scripts"]
+  "include": ["src", "test", "scripts", ".github/scripts"]
 }

@@ -13,7 +13,7 @@
 //
 // A scanner over the parsed tree rather than a lint plugin: the per-file exemptions, the alias
 // tracking, and the flag and argv reading are beyond what a GritQL pattern states. Run and pinned
-// by test/utils/fs_write_lint.test.ts, which fails on any finding under src/. Each visitor sees a
+// by test/lint/no_unreported_fs_writes.test.ts, which fails on any finding under src/. Each visitor sees a
 // node once, in source order, so a use ahead of its declaration (hoisting) is not followed.
 import type {
   Argument,
@@ -29,7 +29,7 @@ import type {
   PropertyKey,
   VisitorObject,
 } from "oxc-parser";
-import { parseModule, visit } from "../helpers/syntax.ts";
+import { parseModule, visit } from "./syntax.ts";
 
 /** The specifiers that bind node:fs; reaching a name from either, by any alias, is what both rules report. */
 const FS_MODULES = new Set(["node:fs", "node:fs/promises"]);

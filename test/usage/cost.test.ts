@@ -56,6 +56,8 @@ import {
 import { type ModelUsage, record, type UsageReport, usageReport } from "../../src/usage/usage.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { captureAllWrites, captureChannels } from "../helpers/output.ts";
+import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
+import { indexDbFile, storedIndexPaths } from "./index/index_db.ts";
 import {
   assistantLine,
   claudeUsage,
@@ -67,9 +69,7 @@ import {
   writeProxyDb,
   writeRollout,
   writeTranscript,
-} from "../helpers/session_fixtures.ts";
-import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
-import { indexDbFile, storedIndexPaths } from "../helpers/usage_index.ts";
+} from "./sessions/session_lines.ts";
 
 function usage(partial: Partial<ModelUsage>): ModelUsage {
   return { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, events: 0, ...partial };
@@ -479,7 +479,7 @@ function fakeFetch(body: unknown, opts: { fail?: boolean } = {}): typeof fetch {
 
 /** GitHub's published rate card, as the parser fixture holds it. */
 const RATE_CARD_TEXT = readFileSync(
-  join(PROJECT_ROOT, "test", "fixtures", "github-rate-card.yml"),
+  join(PROJECT_ROOT, "test", "usage", "pricing", "fixtures", "github-rate-card.yml"),
   "utf8",
 );
 

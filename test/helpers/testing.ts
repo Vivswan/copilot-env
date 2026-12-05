@@ -8,7 +8,7 @@
 //                        process TZ"; every other day computation names its IANA zone instead
 
 import { afterAll, expect as bunExpect, it, type Matchers } from "bun:test";
-import "./node_env.ts";
+import "./preload/node_env.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,7 +39,7 @@ export const ISOLATE_ROOT = mkdtempSync(
 );
 
 /** The one way to a temp directory: reaching mkdtemp or os.tmpdir elsewhere under test/ is a lint
- *  error. scripts/run_tests.ts runs each test file in its own process, so this module mints one
+ *  error. scripts/suite/run_tests.ts runs each test file in its own process, so this module mints one
  *  root per process and removes it when the file is done (a failed run too): a fixture a test
  *  abandons goes with the root instead of staying in the OS tmpdir, and a child that loads this
  *  module mints its own root inside its parent's, so a child killed before its own teardown leaves
@@ -120,7 +120,7 @@ onTeardown(() => {
 // test with no harness of its own still cannot touch the developer's `~/.codex`, `~/.claude`,
 // `~/.claude.json`, copilot-api home, or shell rc files. HOME is not retargeted here: bun resolves
 // os.homedir() once at startup, so the process must START under a scratch HOME, which
-// scripts/run_tests.ts gives every child and test/helpers/home_guard.ts refuses to run without.
+// scripts/suite/run_tests.ts gives every child and test/helpers/preload/home_guard.ts refuses to run without.
 
 /** The root every agent-state env var below is repointed under. */
 const SANDBOX_HOME = join(ISOLATE_ROOT, "sandbox");

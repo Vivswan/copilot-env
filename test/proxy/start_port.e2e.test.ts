@@ -1,7 +1,7 @@
 // resolveStartPort, the start's port decision, alone in its file: its busy-port rows hold a real
 // loopback listener while the probe connects to it, and Bun's Windows crash in that listener's
 // teardown (the event loop's use-after-free in a socket close, oven-sh/bun#40376, still in 1.4.3;
-// scripts/run_tests.ts runs the file once more when it hits) must not take the daemon tests down
+// scripts/suite/run_tests.ts runs the file once more when it hits) must not take the daemon tests down
 // with it.
 
 import { afterEach } from "bun:test";
@@ -9,8 +9,8 @@ import { resolveStartPort } from "../../src/proxy/launch.ts";
 import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
 import { CopilotEnvConfig, type GlobalPatch } from "../../src/store/env_config.ts";
 import { parseProfileName } from "../../src/store/profile.ts";
+import { writeRunState } from "../helpers/agent_files.ts";
 import { defaultHomeDir, envSnapshot, isolateProxyHome } from "../helpers/env.ts";
-import { writeRunState } from "../helpers/fixtures.ts";
 import { closeServer, freePort, listenEphemeral } from "../helpers/net.ts";
 import { expect, removeDir, test } from "../helpers/testing.ts";
 

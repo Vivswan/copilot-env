@@ -19,6 +19,8 @@ import {
 import { ReconcileMeter, runCost } from "../../src/usage/cost.ts";
 import { openUsageIndex, USAGE_INDEX_DB_NAME } from "../../src/usage/index.ts";
 import { captureAllWrites } from "../helpers/output.ts";
+import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
+import { storedIndexPaths } from "./index/index_db.ts";
 import {
   assistantLine,
   claudeUsage,
@@ -28,10 +30,8 @@ import {
   turnContext,
   writeRollout,
   writeTranscript,
-} from "../helpers/session_fixtures.ts";
-import { CLAUDE_SCENARIOS, CODEX_SCENARIOS } from "../helpers/session_scenarios.ts";
-import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
-import { storedIndexPaths } from "../helpers/usage_index.ts";
+} from "./sessions/session_lines.ts";
+import { CLAUDE_SCENARIOS, CODEX_SCENARIOS } from "./sessions/session_scenarios.ts";
 
 const dirs: string[] = [];
 

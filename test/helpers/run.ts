@@ -125,8 +125,9 @@ export interface SpawnChildOptions<
   /** Bun's own: the argv is handed to CreateProcess as written, for a prequoted cmd.exe line. */
   windowsVerbatimArguments?: boolean;
 
-  /** A pty the child's three streams attach to (POSIX only), so it sees a real terminal. */
-  terminal?: Bun.Terminal;
+  /** A pty the child's three streams attach to (POSIX only), so it sees a real terminal. Options
+   *  make a pty of the child's own, whose `exit` fires at its EOF; a Terminal object outlives it. */
+  terminal?: Bun.TerminalOptions | Bun.Terminal;
 }
 
 /** What a piped child printed and how it ended, in one await: bun's Subprocess hands out the two

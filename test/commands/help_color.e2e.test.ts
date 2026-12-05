@@ -11,26 +11,29 @@ const CSI = `${String.fromCharCode(27)}[`;
 /** Bun.Terminal, a pty, exists on POSIX alone. */
 const onPosix = test.skipIf(process.platform === "win32");
 
-/** Every byte `agent <args>` writes to a terminal that takes color. */
+/** Every byte `agent <args>` writes to a terminal that takes color. The pty is the child's own,
+ *  so its `exit` is the EOF behind the last byte: the exit promise alone can settle with bytes
+ *  still unread, and a close right then read as an empty screen on a loaded runner. */
 async function paintedScreen(args: string[]): Promise<string> {
   const chunks: Buffer[] = [];
-  const terminal = new Bun.Terminal({
-    cols: 100,
-    rows: 50,
-    data: (_terminal, data) => {
-      chunks.push(Buffer.from(data));
+  const { promise: drained, resolve: onDrained } = Promise.withResolvers<void>();
+  const child = spawnChild(process.execPath, {
+    args: [...bunRunArgs(), CLI_ENTRY, ...args],
+    // The three keys that turn color off under a test run (src/lib/terminal/ansi.ts).
+    env: { NO_COLOR: undefined, TEST: undefined, CI: undefined, TERM: "xterm-256color" },
+    terminal: {
+      cols: 100,
+      rows: 50,
+      data: (_terminal, data) => {
+        chunks.push(Buffer.from(data));
+      },
+      exit: () => onDrained(),
     },
   });
   try {
-    const child = spawnChild(process.execPath, {
-      args: [...bunRunArgs(), CLI_ENTRY, ...args],
-      // The three keys that turn color off under a test run (src/lib/terminal/ansi.ts).
-      env: { NO_COLOR: undefined, TEST: undefined, CI: undefined, TERM: "xterm-256color" },
-      terminal,
-    });
-    await child.exited;
+    await Promise.all([child.exited, drained]);
   } finally {
-    terminal.close();
+    child.terminal?.close();
   }
   return Buffer.concat(chunks).toString("utf8");
 }

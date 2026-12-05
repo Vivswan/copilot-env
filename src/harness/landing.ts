@@ -2,7 +2,7 @@
 // in the default slot) and the Direct pair land only after every agent's write succeeded, so a
 // half-written default never reads as wired. The mode is the Direct-capable pair's; a proxy-only harness
 // rides the proxy under either. The one other writer of the record is the default's
-// `add` with no credential yet (src/commands/profile.ts), which records the mode alone.
+// `add` with no credential yet (src/commands/wire/add.ts), which records the mode alone.
 
 import { Credential } from "../copilot/auth/credential.ts";
 import { directOverlay, storeProbedPair } from "../copilot/direct_pair.ts";

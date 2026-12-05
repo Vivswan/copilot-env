@@ -255,7 +255,7 @@ function warnUnprovenTrackedPid(pid: number): void {
 
 /** `stopped`: a daemon of this root home was signalled (a tracked pid, this home's lock holder, an
  *  orphan), so the tree it ran from is free: the start runs the floor gate once more
- *  (src/commands/start.ts), since the float refuses to swap under a running daemon. */
+ *  (src/commands/run/start.ts), since the float refuses to swap under a running daemon. */
 export interface CleanupOutcome {
   stopped: boolean;
 }
@@ -333,7 +333,7 @@ async function sweepPlannedOrphans(
 
 /**
  * The plan only authorizes: every signal re-derives its target's identity at its own boundary.
- * Race-free only under the start lock (withStartLock, held by the one caller in commands/start.ts).
+ * Race-free only under the start lock (withStartLock, held by the one caller in commands/run/start.ts).
  *
  *   tracking cleared before the sweeps -> a throw there leaves no port pointing at a dead daemon
  *   terminatePid's SIGKILL gate        -> signals on an UNREADABLE scan, so a pid recycled inside

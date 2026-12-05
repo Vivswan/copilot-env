@@ -2,11 +2,12 @@
 // the record is keyed by HarnessId, so a missing or extra entry is a compile error.
 
 import { byCodeUnit } from "../lib/text/order.ts";
+import type { ProfileName } from "../store/profile.ts";
 import type { AgentAdapter } from "./adapter.ts";
 import { claudeHarness } from "./claude/harness.ts";
 import type { CliCommand } from "./cli/clis.ts";
 import { codexHarness } from "./codex/harness.ts";
-import { HARNESS_IDS, type Harness, type HarnessId } from "./harness.ts";
+import { HARNESS_IDS, type Harness, type HarnessId, type LaunchPlan } from "./harness.ts";
 
 const HARNESSES: Record<HarnessId, () => Harness> = {
   claude: claudeHarness,
@@ -32,11 +33,35 @@ export function managedAgents(): AgentAdapter[] {
   return harnesses().map((harness) => harness.adapter);
 }
 
-/** The Copilot CLI launches but is no harness (no wiring, no profile): its letters sit beside the registry. */
+/** Every harness, or the one `--<id>` flag named. */
+export function harnessesNamed(agent: HarnessId | null): Harness[] {
+  return harnesses().filter((harness) => agent === null || harness.id === agent);
+}
+
+// The Copilot CLI launches but is no harness (no wiring, no profile): its letters and its launch
+// plan sit beside the registry. The plan carries no profile: profiles wire the harnesses.
+
+/** The Copilot CLI's launch row: its letters and its plan. */
 export const COPILOT_LAUNCHER = {
   cli: "copilot",
   letters: { plain: "co", relaxed: "cox" },
-} as const satisfies { cli: CliCommand; letters: { plain: string; relaxed: string } };
+  plan: (relaxed: boolean, args: readonly string[]): LaunchPlan => ({
+    command: "copilot",
+    args: [
+      "--autopilot",
+      "--enable-reasoning-summaries",
+      "--experimental",
+      ...(relaxed ? ["--allow-all"] : []),
+      ...args,
+    ],
+    env: {},
+    scrub: [],
+  }),
+} as const satisfies {
+  cli: CliCommand;
+  letters: { plain: string; relaxed: string };
+  plan: (relaxed: boolean, args: readonly string[]) => LaunchPlan;
+};
 
 /** One shell launcher: its function name, the CLI it starts, and whether it adds the relaxed flag. */
 export interface Launcher {
@@ -66,4 +91,15 @@ export function launcherNames(separator = " / "): string {
     .filter((launcher) => !launcher.relaxed)
     .map((launcher) => launcher.name)
     .join(separator);
+}
+
+/** The plain launcher of each harness addressed at a named profile (`cl --profile work`), with
+ *  the harness's label, in launcher order; the Copilot CLI's selects no profile and is left out. */
+export function profileLaunchers(name: ProfileName): { command: string; label: string }[] {
+  const byCli = new Map(harnesses().map((harness) => [harness.cli, harness.label]));
+  return launchers().flatMap((launcher) => {
+    const label = byCli.get(launcher.cli);
+    if (launcher.relaxed || label === undefined) return [];
+    return [{ command: `${launcher.name} --profile ${name}`, label }];
+  });
 }

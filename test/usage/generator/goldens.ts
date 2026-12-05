@@ -19,6 +19,7 @@ import { byCodeUnit } from "../../../src/lib/text/order.ts";
 import { SHA256_HEX_SCHEMA } from "../../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { type CostRuntime, runCost } from "../../../src/usage/cost.ts";
+import { parseDaysWindow } from "../../../src/usage/day_metrics.ts";
 import { canonicalModelName } from "../../../src/usage/pricing.ts";
 import {
   type ModelUsage,
@@ -515,7 +516,7 @@ export async function runCurrentCost(
       perDay: true,
       pricingUrl: UNREACHABLE_PRICING_URL,
       noIndex: opts.noIndex,
-      days: opts.days,
+      window: opts.days === undefined ? undefined : parseDaysWindow(opts.days),
     });
   } finally {
     console.log = original;

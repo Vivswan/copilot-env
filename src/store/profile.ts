@@ -134,3 +134,14 @@ export function agentStopCommand(profile: Profile): string {
 export function agentAuthCommand(profile: Profile): string {
   return profile === null ? "agent auth" : `agent profile ${profile} auth`;
 }
+
+/** A verb on `profile`'s own tree as the hints spell it: `agent profile <verb>` for the default,
+ *  `agent profile <name> <verb>` for a named profile. */
+export function agentProfileVerbCommand(profile: Profile, verb: ProfileVerb): string {
+  return profile === null ? `agent profile ${verb}` : `agent profile ${profile} ${verb}`;
+}
+
+/** The landing that records a profile's mode: `agent init` for the default, else its `add`. */
+export function agentAddCommand(profile: Profile): string {
+  return profile === null ? "agent init" : `agent profile ${profile} add`;
+}

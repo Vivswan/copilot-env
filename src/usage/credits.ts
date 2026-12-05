@@ -13,6 +13,7 @@ import { isRecord } from "../lib/text/json.ts";
 import { MILLISECONDS_PER_DAY as DAY_MS } from "../lib/time/time.ts";
 import { configKeyDef } from "../store/config_registry.ts";
 import { CopilotEnvConfig } from "../store/env_config.ts";
+import { DEFAULT_PROFILE_NAME, type Profile, profileKey } from "../store/profile.ts";
 
 export interface CopilotCredits {
   /** The login the endpoint reports, when it does. */
@@ -422,4 +423,53 @@ export function renderCredits(pace: CreditsPace): string[] {
   const widths = creditsWidths(pace);
 
   return [header, "", ...renderBars(pace, widths), "", ...renderRows(pace, widths)];
+}
+
+export interface AccountMeter {
+  /** One account's read against the target; its `login` is what merges two tokens into one meter. */
+  pace: CreditsPace;
+
+  /** The profiles on this account, `default` first, in profile order. */
+  profiles: string[];
+}
+
+/** Profile order: the default first, then the names sorted. */
+function byProfileOrder(a: string, b: string): number {
+  if (a === DEFAULT_PROFILE_NAME) return -1;
+  if (b === DEFAULT_PROFILE_NAME) return 1;
+  return a.localeCompare(b);
+}
+
+/** One meter per distinct account across `credentials`, naming the profiles on it. Profiles
+ *  holding the same token are one account before any fetch; two tokens the endpoint reports under
+ *  one login are one account after it. Every account's read goes at once (one timeout budget, not
+ *  one per account), folded in the order the tokens were met (profile order), so a slow account
+ *  never reorders the meters. */
+export async function foldAccountMeters(
+  credentials: readonly { profile: Profile; token: string }[],
+  target: number | null,
+  deps: { fetchImpl?: Fetch; nowMs?: () => number } = {},
+): Promise<AccountMeter[]> {
+  const byToken = new Map<string, string[]>();
+  for (const { profile, token } of credentials) {
+    byToken.set(token, [...(byToken.get(token) ?? []), profileKey(profile)]);
+  }
+  const fetched = await Promise.all(
+    [...byToken].map(async ([token, profiles]) => ({
+      profiles,
+      credits: await fetchCopilotCredits(token, deps.fetchImpl ?? fetch),
+    })),
+  );
+  const meters: AccountMeter[] = [];
+  for (const { profiles, credits } of fetched) {
+    const pace = creditsPace(credits, target, (deps.nowMs ?? Date.now)());
+    const same =
+      pace.login === null ? undefined : meters.find((meter) => meter.pace.login === pace.login);
+    if (same === undefined) meters.push({ pace, profiles });
+    else same.profiles.push(...profiles);
+  }
+  // A merge appends the later token's profiles after the earlier's: the list is profile order
+  // (the default, then the names sorted) whatever order the tokens were met in.
+  for (const meter of meters) meter.profiles.sort(byProfileOrder);
+  return meters;
 }

@@ -26,7 +26,6 @@ import {
   daysCutoffMs,
   describeDaysWindow,
   median,
-  parseWindowFlags,
   perDayRows,
   UNDATED_DAY_LABEL,
 } from "./day_metrics.ts";
@@ -214,11 +213,8 @@ export interface CostDeps {
 }
 
 export interface CostArgs {
-  /** The raw flag text: a whole number counts calendar days, a decimal exact 24-hour days. */
-  days?: string;
-
-  /** This UTC calendar month, the period `agent credits` meters; not with `days`. */
-  month?: boolean;
+  /** The period priced (`--days`, or `--month`: the period `agent credits` meters); unset counts everything read. */
+  window?: DaysWindow;
 
   /** One payload on stdout, nothing else; the proxy overlap pass is skipped. */
   json?: boolean;
@@ -329,7 +325,7 @@ function resolvePricingUrl(
 export async function runCost(args: CostArgs, deps: CostDeps = {}): Promise<void> {
   const now = deps.now ?? (() => performance.now());
   const startedAt = now();
-  const window = parseWindowFlags(args.days, args.month === true);
+  const window = args.window;
   // Up front, so an unreadable preference store rejects the command before any source is read
   // rather than degrading to a token-only report.
   const config = new CopilotEnvConfig();
@@ -809,7 +805,7 @@ function printCombinedView(
   }
 }
 
-/** "1.2K", "1.0M", "45.9B". Distinct from commands/models.ts's formatTokens, which renders catalog
+/** "1.2K", "1.0M", "45.9B". Distinct from commands/look/models.ts's formatTokens, which renders catalog
  *  context-window sizes as bare "200k"/"1M": different semantics, so a different name. */
 export function formatTokensCompact(n: number): string {
   if (n >= 1_000_000_000_000) {

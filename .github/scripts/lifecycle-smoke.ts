@@ -47,7 +47,7 @@ cliOrExit(["health", "--scope", "runtime"]);
 
 // Managed mode (auto-start on): a redundant `start` must keep the SAME pid, so it never
 // disrupts a connected agent; `--force` relaunches. The gate is the "[start:noop]" machine
-// marker, an external contract of src/commands/start.ts, so the human wording is free to change.
+// marker, an external contract of src/commands/run/start.ts, so the human wording is free to change.
 cliOrExit(["config", "set", "daemon.auto-start", "true"]);
 const pidBefore = readPid();
 const redundantStart = cliOrExit(["start"], { stdout: "piped" });

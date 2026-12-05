@@ -4,7 +4,7 @@
 import { afterEach } from "bun:test";
 import * as fs from "node:fs";
 import { join, relative } from "node:path";
-import { runConfig } from "../../../src/commands/config.ts";
+import { runConfig } from "../../../src/commands/settings/config.ts";
 import { proxyHelperCommand } from "../../../src/harness/claude/config.ts";
 import {
   effectiveCodexHome,

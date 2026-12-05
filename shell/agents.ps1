@@ -30,7 +30,7 @@ function Invoke-Agent {
     & $script:AgentHost -NoProfile -ExecutionPolicy Bypass -File $script:AgentPs1 @args
 }
 
-# `agent profile env` stdout carries only shell directives (src/commands/env.ts; the default
+# `agent profile env` stdout carries only shell directives (src/commands/run/env.ts; the default
 # profile's), so every line is safe to Invoke-Expression. -Quiet drops stderr for the eager
 # startup call alone, matching agents.bashrc: the wrapper's refresh stays audible, the
 # first-source call is silent.

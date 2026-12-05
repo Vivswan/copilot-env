@@ -1,4 +1,6 @@
+import type { ProfileMode } from "../store/env_state.ts";
 import type { Profile } from "../store/profile.ts";
+import type { HealthFacts } from "./facts.ts";
 import {
   type CheckResult,
   type CheckStatus,
@@ -47,4 +49,29 @@ export function buildHealthJson(
     exitCode,
     checks: results.map(({ scopes: _scopes, ...row }) => row),
   };
+}
+
+/** Each probed profile's recorded mode, read off the runtime targets, for the report's rows. */
+export function profileModes(
+  facts: HealthFacts,
+  modes = new Map<string, ProfileMode | null>(),
+): Map<string, ProfileMode | null> {
+  for (const target of facts.runtimes ?? []) {
+    if (target.profile !== null) modes.set(target.profile, target.slot.mode);
+  }
+  return modes;
+}
+
+/** The named profiles' rows folded into the whole environment's, in the report's own order:
+ *  runtime rows together, each profile's other rows (its credential, its wiring) after. */
+export function foldProfileRows(results: CheckResult[], named: readonly CheckResult[][]): void {
+  const runtimeRows: CheckResult[] = [];
+  const otherRows: CheckResult[] = [];
+  for (const rows of named) {
+    for (const result of rows) {
+      (result.group === "runtime" ? runtimeRows : otherRows).push(result);
+    }
+  }
+  results.splice(results.findLastIndex((r) => r.group === "runtime") + 1, 0, ...runtimeRows);
+  results.push(...otherRows);
 }

@@ -12,8 +12,10 @@ import { taggedLogger } from "../../lib/terminal/logger.ts";
 import { caught } from "../../lib/terminal/message.ts";
 import { isRecord, sameStrings } from "../../lib/text/json.ts";
 import { MCP_SERVER_NAME } from "../../mcp/server.ts";
+import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { agentLauncherCommand } from "../launcher.ts";
-import { claudeConfigDirOverride } from "./paths.ts";
+import { syncDefaultWebSearch } from "./config.ts";
+import { claudeConfigDirOverride, resolveClaudeHome } from "./paths.ts";
 
 const logger = taggedLogger("claude.mcp");
 
@@ -268,4 +270,14 @@ export function prepareClaudeMcpRemoval(): () => boolean {
 
 export function removeClaudeMcpRegistration(): boolean {
   return prepareClaudeMcpRemoval()();
+}
+
+/** `claude.wire-mcp false` is stored first so a later direct write respects it; the deny and the
+ *  registration then go together, since lifting the deny alone would leave a direct-wired machine
+ *  with no search path. The registration is machine-global, so it goes even when settings.json is
+ *  foreign and the sync leaves that file's deny alone. Returns whether no managed entry remains. */
+export function landClaudeMcpRemoval(): boolean {
+  new CopilotEnvConfig().set({ "claude.wire-mcp": false });
+  syncDefaultWebSearch(resolveClaudeHome());
+  return removeClaudeMcpRegistration();
 }

@@ -516,7 +516,7 @@ function profileAgreementDetail(f: NamedRuntimeTarget): string {
 /**
  * NAMED targets only: do the store slot (credential + mode, the source of truth) and the on-disk
  * daemon home (derived, proxy mode only) agree? Only the slot write is atomic; `agent profile`
- * commits it BEFORE the wiring and deletes it BEFORE the home (src/commands/profile.ts), so each
+ * commits it BEFORE the wiring and deletes it BEFORE the home (src/harness/wiring/named.ts), so each
  * lone half names the step that did not finish, and the fix is the command that finishes it.
  * Never a failure: the profile's own runtime rows own hard verdicts.
  *

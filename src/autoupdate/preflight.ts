@@ -1,5 +1,5 @@
 // The once-per-day autoupdate routine, gated on the `update.auto` config key. `agent start`
-// (src/commands/start.ts) runs it as the last step of a live launch, so an installed binary
+// (src/commands/run/start.ts) runs it as the last step of a live launch, so an installed binary
 // self-updates through the one command path (a source checkout runs the check and skips the
 // apply). Stderr-only output: `start`'s stdout and exit code are never touched here.
 

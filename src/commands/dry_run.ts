@@ -5,6 +5,10 @@ import { type FileChange, underDryRunMarker, withDryRun } from "../lib/fs/dry_ru
 import { renderDryRun } from "../lib/fs/dry_run_report.ts";
 import { terminalWidth, wrapLine } from "../lib/terminal/wrap.ts";
 
+/** What a handler says once its writes landed, held back until the dispatcher knows they did: a
+ *  dry run prints the plan and drops the narration, so no handler carries a mode flag. */
+export type Narration = () => void;
+
 /** How a rendered diff row wraps: its first-line indent, the hang of its continuation lines, and
  *  the text after the indent. */
 interface DiffRowShape {

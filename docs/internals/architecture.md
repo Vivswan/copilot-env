@@ -59,7 +59,7 @@ flowchart TD
 - **No implicit `gh` fallback:** a `none` slot resolves to null and the caller asks (`agent profile auth`); a named profile's reason names the profile.
 - **`static-key` is the one opt-in that bakes the value** ([authentication: static key](../wire/credential.md#static-key) owns it): `resolveCredentialWiring()` resolves it once per agent at the write, and an unresolvable static credential is a failed write, never a silent return to the command shape.
 
-Demonstrated by: [test/harness/adapter.test.ts](../../test/harness/adapter.test.ts), [test/commands/auth.e2e.test.ts](../../test/commands/auth.e2e.test.ts), [test/commands/auth_gh_cli.e2e.test.ts](../../test/commands/auth_gh_cli.e2e.test.ts), [test/harness/codex/config.e2e.test.ts](../../test/harness/codex/config.e2e.test.ts).
+Demonstrated by: [test/harness/adapter.test.ts](../../test/harness/adapter.test.ts), [test/commands/auth/auth.e2e.test.ts](../../test/commands/auth/auth.e2e.test.ts), [test/commands/auth/sign_in.e2e.test.ts](../../test/commands/auth/sign_in.e2e.test.ts), [test/harness/codex/config.e2e.test.ts](../../test/harness/codex/config.e2e.test.ts).
 
 ## Identity and host: state in the slot, rendered into the agent files
 
@@ -187,7 +187,7 @@ Demonstrated by: [test/proxy/float/float.e2e.test.ts](../../test/proxy/float/flo
 ```mermaid
 flowchart LR
   flag[("an explicit flag or env var: agent update --no-verify here, COPILOT_API_VERSION for the proxy pin")]
-  cmd["src/commands/config.ts<br>runConfig() configTable()"]
+  cmd["src/commands/settings/config.ts<br>runConfig()<br>src/commands/settings/config_table.ts<br>configTable()"]
   prefsin[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)<br>as stored (read at the start)")]
   store["src/store/env_config.ts<br>CopilotEnvConfig<br>src/store/config_registry.ts<br>CONFIG_REGISTRY ConfigKeyDef"]
   dflt["src/store/config_registry.ts<br>configDefaultValue() configDefaultBoolean() configDefaultNumber()"]
@@ -220,10 +220,10 @@ flowchart TD
   autostatein[("{top}/.autoupdate/autoupdate.json<br>as stored (read at the start)")]
   root["src/lib/self/root.ts<br>rootMode() RootMode isProtectedRoot()<br>src/install/manifest.ts looksLikeInstallRoot()"]
   install["src/install/installer.ts<br>buildInstallPlan() applyInstallPlan() runInstall() pointCurrentAt()"]
-  update["src/commands/update.ts<br>runUpdate() recheckVerdict()"]
+  update["src/commands/maintain/update.ts<br>registerUpdateCommand()"]
   preflight["src/autoupdate/preflight.ts<br>runPreflight()"]
   release["src/install/resolve-release.ts<br>resolveTarget() pickAged()"]
-  apply["src/autoupdate/apply.ts<br>applyUpdate() resolveProvenanceDecision() ProvenanceDecision"]
+  apply["src/autoupdate/apply.ts<br>applyUpdate() recheckVerdict() resolveProvenanceDecision() ProvenanceDecision"]
   prov["src/install/provenance.ts<br>verifyReleaseProvenance()"]
   att["src/install/attestation.ts<br>RELEASE_SIGNER_POLICY parseStatement() assertSubjectsAttested()"]
   layout[("{top}/versions/vX.Y.Z, {top}/current, {top}/bin/agent and agent.ps1")]
@@ -264,10 +264,10 @@ flowchart LR
   wire["src/harness/wiring/named.ts<br>wireManagedAgents()"]
   defaults["src/harness/landing.ts<br>configureDefaultAgents() runAgentConfig()"]
   wiring["src/harness/wiring/routes.ts<br>defaultSetupNeedsProxy() proxyUnusedEverywhere()"]
-  env["src/commands/env.ts<br>runEnv()"]
-  launch["src/commands/launch.ts<br>prepareLaunch()"]
-  verbs["src/commands/profile_verbs.ts"]
-  uninstall["src/commands/uninstall.ts<br>resolveUninstallContext()"]
+  env["src/commands/run/env.ts<br>runEnv()"]
+  launch["src/commands/run/launch.ts<br>prepareLaunch()"]
+  verbs["src/commands/wire/profile.ts"]
+  uninstall["src/commands/maintain/uninstall.ts<br>resolveUninstallContext()"]
   health["src/health/agents/registry.ts<br>AGENT_HEALTH"]
   usage["src/usage/transcripts/sources.ts<br>TRANSCRIPT_SOURCES"]
   ids -->|"one id per harness; every id-keyed record derives from it"| registry
@@ -290,7 +290,7 @@ flowchart LR
 - **The Copilot CLI is a launch row, not a harness:** it is installed and launched (`co`), but nothing is wired or profiled for it, so it sits beside the registry as `COPILOT_LAUNCHER`.
 - **The contract the compiler cannot check** (a harness answering under its own id, unique launcher letters across the registry and the Copilot CLI, a `static-key` value per Direct-capable harness) is pinned by one test.
 
-Demonstrated by: [test/harness/registry.test.ts](../../test/harness/registry.test.ts), [test/commands/env.e2e.test.ts](../../test/commands/env.e2e.test.ts), [test/commands/uninstall.e2e.test.ts](../../test/commands/uninstall.e2e.test.ts).
+Demonstrated by: [test/harness/registry.test.ts](../../test/harness/registry.test.ts), [test/commands/run/env.e2e.test.ts](../../test/commands/run/env.e2e.test.ts), [test/commands/maintain/uninstall.e2e.test.ts](../../test/commands/maintain/uninstall.e2e.test.ts).
 
 ## The launch path
 
@@ -298,12 +298,12 @@ Demonstrated by: [test/harness/registry.test.ts](../../test/harness/registry.tes
 flowchart LR
   rcfile[("~/.bashrc, ~/.zshrc, or the PowerShell $PROFILE")]
   prefs[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)")]
-  env["src/commands/env.ts<br>launcherFunctionLines() runEnv()"]
+  env["src/commands/run/env.ts<br>launcherFunctionLines() runEnv()"]
   rc["shell/agents.bashrc<br>shell/agents.ps1"]
   bin["bin/agent<br>bin/agent.ps1"]
   cli["src/cli.ts"]
-  launch["src/commands/launch.ts<br>parseLaunchAction() prepareLaunch() rewireNamedProfile() runLaunch()"]
-  token["src/commands/proxy_token.ts<br>resolveProxyToken() launchProxy()"]
+  launch["src/commands/run/launch.ts<br>parseLaunchAction() prepareLaunch() rewireNamedProfile() runLaunch()"]
+  token["src/commands/run/proxy_token.ts<br>resolveProxyToken() launchProxy()"]
   wire["src/harness/wiring/named.ts<br>wireManagedAgents()"]
   daemonproc[["agent start, a child, when the proxy is down"]]
   configs[("~/.codex/config.toml with ~/.codex/{name}.config.toml, and ~/.claude/settings-{name}.json<br>a default repair rewrites config.toml and settings.json through the agent commands instead")]
@@ -326,7 +326,7 @@ flowchart LR
 - **The managed values are re-read after wiring, never taken from the shell:** the wiring step may have moved a port or built the Codex host farm, and nothing refreshes the shell's env between wiring and exec inside one process. The rest of the environment passes through.
 - **No execve:** the agent runs as a child and its exit code (or 128 + signal) passes through; the wiring's write reports are deferred until the agent hands the terminal back.
 
-Demonstrated by: [test/commands/launch.e2e.test.ts](../../test/commands/launch.e2e.test.ts), [test/commands/env.e2e.test.ts](../../test/commands/env.e2e.test.ts), [test/shell/shell_integration.e2e.test.ts](../../test/shell/shell_integration.e2e.test.ts).
+Demonstrated by: [test/commands/run/launch.e2e.test.ts](../../test/commands/run/launch.e2e.test.ts), [test/commands/run/env.e2e.test.ts](../../test/commands/run/env.e2e.test.ts), [test/shell/shell_integration.e2e.test.ts](../../test/shell/shell_integration.e2e.test.ts).
 
 ## The module map
 

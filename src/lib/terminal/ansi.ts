@@ -62,9 +62,12 @@ export const palette: Record<Tone, Paint> = {
   red: sgr("red"),
 };
 
+/** The identity paint: a header whose tags must not nest dim in dim, a cell with no tone of its own. */
+export const plainText: Paint = (text) => text;
+
 /** Every tone as identity: what a renderer paints with when `color` is off. */
 const plainPalette: Record<Tone, Paint> = Object.fromEntries(
-  Object.keys(palette).map((tone) => [tone, (text: string) => text]),
+  Object.keys(palette).map((tone) => [tone, plainText]),
 ) as Record<Tone, Paint>;
 
 /** The palette a renderer resolves once from its `color` argument (the command edge's

@@ -4,7 +4,7 @@ import { afterEach, beforeEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import { type AddArgs, addProfile } from "../../src/commands/profile.ts";
+import { type AddArgs, addProfile } from "../../src/commands/wire/add.ts";
 import { setIntegrationProbeFetch } from "../../src/copilot/integration_identity.ts";
 import type { AgentAdapter, DirectCapableAdapter } from "../../src/harness/adapter.ts";
 import { proxyHelperCommand } from "../../src/harness/claude/config.ts";

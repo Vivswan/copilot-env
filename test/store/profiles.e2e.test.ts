@@ -4,18 +4,14 @@ import { afterEach, beforeEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import { runAuth } from "../../src/commands/auth.ts";
-import { rewireNamedProfile } from "../../src/commands/launch.ts";
-import {
-  addProfile,
-  checkProfile,
-  deleteProfileEverywhere,
-  delProfile,
-  renderProfileTable,
-  syncNamedProfiles,
-} from "../../src/commands/profile.ts";
-import { runStart } from "../../src/commands/start.ts";
-import { runStop } from "../../src/commands/stop.ts";
+import { runAuth } from "../../src/commands/auth/auth.ts";
+import { rewireNamedProfile } from "../../src/commands/run/launch.ts";
+import { runStart } from "../../src/commands/run/start.ts";
+import { runStop } from "../../src/commands/run/stop.ts";
+import { addProfile } from "../../src/commands/wire/add.ts";
+import { checkProfile } from "../../src/commands/wire/check.ts";
+import { delProfile } from "../../src/commands/wire/del.ts";
+import { renderProfileTable } from "../../src/commands/wire/list.ts";
 import { Credential } from "../../src/copilot/auth/credential.ts";
 import { setGithubLoginFetch } from "../../src/copilot/auth/github_login.ts";
 import {
@@ -36,7 +32,9 @@ import { configureCodexConfig } from "../../src/harness/codex/config.ts";
 import { codexAdapter } from "../../src/harness/codex/harness.ts";
 import { codexProfileConfigPath, codexProviderId } from "../../src/harness/codex/paths.ts";
 import { harnessFor } from "../../src/harness/registry.ts";
+import { deleteProfileEverywhere, syncNamedProfiles } from "../../src/harness/wiring/named.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
+import { createStderrLogger } from "../../src/lib/terminal/logger.ts";
 import { ScannableError, ScannableMessage } from "../../src/lib/terminal/message.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
 import {
@@ -56,11 +54,18 @@ import { requestUrl } from "../helpers/fetch_input.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import { expect, removeDir, test } from "../helpers/testing.ts";
 
+// Narration to stderr, as `agent sync` says each profile the sweep could not sync.
+const syncLogger = createStderrLogger();
+
+/** The named sweep as `agent sync` runs it, each failure said on stderr. */
+const syncNamed = (): ReturnType<typeof syncNamedProfiles> =>
+  syncNamedProfiles((failure) => syncLogger.warn(failure));
+
 // Branded fixture names: parseProfileName is the only mint for ProfileName.
 const WORK = parseProfileName("work");
 
 /** What `cl --profile work` runs in-process before it launches: the launcher's own hook
- *  (src/commands/launch.ts), so these sites fail if the real hook changes. */
+ *  (src/commands/run/launch.ts), so these sites fail if the real hook changes. */
 async function launcherHook(): Promise<void> {
   const slot = new CopilotEnvState().readProfileSlot(WORK);
   if (slot.kind !== "complete") throw new Error("launcherHook: the work slot is not complete");
@@ -526,7 +531,7 @@ test("agent sync refreshes wiring from the STORE mode and never touches model_pr
   });
   expect(readToml(join(codexHome, "config.toml")).model_provider).toBeUndefined();
 
-  await syncNamedProfiles();
+  await syncNamed();
 
   const doc = readToml(join(codexHome, "config.toml"));
   expect(doc.model_provider).toBeUndefined(); // still untouched
@@ -688,7 +693,7 @@ test("a wiring failure after the atomic commit leaves a complete slot that agent
   });
 
   rmSync(settingsPathFor(claudeHome, WORK));
-  await syncNamedProfiles();
+  await syncNamed();
   expect(existsSync(settingsPathFor(claudeHome, WORK))).toBe(true);
   const doc = readToml(join(codexHome, "config.toml"));
   const providers = doc.model_providers as Record<string, Record<string, unknown>>;
@@ -817,7 +822,7 @@ test("a direct profile probes ONCE and bakes the accepted identity into BOTH age
     return Promise.resolve(new Response("PATs not supported", { status: 400 }));
   });
   await launcherHook();
-  await syncNamedProfiles();
+  await syncNamed();
   expect(probes).toBe(0);
   expect(baked()).toEqual(first);
 
@@ -843,7 +848,7 @@ test("a direct profile probes ONCE and bakes the accepted identity into BOTH age
   const ghe = "https://copilot-api.ghe.example";
   new CopilotEnvConfig().setProfile(WORK, { host: ghe });
   resetIntegrationIdentityCache();
-  await syncNamedProfiles();
+  await syncNamed();
   expect(probes).toBe(0);
   expect(baked().claudeHost).toBe(ghe);
   expect(baked().codexHost).toBe(ghe);
@@ -854,7 +859,7 @@ test("a direct profile probes ONCE and bakes the accepted identity into BOTH age
   // Cleared, the slot's own host returns at the next re-render, again with no request.
   new CopilotEnvConfig().delProfile(WORK, "host");
   resetIntegrationIdentityCache();
-  await syncNamedProfiles();
+  await syncNamed();
   expect(probes).toBe(0);
   expect(baked().claudeHost).toBe(DEFAULT_COPILOT_API_BASE);
 });
@@ -1058,13 +1063,13 @@ test("claude-desktop false: profile add wires no Desktop entry and --sync remove
   await captureAllWrites(() => launcherHook());
   expect(entryNames()).toEqual([]);
   // --sync (both agents) is a reconcile point too: idempotent on the swept library.
-  await syncNamedProfiles();
+  await syncNamed();
   expect(entryNames()).toEqual([]);
 
   await addProfile(WORK, { mode: "unflagged", noAuth: true });
   expect(entryNames()).toEqual([]);
   new CopilotEnvConfig().del("claude.desktop");
-  await syncNamedProfiles();
+  await syncNamed();
   expect(entryNames()).toEqual(["copilot-env: work"]);
   // The add asked Copilot's generic host for its catalog once; the quiet --sync re-wire
   // discovers nothing. Nothing else left the stub.

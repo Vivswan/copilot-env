@@ -13,7 +13,7 @@
 // rest, a newer release's keys included. Which a key is, is a per-key fact: the settings registry
 // (CONFIG_REGISTRY) names the settings, PROFILE_STATE_KEYS / GLOBAL_STATE_KEYS (env_state.ts) and
 // LEDGER_KEY_NAMES (ownership.ts) name the state, and the preference verbs refuse a state
-// key by name, naming the command that owns it (src/commands/config.ts).
+// key by name, naming the command that owns it (src/commands/settings/config.ts).
 import { JsonStore } from "./json_store.ts";
 import { CopilotApiPaths } from "./paths.ts";
 

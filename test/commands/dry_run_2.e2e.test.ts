@@ -16,16 +16,16 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { applyUpdate, previewUpdate } from "../../src/autoupdate/apply.ts";
-import { runAuth } from "../../src/commands/auth.ts";
-import { runLaunch } from "../../src/commands/launch.ts";
+import { runAuth } from "../../src/commands/auth/auth.ts";
+import { runShell } from "../../src/commands/maintain/shell.ts";
+import { runLaunch } from "../../src/commands/run/launch.ts";
 import {
   launchProxy,
   resolveProxyToken,
   runPrintProxyToken,
-} from "../../src/commands/proxy_token.ts";
-import { runSettings } from "../../src/commands/settings.ts";
-import { runShell } from "../../src/commands/setup.ts";
-import { runStop } from "../../src/commands/stop.ts";
+} from "../../src/commands/run/proxy_token.ts";
+import { runStop } from "../../src/commands/run/stop.ts";
+import { runSettings } from "../../src/commands/settings/settings.ts";
 import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,

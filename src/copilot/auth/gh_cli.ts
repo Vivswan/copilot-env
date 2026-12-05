@@ -129,6 +129,15 @@ export function activeGhLogin(accounts: GhAccount[]): string | null {
   return only === "" ? null : only;
 }
 
+/** The env var a login is listed through when its EVERY listing is an env-token source, so it may
+ *  have no saved credential behind it; null while a saved one is listed. */
+export function ghEnvOnlySource(github: readonly GhAccount[], login: string): string | null {
+  const sources = github.filter((a) => a.login === login).map((a) => a.source);
+  const envSource = sources.find((s) => /_TOKEN$/.test(s));
+  if (envSource === undefined) return null;
+  return sources.every((s) => /_TOKEN$/.test(s)) ? envSource : null;
+}
+
 /**
  * A choice-menu and naming input; the token verdict itself always comes from `gh auth token`
  * (ghAuthVerdict). Broken logins are kept and marked; unrecognized output parses as no accounts.

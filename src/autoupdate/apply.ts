@@ -50,6 +50,7 @@ import * as fs from "../lib/fs/facade.ts";
 import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
 import { installStateRoot, PROJECT_ROOT } from "../lib/self/root.ts";
 import { rethrown } from "../lib/terminal/message.ts";
+import { isUpToDate } from "../lib/text/semver.ts";
 import { configDelCommand } from "../store/env_config.ts";
 
 /** Where the releases are fetched from when DOWNLOAD_BASE_ENV is unset. */
@@ -86,6 +87,23 @@ export function resolveProvenanceDecision(
   if (flag === true) return { kind: "verify" };
   if (flag === false) return { kind: "skip", via: "--no-verify" };
   return configEnabled ? { kind: "verify" } : { kind: "skip", via: "verify-provenance" };
+}
+
+/**
+ * resolveTarget swallows a failed look (API error, offline) into the same null as "no eligible
+ * release". The pre-lock resolve already proved a release exists, so under the lock null can only
+ * be the failed look: `unproven`, never a green "already up to date" over a skipped update. Falling
+ * back to the pre-lock target would defeat the downgrade guard the re-check exists for.
+ */
+export type RecheckVerdict =
+  | { kind: "apply"; target: Release }
+  | { kind: "up-to-date" }
+  | { kind: "unproven" };
+
+export function recheckVerdict(currentNow: string, targetNow: Release | null): RecheckVerdict {
+  if (targetNow === null) return { kind: "unproven" };
+  if (isUpToDate(currentNow, targetNow.tag)) return { kind: "up-to-date" };
+  return { kind: "apply", target: targetNow };
 }
 
 /** Lazy: the sigstore stack is well over a megabyte of CommonJS, and `agent profile env` runs at every shell start. */

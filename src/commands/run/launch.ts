@@ -1,0 +1,264 @@
+// The one implementation behind the launcher one-liners `agent profile env` emits on both
+// platforms. The child env is composed here rather than inherited: the wiring step may have just
+// moved a port or built the farm, and nothing refreshes the shell's env between wiring and exec
+// inside one process.
+//
+// A child with inherited stdio rather than an execve-style replacement, which Windows has no form
+// of: the agent's exit code (or 128+signal) passes through, and the parent's own exit still runs
+// (the write-report flush, the scratch cleanup).
+import { spawnSync } from "node:child_process";
+import { constants } from "node:os";
+import { type CliCommand, resolveAgentCli } from "../../harness/cli/clis.ts";
+import { refreshCodexCatalogAndSync } from "../../harness/codex/catalog/reference.ts";
+import type { Harness, HarnessId, LaunchInput, LaunchPlan } from "../../harness/harness.ts";
+import { runAgentConfig } from "../../harness/landing.ts";
+import { COPILOT_LAUNCHER, harnessByCli, harnesses, harnessFor } from "../../harness/registry.ts";
+import { wireManagedAgents } from "../../harness/wiring/named.ts";
+import { deferWriteReports, flushWriteReports } from "../../lib/fs/report_write.ts";
+import { childEnv } from "../../lib/os/command.ts";
+import { caught, printWrappedToStderr } from "../../lib/terminal/message.ts";
+import { CopilotEnvState, type ProfileMode, partialSlotGap } from "../../store/env_state.ts";
+import {
+  type Profile,
+  type ProfileName,
+  parseProfileFlag,
+  parseProfileName,
+} from "../../store/profile.ts";
+import { runDryRun } from "../dry_run.ts";
+import { DRY_RUN_HELP, type Opts } from "../registration.ts";
+import type { ProfileVerbContext } from "../wire/profile.ts";
+import { proxyTokenDeps, resolveProxyToken } from "./proxy_token.ts";
+
+export interface LaunchFlags {
+  cli: string;
+  args: string[];
+  profile?: string;
+  relaxed?: boolean;
+}
+
+/** Copilot's arm carries no profile: profiles wire the harnesses, so a copilot profile launch is
+ *  unrepresentable rather than silently ignored. */
+export type LaunchAction =
+  | { kind: HarnessId; profile: Profile; relaxed: boolean; args: string[] }
+  | { kind: typeof COPILOT_LAUNCHER.cli; relaxed: boolean; args: string[] };
+
+type HarnessLaunchAction = Extract<LaunchAction, { profile: Profile }>;
+
+/** The CLI names a launch takes, in the spelling the error lists them. */
+function launchCliNames(): string[] {
+  return [...harnesses().map((harness) => harness.cli), COPILOT_LAUNCHER.cli];
+}
+
+export function parseLaunchAction(flags: LaunchFlags): LaunchAction {
+  const harness = harnessByCli(flags.cli);
+  if (harness === null && flags.cli !== COPILOT_LAUNCHER.cli) {
+    throw new Error(`unknown agent CLI '${flags.cli}' (expected ${launchCliNames().join(" | ")})`);
+  }
+  const relaxed = Boolean(flags.relaxed);
+  let profile = parseProfileFlag(flags.profile);
+  let args = [...flags.args];
+  if (harness === null) {
+    if (profile !== null) {
+      throw new Error(
+        `copilot takes no profile (profiles wire ${harnesses()
+          .map((h) => h.label)
+          .join(", ")})`,
+      );
+    }
+    return { kind: COPILOT_LAUNCHER.cli, relaxed, args };
+  }
+  // The one-line wrappers cannot split `cl --profile work ...`, so a LEADING pair is hoisted here
+  // into the named profile; under a named verb the pair rides through to the agent CLI untouched.
+  // co never hoists.
+  if (profile === null && args[0] === "--profile" && args[1]) {
+    profile = parseProfileName(args[1]);
+    args = args.slice(2);
+  }
+  return { kind: harness.id, profile, relaxed, args };
+}
+
+/** The shared resolver matrix (resolveProxyToken) without `--yes`, so a down unmanaged proxy
+ *  prompts. The print step emits no key (launch needs reachability, not the credential) and runs
+ *  the Codex catalog refresh instead: a launch is where a stale catalog is felt, and the
+ *  token-returning commands never write agent files. Default profile only, like every catalog
+ *  write. False = the launch must abort; the resolver already explained itself on stderr. */
+async function ensureProxyUp(profile: Profile): Promise<boolean> {
+  const deps = proxyTokenDeps(async (p) => {
+    if (p !== null) return;
+    await refreshCodexCatalogAndSync("proxy");
+  });
+  return (await resolveProxyToken({ assumeYes: false, profile }, deps)) === 0;
+}
+
+/** Null = the resolver said no and already explained itself on stderr. */
+async function ensureProfileReady(name: ProfileName): Promise<ProfileMode | null> {
+  const slot = new CopilotEnvState().readProfileSlot(name);
+  // A partial slot reports its gap, exactly `agent profile <name> check`'s contract.
+  if (slot.kind === "partial") {
+    throw new Error(partialSlotGap(name, slot));
+  }
+  if (slot.mode === "proxy" && !(await ensureProxyUp(name))) return null;
+  return slot.mode;
+}
+
+/** The default slot's recorded mode is the truth for every harness; the agent files are outputs.
+ *  On a proxy or unrecorded default the proxy is ensured THEN the wiring re-synced, because a cold
+ *  start may have moved the port: a fresh default (no recorded mode) lands EVERY harness
+ *  (runAgentConfig's null-record rule), a recorded proxy re-renders the launching harness alone.
+ *  Null = abort. */
+async function wireDefaultProvider(harness: Harness): Promise<ProfileMode | "none" | null> {
+  const mode = new CopilotEnvState().readProfileSlot(null).mode ?? "none";
+  if (mode === "proxy" || mode === "none") {
+    if (!(await ensureProxyUp(null))) return null;
+    await runAgentConfig(harness.adapter, { kind: "configure", mode: "proxy" });
+  }
+  return mode;
+}
+
+/** The named-profile hook, run after the profile's daemon was ensured: every harness is
+ *  re-rendered from the slot's pair (a one-harness write could leave them disagreeing), so a cold
+ *  start's moved port is what the files carry. Exported as the test seam for `cl --profile`'s
+ *  write. */
+export async function rewireNamedProfile(
+  harness: Harness,
+  name: ProfileName,
+  mode: ProfileMode,
+): Promise<void> {
+  try {
+    await wireManagedAgents(name, mode, true, "stored");
+  } catch (e) {
+    if (harness.launch.namedRewireFailure === "abort") throw e;
+    printWrappedToStderr(
+      caught(
+        e,
+        (message) =>
+          "agent profile launch: could not refresh the profile wiring; launching with the " +
+          `existing config (${message}).`,
+      ),
+    );
+  }
+}
+
+async function prepareHarnessLaunch(action: HarnessLaunchAction): Promise<LaunchPlan | null> {
+  const harness = harnessFor(action.kind);
+  let mode: LaunchInput["mode"];
+  if (action.profile === null) {
+    const wired = await wireDefaultProvider(harness);
+    if (wired === null) return null;
+    mode = wired;
+  } else {
+    const ready = await ensureProfileReady(action.profile);
+    if (ready === null) return null;
+    await rewireNamedProfile(harness, action.profile, ready);
+    mode = ready;
+  }
+  const input: LaunchInput = {
+    profile: action.profile,
+    mode,
+    relaxed: action.relaxed,
+    args: action.args,
+  };
+  await harness.launch.beforePlan?.(input);
+  return harness.launch.plan(input);
+}
+
+/** Null = abort with exit 1; the failing step already narrated on stderr. */
+export async function prepareLaunch(action: LaunchAction): Promise<LaunchPlan | null> {
+  if (action.kind === COPILOT_LAUNCHER.cli)
+    return COPILOT_LAUNCHER.plan(action.relaxed, action.args);
+  return prepareHarnessLaunch(action);
+}
+
+function spawnAgentCli(plan: LaunchPlan, file: string): number {
+  // biome-ignore-start lint/plugin/no_unbounded_child_spawn: the agent CLI runs for the user with the terminal handed over
+  const result = spawnSync(file, plan.args, {
+    stdio: "inherit",
+    env: childEnv({
+      extra: plan.env,
+      omit: (upper) => plan.scrub.includes(upper),
+    }),
+  });
+  // biome-ignore-end lint/plugin/no_unbounded_child_spawn: the suppression ends with the launch
+  if (result.error) throw result.error;
+  if (result.status !== null) return result.status;
+  const signalNumber = result.signal ? constants.signals[result.signal] : undefined;
+  return signalNumber === undefined ? 1 : 128 + signalNumber;
+}
+
+/** The command a launch spawns: the harness's CLI, or the Copilot CLI. */
+function launchCommand(action: LaunchAction): CliCommand {
+  if (action.kind === COPILOT_LAUNCHER.cli) return COPILOT_LAUNCHER.cli;
+  return harnessFor(action.kind).cli;
+}
+
+/** Before anything is prepared, real or dry run alike; the path found is the one spawned. */
+function requireCli(cli: CliCommand): string {
+  const look = resolveAgentCli(cli);
+  if (look.kind === "absent") {
+    throw new Error(
+      `'${cli}' is not installed. Run 'agent shell --clis' to install the agent CLIs.`,
+    );
+  }
+  if (look.kind === "npm-shim") throw new Error(look.note);
+  return look.path;
+}
+
+/** process.exitCode, never process.exit, so pending stderr writes flush. A dry run prepares the
+ *  launch (the wiring it lands is the plan) and says what it would spawn instead of spawning it. */
+export async function runLaunch(action: LaunchAction, dryRun = false): Promise<void> {
+  // The one preparation (the refusal, the wiring, the plan); only what happens to the plan differs.
+  const prepare = async (): Promise<{ plan: LaunchPlan; file: string } | null> => {
+    const file = requireCli(launchCommand(action));
+    const plan = await prepareLaunch(action);
+    if (plan === null) {
+      process.exitCode = 1;
+      return null;
+    }
+    return { plan, file };
+  };
+  if (dryRun) {
+    await runDryRun(async () => {
+      const prepared = await prepare();
+      if (prepared === null) return;
+      const { plan } = prepared;
+      printWrappedToStderr(
+        `Would launch ${[plan.command, ...plan.args].join(" ")} with ${
+          Object.keys(plan.env).length
+        } managed env var(s) set and ${plan.scrub.length} scrubbed.`,
+      );
+    });
+    return;
+  }
+  // The wiring writes are named AFTER the agent hands the terminal back, not into a screen it is
+  // about to clear. A signal that kills this process while the agent runs loses them: a signal
+  // listener would keep the launcher alive past a signal aimed at it alone for as long as the agent
+  // ignores the same signal.
+  deferWriteReports();
+  try {
+    const prepared = await prepare();
+    if (prepared === null) return;
+    process.exitCode = spawnAgentCli(prepared.plan, prepared.file);
+  } finally {
+    flushWriteReports();
+  }
+}
+
+export function registerLaunchVerb({ rawProfile, verb }: ProfileVerbContext): void {
+  const profile = rawProfile ?? undefined;
+  verb(
+    "launch",
+    "Run an agent CLI (claude | codex | copilot)",
+    "Run an agent CLI under this profile's wiring, as the cl / co / cx launchers do. " +
+      "Put the CLI's own arguments after --.",
+  )
+    .argument("<cli>", "claude | codex | copilot (copilot: default profile only).")
+    .argument("[args...]", "Arguments for the CLI, passed on as-is.")
+    .option("--relaxed", "Add the CLI's most-relaxed flag (clx / cox / cxx).")
+    .option("--dry-run", DRY_RUN_HELP)
+    .action((cli: string, args: string[], opts: Opts) =>
+      runLaunch(
+        parseLaunchAction({ cli, args, profile, relaxed: Boolean(opts.relaxed) }),
+        Boolean(opts.dryRun),
+      ),
+    );
+}

@@ -45,7 +45,7 @@ test("biome.local.jsonc points the rule at each import-free shim and nothing els
     // Other preloads import on purpose (the idle watchdog, the daemon lock), and the CLI imports
     // everywhere.
     "src/proxy/preload/idle_watchdog_preload.ts": importing,
-    "src/commands/profile.ts": importing,
+    "src/commands/wire/profile.ts": importing,
     "test/helpers/env.ts": importing,
   };
   expect(lintFixtures(files, repositoryOverrides())).toEqual({
@@ -54,7 +54,7 @@ test("biome.local.jsonc points the rule at each import-free shim and nothing els
     "src/proxy/preload/client_headers_preload.ts": 1,
     "src/proxy/preload/copilot_host_preload.ts": 1,
     "src/proxy/preload/idle_watchdog_preload.ts": 0,
-    "src/commands/profile.ts": 0,
+    "src/commands/wire/profile.ts": 0,
     "test/helpers/env.ts": 0,
   });
   expect(Object.values(lintFixtures(files, everywhere(PLUGIN)))).toEqual([1, 1, 1, 1, 1, 1, 1]);

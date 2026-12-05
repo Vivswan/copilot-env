@@ -29,7 +29,7 @@ const LEDGER_KEYS = {
 
 type OwnedArtifactKind = keyof typeof LEDGER_KEYS;
 
-/** The ledger's keys as stored: what `agent config` refuses to set by name (src/commands/config.ts). */
+/** The ledger's keys as stored: what `agent config` refuses to set by name (src/commands/settings/config.ts). */
 export const LEDGER_KEY_NAMES: readonly string[] = Object.values(LEDGER_KEYS);
 
 /** Junk entries are dropped INDIVIDUALLY, never the whole list, and survivors come back TRIMMED so a

@@ -177,3 +177,38 @@ export function ghAccountsLook(): GhAccountsLook {
   if (gh.kind === "absent") return { kind: "listed", accounts: [] };
   return ghAccountsLookFromSpawn(runGhSpec(ghAuthStatusSpawnSpec(gh.path)));
 }
+
+/** The gh account a `gh-cli` credential follows: one login pinned, or gh's active account. */
+export type GhCliAccount = { kind: "auto" } | { kind: "pinned"; login: string };
+
+/** Whether `gh auth token` serves the account, judged BEFORE the slot is recorded (a failed check
+ *  would otherwise point the resolver at a `gh` that cannot produce a token); read-only, so a dry
+ *  run runs it too. `ghUser` is the slot's own value: the pinned login, or null on auto. */
+export type GhCliAccountVerdict =
+  | { kind: "serves"; ghUser: string | null }
+  | { kind: "miss"; look: Exclude<GhTokenLook, { kind: "found" }> }
+  | { kind: "cannot-serve-by-name"; login: string; detail: string };
+
+/** The pin's own `--user` look is the only one asked. The plain call's token is whichever account
+ *  gh has active, so a miss never consults it: a hosts.yml gh wrote before 2.40 (no `users:` map)
+ *  and a gh older than 2.40 both refuse a login by name while serving the plain call, and the
+ *  credential following that account would spend whatever account a later `gh auth login` makes
+ *  active. `look` is a test seam. */
+export function ghCliAccountVerdict(
+  account: GhCliAccount,
+  look: (ghUser: string | null) => GhTokenLook = ghAuthTokenLook,
+): GhCliAccountVerdict {
+  if (account.kind === "auto") {
+    const gh = look(null);
+    return gh.kind === "found" ? { kind: "serves", ghUser: null } : { kind: "miss", look: gh };
+  }
+  const pinned = look(account.login);
+  switch (pinned.kind) {
+    case "found":
+      return { kind: "serves", ghUser: account.login };
+    case "unproven":
+      return { kind: "miss", look: pinned };
+    case "absent":
+      return { kind: "cannot-serve-by-name", login: account.login, detail: pinned.detail };
+  }
+}

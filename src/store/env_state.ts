@@ -10,6 +10,7 @@ import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
 import { ScannableError } from "../lib/terminal/message.ts";
 import { isRecord } from "../lib/text/json.ts";
 import { CODEX_IDENTITY_NAME, INTEGRATION_ID_RE, SHA256_HEX_SCHEMA } from "./config_registry.ts";
+import { CopilotEnvConfig } from "./env_config.ts";
 import { ensureDict, type JsonStore } from "./json_store.ts";
 import { profileHomeNames } from "./paths.ts";
 import {
@@ -344,6 +345,17 @@ export function allProfileNames(): ProfileName[] {
   return [...new Set([...new CopilotEnvState().profileNames(), ...profileHomeNames()])].sort();
 }
 
+/** Whether a named profile was ever real, by any of its three traces: a store slot, a daemon home,
+ *  or a preferences section. A foreign same-named settings-<name>.json or a hand-made provider table
+ *  is not ours to delete unless one of them says the profile was ours. */
+export function profileExists(name: ProfileName): boolean {
+  return (
+    new CopilotEnvState().profileSlotStatus(name).exists ||
+    profileHomeNames().includes(name) ||
+    Object.hasOwn(new CopilotEnvConfig().read().profiles, name)
+  );
+}
+
 /**
  * A typo'd profile name must error, never resolve against default wiring: `agent profile env`'s stdout is
  * evaled by the shell wrapper, so a wrong-profile answer would be silently applied.
@@ -411,7 +423,7 @@ export const PROFILE_STATE_KEYS: readonly string[] = [
   ...Object.keys(DIRECT_PAIR_SCHEMA.entries),
 ];
 
-/** The `global` map's state keys, derived the same way; src/commands/config.ts refuses them too. */
+/** The `global` map's state keys, derived the same way; src/commands/settings/config.ts refuses them too. */
 export const GLOBAL_STATE_KEYS: readonly string[] = Object.keys(STATE_SCHEMA.entries).filter(
   (key) => key !== "profiles",
 );

@@ -82,14 +82,14 @@ test("a confined package is imported by its one wrapper module and nowhere else 
   expect(packages().get("src/lib/terminal/prompt.ts")).toContain("@clack/prompts");
   const planted = new Map([
     ["src/lib/terminal/prompt.ts", ["@clack/prompts"]],
-    ["src/commands/auth.ts", ["@clack/prompts", "node:readline"]],
-    ["src/commands/profile.ts", ["@clack/prompts/dist/index.mjs"]],
+    ["src/commands/auth/auth.ts", ["@clack/prompts", "node:readline"]],
+    ["src/commands/wire/add.ts", ["@clack/prompts/dist/index.mjs"]],
   ]);
   expect(lintConfinedPackages(planted)).toEqual([
-    "src/commands/auth.ts imports @clack/prompts, which only src/lib/terminal/prompt.ts may import; call its wrapper instead",
-    "src/commands/profile.ts imports @clack/prompts/dist/index.mjs, which only src/lib/terminal/prompt.ts may import; call its wrapper instead",
+    "src/commands/auth/auth.ts imports @clack/prompts, which only src/lib/terminal/prompt.ts may import; call its wrapper instead",
+    "src/commands/wire/add.ts imports @clack/prompts/dist/index.mjs, which only src/lib/terminal/prompt.ts may import; call its wrapper instead",
   ]);
-  const ownerless = new Map([["src/commands/auth.ts", ["node:readline"]]]);
+  const ownerless = new Map([["src/commands/auth/auth.ts", ["node:readline"]]]);
   expect(lintConfinedPackages(ownerless)).toEqual([
     "src/lib/terminal/prompt.ts no longer imports @clack/prompts; drop it from CONFINED_PACKAGES",
   ]);

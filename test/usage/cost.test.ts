@@ -42,7 +42,6 @@ import {
   describeDaysWindow,
   median,
   parseDaysWindow,
-  parseWindowFlags,
   perDayRows,
 } from "../../src/usage/day_metrics.ts";
 import { loadGitHubRateCard } from "../../src/usage/github_rate_card.ts";
@@ -429,9 +428,6 @@ test("the month window starts at 00:00 UTC on the 1st, not at the local midnight
   const lateAugust = Date.parse("2026-08-31T23:30:00Z");
   expect(lateAugust >= todayStart).toBe(true);
   expect(lateAugust >= monthStart).toBe(false);
-  expect(parseWindowFlags(undefined, true)).toEqual({ kind: "month" });
-  expect(parseWindowFlags("7", false)).toEqual({ kind: "calendar", days: 7 });
-  expect(() => parseWindowFlags("7", true)).toThrow("--month and --days");
   expect(describeDaysWindow({ kind: "month" })).toBe("this month (UTC)");
 });
 

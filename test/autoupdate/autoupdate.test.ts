@@ -1,9 +1,11 @@
 import { afterEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { recheckVerdict } from "../../src/autoupdate/apply.ts";
 import { UPDATE_LOCK_POLICY } from "../../src/autoupdate/lock.ts";
 import { runPreflight } from "../../src/autoupdate/preflight.ts";
 import { AutoupdateState, autoupdateDir, autoupdateStateFile } from "../../src/autoupdate/state.ts";
+import type { Release } from "../../src/install/resolve-release.ts";
 import { type LockOutcome, withFileLock } from "../../src/lib/fs/file_lock.ts";
 import { packageVersion } from "../../src/lib/self/version.ts";
 import { isDue, MILLISECONDS_PER_DAY } from "../../src/lib/time/time.ts";
@@ -16,6 +18,8 @@ let dir = "";
 afterEach(() => {
   restoreEnv();
 });
+const secs = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
+
 function tmp(name: string): string {
   dir = tempDir("copilot-env-autoupdate-");
   return join(dir, name);
@@ -262,5 +266,50 @@ test("the update lock takes over an aged, dead-owner, or malformed leftover; rel
     });
     expect(existsSync(path), name).toBe(leftBehind);
     dir = removeDir(dir);
+  }
+});
+
+// resolveTarget's null unions "no eligible release" with "the look FAILED" (the retry loop
+// above swallows a persistent 503 or a 404 into null). The pre-lock resolve already proved an
+// eligible release exists, so under the lock a null can only be a failed look; `unproven`
+// keeps it off the green up-to-date line that would otherwise cover a SKIPPED update.
+test("recheckVerdict (the under-lock re-validate): unproven, up-to-date, or apply", () => {
+  const target = (tag: string): Release => ({ tag, dateSeconds: secs("2026-06-01T00:00:00Z") });
+  const rows: {
+    name: string;
+    installed: string;
+    target: Release | null;
+    verdict: ReturnType<typeof recheckVerdict>;
+  }[] = [
+    {
+      name: "a failed re-check is unproven, NOT up-to-date",
+      installed: "v1.0.0",
+      target: null,
+      verdict: { kind: "unproven" },
+    },
+    {
+      name: "same version",
+      installed: "v1.2.3",
+      target: target("v1.2.3"),
+      verdict: { kind: "up-to-date" },
+    },
+    // A concurrent updater having moved us PAST the target is up-to-date too: the downgrade
+    // guard this re-validate exists to be.
+    {
+      name: "already past the target",
+      installed: "v2.0.0",
+      target: target("v1.2.3"),
+      verdict: { kind: "up-to-date" },
+    },
+    // The target applied is the one resolved UNDER the lock, not the pre-lock one.
+    {
+      name: "a newer release applies, carrying the re-resolved target",
+      installed: "v1.0.0",
+      target: target("v1.5.0"),
+      verdict: { kind: "apply", target: target("v1.5.0") },
+    },
+  ];
+  for (const row of rows) {
+    expect(recheckVerdict(row.installed, row.target), row.name).toEqual(row.verdict);
   }
 });

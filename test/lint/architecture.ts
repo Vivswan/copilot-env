@@ -24,9 +24,7 @@ export const FOLDER_WIDTH_CAP = 12;
 
 /** Today's folders over the cap, each until it is split by concept. */
 const WIDE_FOLDERS: readonly string[] = [
-  "src/commands",
-  "test/commands",
-  // 15 while fake_codex.ts, fake_codex_cli.mjs, and scratch_home.ts wait to sit beside their tests.
+  // 14 while fake_codex.ts and fake_codex_cli.mjs wait to sit beside their tests.
   "test/helpers",
 ];
 

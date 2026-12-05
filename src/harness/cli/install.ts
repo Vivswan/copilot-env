@@ -38,6 +38,9 @@ import {
 /** winget's APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE (0x8A15002B) as a spawn's int32 status. */
 export const WINGET_UPDATE_NOT_APPLICABLE = -1978335189;
 
+/** A bare `--cooldown`; distinct from the autoupdate release cooldown, which happens to share the number. */
+export const DEFAULT_CLI_COOLDOWN_DAYS = 7;
+
 /** A union so the representation cannot carry the --no-sudo/--no-prereqs conflict the parser
  *  rejects. */
 export type CliSetup = { mode: "verify-only" } | CliInstall;

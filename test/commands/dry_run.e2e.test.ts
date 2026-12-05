@@ -17,12 +17,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { acquireCredential, runAuth } from "../../src/commands/auth.ts";
-import { runConfig } from "../../src/commands/config.ts";
+import { runMcp } from "../../src/commands/agents/claude.ts";
+import { runAuth } from "../../src/commands/auth/auth.ts";
+import { acquireCredential } from "../../src/commands/auth/sign_in.ts";
 import { runDryRun } from "../../src/commands/dry_run.ts";
-import { runMcp } from "../../src/commands/mcp.ts";
-import { addProfile, delProfile } from "../../src/commands/profile.ts";
-import { runSettings } from "../../src/commands/settings.ts";
+import { runConfig } from "../../src/commands/settings/config.ts";
+import { runSettings } from "../../src/commands/settings/settings.ts";
+import { addProfile } from "../../src/commands/wire/add.ts";
+import { delProfile } from "../../src/commands/wire/del.ts";
 import { setGithubLoginFetch } from "../../src/copilot/auth/github_login.ts";
 import type { DirectSmoke } from "../../src/copilot/endpoint_smoke.ts";
 import {

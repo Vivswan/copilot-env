@@ -21,7 +21,7 @@ import {
   desktopEntryName,
   META_FILENAME,
   parseDesktopMeta,
-  readFileOrNull,
+  readFileUnlessAbsent,
   resolveDesktopLibraryDir,
   saveJsonIfChanged,
   writeDesktopMeta,
@@ -1108,7 +1108,7 @@ function legacyEntryProfileAt(doc: Record<string, unknown>): Profile | undefined
 export function rewriteDesktopMcpArgv(): void {
   const dir = resolveDesktopLibraryDir();
   if (dir === null) return;
-  const raw = readFileOrNull(join(dir, META_FILENAME));
+  const raw = readFileUnlessAbsent(join(dir, META_FILENAME));
   if (raw === null) return;
   const meta = parseDesktopMeta(raw);
   if (meta === null) return;
@@ -1116,7 +1116,7 @@ export function rewriteDesktopMcpArgv(): void {
   for (const entry of meta.entries) {
     const path = join(dir, `${entry.id}.json`);
     if (!ledger.owns("claudeDesktop", path)) continue;
-    const doc = parseJsonRecord(readFileOrNull(path) ?? "");
+    const doc = parseJsonRecord(readFileUnlessAbsent(path) ?? "");
     if (doc === null) continue;
     const profile = legacyEntryProfileAt(doc);
     if (profile === undefined) continue;
@@ -1143,7 +1143,7 @@ function retargetOwnedEntry(
   to: ProfileName,
 ): boolean {
   if (!ledger.owns("claudeDesktop", path) || entryProfileAt(path) !== from) return false;
-  const doc = parseJsonRecord(readFileOrNull(path) ?? "");
+  const doc = parseJsonRecord(readFileUnlessAbsent(path) ?? "");
   if (doc === null) return false;
   retargetEntryProfile(doc, from, to);
   saveJsonIfChanged(path, doc, `Claude Desktop entry "${desktopEntryName(to)}"`);
@@ -1156,7 +1156,7 @@ function retargetDesktopEntry(from: ProfileName, to: ProfileName): void {
   const dir = resolveDesktopLibraryDir();
   if (dir === null) return;
   const metaPath = join(dir, META_FILENAME);
-  const raw = readFileOrNull(metaPath);
+  const raw = readFileUnlessAbsent(metaPath);
   if (raw === null) return;
   const meta = parseDesktopMeta(raw);
   if (meta === null) {
@@ -1235,7 +1235,7 @@ function assertMovable(
   const dir = resolveDesktopLibraryDir();
   if (dir !== null) {
     const metaPath = join(dir, META_FILENAME);
-    const raw = readFileOrNull(metaPath);
+    const raw = readFileUnlessAbsent(metaPath);
     if (raw !== null && parseDesktopMeta(raw) === null) {
       throw new Error(
         `Claude Desktop's ${metaPath} has an unexpected shape; the profile's Desktop entry could ` +

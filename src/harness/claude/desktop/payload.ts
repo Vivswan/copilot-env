@@ -18,7 +18,7 @@ import {
 import type { ManagedMode } from "../../adapter.ts";
 import { agentAuthGetArgs, agentLauncherCommand, proxyTokenArgs } from "../../launcher.ts";
 import { codexUserAgent } from "../../wiring/direct_user_agent.ts";
-import { type Doc, readFileOrNull } from "./library.ts";
+import { type Doc, readFileUnlessAbsent } from "./library.ts";
 
 /** A leaf in the way is replaced, as the writers always did. */
 function tableAt(doc: Doc, key: string): Doc {
@@ -342,7 +342,7 @@ export function retargetEntryProfile(
  *  credential shapes write (a static entry names no helper). An UNREADABLE document throws:
  *  a failed look is never "not ours". */
 export function entryProfileAt(path: string): Profile | undefined {
-  const raw = readFileOrNull(path);
+  const raw = readFileUnlessAbsent(path);
   if (raw === null) return undefined;
   let doc: unknown;
   try {

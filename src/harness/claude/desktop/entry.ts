@@ -33,7 +33,7 @@ import {
   META_FILENAME,
   parseDesktopMeta,
   prepareClaudeDesktopAppFiles,
-  readFileOrNull,
+  readFileUnlessAbsent,
   removeFile,
   resolveDesktopLibraryDir,
   sameBaseUrl,
@@ -193,7 +193,7 @@ function entryConfigPath(dir: string, id: string): string {
  *  leaves the library alone. A missing file is an empty library. */
 function readDesktopMetaOrWarn(dir: string): { raw: string | null; meta: DesktopMeta } | null {
   const metaPath = join(dir, META_FILENAME);
-  const raw = readFileOrNull(metaPath);
+  const raw = readFileUnlessAbsent(metaPath);
   const meta = parseDesktopMeta(raw);
   if (meta === null) {
     logger.warn(
@@ -230,7 +230,7 @@ function adoptableEntry(
   for (const candidate of library.meta.entries) {
     const path = entryConfigPath(library.dir, candidate.id);
     if (library.ledger.owns("claudeDesktop", path)) continue;
-    const raw = readFileOrNull(path);
+    const raw = readFileUnlessAbsent(path);
     if (raw === null) continue;
     // Malformed is foreign, never adopted.
     const doc = parseJsonRecord(raw);
@@ -293,7 +293,7 @@ function existingEntryDocument(configPath: string): {
   raw: string | null;
   doc: Record<string, unknown>;
 } {
-  const raw = readFileOrNull(configPath);
+  const raw = readFileUnlessAbsent(configPath);
   if (raw === null) return { raw, doc: {} };
   return { raw, doc: parseJsonRecord(raw) ?? {} };
 }
@@ -656,7 +656,7 @@ function claimsUnder(ledger: OwnershipLedger, dir: string): Set<string> {
 export function readOwnedLibrary(dir: string): OwnedLibrary | null {
   let raw: string | null;
   try {
-    raw = readFileOrNull(join(dir, META_FILENAME));
+    raw = readFileUnlessAbsent(join(dir, META_FILENAME));
   } catch {
     return null;
   }

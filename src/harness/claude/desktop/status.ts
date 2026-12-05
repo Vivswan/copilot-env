@@ -21,7 +21,7 @@ import {
   desktopEntryName,
   META_FILENAME,
   readDesktopAppState,
-  readFileOrNull,
+  readFileUnlessAbsent,
   resolveDesktopLibraryDir,
   sameBaseUrl,
 } from "./library.ts";
@@ -180,7 +180,7 @@ function readEntryDocument(
   let raw: string | null;
   let parsed: unknown;
   try {
-    raw = readFileOrNull(path);
+    raw = readFileUnlessAbsent(path);
     parsed = raw === null ? null : JSON.parse(raw);
   } catch {
     return { stale: "the config file could not be read or parsed" };

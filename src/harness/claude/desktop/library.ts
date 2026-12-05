@@ -234,7 +234,7 @@ export function parseDesktopMeta(raw: string | null): DesktopMeta | null {
 /** Null only when PROVEN absent. A dangling symlink is unreadable, never absent (the entry exists,
  *  and a rewrite would replace the app's or user's link with a plain file); every other failure
  *  throws: an unreadable library treated as absent would be re-created beside the real one. */
-export function readFileOrNull(path: string): string | null {
+export function readFileUnlessAbsent(path: string): string | null {
   const read = fs.readTextResult(path);
   if (read.kind === "absent") return null;
   if (read.kind === "unreadable") throw new Error(`could not read ${path}: ${read.error}`);
@@ -246,7 +246,7 @@ export function readFileOrNull(path: string): string | null {
  *  when the file already holds the bytes. */
 export function saveJsonIfChanged(path: string, doc: unknown, detail?: string): boolean {
   const text = `${JSON.stringify(doc, null, 2)}\n`;
-  if (readFileOrNull(path) === text) return false;
+  if (readFileUnlessAbsent(path) === text) return false;
   fs.writeText(path, text, { detail, secret: true });
   return true;
 }
@@ -384,7 +384,7 @@ export function readDesktopAppState(): DesktopAppState {
 function loadAppFile(path: string): { raw: string | null; doc: Record<string, unknown> } | string {
   let raw: string | null;
   try {
-    raw = readFileOrNull(path);
+    raw = readFileUnlessAbsent(path);
   } catch (e) {
     return errMessage(e);
   }

@@ -26,6 +26,7 @@ import { agentLauncherCommand, proxyTokenCommand } from "../../../src/harness/la
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import { FALLBACK_CODEX_UA_VERSION } from "../../../src/harness/wiring/direct_user_agent.ts";
 import type { CommandLook } from "../../../src/lib/os/command.ts";
+import { asRecord } from "../../../src/lib/text/json.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { OwnershipLedger } from "../../../src/store/ownership.ts";
@@ -63,13 +64,6 @@ afterEach(() => {
 // The proxy home exists: catalog tests write the generated JSON straight into it.
 function isolate(): void {
   dir = isolateAgentHomes("copilot-codex-", { mkdirs: true }).dir;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null) {
-    throw new Error("expected an object");
-  }
-  return value as Record<string, unknown>;
 }
 
 // The catalog key defaults to false, so the enabled paths need this first.

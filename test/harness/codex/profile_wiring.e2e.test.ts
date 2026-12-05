@@ -14,6 +14,7 @@ import { codexProfileConfigPath } from "../../../src/harness/codex/paths.ts";
 import { proxyTokenCommand } from "../../../src/harness/launcher.ts";
 import { readTextResult } from "../../../src/lib/fs/facade.ts";
 import { childEnv, resolveCommand } from "../../../src/lib/os/command.ts";
+import { asRecord } from "../../../src/lib/text/json.ts";
 import { openaiBaseUrl } from "../../../src/proxy/port.ts";
 import { parseProfileName } from "../../../src/store/profile.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
@@ -50,13 +51,6 @@ function writeProxyProfile(codexHome: string): void {
 
 function configText(codexHome: string): string {
   return readFileSync(join(codexHome, "config.toml"), "utf8");
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null) {
-    throw new Error("expected an object");
-  }
-  return value as Record<string, unknown>;
 }
 
 /** Real writer output with one drifted detail. */

@@ -13,12 +13,8 @@ import {
   stripModelProvider,
 } from "../../../src/harness/codex/mobile.ts";
 import { type AppScan, appScanFromExit, appScanVerdict } from "../../../src/lib/os/app_scan.ts";
+import { asRecord } from "../../../src/lib/text/json.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
-
-function asRecord(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null) throw new Error("expected an object");
-  return value as Record<string, unknown>;
-}
 
 const CONFIG = [
   'model_provider = "copilot-env"',

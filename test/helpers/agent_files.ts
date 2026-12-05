@@ -4,6 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GITHUB_GRAPHQL_URL, setGithubLoginFetch } from "../../src/copilot/auth/github_login.ts";
+import { stringifyToml } from "../../src/lib/text/toml.ts";
 import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
 import type { ProfileName } from "../../src/store/profile.ts";
 
@@ -32,20 +33,20 @@ export interface CodexConfigTomlOptions {
 }
 
 /** A minimal stand-in for the writers' [model_providers.copilot-env] table. The optional fields are
- *  fixture knobs, not a mode's shape: both managed shapes (src/codex/config.ts) emit wire_api and
- *  an auth command, and neither emits env_key. */
+ *  fixture knobs, not a mode's shape: both managed shapes (src/harness/codex/config.ts) emit
+ *  wire_api and an auth command, and neither emits env_key. Every reader parses it, so the
+ *  serializer's own layout (auth as a sub-table) is the fixture's. */
 export function codexConfigToml(opts: CodexConfigTomlOptions): string {
-  const table = [`base_url = "${opts.baseUrl}"`];
-  if (opts.envKey !== undefined) table.push(`env_key = "${opts.envKey}"`);
-  if (opts.wireApi !== undefined) table.push(`wire_api = "${opts.wireApi}"`);
+  const table: Record<string, unknown> = { base_url: opts.baseUrl };
+  if (opts.envKey !== undefined) table.env_key = opts.envKey;
+  if (opts.wireApi !== undefined) table.wire_api = opts.wireApi;
   if (opts.auth !== undefined) {
-    // JSON string escapes are valid TOML basic-string escapes (Windows paths carry `\`).
-    const args = opts.auth.args.map((a) => JSON.stringify(a)).join(", ");
-    table.push(`auth = { command = ${JSON.stringify(opts.auth.command)}, args = [${args}] }`);
+    table.auth = { command: opts.auth.command, args: [...opts.auth.args] };
   }
-  return ['model_provider = "copilot-env"', "", "[model_providers.copilot-env]", ...table, ""].join(
-    "\n",
-  );
+  return stringifyToml({
+    model_provider: "copilot-env",
+    model_providers: { "copilot-env": table },
+  });
 }
 
 export function writeCodexConfigToml(codexHome: string, opts: CodexConfigTomlOptions): string {

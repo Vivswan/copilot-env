@@ -18,6 +18,7 @@ import {
   type UsageTokens,
   withGitHubRates,
 } from "../../src/usage/pricing.ts";
+import { fetchStub, jsonFetchStub } from "../helpers/fetch_input.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
 // The ONE serialized-USD precision: 4 decimal places, half-up, applied only at
@@ -547,28 +548,6 @@ function openRouterBody(id: string, promptPerToken: string): unknown {
   };
 }
 
-/** A fetch stub serving `body` and counting its calls; `fail` makes every call
- *  throw the way the real transport does, with the requested URL in the message. */
-function fakeFetch(body: unknown, opts: { fail?: boolean } = {}): { fetch: Fetch; calls: number } {
-  const state = {
-    calls: 0,
-    fetch: ((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-      state.calls++;
-      if (init?.signal?.aborted) return Promise.reject(init.signal.reason);
-      if (opts.fail) {
-        return Promise.reject(new TypeError(`error sending request for url (${String(input)})`));
-      }
-      return Promise.resolve(
-        new Response(JSON.stringify(body), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-      );
-    }) as Fetch,
-  };
-  return state;
-}
-
 async function withCacheDir(body: (cacheDir: string) => Promise<void>): Promise<void> {
   const cacheDir = tempDir("pricing-cache-");
   try {
@@ -580,7 +559,7 @@ async function withCacheDir(body: (cacheDir: string) => Promise<void>): Promise<
 
 test("loadPricing fetches on a cold cache, persists the list, and reports `fetched`", () =>
   withCacheDir(async (cacheDir) => {
-    const net = fakeFetch(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
+    const net = jsonFetchStub(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
     const now = 1_700_000_000_000;
 
     const loaded = await loadPricing(PRICE_URL, { cacheDir, nowMs: now, fetchImpl: net.fetch });
@@ -637,7 +616,7 @@ const CACHE_AGES: {
 for (const { name, seededAt, readAt, ttlMs, fresh } of CACHE_AGES) {
   test(`loadPricing: a cache ${name} is ${fresh ? "answered from disk" : "refreshed"}`, () =>
     withCacheDir(async (cacheDir) => {
-      const seed = fakeFetch(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
+      const seed = jsonFetchStub(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
       await loadPricing(PRICE_URL, { cacheDir, nowMs: seededAt, fetchImpl: seed.fetch });
       const path = pricingCachePath(PRICE_URL, cacheDir);
       /** What the file on disk says: when it was fetched and the one tier's input rate. */
@@ -651,7 +630,7 @@ for (const { name, seededAt, readAt, ttlMs, fresh } of CACHE_AGES) {
 
       // A failing refresh: a fresh cache is the answer; an expired one is the fallback, and
       // the failed refresh leaves the stale file untouched.
-      const down = fakeFetch(null, { fail: true });
+      const down = jsonFetchStub(null, { fail: true });
       const fallback = await loadPricing(PRICE_URL, {
         cacheDir,
         nowMs: readAt,
@@ -665,7 +644,7 @@ for (const { name, seededAt, readAt, ttlMs, fresh } of CACHE_AGES) {
       expect(onDisk()).toEqual({ stamp: seededAt, input: 15 });
 
       // A working refresh would serve a DIFFERENT rate: a cache hit must not see it.
-      const net = fakeFetch(openRouterBody("anthropic/claude-opus-4.8", "0.000099"));
+      const net = jsonFetchStub(openRouterBody("anthropic/claude-opus-4.8", "0.000099"));
       const loaded = await loadPricing(PRICE_URL, {
         cacheDir,
         nowMs: readAt,
@@ -706,13 +685,13 @@ test("loadPricing treats a cache file that is not JSON or was written for anothe
     ];
     for (const text of invalid) {
       writeFileSync(path, text);
-      const net = fakeFetch(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
+      const net = jsonFetchStub(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
       const loaded = await loadPricing(PRICE_URL, { cacheDir, nowMs: now, fetchImpl: net.fetch });
       expect(loaded.source).toBe("fetched");
       expect(net.calls).toBe(1);
       // ... and a failing refresh has nothing to fall back on.
       writeFileSync(path, text);
-      const down = fakeFetch(null, { fail: true });
+      const down = jsonFetchStub(null, { fail: true });
       await expect(
         loadPricing(PRICE_URL, { cacheDir, nowMs: now, fetchImpl: down.fetch }),
       ).rejects.toThrow("pricing request failed");
@@ -726,7 +705,7 @@ test("loadPricing treats a cache file that is not JSON or was written for anothe
         tiers: { "x/y": { input: 1 } },
       }),
     );
-    const net = fakeFetch(null, { fail: true });
+    const net = jsonFetchStub(null, { fail: true });
     const hit = await loadPricing(PRICE_URL, { cacheDir, nowMs: now, fetchImpl: net.fetch });
     expect(hit.source).toBe("cache");
     expect(net.calls).toBe(0);
@@ -734,7 +713,7 @@ test("loadPricing treats a cache file that is not JSON or was written for anothe
 
 test("fetchPricing reads only string or number rates; absent rates round-trip through the cache", () =>
   withCacheDir(async (cacheDir) => {
-    const net = fakeFetch({
+    const net = jsonFetchStub({
       data: [
         { id: "a/bool", pricing: { prompt: true, completion: "0.000002" } },
         { id: "a/array", pricing: { prompt: [], completion: {} } },
@@ -775,7 +754,7 @@ test("loadPricing serves a fetched list even when the cache cannot be written", 
     const blocker = join(dir, "not-a-dir");
     writeFileSync(blocker, "");
     const cacheDir = join(blocker, "usage-index");
-    const net = fakeFetch(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
+    const net = jsonFetchStub(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
 
     const loaded = await loadPricing(PRICE_URL, { cacheDir, nowMs: 1, fetchImpl: net.fetch });
 
@@ -793,7 +772,7 @@ test("loadPricing serves a fetched list even when the cache cannot be written", 
 test("loadPricing drops the entries that are not prices and keeps the rest of the catalog", () =>
   withCacheDir(async (cacheDir) => {
     const now = 1_700_000_000_000;
-    const net = fakeFetch({
+    const net = jsonFetchStub({
       data: [
         {
           id: "anthropic/claude-opus-4.8",
@@ -836,7 +815,7 @@ test("loadPricing drops the entries that are not prices and keeps the rest of th
     // The persisted list is the filtered one and is a valid cache on re-read.
     const record = JSON.parse(readFileSync(pricingCachePath(PRICE_URL, cacheDir), "utf8"));
     expect(Object.keys(record.tiers).sort()).toEqual([...loaded.pricing.keys()].sort());
-    const down = fakeFetch(null, { fail: true });
+    const down = jsonFetchStub(null, { fail: true });
     const hit = await loadPricing(PRICE_URL, { cacheDir, nowMs: now, fetchImpl: down.fetch });
     expect(hit.source).toBe("cache");
     expect(hit.pricing).toEqual(loaded.pricing);
@@ -847,18 +826,18 @@ test("loadPricing treats a response with no priced model as a failed refresh", (
   withCacheDir(async (cacheDir) => {
     const now = 1_700_000_000_000;
     // No cache yet: an empty list is an error, not a price list, and nothing is written.
-    const empty = fakeFetch({ data: [] });
+    const empty = jsonFetchStub({ data: [] });
     await expect(
       loadPricing(PRICE_URL, { cacheDir, nowMs: now, fetchImpl: empty.fetch }),
     ).rejects.toThrow("pricing response has no priced models");
     expect(readdirSync(cacheDir)).toEqual([]);
 
-    const seed = fakeFetch(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
+    const seed = jsonFetchStub(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
     await loadPricing(PRICE_URL, { cacheDir, nowMs: now, fetchImpl: seed.fetch });
     const later = now + 2 * DAY_MS;
 
     // With an expired cache: the stale list wins over a body with no list at all.
-    const bodyless = fakeFetch({});
+    const bodyless = jsonFetchStub({});
     const loaded = await loadPricing(PRICE_URL, {
       cacheDir,
       nowMs: later,
@@ -869,7 +848,7 @@ test("loadPricing treats a response with no priced model as a failed refresh", (
 
     // Router entries only, models with no rates at all, and unroutable ids
     // (empty or with whitespace): nothing here is a priced model.
-    const unpriced = fakeFetch({
+    const unpriced = jsonFetchStub({
       data: [
         { id: "openrouter/auto", pricing: { prompt: "-1", completion: "-1" } },
         { id: "openai/gpt-5.5", pricing: { prompt: "-0.000001" } },
@@ -897,7 +876,7 @@ test("loadPricing treats a response with no priced model as a failed refresh", (
     expect(record.fetched_at_ms).toBe(now);
     expect(Object.keys(record.tiers)).toEqual(["anthropic/claude-opus-4.8"]);
     // Negative control: one priced model among unpriced ones IS a usable list.
-    const mixed = fakeFetch({
+    const mixed = jsonFetchStub({
       data: [{ id: "a/b" }, { id: "anthropic/claude-opus-4.8", pricing: { prompt: "0.00002" } }],
     });
     const fresh = await loadPricing(PRICE_URL, { cacheDir, nowMs: later, fetchImpl: mixed.fetch });
@@ -909,7 +888,7 @@ test("the flag and the stored key share one URL rule: https only, canonical befo
   withCacheDir(async (cacheDir) => {
     const now = 1_700_000_000_000;
     // Two spellings of one list -> one cache file, one fetch (the second run is a hit).
-    const net = fakeFetch(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
+    const net = jsonFetchStub(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
     const loud = "HTTPS://Pricing.Example/Models?x=1";
     const quiet = "https://pricing.example/Models?x=1";
     expect(canonicalPricingUrl(loud)).toBe(quiet);
@@ -921,11 +900,11 @@ test("the flag and the stored key share one URL rule: https only, canonical befo
     expect(net.calls).toBe(1);
 
     // Another list is another file: each url answers from its own cache.
-    const other = fakeFetch(openRouterBody("openai/gpt-5.5", "0.000002"));
+    const other = jsonFetchStub(openRouterBody("openai/gpt-5.5", "0.000002"));
     await loadPricing(OTHER_URL, { cacheDir, nowMs: now, fetchImpl: other.fetch });
     expect(pricingCachePath(quiet, cacheDir)).not.toBe(pricingCachePath(OTHER_URL, cacheDir));
     expect(readdirSync(cacheDir).length).toBe(2);
-    const down = fakeFetch(null, { fail: true });
+    const down = jsonFetchStub(null, { fail: true });
     const first = await loadPricing(quiet, { cacheDir, nowMs: now, fetchImpl: down.fetch });
     const second = await loadPricing(OTHER_URL, { cacheDir, nowMs: now, fetchImpl: down.fetch });
     expect([...first.pricing.keys()]).toEqual(["anthropic/claude-opus-4.8"]);
@@ -974,7 +953,7 @@ test("loadPricing never echoes the URL in its errors", () =>
     const now = 1_700_000_000_000;
 
     // Transport failure, no cache: the rejection carries neither the URL nor the token.
-    const down = fakeFetch(null, { fail: true });
+    const down = jsonFetchStub(null, { fail: true });
     const rejected = await loadPricing(secretUrl, {
       cacheDir,
       nowMs: now,
@@ -986,34 +965,30 @@ test("loadPricing never echoes the URL in its errors", () =>
     expect(rejected).toBe("pricing request failed");
 
     // A transport error's NAME is as untrusted as its message.
-    const named = fakeFetch(null);
-    named.fetch = (() => {
+    const named = fetchStub(() => {
       const e = new Error(`boom ${secretUrl}`);
       e.name = secretUrl;
       return Promise.reject(e);
-    }) as Fetch;
+    });
     await expect(
       loadPricing(secretUrl, { cacheDir, nowMs: now, fetchImpl: named.fetch }),
     ).rejects.toThrow(/^pricing request failed$/);
 
     // HTTP failure (a server's status text can echo the request) and a non-JSON
     // body: summarized without either.
-    const denied = fakeFetch(null);
-    denied.fetch = (() =>
-      Promise.resolve(
-        new Response("nope", { status: 401, statusText: `Unauthorized ${secretUrl}` }),
-      )) as Fetch;
+    const denied = fetchStub(
+      () => new Response("nope", { status: 401, statusText: `Unauthorized ${secretUrl}` }),
+    );
     await expect(
       loadPricing(secretUrl, { cacheDir, nowMs: now, fetchImpl: denied.fetch }),
     ).rejects.toThrow(/^pricing request returned HTTP 401$/);
-    const html = fakeFetch(null);
-    html.fetch = (() => Promise.resolve(new Response("<html>", { status: 200 }))) as Fetch;
+    const html = fetchStub(() => new Response("<html>", { status: 200 }));
     await expect(
       loadPricing(secretUrl, { cacheDir, nowMs: now, fetchImpl: html.fetch }),
     ).rejects.toThrow("pricing response was not valid JSON");
 
     // Stale fallback: the recorded fetchError is equally URL-free, and so is the file.
-    const seed = fakeFetch(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
+    const seed = jsonFetchStub(openRouterBody("anthropic/claude-opus-4.8", "0.000015"));
     await loadPricing(secretUrl, { cacheDir, nowMs: now, fetchImpl: seed.fetch });
     const stale = await loadPricing(secretUrl, {
       cacheDir,

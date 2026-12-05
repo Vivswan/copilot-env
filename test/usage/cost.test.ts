@@ -54,6 +54,7 @@ import {
 } from "../../src/usage/pricing.ts";
 import { type ModelUsage, record, type UsageReport, usageReport } from "../../src/usage/usage.ts";
 import { withColumns } from "../helpers/columns.ts";
+import { jsonFetchStub } from "../helpers/fetch_input.ts";
 import { captureAllWrites, captureChannels } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { indexDbFile, storedIndexPaths } from "./index/index_db.ts";
@@ -455,24 +456,6 @@ const PRICED_BODY = {
   ],
 };
 
-/** `fail` rejects with the TypeError shape the real transport throws. Serves `body` to every URL,
- *  the rate card's included: the card then fails to parse and the run prices from the list alone,
- *  which is what these tests price against. */
-function fakeFetch(body: unknown, opts: { fail?: boolean } = {}): typeof fetch {
-  return ((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    if (init?.signal?.aborted) return Promise.reject(init.signal.reason);
-    if (opts.fail) {
-      return Promise.reject(new TypeError(`error sending request for url (${String(input)})`));
-    }
-    return Promise.resolve(
-      new Response(JSON.stringify(body), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
-  }) as typeof fetch;
-}
-
 /** GitHub's published rate card, as the parser fixture holds it. */
 const RATE_CARD_TEXT = readFileSync(
   join(PROJECT_ROOT, "test", "usage", "pricing", "fixtures", "github-rate-card.yml"),
@@ -500,7 +483,7 @@ function recordingFetch(
   urls: string[];
 } {
   const urls: string[] = [];
-  const inner = fakeFetch(body, opts);
+  const inner = jsonFetchStub(body, opts).fetch;
   const fetchImpl = ((input: string | URL | Request, init?: RequestInit) => {
     urls.push(String(input));
     return inner(input, init);
@@ -545,7 +528,7 @@ function afterParseFetch(
 } {
   const seen: IndexSnapshot[] = [];
   let requests = 0;
-  const inner = fakeFetch(body);
+  const inner = jsonFetchStub(body).fetch;
   const fetchImpl = ((input: string | URL | Request, init?: RequestInit) => {
     requests++;
     if (requests > 1) return inner(input, init);
@@ -690,7 +673,7 @@ test("runCost discovers roots before it opens the index, so a failing discovery 
       runCost(
         { pricingUrl: PRICE_URL },
         {
-          fetchImpl: fakeFetch(null, { fail: true }),
+          fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
           ...rootsOf([], [claudeRoot]),
         },
       ),
@@ -748,10 +731,10 @@ const PRICE_LIST_WARNINGS: {
       await loadPricing(PRICE_URL, {
         cacheDir: join(home, USAGE_INDEX_DIR_NAME),
         nowMs: Date.now() - 2 * MILLISECONDS_PER_DAY,
-        fetchImpl: fakeFetch(PRICED_BODY),
+        fetchImpl: jsonFetchStub(PRICED_BODY).fetch,
       });
     },
-    fetchImpl: fakeFetch(null, { fail: true }),
+    fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
     lines: [
       [
         "OpenRouter's price list could not be fetched today.",
@@ -774,7 +757,7 @@ const PRICE_LIST_WARNINGS: {
     stored: true,
     seed: () => {},
     noIndex: true,
-    fetchImpl: fakeFetch(null, { fail: true }),
+    fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
     lines: [PRICES_OFF_MESSAGE],
     layout: true,
     totalUsd: 0,
@@ -835,7 +818,7 @@ test("runCost warns when the fetched price list cannot be cached: the OS's reaso
     const { payload, stderr } = await withColumns(80, () =>
       jsonRun(
         { pricingUrl: PRICE_URL, noIndex: true },
-        { fetchImpl: fakeFetch(PRICED_BODY), ...rootsOf([], [claudeRoot]) },
+        { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf([], [claudeRoot]) },
       ),
     );
     const block =
@@ -867,7 +850,7 @@ async function runtimeOf(
   const { payload } = await jsonRun(
     { pricingUrl: PRICE_URL, ...args },
     {
-      fetchImpl: fakeFetch(PRICED_BODY),
+      fetchImpl: jsonFetchStub(PRICED_BODY).fetch,
       ...rootsOf(roots.codex, roots.claude),
     },
   );
@@ -902,7 +885,7 @@ test("a message's GitHub bill lands once in billedUsd and in one report line, ho
       },
     ],
   };
-  const deps = { fetchImpl: fakeFetch(fable), ...rootsOf([], [claudeRoot]) };
+  const deps = { fetchImpl: jsonFetchStub(fable).fetch, ...rootsOf([], [claudeRoot]) };
 
   // 40 credits at $0.01, once. The proxy block carried no bill and has no key for it.
   const { payload } = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps);
@@ -924,7 +907,7 @@ test("a message's GitHub bill lands once in billedUsd and in one report line, ho
     runCost(
       { pricingUrl: "https://pricing.example/unreachable-models", noIndex: true },
       {
-        fetchImpl: fakeFetch(null, { fail: true }),
+        fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
         ...rootsOf([], [claudeRoot]),
       },
     ),
@@ -946,7 +929,7 @@ test("runCost --json keeps stdout pure JSON while the index narrates a rebuild o
     const { payload, stderr } = await jsonRun(
       { pricingUrl: PRICE_URL },
       {
-        fetchImpl: fakeFetch(PRICED_BODY),
+        fetchImpl: jsonFetchStub(PRICED_BODY).fetch,
         ...rootsOf([], [claudeRoot]),
       },
     );
@@ -984,14 +967,14 @@ test("runtime.timing.pricing is the wait for the price list alone, never the war
       };
       // Neither source fetched: the one prices-off warning prints, the clock jumps, pricing stays
       // at the wait.
-      const failed = await runtime(fakeFetch(null, { fail: true }));
+      const failed = await runtime(jsonFetchStub(null, { fail: true }).fetch);
       expect(failed.timing.pricing).toBe(0);
       expect(failed.timing.total).toBe(warnedMs);
       // Seed both caches with one fetched run; fresh caches then answer without the network, so
       // the load reads as exactly 0, no warning.
-      await runtime(routedFetch(fakeFetch(PRICED_BODY), RATE_CARD_TEXT));
+      await runtime(routedFetch(jsonFetchStub(PRICED_BODY).fetch, RATE_CARD_TEXT));
       nowMs = 0;
-      const cached = await runtime(fakeFetch(null, { fail: true }));
+      const cached = await runtime(jsonFetchStub(null, { fail: true }).fetch);
       expect(cached.timing.pricing).toBe(0);
       expect(cached.timing.total).toBe(0);
     } finally {
@@ -1009,7 +992,7 @@ test("runCost reads GitHub's card from the stored URL, prices at it, names the c
     // The published card plus a row this build has no id for.
     const card = `${RATE_CARD_TEXT}\n- model: GPT-7\n  provider: openai\n  input: $1.00\n  cached_input: $0.10\n  output: $2.00\n`;
     const deps = (text: string, url = cardUrl): CostDeps => ({
-      fetchImpl: routedFetch(fakeFetch(PRICED_BODY), text, url),
+      fetchImpl: routedFetch(jsonFetchStub(PRICED_BODY).fetch, text, url),
       ...rootsOf([], [claudeRoot]),
     });
 
@@ -1075,15 +1058,15 @@ test("runCost prices from the cached copies when the fetches fail and names thei
     await loadPricing(PRICE_URL, {
       cacheDir,
       nowMs: twoDaysAgo,
-      fetchImpl: fakeFetch(PRICED_BODY),
+      fetchImpl: jsonFetchStub(PRICED_BODY).fetch,
     });
     const seeded = await loadGitHubRateCard(GITHUB_RATE_CARD_URL, {
       cacheDir,
       nowMs: twoDaysAgo,
-      fetchImpl: routedFetch(fakeFetch(null, { fail: true }), RATE_CARD_TEXT),
+      fetchImpl: routedFetch(jsonFetchStub(null, { fail: true }).fetch, RATE_CARD_TEXT),
     });
     expect(seeded.kind).toBe("card");
-    const down = fakeFetch(null, { fail: true });
+    const down = jsonFetchStub(null, { fail: true }).fetch;
     const deps = (fetchImpl: typeof fetch): CostDeps => ({
       fetchImpl,
       ...rootsOf([], [claudeRoot]),
@@ -1222,7 +1205,7 @@ test("the combined view counts a request the proxy DB and a client log both reco
       input: 100,
       output: 200,
     };
-    const deps = { fetchImpl: fakeFetch(PRICED_BODY), ...rootsOf([], [claudeRoot]) };
+    const deps = { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf([], [claudeRoot]) };
     const report = (args: CostArgs) =>
       captureChannels(() => runCost({ pricingUrl: PRICE_URL, ...args }, deps));
 
@@ -1259,7 +1242,7 @@ test("the combined view counts a request the proxy DB and a client log both reco
 
 test("runCost's human report ends with one index line only when the index was used", () =>
   withCostHome(async ({ claudeRoot }) => {
-    const deps = { fetchImpl: fakeFetch(PRICED_BODY), ...rootsOf([], [claudeRoot]) };
+    const deps = { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf([], [claudeRoot]) };
     // Pad the transcript to exactly 1200 bytes with a user line: the byte count
     // crosses into the kB unit, so the line proves the count is formatted, not echoed.
     const file = join(claudeRoot, "-Users-x-proj", "aaa.jsonl");
@@ -1372,7 +1355,7 @@ test("ReconcileMeter sums every IndexStats field over both readers' reconciles",
 test("the footer's note takes the scannable shape at 80 columns in the combined view and under --sources", () =>
   withCostHome(async ({ claudeRoot }) => {
     const deps: CostDeps = {
-      fetchImpl: fakeFetch(null, { fail: true }),
+      fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
       ...rootsOf([], [claudeRoot]),
     };
     const args: CostArgs = { pricingUrl: PRICE_URL, noIndex: true };

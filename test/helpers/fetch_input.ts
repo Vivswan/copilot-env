@@ -1,9 +1,48 @@
-// A fetch stub's call log reads the address off whichever of `fetch`'s three input spellings the
-// caller passed, so a test asserts on one string whatever the code under test built.
+// The fetch stubs the tests hand a seam: one builder over an answer function, and the JSON body
+// stub the price and credits reads share. A stub's call log reads the address off whichever of
+// `fetch`'s three input spellings the caller passed, so a test asserts on one string whatever the
+// code under test built.
 
 /** The URL a fetch input addresses: the string itself, a URL's href, or a Request's url. */
 export function requestUrl(input: string | URL | Request): string {
   if (typeof input === "string") return input;
   if (input instanceof URL) return input.href;
   return input.url;
+}
+
+export interface FetchStub {
+  /** Typed as the global so it fits either seam (`Fetch` and `typeof fetch`); nothing reads its statics. */
+  fetch: typeof fetch;
+
+  /** How many calls reached the stub, a cache hit being the call that never did. */
+  calls: number;
+}
+
+/** A fetch whose every call `answer` decides from the address and the init. A synchronous throw
+ *  in `answer` escapes the call itself, as it did from the hand-written stubs this replaces. */
+export function fetchStub(
+  answer: (url: string, init: RequestInit | undefined) => Response | Promise<Response>,
+): FetchStub {
+  const stub: FetchStub = {
+    calls: 0,
+    fetch: ((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      stub.calls++;
+      return Promise.resolve(answer(requestUrl(input), init));
+    }) as typeof fetch,
+  };
+  return stub;
+}
+
+/** Serves `body` as JSON to every URL. `fail` rejects every call with the TypeError the real
+ *  transport throws, the URL in its message; an aborted signal rejects with its reason first, as
+ *  the transport does. */
+export function jsonFetchStub(body: unknown, opts: { fail?: boolean } = {}): FetchStub {
+  return fetchStub((url, init) => {
+    if (init?.signal?.aborted) return Promise.reject(init.signal.reason);
+    if (opts.fail) return Promise.reject(new TypeError(`error sending request for url (${url})`));
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
 }

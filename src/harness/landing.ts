@@ -423,7 +423,8 @@ function landedDirectPair(
   chosen: ReadonlyMap<HarnessId, ManagedMode>,
   adapters: readonly AgentAdapter[],
 ): IdentityAndHost | null {
-  const landed = chosen.get(directCapable(adapters)[0]?.id ?? "codex");
+  const first = directCapable(adapters)[0];
+  const landed = first === undefined ? undefined : chosen.get(first.id);
   if (landed === undefined || landed.mode !== "direct" || landed.direct === null) return null;
   return { integrationId: landed.direct.directIntegrationId, apiBase: landed.direct.directBaseUrl };
 }

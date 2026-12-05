@@ -23,7 +23,7 @@ const SCRATCH_ROOTS = new Set<string>();
 /** Registered by each home's owner as it loads; thunks, because a home follows the environment. */
 const INTERNAL_ROOTS: (() => string)[] = [];
 
-/** Each home's owner calls this as it loads: src/copilot_api/paths.ts, src/lib/self/root.ts. */
+/** Each home's owner calls this as it loads: src/store/paths.ts, src/lib/self/root.ts. */
 export function hideWritesUnder(root: () => string): void {
   INTERNAL_ROOTS.push(root);
 }
@@ -97,7 +97,7 @@ function emit(line: string): void {
 }
 
 /** The primitive for a writer whose mutation happens through another API (the tree a spawned
- *  `codex exec` leaves, src/codex/host.ts); everything else goes through the facade. */
+ *  `codex exec` leaves, src/harness/codex/host_farm.ts); everything else goes through the facade. */
 export function reportWrite(kind: WriteKind, path: string, detail?: string): void {
   if (underScratch(path) || insideInternalRoot(path)) return;
   const kinds = REPORTED.get(path) ?? new Set<WriteKind>();

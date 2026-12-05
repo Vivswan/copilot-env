@@ -1,7 +1,7 @@
 // `bun run docs:arch`: the module map rendered from architecture.json into the GENERATED region
 // of docs/internals/architecture.md. `--check` exits 1 on drift instead of rewriting, for CI and the page
 // test (test/docs/architecture_page.test.ts). The map shows the DECLARED edges; the lint
-// (test/lint/architecture.test.ts) keeps the declaration equal to the import graph.
+// (test/lint/layout/architecture.test.ts) keeps the declaration equal to the import graph.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,7 @@ import {
   readArchitecture,
   renderArchitectureMap,
   spliceGeneratedRegion,
-} from "../../test/lint/architecture.ts";
+} from "../../test/lint/layout/architecture.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const ARCHITECTURE_PAGE = join("docs", "internals", "architecture.md");

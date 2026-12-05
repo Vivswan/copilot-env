@@ -6,7 +6,7 @@
 // this process's own pid with no in-process hold is a leftover and is taken over; a live pid, or
 // one this permission set cannot signal (the daemon's), is a holder. The same file is the whole
 // protocol, so the CLI and the daemon (which loads this module through
-// src/scripts/daemon_lock_preload.ts) agree without an OS lock, which Bun does not expose.
+// src/proxy/preload/daemon_lock_preload.ts) agree without an OS lock, which Bun does not expose.
 //
 // Two limits, accepted: a recycled pid reads as a live holder, and two contenders that judge one
 // leftover stale at the same instant race between the judgment and the unlink, so the loser can
@@ -189,7 +189,7 @@ function markerHolds(
 }
 
 /** A primitive: production code scopes lock lifetimes through withFileLock/withFileLockSync, bar
- *  src/copilot_api/daemon_lock.ts, and this stays exported for the on-disk contract tests.
+ *  src/proxy/daemon/daemon_lock.ts, and this stays exported for the on-disk contract tests.
  *
  *  the file names a live pid (or one we cannot
  *  signal)                                       -> false
@@ -279,7 +279,7 @@ export function probeFileLock(
 
 /** A leftover (probeFileLock's `free`) is unlinked and true comes back; a holder, an absent file,
  *  and a marker this process cannot read are left alone. The CLI clears a dead daemon's leftover
- *  before the spawn (src/copilot_api/daemon_lock.ts), so the daemon's own acquire finds the way
+ *  before the spawn (src/proxy/daemon/daemon_lock.ts), so the daemon's own acquire finds the way
  *  clear even where its token cannot judge the pid (EPERM reads as alive). */
 export function removeLeftoverLock(lockPath: string): boolean {
   if (probeFileLock(lockPath).kind !== "free") return false;
@@ -320,7 +320,7 @@ export function releaseFileLock(lockPath: string): void {
 // --- the scoped lock API --------------------------------------------------------
 //
 // Production takes a lock through these: wait, critical section, and release live in one scope, so
-// no call site can leak a lock across an early return or a throw. src/copilot_api/daemon_lock.ts is the
+// no call site can leak a lock across an early return or a throw. src/proxy/daemon/daemon_lock.ts is the
 // one exception, holding the primitive's lock until the process dies.
 
 declare const heldLockBrand: unique symbol;

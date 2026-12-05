@@ -1,4 +1,4 @@
-// The shared raw `/models` body (`agent profile models`, src/codex/catalog.ts, Desktop) by source:
+// The shared raw `/models` body (`agent profile models`, src/harness/codex/catalog/file.ts, Desktop) by source:
 //   proxy  -> the running local daemon's GET /models
 //   direct -> copilot/models/catalog.ts, under the identity the consumer names
 

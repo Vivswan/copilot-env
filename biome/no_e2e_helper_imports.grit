@@ -38,7 +38,7 @@ language js(typescript)
 // is as static as the quoted form. The path is relative (`./` or `../` first), then any
 // segments, then the banned name; the regex engine has no lookaround, so the src/ exemption is
 // a second whole-text match the source must fail: a `src/` segment followed by no `..` segment,
-// so `../../src/../test/helpers/run.ts` climbs back out and stays banned while `src/./x.ts` is
+// so `../../src/../test/helpers/run.ts` climbs back out and stays banned while `src/./cli.ts` is
 // the src module it names.
 pattern banned_source() {
   and { r"^[\"'`](?:\.{1,2}/(?:[^\"'`]*/)?(?:run|daemon|mcp|scratch_home|fake_codex|model_endpoint_cli|model_endpoint|net|biome_plugin|goldens)(?:\.[cm]?[jt]s)?|(?:node:)?(?:child_process|net|http|https|http2|dgram))[\"'`]$",

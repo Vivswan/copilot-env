@@ -475,7 +475,7 @@ function fakeFetch(body: unknown, opts: { fail?: boolean } = {}): typeof fetch {
 
 /** GitHub's published rate card, as the parser fixture holds it. */
 const RATE_CARD_TEXT = readFileSync(
-  join(PROJECT_ROOT, "test", "usage", "pricing", "fixtures", "github-rate-card.yml"),
+  join(PROJECT_ROOT, "test", "usage", "fixtures", "github-rate-card.yml"),
   "utf8",
 );
 

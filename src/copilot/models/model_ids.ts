@@ -141,7 +141,7 @@ export function cheapestClaudeModel(catalog: CatalogModel[]): string | null {
   return newest(parsed, family, () => true)?.id ?? null;
 }
 
-/** The claude CLI smoke's second hop (src/claude/config.ts): the newest claude model Copilot
+/** The claude CLI smoke's second hop (src/harness/live_probe.ts): the newest claude model Copilot
  *  lists, by version, then by the date a snapshot qualifier carries (a dated id over its undated
  *  twin), the first listed on a full tie. */
 export function newestClaudeModel(catalog: CatalogModel[]): string | null {

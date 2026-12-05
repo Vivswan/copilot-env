@@ -2,7 +2,7 @@
 // Claude Desktop). "present" and "absent" are PROVEN readings (the scan ran to completion and
 // emitted its verdict); "unproven" is a look that FAILED (pgrep/PowerShell erroring or missing, or
 // the spawn itself failing) and never reads as a confident absence, as in classifyPidFromScan
-// (src/copilot_api/process.ts).
+// (src/proxy/process_scan.ts).
 import { runCaptured, type ScanExec } from "./command.ts";
 import { runPowershell } from "./powershell.ts";
 

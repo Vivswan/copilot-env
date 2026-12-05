@@ -1,11 +1,12 @@
 // TypeScript read as syntax, for the tests that scan source rather than run it: the import graph
 // the layering lint checks, the exported names the architecture page claims, the env keys a shim
-// spells, the filesystem APIs a module reaches. oxc-parser, because the TypeScript package the
+// spells, the filesystem APIs a module reaches, the paths a comment names. oxc-parser, because the TypeScript package the
 // repository type-checks with (7.x) is the native compiler and ships no compiler API, and
 // Bun.Transpiler drops type-only imports and type exports, which the graph and the page need.
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+  type Comment,
   type EcmaScriptModule,
   type Program,
   parseSync,
@@ -19,6 +20,7 @@ export interface ParsedModule {
   source: string;
   program: Program;
   module: EcmaScriptModule;
+  comments: Comment[];
 }
 
 /** A syntax error here is a test failure naming the file: the scanners have no answer for a
@@ -28,7 +30,13 @@ export function parseModule(path: string, source = readFileSync(path, "utf8")): 
   const parsed = parseSync(path, source, { preserveParens: false });
   const error = parsed.errors[0];
   if (error !== undefined) throw new Error(`${path}: ${error.message}`);
-  return { path, source, program: parsed.program, module: parsed.module };
+  return {
+    path,
+    source,
+    program: parsed.program,
+    module: parsed.module,
+    comments: parsed.comments,
+  };
 }
 
 /** One pass of the parser's visitor over `program`, in source order. */

@@ -1,5 +1,5 @@
 // Which platforms get a compiled `agent` binary, and what the release asset is called. The ONE
-// source of truth: scripts/compile.ts imports it, and two shell files that cannot are pinned to
+// source of truth: scripts/build/compile.ts imports it, and two shell files that cannot are pinned to
 // it by test/install/installer_pinning.e2e.test.ts:
 //   install.sh    resolve_target()   (POSIX platform -> triple)
 //   install.ps1   Resolve-Target     (Windows platform -> triple)
@@ -26,7 +26,7 @@ export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
   { triple: "x86_64-pc-windows-msvc", bunTarget: "bun-windows-x64", os: "win32", arch: "x64" },
 ];
 
-/** scripts/compile.ts writes exactly these names into dist/. */
+/** scripts/build/compile.ts writes exactly these names into dist/. */
 export function releaseAssetName(target: ReleaseTarget): string {
   return target.os === "win32"
     ? `copilot-env-${target.triple}.exe`

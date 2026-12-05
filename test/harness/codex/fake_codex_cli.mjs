@@ -1,4 +1,4 @@
-// The fake codex CLI the catalog tests put on PATH (test/helpers/fake_codex.ts writes the sh
+// The fake codex CLI the catalog tests put on PATH (test/harness/codex/fake_codex.ts writes the sh
 // dispatcher that runs it, or compiles it into codex.exe). Scripted by the JSON file beside the
 // dispatcher or the executable, re-read on every spawn.
 //   codex --version               -> `codex-cli <version>`, or exit 1 when null

@@ -1,13 +1,10 @@
-/** The dotted IPv4 an unbracketed address stands for: an IPv4-mapped IPv6 unwrapped (the two
- *  hex-group form keeps its leading octet alone, all the 127/8 test reads), anything else as given. */
-function ipv4Of(bare: string): string {
-  // An IPv4-mapped address arrives as the URL parser serialises it: two hex groups (`::ffff:7f00:1`),
-  // or dotted when hand-spelled elsewhere.
-  const mapped = bare.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (mapped !== null) return `${Number.parseInt(mapped[1] ?? "0", 16) >> 8}.0.0.0`;
-  if (bare.startsWith("::ffff:")) return bare.slice("::ffff:".length);
-  return bare;
-}
+import { BlockList, isIP } from "node:net";
+
+/** An IPv4-mapped IPv6 address (`::ffff:7f00:1`, the URL parser's spelling) matches the IPv4 subnet by itself. */
+const LOOPBACK = new BlockList();
+
+LOOPBACK.addSubnet("127.0.0.0", 8, "ipv4");
+LOOPBACK.addAddress("::1", "ipv6");
 
 /** THE one loopback test for a URL's hostname (as `new URL().hostname` spells it): the whole
  *  127.0.0.0/8 block, `::1` and its IPv4-mapped forms (bracketed), and `localhost` with or without
@@ -18,6 +15,6 @@ export function isLoopbackHostname(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, "");
   if (host === "localhost") return true;
   const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
-  if (bare === "::1") return true;
-  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(ipv4Of(bare));
+  const family = isIP(bare);
+  return family !== 0 && LOOPBACK.check(bare, family === 6 ? "ipv6" : "ipv4");
 }

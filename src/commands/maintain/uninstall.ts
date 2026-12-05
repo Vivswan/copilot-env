@@ -4,11 +4,6 @@ import type { Command } from "commander";
 import { consola } from "consola";
 import { Credential } from "../../copilot/auth/credential.ts";
 import type { ProfileRemovalPlan } from "../../harness/adapter.ts";
-import {
-  type ClaudeDesktopOwnedArtifacts,
-  listClaudeDesktopOwnedArtifacts,
-  removeAllClaudeDesktopWiring,
-} from "../../harness/claude/desktop/entry.ts";
 import type {
   Harness,
   HarnessId,
@@ -21,7 +16,7 @@ import { looksLikeInstallRoot } from "../../install/manifest.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { userHomeDir } from "../../lib/os/home.ts";
 import { installStateRoot, isProtectedRoot, type RootMode, rootMode } from "../../lib/self/root.ts";
-import { caught, scannable } from "../../lib/terminal/message.ts";
+import { scannable } from "../../lib/terminal/message.ts";
 import { quotePosix, quotePowerShell } from "../../lib/text/shell_quote.ts";
 import { proxyFloatArtifactPaths, removeProxyFloatArtifacts } from "../../proxy/float/home.ts";
 import { ownedShellTargets, removeShellIntegrationFrom } from "../../shell/integration.ts";
@@ -59,9 +54,6 @@ async function stopAllDaemons(profiles: ProfileName[]): Promise<void> {
 /** Resolved once before any step runs: the dry run plans exactly these and the live run removes
  *  exactly these, so neither can name (or take) a path the other did not. */
 interface UninstallTargets {
-  /** The Claude Desktop entries the ownership ledger says are ours. */
-  desktop: ClaudeDesktopOwnedArtifacts;
-
   /** Named on its own because the float's cache may sit OUTSIDE the root home. */
   floatArtifacts: string[];
 
@@ -161,7 +153,8 @@ function uninstallSteps(ctx: UninstallContext): UninstallStep[] {
     // 1. Daemons.
     () => stopAllDaemons(ctx.profiles),
     // 2. Named profiles, one step each, so a deletion that landed is said before the next one can
-    // fail. The Desktop entry is left for step 4b, which removes exactly the planned artifacts.
+    // fail. A derived surface's entry is left for its harness's plan in step 3, which removes
+    // exactly the planned artifacts.
     ...ctx.targets.profiles.map(({ name, removals }) => async () => {
       await deleteProfileEverywhere(
         name,
@@ -169,32 +162,23 @@ function uninstallSteps(ctx: UninstallContext): UninstallStep[] {
       );
       return () => consola.info(`Deleted ${profileLabel(name)}.`);
     }),
-    // 3. Each harness's default wiring, by its own plan (src/harness/<id>/harness.ts): what step 2 could
-    // not reach (Codex's other homes, whose config may reference the catalog file step 7 removes)
-    // and the default's files, before the home they point at.
+    // 3. Each harness's default wiring and its derived surfaces, by its own plan
+    // (src/harness/<id>/harness.ts): what step 2 could not reach (a harness's other homes, whose
+    // configs may reference what step 6 removes) and the default's files, before the home they
+    // point at.
     ...ctx.harnessPlans.map(
       ({ plan }) =>
         () =>
           plan.apply(),
     ),
-    // 4. Claude Desktop's config library: owned entries only.
-    () => {
-      try {
-        removeAllClaudeDesktopWiring(ctx.targets.desktop);
-      } catch (e) {
-        consola.warn(
-          caught(e, (message) => `could not remove the Claude Desktop entries: ${message}`),
-        );
-      }
-    },
-    // 5. The default credential, before the home that stores it: if a later step fails partway,
+    // 4. The default credential, before the home that stores it: if a later step fails partway,
     // the token is already gone.
     () => {
       new Credential().clear();
     },
-    // 6. Shell integration.
+    // 5. Shell integration.
     () => removeShellIntegrationFrom(ctx.targets.shellFiles),
-    // 7. Stop again, then the copilot-api home. The second sweep closes the auto-start race: an
+    // 6. Stop again, then the copilot-api home. The second sweep closes the auto-start race: an
     // agent session could have relaunched a daemon between step 1 and the wiring removal; with the
     // wiring gone nothing can.
     async () => {
@@ -203,7 +187,7 @@ function uninstallSteps(ctx: UninstallContext): UninstallStep[] {
       removeProxyFloatArtifacts(ctx.rootHome, ctx.targets.floatArtifacts);
       fs.rm(ctx.rootHome, { recursive: true, force: true, detail: "the copilot-api home" });
     },
-    // 8. The install root, last and from a safe cwd. rmSync can fail mid-tree (Windows open
+    // 7. The install root, last and from a safe cwd. rmSync can fail mid-tree (Windows open
     // handles), so the exact finishing command and a non-zero exit let scripts tell "fully
     // removed" from "left behind".
     () => removeInstallRoot(ctx),
@@ -237,7 +221,6 @@ export function resolveUninstallContext(
           plan: adapter.planProfileRemoval(name),
         })),
       })),
-      desktop: listClaudeDesktopOwnedArtifacts(),
       floatArtifacts: proxyFloatArtifactPaths(rootHome),
       shellFiles: ownedShellTargets(),
     },

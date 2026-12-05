@@ -1,7 +1,7 @@
 import { afterEach } from "bun:test";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { type AuthArgs, runAuth } from "../../../src/commands/auth/auth.ts";
+import { type AuthArgs, authAction, runAuth } from "../../../src/commands/auth/auth.ts";
 import {
   acquireCredential,
   chooseGhAccount,
@@ -90,7 +90,7 @@ test("auth: every malformed flag value is refused at the parse, before any probe
   ];
   try {
     for (const row of rows) {
-      await expect(runAuth(row.args), JSON.stringify(row.args)).rejects.toThrow(row.error);
+      expect(() => authAction(row.args), JSON.stringify(row.args)).toThrow(row.error);
       expect(probes, JSON.stringify(row.args)).toBe(0);
     }
   } finally {
@@ -111,7 +111,7 @@ test("auth --del: a REFUSED stop warns the proxy is still running -- never the p
     // in captureStderr would read its indented lines as one.
     const err = await withColumns(
       80,
-      async () => (await captureChannels(() => runAuth({ del: true }))).stderr,
+      async () => (await captureChannels(() => runAuth(authAction({ del: true })))).stderr,
     );
     expect(err).toContain(
       [
@@ -179,7 +179,7 @@ test("auth --del, --provider gh-env, and --set land exactly in the store and wri
     dir = removeDir(dir);
     const { claudeHome } = isolate();
     row.arrange();
-    await runAuth(row.args);
+    await runAuth(authAction(row.args));
     const { githubToken, authProvider, ghUser, profiles } = new CopilotEnvState().read();
     expect({ githubToken, authProvider, ghUser, profiles }, row.name).toEqual({
       githubToken: row.githubToken,
@@ -199,7 +199,7 @@ test("auth --check: a configured provider reports authenticated with its account
     provider: "gh-token",
     token: "ghu_stored123",
   });
-  const out = await captureStdout(() => runAuth({ check: true }));
+  const out = await captureStdout(() => runAuth(authAction({ check: true })));
   // The status is human copy, so only its headline and source line are pinned; exit 0 is the
   // machine contract.
   expect(out).toContain("authenticated.\n  gh-token as octocat");
@@ -211,7 +211,7 @@ test("auth --check: a configured provider reports authenticated with its account
     provider: "gh-token",
     token: "ghu_unknown",
   });
-  const unverified = await captureStdout(() => runAuth({ check: true }));
+  const unverified = await captureStdout(() => runAuth(authAction({ check: true })));
   expect(unverified).toContain(
     "authenticated.\n  gh-token; account unverified: GitHub rejected it, HTTP 401",
   );
@@ -227,7 +227,10 @@ test("auth (bare) on a recorded provider names the account, then the two ways ou
   });
   // The raw capture: the table's indented rows are the layout under test, and the fold in
   // captureStderr would read them as wrapped continuations.
-  const err = await withColumns(80, async () => (await captureChannels(() => runAuth({}))).stderr);
+  const err = await withColumns(
+    80,
+    async () => (await captureChannels(() => runAuth(authAction({})))).stderr,
+  );
   expect(err).toContain(
     [
       "Already authenticated.",
@@ -280,30 +283,30 @@ const MESSAGE_ROWS: MessageRow[] = [
     name: "--del with a stored token and no daemon",
     run: () => {
       storeDefaultToken();
-      return stderrOf(() => runAuth({ del: true }));
+      return stderrOf(() => runAuth(authAction({ del: true })));
     },
     lines: ["De-authenticated.", "Then:", "  agent auth  log in again"],
   },
   {
     name: "--del with nothing stored",
-    run: () => stderrOf(() => runAuth({ del: true })),
+    run: () => stderrOf(() => runAuth(authAction({ del: true }))),
     lines: ["Nothing to clear.", "  not authenticated", "Then:", "  agent auth  log in"],
   },
   {
     name: "--check with nothing stored",
-    run: () => stdoutOf(() => runAuth({ check: true })),
+    run: () => stdoutOf(() => runAuth(authAction({ check: true }))),
     lines: ["not authenticated.", "Fix:", "  agent auth  log in"],
   },
   {
     name: "--set lands the default credential",
-    run: () => stderrOf(() => runAuth({ set: "ghu_x" })),
+    run: () => stderrOf(() => runAuth(authAction({ set: "ghu_x" }))),
     lines: ["Authenticated (gh-token).", "Then:", "  agent init  configure the agents"],
   },
   {
     name: "a named --set with a recorded mode names the launchers",
     run: async () => {
       await captureChannels(() => addProfile(WORK, { mode: "proxy", noAuth: true }));
-      return stderrOf(() => runAuth({ set: "ghu_x", profile: "work" }));
+      return stderrOf(() => runAuth(authAction({ set: "ghu_x", profile: "work" })));
     },
     lines: [
       "Authenticated (gh-token).",
@@ -318,7 +321,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     name: "a bare identity choice without a terminal",
     run: () => {
       storeDefaultToken();
-      return thrownMessage(() => runAuth({ identity: true }));
+      return thrownMessage(() => runAuth(authAction({ identity: true })));
     },
     lines: [
       "no terminal to choose the identity in.",
@@ -329,7 +332,7 @@ const MESSAGE_ROWS: MessageRow[] = [
   },
   {
     name: "gh-token without a terminal or a --set",
-    run: () => thrownMessage(() => runAuth({ provider: "gh-token" })),
+    run: () => thrownMessage(() => runAuth(authAction({ provider: "gh-token" }))),
     lines: [
       "no GitHub token given.",
       "Pick one:",
@@ -339,7 +342,7 @@ const MESSAGE_ROWS: MessageRow[] = [
   },
   {
     name: "gh-env with nothing set",
-    run: () => thrownMessage(() => runAuth({ provider: "gh-env" })),
+    run: () => thrownMessage(() => runAuth(authAction({ provider: "gh-env" }))),
     lines: [
       "no GitHub token in the environment.",
       "Fix:",
@@ -351,7 +354,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     run: () => {
       process.env.GH_TOKEN = "ghu_env_value";
       process.env.GITHUB_TOKEN = "ghu_x";
-      return stderrOf(() => runAuth({ provider: "gh-env" }));
+      return stderrOf(() => runAuth(authAction({ provider: "gh-env" })));
     },
     lines: [
       "Taking $GH_TOKEN (the most specific).",
@@ -362,7 +365,7 @@ const MESSAGE_ROWS: MessageRow[] = [
   },
   {
     name: "a bare --dry-run has no provider to plan from",
-    run: () => thrownMessage(() => runAuth({ dryRun: true })),
+    run: () => thrownMessage(() => runAuth(authAction({ dryRun: true }))),
     lines: [
       "a dry run never prompts.",
       "  no provider to plan the default profile's credential slot from",
@@ -373,7 +376,7 @@ const MESSAGE_ROWS: MessageRow[] = [
   },
   {
     name: "gh-token --dry-run without a --set",
-    run: () => thrownMessage(() => runAuth({ provider: "gh-token", dryRun: true })),
+    run: () => thrownMessage(() => runAuth(authAction({ provider: "gh-token", dryRun: true }))),
     lines: [
       "a dry run never prompts.",
       "  no token to plan the default profile's credential slot with",
@@ -383,7 +386,7 @@ const MESSAGE_ROWS: MessageRow[] = [
   },
   {
     name: "--set --dry-run plans the store write",
-    run: () => stderrOf(() => runAuth({ set: "ghu_x", dryRun: true })),
+    run: () => stderrOf(() => runAuth(authAction({ set: "ghu_x", dryRun: true }))),
     lines: [
       "Would store the given token.",
       "  in the default profile's credential slot",
@@ -395,7 +398,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     run: () => {
       process.env.GH_TOKEN = "ghu_env_value";
       process.env.GITHUB_TOKEN = "ghu_x";
-      return stderrOf(() => runAuth({ provider: "gh-env", dryRun: true }));
+      return stderrOf(() => runAuth(authAction({ provider: "gh-env", dryRun: true })));
     },
     lines: [
       "Would land the token from $GH_TOKEN.",
@@ -408,7 +411,9 @@ const MESSAGE_ROWS: MessageRow[] = [
     name: "a named --dry-run names the wiring it cannot plan",
     run: async () => {
       await captureChannels(() => addProfile(WORK, { mode: "proxy", noAuth: true }));
-      return stderrOf(() => runAuth({ provider: "copilot", profile: "work", dryRun: true }));
+      return stderrOf(() =>
+        runAuth(authAction({ provider: "copilot", profile: "work", dryRun: true })),
+      );
     },
     lines: ["Would wire every agent for the landed token.", "  profile 'work' in proxy mode"],
   },
@@ -431,7 +436,7 @@ const MESSAGE_ROWS: MessageRow[] = [
         provider: "gh-token",
         token: "ghu_stored123",
       });
-      return stderrOf(() => runAuth({ del: true, profile: LONGEST }));
+      return stderrOf(() => runAuth(authAction({ del: true, profile: LONGEST })));
     },
     lines: [
       "De-authenticated.",
@@ -449,7 +454,7 @@ const MESSAGE_ROWS: MessageRow[] = [
         provider: "gh-token",
         token: "ghu_stored123",
       });
-      return stderrOf(() => runAuth({ profile: LONGEST }));
+      return stderrOf(() => runAuth(authAction({ profile: LONGEST })));
     },
     lines: [
       "Already authenticated.",
@@ -502,7 +507,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     name: "--check on the longest profile name with nothing stored",
     run: async () => {
       await captureChannels(() => addProfile(LONGEST, { mode: "proxy", noAuth: true }));
-      return stdoutOf(() => runAuth({ check: true, profile: LONGEST }));
+      return stdoutOf(() => runAuth(authAction({ check: true, profile: LONGEST })));
     },
     lines: [
       "not authenticated.",
@@ -515,7 +520,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     name: "a named --del with nothing stored on the longest profile name",
     run: async () => {
       await captureChannels(() => addProfile(LONGEST, { mode: "proxy", noAuth: true }));
-      return stderrOf(() => runAuth({ del: true, profile: LONGEST }));
+      return stderrOf(() => runAuth(authAction({ del: true, profile: LONGEST })));
     },
     lines: [
       "Nothing to clear.",
@@ -529,7 +534,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     name: "a named --set with the longest profile name names the launchers",
     run: async () => {
       await captureChannels(() => addProfile(LONGEST, { mode: "proxy", noAuth: true }));
-      return stderrOf(() => runAuth({ set: "ghu_x", profile: LONGEST }));
+      return stderrOf(() => runAuth(authAction({ set: "ghu_x", profile: LONGEST })));
     },
     lines: [
       "Authenticated (gh-token).",
@@ -544,7 +549,9 @@ const MESSAGE_ROWS: MessageRow[] = [
     name: "a named --dry-run with the longest profile name names the wiring",
     run: async () => {
       await captureChannels(() => addProfile(LONGEST, { mode: "proxy", noAuth: true }));
-      return stderrOf(() => runAuth({ provider: "copilot", profile: LONGEST, dryRun: true }));
+      return stderrOf(() =>
+        runAuth(authAction({ provider: "copilot", profile: LONGEST, dryRun: true })),
+      );
     },
     lines: ["Would wire every agent for the landed token.", `  profile '${LONGEST}' in proxy mode`],
   },
@@ -566,7 +573,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     name: "--del on a half-created profile with the longest name: the store's refusal carries the verb's outcome",
     run: () => {
       mkdirSync(profileHome(LONGEST), { recursive: true });
-      return stderrOf(() => runAuth({ del: true, profile: LONGEST }));
+      return stderrOf(() => runAuth(authAction({ del: true, profile: LONGEST })));
     },
     lines: [
       `profile '${LONGEST}' has no store slot.`,
@@ -580,7 +587,7 @@ const MESSAGE_ROWS: MessageRow[] = [
   },
   {
     name: "--del on a nonexistent profile with the longest name",
-    run: () => stderrOf(() => runAuth({ del: true, profile: LONGEST })),
+    run: () => stderrOf(() => runAuth(authAction({ del: true, profile: LONGEST }))),
     lines: [
       `no such profile '${LONGEST}'.`,
       "  nothing to clear",
@@ -593,7 +600,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     name: "--check on a half-created profile with the longest name",
     run: () => {
       mkdirSync(profileHome(LONGEST), { recursive: true });
-      return stdoutOf(() => runAuth({ check: true, profile: LONGEST }));
+      return stdoutOf(() => runAuth(authAction({ check: true, profile: LONGEST })));
     },
     lines: [
       `profile '${LONGEST}' has no store slot.`,
@@ -609,7 +616,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     run: () => {
       storeDefaultToken();
       new CopilotEnvConfig().setProfile(null, { "static-key": "claude" });
-      return stderrOf(() => runAuth({}));
+      return stderrOf(() => runAuth(authAction({})));
     },
     lines: [
       "static-key is claude.",
@@ -627,7 +634,7 @@ const MESSAGE_ROWS: MessageRow[] = [
         provider: "gh-token",
         token: "ghu_stored123",
       });
-      return stdoutOf(() => runAuth({ check: true, profile: LONGEST }));
+      return stdoutOf(() => runAuth(authAction({ check: true, profile: LONGEST })));
     },
     lines: ["authenticated.", `  for profile '${LONGEST}'`, "  gh-token as octocat"],
   },
@@ -649,7 +656,9 @@ const MESSAGE_ROWS: MessageRow[] = [
     name: "a copilot --dry-run on the longest profile name plans the device flow",
     run: async () => {
       await captureChannels(() => addProfile(LONGEST, { mode: "proxy", noAuth: true }));
-      return stderrOf(() => runAuth({ provider: "copilot", profile: LONGEST, dryRun: true }));
+      return stderrOf(() =>
+        runAuth(authAction({ provider: "copilot", profile: LONGEST, dryRun: true })),
+      );
     },
     lines: [
       "Would run GitHub's device flow and land the token.",
@@ -697,7 +706,7 @@ const NO_GH_ON_PATH_ROW: MessageRow = {
     const emptyBin = join(dir, "empty-bin");
     mkdirSync(emptyBin, { recursive: true });
     process.env.PATH = emptyBin;
-    return stdoutOf(() => runAuth({ check: true }));
+    return stdoutOf(() => runAuth(authAction({ check: true })));
   },
   lines: [
     "no credential resolves.",
@@ -739,7 +748,7 @@ test("auth (bare) keys idempotency on the RECORDED provider: recorded, nothing r
     provider: "copilot",
     token: "ghu_stored123",
   });
-  await runAuth({});
+  await runAuth(authAction({}));
   expect(new CopilotEnvState().read().githubToken).toBe("ghu_stored123");
   expect(existsSync(join(claudeHome, "settings.json"))).toBe(false);
   // Idempotency keys on the RECORDED choice, not on whether gh works: otherwise a machine with a gh
@@ -750,7 +759,7 @@ test("auth (bare) keys idempotency on the RECORDED provider: recorded, nothing r
   // At 80 columns the provider row's description wraps under its own column, never under the
   // command; the message is the user's whole way out, so every line is the contract.
   await withColumns(80, async () => {
-    await expect(runAuth({})).rejects.toThrow(
+    await expect(runAuth(authAction({}))).rejects.toThrow(
       [
         "not a terminal - store a credential first.",
         "Pick one:",
@@ -778,19 +787,19 @@ test("headless gh-token never reads the env: that is gh-env's job", async () => 
   isolate();
   new CopilotEnvState().clearCredential(null);
   process.env.GH_TOKEN = "ghu_env_value";
-  await expect(runAuth({ provider: "gh-token" })).rejects.toThrow(/--set <token>/);
+  await expect(runAuth(authAction({ provider: "gh-token" }))).rejects.toThrow(/--set <token>/);
   expect(new CopilotEnvState().read().githubToken).toBeNull();
   delete process.env.COPILOT_GITHUB_TOKEN;
   delete process.env.GH_TOKEN;
   delete process.env.GITHUB_TOKEN;
-  await expect(runAuth({ provider: "gh-env" })).rejects.toThrow(/GH_TOKEN/);
+  await expect(runAuth(authAction({ provider: "gh-env" }))).rejects.toThrow(/GH_TOKEN/);
 });
 
 test("a named auth on an unknown profile errors instead of creating a half profile", async () => {
   isolate();
   // A profile is created ONLY by `agent profile <name> add`'s atomic commit, so re-auth refuses an
   // unknown name BEFORE any acquisition runs.
-  await expect(runAuth({ set: "ghu_x", profile: "ghost" })).rejects.toThrow(
+  await expect(runAuth(authAction({ set: "ghu_x", profile: "ghost" }))).rejects.toThrow(
     /no such profile 'ghost'/,
   );
   expect(new CopilotEnvState().read().profiles).toEqual({});
@@ -806,7 +815,7 @@ test("a named auth on an unknown profile errors instead of creating a half profi
     Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 })),
   );
   try {
-    await runAuth({ set: "ghu_new", profile: "ghost" });
+    await runAuth(authAction({ set: "ghu_new", profile: "ghost" }));
   } finally {
     setIntegrationProbeFetch(null);
   }
@@ -827,15 +836,17 @@ test("token acquisition narrates 'Using' + the account, never 'Stored' (persiste
   // The token is only ACQUIRED here -- `agent profile <name> add` commits it later,
   // atomically with the profile's mode, so a "Stored" claim at this point would
   // be false on that path (and premature even on the plain auth path).
-  const inline = await captureStderr(() => runAuth({ set: "ghu_inline_value" }));
+  const inline = await captureStderr(() => runAuth(authAction({ set: "ghu_inline_value" })));
   expect(inline).toContain("Using the provided GitHub token as octocat.");
   expect(inline).not.toContain("Stored");
   process.env.GH_TOKEN = "ghu_env_value";
-  const fromEnv = await captureStderr(() => runAuth({ provider: "gh-env" }));
+  const fromEnv = await captureStderr(() => runAuth(authAction({ provider: "gh-env" })));
   expect(fromEnv).toContain("Using $GH_TOKEN as octocat.");
   expect(fromEnv).not.toContain("Stored");
   // A missed look labels, never blocks: the token is still used, shown by its ends with GitHub's verdict.
-  const unknown = await captureStderr(() => runAuth({ set: "ghu_unlisted_0123456789" }));
+  const unknown = await captureStderr(() =>
+    runAuth(authAction({ set: "ghu_unlisted_0123456789" })),
+  );
   expect(unknown).toContain(
     "Using the provided GitHub token = ghu_un...6789, unverified (GitHub rejected it, HTTP 401).",
   );
@@ -940,17 +951,19 @@ test("auth --get/--del/--check on a named profile per slot state: nonexistent hi
     dir = removeDir(dir);
     isolate();
     const checkSays = row.arrange();
-    const got = await captureStderr(() => runAuth({ get: true, profile: "ghost" }));
+    const got = await captureStderr(() => runAuth(authAction({ get: true, profile: "ghost" })));
     expect(process.exitCode, row.name).toBe(1);
     resetExitCode();
-    const deleted = await captureStderr(() => runAuth({ del: true, profile: "ghost" }));
+    const deleted = await captureStderr(() => runAuth(authAction({ del: true, profile: "ghost" })));
     for (const out of [got, deleted]) {
       for (const needle of row.says) expect(out, row.name).toContain(needle);
       expect(out, row.name).not.toContain(row.never);
     }
     expect(deleted, row.name).toContain(row.delSays);
     resetExitCode();
-    const checked = words(await captureStdout(() => runAuth({ check: true, profile: "ghost" })));
+    const checked = words(
+      await captureStdout(() => runAuth(authAction({ check: true, profile: "ghost" }))),
+    );
     for (const needle of row.says) expect(checked, row.name).toContain(needle);
     expect(checked, row.name).toContain(checkSays);
     expect(process.exitCode, row.name).toBe(1);
@@ -1054,7 +1067,7 @@ test("auth --provider copilot lands the device-flow token in the slot and leaves
       scope: "read:user",
     },
   ]);
-  const announced = await captureStderr(() => runAuth({ provider: "copilot" }));
+  const announced = await captureStderr(() => runAuth(authAction({ provider: "copilot" })));
   expect(announced).toContain("https://github.com/login/device");
   expect(announced).toContain("ABCD-EFGH");
   expect(announced).toContain("Using the device-flow token as octocat.");

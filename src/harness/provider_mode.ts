@@ -1,22 +1,20 @@
 // The backend an agent's config selects, shared by the Codex and Claude writers so the type, the
 import { assertNever } from "../lib/errors/assert.ts";
 import { proxyStatus } from "../proxy/daemon.ts";
+import { PROFILE_MODES, type ProfileMode } from "../store/env_state.ts";
 import { agentStartCommand, type Profile } from "../store/profile.ts";
 // `--check` exit code (a `cl`/`cx` launcher contract), and the two managed-mode detail strings
 // cannot drift apart. The `other` and `none` details stay in each writer; those differ per agent.
 //   direct -> GitHub Copilot directly           proxy -> the local copilot-api proxy
 //   other  -> a foreign config we do not manage  none  -> unconfigured (the proxy is the default)
 
-/** The settings-bundle schema's runtime list; the type derives from it, so the two cannot drift. */
-export const AGENT_PROVIDER_MODES = ["direct", "proxy", "other", "none"] as const;
+/** The settings-bundle schema's runtime list: the store's managed pair, then the two readings of a file copilot-env does not write. */
+export const AGENT_PROVIDER_MODES = [...PROFILE_MODES, "other", "none"] as const;
 
 export type AgentProviderMode = (typeof AGENT_PROVIDER_MODES)[number];
 
-/** The two modes copilot-env actively manages (writes). */
-export type ManagedAgentMode = Extract<AgentProviderMode, "direct" | "proxy">;
-
 /** What `--check` says a managed mode is, the same words for both agents. */
-export const MANAGED_MODE_DETAIL: Record<ManagedAgentMode, string> = {
+export const MANAGED_MODE_DETAIL: Record<ProfileMode, string> = {
   direct: "GitHub Copilot Direct",
   proxy: "local copilot-api proxy",
 };
@@ -24,7 +22,7 @@ export const MANAGED_MODE_DETAIL: Record<ManagedAgentMode, string> = {
 /** The ONLY shape the `--direct`/`--proxy` pair takes past the CLI boundary, so "both flags"
  *  is unrepresentable downstream. What "auto" means stays per-command (init/codex/claude probe
  *  live, models prefers a running proxy, profile <name> add is sticky). */
-export type RequestedMode = ManagedAgentMode | "auto";
+export type RequestedMode = ProfileMode | "auto";
 
 /** The single place the `--direct --proxy` conflict is rejected. `message` lets a command keep
  *  its own wording. */

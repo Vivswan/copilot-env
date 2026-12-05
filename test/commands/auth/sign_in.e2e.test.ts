@@ -1,7 +1,7 @@
 import { afterEach } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { runAuth } from "../../../src/commands/auth/auth.ts";
+import { authAction, runAuth } from "../../../src/commands/auth/auth.ts";
 import {
   chooseGhAccount,
   ghAccountChoices,
@@ -294,18 +294,37 @@ function thrownBy(run: () => unknown): string {
 }
 
 // --- the pinned look: one gh call, quoted back on a miss ------------------------------------
-// The check marks in the status fixtures are gh's own output, fine inside a fixture literal.
 
-/** A remote Linux box: a hosts.yml login and a missing-scope warning that makes `gh auth status` exit 1. */
-const HOSTS_YML_STATUS = `github.com
-  \u2713 Logged in to github.com account work-bot (/home/user/.config/gh/hosts.yml)
-  - Active account: true
-  - Git operations protocol: https
-  - Token: gho_************************
-  - Token scopes: 'read:user', 'repo'
-  ! Missing required token scopes: 'read:org'
-  - To request missing scopes, run: gh auth refresh -h github.com
-`;
+/** One account of gh's `--json hosts` listing; `state` defaults to success, `tokenSource` to the keyring. */
+interface GhStatusEntry {
+  state?: string;
+  active: boolean;
+  login: string;
+  tokenSource?: string;
+}
+
+/** gh 2.81+'s `gh auth status --json hosts` document: every account under its host, as gh lays it out. */
+function ghStatusJson(hosts: Record<string, GhStatusEntry[]>): string {
+  const listed = Object.entries(hosts).map(([host, entries]) => [
+    host,
+    entries.map((entry) => ({
+      state: entry.state ?? "success",
+      active: entry.active,
+      host,
+      login: entry.login,
+      tokenSource: entry.tokenSource ?? "keyring",
+      gitProtocol: "https",
+    })),
+  ]);
+  return `${JSON.stringify({ hosts: Object.fromEntries(listed) })}\n`;
+}
+
+/** A remote Linux box: a hosts.yml login, which gh lists under the file's path. */
+const HOSTS_YML_STATUS = ghStatusJson({
+  "github.com": [
+    { active: true, login: "work-bot", tokenSource: "/home/user/.config/gh/hosts.yml" },
+  ],
+});
 
 type GhRun = (spec: GhSpawnSpec) => { status: number | null; stdout: string; stderr: string };
 
@@ -414,7 +433,8 @@ function fakeGhOnPath(script: string): void {
 
 /** A gh whose `--user work-bot` call answers `user` (exit 0 serves the token, exit 1 refuses the
  *  pin), whose plain `auth token` serves `plain` when given, and whose status prints `status`
- *  with `statusExit`. Every other call is a test failure. */
+ *  with `statusExit` (0 under `--json`, whatever the accounts' states). Every other call is a test
+ *  failure. */
 function ghScript(
   user: { reply: string; exit: number },
   status: string,
@@ -429,7 +449,7 @@ function ghScript(
     ...(plain === undefined
       ? []
       : [`  "auth token --hostname github.com") echo "${plain}"; exit 0;;`]),
-    `  "auth status --hostname github.com") cat <<'STATUS'\n${status}STATUS\n    exit ${statusExit};;`,
+    `  "auth status --hostname github.com --json hosts") cat <<'STATUS'\n${status}STATUS\n    exit ${statusExit};;`,
     '  *) echo "unexpected gh call: $*" >&2; exit 2;;',
     "esac",
     "",
@@ -443,8 +463,8 @@ onPosix(
     process.stdin.isTTY = false;
     try {
       isolate();
-      fakeGhOnPath(ghScript({ reply: "gho_saved", exit: 0 }, HOSTS_YML_STATUS, 1));
-      await runAuth({ provider: "gh-cli" });
+      fakeGhOnPath(ghScript({ reply: "gho_saved", exit: 0 }, HOSTS_YML_STATUS, 0));
+      await runAuth(authAction({ provider: "gh-cli" }));
       const stored = new CopilotEnvState().read();
       expect([stored.authProvider, stored.ghUser]).toEqual(["gh-cli", "work-bot"]);
       expect(new Credential().resolveWithReason()).toEqual({ token: "gho_saved", reason: null });
@@ -461,7 +481,7 @@ onPosix(
       ].join("\n");
       isolate();
       fakeGhOnPath(ghScript({ reply: NO_TOKEN_FOR_USER.stderr, exit: 1 }, TWO_ACCOUNT_STATUS, 0));
-      await expect(runAuth({ provider: "gh-cli", ghUser: "work-bot" })).rejects.toThrow(
+      await expect(runAuth(authAction({ provider: "gh-cli", ghUser: "work-bot" }))).rejects.toThrow(
         new Error(WORK_BOT_REFUSAL),
       );
       expect(new CopilotEnvState().read().authProvider).toBeNull();
@@ -470,13 +490,17 @@ onPosix(
       // user's choice, never a fallback, so nothing lands and the refusal names that choice.
       isolate();
       fakeGhOnPath(
-        ghScript({ reply: NO_TOKEN_FOR_USER.stderr, exit: 1 }, HOSTS_YML_STATUS, 1, "gho_legacy"),
+        ghScript({ reply: NO_TOKEN_FOR_USER.stderr, exit: 1 }, HOSTS_YML_STATUS, 0, "gho_legacy"),
       );
-      await expect(runAuth({ provider: "gh-cli" })).rejects.toThrow(new Error(WORK_BOT_REFUSAL));
+      await expect(runAuth(authAction({ provider: "gh-cli" }))).rejects.toThrow(
+        new Error(WORK_BOT_REFUSAL),
+      );
       expect(new CopilotEnvState().read().authProvider).toBeNull();
       // The named way out, taken: `--gh-user auto` lands the auto slot, says which account it
       // follows right now, and resolves through the plain call.
-      const chosen = await captureStderr(() => runAuth({ provider: "gh-cli", ghUser: "auto" }));
+      const chosen = await captureStderr(() =>
+        runAuth(authAction({ provider: "gh-cli", ghUser: "auto" })),
+      );
       expect(chosen).toContain(
         "Using the gh CLI login on AUTO as the Direct credential. currently account work-bot " +
           "follows gh account switches",
@@ -499,7 +523,7 @@ onPosix(
     try {
       isolate();
       fakeGhOnPath(
-        ghScript({ reply: NO_TOKEN_FOR_USER.stderr, exit: 1 }, HOSTS_YML_STATUS, 1, "gho_legacy"),
+        ghScript({ reply: NO_TOKEN_FOR_USER.stderr, exit: 1 }, HOSTS_YML_STATUS, 0, "gho_legacy"),
       );
       const work = parseProfileName("work");
       let refusal = "";
@@ -536,7 +560,7 @@ onPosix(
       // real run refused the pin.
       isolate();
       fakeGhOnPath(
-        ghScript({ reply: NO_TOKEN_FOR_USER.stderr, exit: 1 }, HOSTS_YML_STATUS, 1, "gho_legacy"),
+        ghScript({ reply: NO_TOKEN_FOR_USER.stderr, exit: 1 }, HOSTS_YML_STATUS, 0, "gho_legacy"),
       );
       const work = parseProfileName("work");
       const refusals: Record<string, string> = {};
@@ -573,7 +597,7 @@ onPosix(
       expect(refusals["flagged real"]).toBe(refusals["flagged dry"]);
       // A servable pin: the dry run plans the slot's credential through the same step.
       isolate();
-      fakeGhOnPath(ghScript({ reply: "gho_saved", exit: 0 }, HOSTS_YML_STATUS, 1));
+      fakeGhOnPath(ghScript({ reply: "gho_saved", exit: 0 }, HOSTS_YML_STATUS, 0));
       const planned = await attempt("servable dry", () =>
         addProfile(work, { mode: "proxy", ghUser: "work-bot", dryRun: true }),
       );
@@ -595,7 +619,7 @@ onPosix(
     process.stdin.isTTY = false;
     try {
       isolate();
-      fakeGhOnPath(ghScript({ reply: "gho_saved", exit: 0 }, HOSTS_YML_STATUS, 1));
+      fakeGhOnPath(ghScript({ reply: "gho_saved", exit: 0 }, HOSTS_YML_STATUS, 0));
       const outcome = async (run: () => Promise<void>): Promise<string> => {
         let message = "";
         await captureChannels(async () => {
@@ -666,7 +690,7 @@ onPosix(
   "agent init takes --gh-user <login|auto> like add: the default profile's dry run plans the pinned slot headless",
   () => {
     isolate();
-    fakeGhOnPath(ghScript({ reply: "gho_saved", exit: 0 }, HOSTS_YML_STATUS, 1));
+    fakeGhOnPath(ghScript({ reply: "gho_saved", exit: 0 }, HOSTS_YML_STATUS, 0));
     const env = { ...process.env, NO_COLOR: "1" };
     const help = runCli(["init", "--help"], { env });
     expect(help.stdout).toContain("--gh-user <login|auto>");
@@ -679,44 +703,36 @@ onPosix(
 );
 
 // --- gh multi-account selection (choice menu only, never an auth verdict) ------
-// The check marks in the status fixtures are gh's own output, fine inside a fixture literal.
 
-/** gh 2.40+'s `gh auth status`: per-host blocks, a "Logged in to" line per account, the active one flagged below it. */
-const TWO_ACCOUNT_STATUS = `github.com
-  ✓ Logged in to github.com account octocat (keyring)
-  - Active account: true
-  - Git operations protocol: https
-  - Token: gho_************************
-  ✓ Logged in to github.com account work-bot (keyring)
-  - Active account: false
-`;
+const TWO_ACCOUNTS: GhStatusEntry[] = [
+  { active: true, login: "octocat" },
+  { active: false, login: "work-bot" },
+];
+
+const TWO_ACCOUNT_STATUS = ghStatusJson({ "github.com": TWO_ACCOUNTS });
 
 /** The gap that sets a bare retry cell level with the ` --gh-user <login>` one beside it. */
 const PAD = " ".repeat(" --gh-user <login>".length + 2);
 
-test("parseGhAuthStatusAccounts: accounts with active attribution; broken logins and noise never match", () => {
+test("parseGhAuthStatusAccounts: accounts with active attribution; broken logins are kept and marked, anything but gh's document parses as none", () => {
   expect(parseGhAuthStatusAccounts(TWO_ACCOUNT_STATUS)).toEqual([
     acct("octocat", true),
     acct("work-bot", false),
   ]);
-  // A broken login is never pickable, and its block's own "Active account: true" must not mark the
-  // healthy account parsed before it, in ANY of gh's failure wordings. Each failure block sits
-  // DIRECTLY after a healthy account, so a reset regex missing that wording marks the wrong
-  // account.
-  const withBrokenActive = [
-    "github.com",
-    "  ✓ Logged in to github.com account healthy (keyring)",
-    "  - Active account: false",
-    "  ✗ Timeout trying to log in to github.com account slow (keyring)",
-    "  - Active account: true",
-    "  ✓ Logged in to github.com account steady (keyring)",
-    "  - Active account: false",
-    "  ✗ Failed to log in to github.com account broken (keyring)",
-    "  - Active account: true",
-    "enterprise.example",
-    "  ✗ Failed to log in to enterprise.example using token (GH_ENTERPRISE_TOKEN)",
-    "  - Active account: true",
-  ].join("\n");
+  // A broken login is never pickable, and its own active flag must not mark a healthy account;
+  // every failure state marks the entry broken, and an env token whose login gh could not resolve
+  // lists an empty login.
+  const withBrokenActive = ghStatusJson({
+    "github.com": [
+      { active: false, login: "healthy" },
+      { state: "timeout", active: true, login: "slow" },
+      { active: false, login: "steady" },
+      { state: "error", active: true, login: "broken" },
+    ],
+    "enterprise.example": [
+      { state: "error", active: true, login: "", tokenSource: "GH_ENTERPRISE_TOKEN" },
+    ],
+  });
   expect(parseGhAuthStatusAccounts(withBrokenActive)).toEqual([
     acct("healthy", false),
     { host: "github.com", login: "slow", active: true, source: "keyring", broken: true },
@@ -737,12 +753,12 @@ test("parseGhAuthStatusAccounts: accounts with active attribution; broken logins
   // The credential source is captured for DISPLAY only: an exported GH_TOKEN can shadow a saved
   // keyring credential for the same login, so the source never decides pinnability.
   const envOverlap = parseGhAuthStatusAccounts(
-    [
-      "  ✓ Logged in to github.com account ci-bot (GH_TOKEN)",
-      "  - Active account: true",
-      "  ✓ Logged in to github.com account ci-bot (keyring)",
-      "  - Active account: false",
-    ].join("\n"),
+    ghStatusJson({
+      "github.com": [
+        { active: true, login: "ci-bot", tokenSource: "GH_TOKEN" },
+        { active: false, login: "ci-bot" },
+      ],
+    }),
   );
   expect(envOverlap).toEqual([acct("ci-bot", true, "GH_TOKEN"), acct("ci-bot", false)]);
   expect(activeGhLogin(envOverlap)).toBe("ci-bot");
@@ -772,7 +788,10 @@ test("parseGhAuthStatusAccounts: accounts with active attribution; broken logins
     ]),
   ).toBeNull();
   // A repeated host+login+source triple collapses to one menu entry.
-  expect(parseGhAuthStatusAccounts(TWO_ACCOUNT_STATUS + TWO_ACCOUNT_STATUS).length).toBe(2);
+  expect(
+    parseGhAuthStatusAccounts(ghStatusJson({ "github.com": [...TWO_ACCOUNTS, ...TWO_ACCOUNTS] }))
+      .length,
+  ).toBe(2);
 });
 
 test("the gh spawn recipes: every token call names github.com, a pinned account adds --user", () => {
@@ -797,7 +816,7 @@ test("the gh spawn recipes: every token call names github.com, a pinned account 
   process.env.CLICOLOR_FORCE = "1";
   try {
     const status = ghAuthStatusSpawnSpec("/opt/gh/gh");
-    expect(status.args).toEqual(["auth", "status", "--hostname", "github.com"]);
+    expect(status.args).toEqual(["auth", "status", "--hostname", "github.com", "--json", "hosts"]);
     expect(status.env.NO_COLOR).toBe("1");
     expect(status.env.CLICOLOR_FORCE).toBeUndefined();
   } finally {
@@ -806,17 +825,31 @@ test("the gh spawn recipes: every token call names github.com, a pinned account 
   }
 });
 
-test("ghAccountsLookFromSpawn: ANY completed exit parses stdout+stderr; a dead spawn is unproven", () => {
-  const logins = (look: GhAccountsLook): string[] | "unproven" =>
+test("ghAccountsLookFromSpawn: exit 0 lists stdout; a gh without --json fails naming the upgrade; a dead spawn is unproven", () => {
+  const logins = (look: GhAccountsLook): string[] | "unproven" | "failed" =>
     look.kind === "listed" ? look.accounts.map((a) => a.login) : look.kind;
   expect(
     logins(ghAccountsLookFromSpawn({ status: 0, stdout: TWO_ACCOUNT_STATUS, stderr: "" })),
   ).toEqual(["octocat", "work-bot"]);
-  // gh exits non-zero when one account's login is broken but still lists the
-  // healthy ones, and older gh printed the status to stderr: both stay proven.
+  // A gh older than 2.81 rejects the flag with its usage error: never "no accounts", which would
+  // send the reader to `gh auth login`.
   expect(
-    logins(ghAccountsLookFromSpawn({ status: 1, stdout: null, stderr: TWO_ACCOUNT_STATUS })),
-  ).toEqual(["octocat", "work-bot"]);
+    ghAccountsLookFromSpawn({
+      status: 1,
+      stdout: "",
+      stderr: "unknown flag: --json\n\nUsage:  gh auth status [flags]\n",
+    }),
+  ).toEqual({
+    kind: "failed",
+    detail: "gh is older than 2.81.0, the first with `gh auth status --json`; upgrade gh",
+  });
+  // Any other non-zero exit is a gh that listed nothing, quoted.
+  expect(
+    ghAccountsLookFromSpawn({ status: 1, stdout: "", stderr: "failed to read config" }),
+  ).toEqual({
+    kind: "failed",
+    detail: "`gh auth status --json hosts` exited 1: failed to read config",
+  });
   expect(ghAccountsLookFromSpawn({ status: null })).toEqual({ kind: "unproven" });
   expect(ghAccountsLookFromSpawn({ status: 0, error: new Error("ETIMEDOUT") })).toEqual({
     kind: "unproven",
@@ -831,6 +864,18 @@ async function expectHeadlessSoleAccountPins(): Promise<void> {
     [
       "could not list gh accounts.",
       "  `gh auth status` did not run to completion",
+      "Pick one:",
+      `  ${AUTH_GH_CLI}${PAD}run it again`,
+      `  ${AUTH_GH_CLI} --gh-user <login>  pin an account by name, no listing needed`,
+    ].join("\n"),
+  );
+  // A gh that refused to list carries its own fix line in the evidence slot.
+  await expect(
+    chooseGhAccount(AUTH_GH_CLI, () => ({ kind: "failed", detail: "upgrade gh" })),
+  ).rejects.toThrow(
+    [
+      "could not list gh accounts.",
+      "  upgrade gh",
       "Pick one:",
       `  ${AUTH_GH_CLI}${PAD}run it again`,
       `  ${AUTH_GH_CLI} --gh-user <login>  pin an account by name, no listing needed`,

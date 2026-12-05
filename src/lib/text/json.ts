@@ -4,6 +4,12 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** For a parsed document whose table shape is already expected, so a miss is a defect, never a branch. */
+export function asRecord(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) throw new TypeError("expected an object");
+  return value;
+}
+
 /** A parsed JSON or TOML document edited in place: keys unknown, each value judged where read. */
 export type Doc = Record<string, unknown>;
 

@@ -157,19 +157,32 @@ export function ghAuthToken(ghUser: string | null = null): string | null {
 }
 
 /** The account listing: a choice-menu and naming input. A listing is proven even when empty (gh
- *  absent, or no login saved); `unproven` is a look that never RAN to completion. chooseGhAccount
- *  refuses both misses: an unproven listing asks for a retry, an empty one for `gh auth login`. */
-export type GhAccountsLook = { kind: "listed"; accounts: GhAccount[] } | { kind: "unproven" };
+ *  absent, or no login saved); `unproven` is a look that never RAN to completion; `failed` is a gh
+ *  that ran and refused to list, its `detail` naming why. chooseGhAccount refuses every miss: an
+ *  unproven listing asks for a retry, a failed one carries its own fix, an empty one asks for
+ *  `gh auth login`. */
+export type GhAccountsLook =
+  | { kind: "listed"; accounts: GhAccount[] }
+  | { kind: "unproven" }
+  | { kind: "failed"; detail: string };
 
-/** Exported for tests. Two gh quirks shape it:
- *    non-zero exit  -> still parsed; `gh auth status` fails when one account is broken but lists the healthy ones
- *    stderr merged  -> older gh wrote the listing there */
+/** The first gh release whose `gh auth status` takes `--json` (cli/cli#11544). */
+const GH_AUTH_STATUS_JSON_SINCE = "2.81.0";
+
+/** Exported for tests. Under `--json` gh exits 0 whatever the accounts' states, so a non-zero exit
+ *  is a gh that listed nothing: one too old to know the flag (its usage error names it), or a
+ *  fatal error, quoted. */
 export function ghAccountsLookFromSpawn(result: GhSpawnResult): GhAccountsLook {
-  if (ghAuthVerdict(result) === "unproven") return { kind: "unproven" };
-  return {
-    kind: "listed",
-    accounts: parseGhAuthStatusAccounts(`${result.stdout ?? ""}\n${result.stderr ?? ""}`),
-  };
+  const verdict = ghAuthVerdict(result);
+  if (verdict === "unproven") return { kind: "unproven" };
+  if (!verdict) {
+    const stderr = firstStderrLine(result.stderr);
+    const detail = /unknown flag: --json/.test(stderr)
+      ? `gh is older than ${GH_AUTH_STATUS_JSON_SINCE}, the first with \`gh auth status --json\`; upgrade gh`
+      : `\`gh auth status --json hosts\` exited ${result.status}${stderr ? `: ${stderr}` : ""}`;
+    return { kind: "failed", detail };
+  }
+  return { kind: "listed", accounts: parseGhAuthStatusAccounts(result.stdout ?? "") };
 }
 
 export function ghAccountsLook(): GhAccountsLook {

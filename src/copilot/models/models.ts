@@ -1,6 +1,7 @@
 // The `/models` body parsers and the field readers behind them: what a client can address
 // (parseCatalogModels), what a credential can pick (parseAvailableModels), and the picks a
 // built-in default lands.
+import * as v from "valibot";
 import { isRecord } from "../../lib/text/json.ts";
 import type { CatalogWire } from "../../store/config_registry.ts";
 import type { ModelListEntry } from "./model_list.ts";
@@ -28,15 +29,23 @@ export interface CatalogModel {
   is1m: boolean;
 }
 
+/** A row a client could address: a string id, every other field kept as it came. */
+const MODEL_ROW = v.looseObject({ id: v.string() });
+
+type ModelRow = v.InferOutput<typeof MODEL_ROW>;
+
+/** Null when the body carries no `data` array: each parser decides whether that is an empty
+ *  catalog or an error, and keeps its own row policy on top. */
+export function modelRows(body: unknown): ModelRow[] | null {
+  if (!isRecord(body) || !Array.isArray(body.data)) return null;
+  return body.data.filter((row): row is ModelRow => v.is(MODEL_ROW, row));
+}
+
 /** Malformed entries and bodies are skipped, never thrown on. Catalog order and duplicates are
  *  kept: a `[1m]` sibling arrives as a second entry under the bare id. */
 export function parseCatalogModels(body: unknown): CatalogModel[] {
-  const data = isRecord(body) && Array.isArray(body.data) ? body.data : [];
   const out: CatalogModel[] = [];
-  for (const entry of data) {
-    if (!isRecord(entry) || typeof entry.id !== "string") {
-      continue;
-    }
+  for (const entry of modelRows(body) ?? []) {
     const suffixed = entry.id.endsWith(ONE_M_SUFFIX);
     out.push({
       id: bareId(entry.id),
@@ -72,11 +81,9 @@ function isPickableChatModel(entry: Record<string, unknown>): boolean {
  * refused by its inference endpoints. Malformed entries and bodies are skipped, never thrown on.
  */
 export function parseAvailableModels(body: unknown): AvailableModel[] {
-  const data = isRecord(body) && Array.isArray(body.data) ? body.data : [];
   const out: AvailableModel[] = [];
-  for (const entry of data) {
-    if (!isRecord(entry) || typeof entry.id !== "string" || entry.id === "") continue;
-    if (!isPickableChatModel(entry)) continue;
+  for (const entry of modelRows(body) ?? []) {
+    if (entry.id === "" || !isPickableChatModel(entry)) continue;
 
     const endpoints = Array.isArray(entry.supported_endpoints) ? entry.supported_endpoints : [];
     out.push({

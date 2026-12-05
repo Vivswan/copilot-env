@@ -5,10 +5,10 @@
 //
 // A parser change that alters the output for the same bytes (a new field, a fixed bug in what
 // counts) bumps CONTRIBUTION_VERSION; a pure speedup never does.
-import { createHash } from "node:crypto";
 import { consola } from "consola";
 import type { HarnessId } from "../harness/harness.ts";
 import { caught } from "../lib/terminal/message.ts";
+import { sha256Hex } from "../lib/text/digest.ts";
 
 /** Every harness is a source: the index keys its rows by the harness id. */
 export type UsageSource = HarnessId;
@@ -19,7 +19,7 @@ export const CONTRIBUTION_VERSION = 3;
 /** 128 bits of SHA-256: equality is all the dedup needs, collisions stay out of any realistic
  *  corpus (about 4e-30 at 50k keys), and the truncation halves the index's key bytes. */
 export function dedupKey(text: string): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, 32);
+  return sha256Hex(text).slice(0, 32);
 }
 
 // ---------- Codex ----------

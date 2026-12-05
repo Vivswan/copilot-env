@@ -12,7 +12,6 @@
 //   `agent config set codex.model-catalog true` -> opt-in; off, config.ts and
 //                                                    reference.ts remove it
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { ONE_M_SUFFIX, RESPONSES_ENDPOINT } from "../../../copilot/models/models.ts";
@@ -22,6 +21,7 @@ import { removeScratchDir, type ScratchDir, scratchDir } from "../../../lib/fs/f
 import { childEnv } from "../../../lib/os/command.ts";
 import { createStderrLogger } from "../../../lib/terminal/logger.ts";
 import { caught } from "../../../lib/terminal/message.ts";
+import { sha256Hex } from "../../../lib/text/digest.ts";
 import { isRecord } from "../../../lib/text/json.ts";
 import { byCodeUnit } from "../../../lib/text/order.ts";
 import { stringifyToml } from "../../../lib/text/toml.ts";
@@ -483,10 +483,6 @@ function parsesAsCatalog(raw: string): boolean {
   return catalogSlugs(raw) !== null;
 }
 
-function sha256(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
-}
-
 // Verdicts by catalog content, per process: generation and the sync judge the same bytes with one codex binary.
 const probeVerdicts = new Map<string, boolean | null>();
 
@@ -531,7 +527,7 @@ function runProbeSpawn(prepareHome: (home: string) => void): SpawnSyncReturns<st
  */
 function acceptsCatalog(catalogJson: string): boolean | null {
   if (liveLookupsDisabled()) return null;
-  const key = sha256(catalogJson);
+  const key = sha256Hex(catalogJson);
   const memoized = probeVerdicts.get(key);
   if (memoized !== undefined) return memoized;
   const verdict = probeCatalog(catalogJson);
@@ -647,7 +643,7 @@ export async function generateCodexModelCatalog(
  *  next regeneration replaces it. */
 function judgeCatalog(catalogJson: string): boolean | null {
   const version = installedCodexVersion();
-  const digest = sha256(catalogJson);
+  const digest = sha256Hex(catalogJson);
   // The record is a cache: unreadable means "not recorded", unwritable is ignored, so a proven
   // verdict is never lost to the cache that would keep it.
   const state = new CopilotEnvState();

@@ -5,9 +5,9 @@ import { ScannableError } from "../../lib/terminal/message.ts";
 import { wiringPortFor } from "../../proxy/port.ts";
 import { ProxyConfig } from "../../proxy/proxy_config.ts";
 import { CopilotEnvConfig, configSetCommand } from "../../store/env_config.ts";
+import type { ProfileMode } from "../../store/env_state.ts";
 import { agentAuthCommand, type Profile, profileLabel } from "../../store/profile.ts";
 import type { DirectCapableAgentId, ProxyWrite } from "../adapter.ts";
-import type { ManagedAgentMode } from "../provider_mode.ts";
 
 /**
  * How one agent obtains the credential at request time (the `static-key` scope names the agents
@@ -27,7 +27,7 @@ export type CredentialWiring = { kind: "command" } | { kind: "static"; token: st
  */
 export function resolveCredentialWiring(
   agent: DirectCapableAgentId,
-  mode: ManagedAgentMode,
+  mode: ProfileMode,
   profile: Profile,
   directToken?: string | null,
 ): CredentialWiring {
@@ -60,7 +60,7 @@ export function resolveCredentialWiring(
  *  shape AND for proxy: a proxy static write holds the daemon's API key, which is no GitHub
  *  credential and must never be sent upstream as one. */
 export function resolvedDirectToken(
-  mode: ManagedAgentMode,
+  mode: ProfileMode,
   credential: CredentialWiring,
 ): string | undefined {
   return mode === "direct" && credential.kind === "static" ? credential.token : undefined;

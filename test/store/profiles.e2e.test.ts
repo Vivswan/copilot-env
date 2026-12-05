@@ -4,7 +4,7 @@ import { afterEach, beforeEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import { runAuth } from "../../src/commands/auth/auth.ts";
+import { authAction, runAuth } from "../../src/commands/auth/auth.ts";
 import { rewireNamedProfile } from "../../src/commands/run/launch.ts";
 import { runStop } from "../../src/commands/run/stop.ts";
 import { addProfile } from "../../src/commands/wire/add.ts";
@@ -75,7 +75,7 @@ async function launcherHook(): Promise<void> {
  *  wires both agents. */
 async function addWork(mode: "direct" | "proxy", token: string): Promise<void> {
   await addProfile(WORK, { mode, noAuth: true });
-  await runAuth({ set: token, profile: "work" });
+  await runAuth(authAction({ set: token, profile: "work" }));
 }
 const FAST = parseProfileName("fast");
 const GH_ALT = parseProfileName("gh-alt");
@@ -667,7 +667,7 @@ test("a wiring failure after the atomic commit leaves a complete slot that agent
   await addProfile(WORK, { mode: "proxy", noAuth: true });
   let refused: unknown;
   try {
-    await runAuth({ set: "ghp_worktoken", profile: "work" });
+    await runAuth(authAction({ set: "ghp_worktoken", profile: "work" }));
   } catch (e) {
     refused = e;
   }

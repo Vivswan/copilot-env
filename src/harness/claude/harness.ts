@@ -29,7 +29,12 @@ import {
   removeClaudeDefaultWiring,
   removeClaudeProfile,
 } from "./config.ts";
-import { removeClaudeDesktopEntry, syncClaudeDesktopWiring } from "./desktop/entry.ts";
+import {
+  listClaudeDesktopOwnedArtifacts,
+  removeAllClaudeDesktopWiring,
+  removeClaudeDesktopEntry,
+  syncClaudeDesktopWiring,
+} from "./desktop/entry.ts";
 import { printClaudeDesktopCheck, reconcileClaudeDesktopWiring } from "./desktop/reconcile.ts";
 import { detectClaudeDirect } from "./direct_probe.ts";
 import { AUTH_TOKEN_ENV, BASE_URL_ENV, inspectClaudeWiring } from "./inspect.ts";
@@ -41,15 +46,16 @@ import {
 } from "./mcp_registration.ts";
 import { resolveClaudeHome, settingsPathFor } from "./paths.ts";
 
-/** The default Claude wiring, then the MCP registration once no owned deny remains. An exact-path
- *  OWNED WebSearch deny is stripped even from a foreign-edited config, ownership being the proof;
- *  the MCP registration is the deny's web-search replacement, so it goes only once no owned deny
- *  remains. The profiles' files went with their profiles. */
+/** An exact-path OWNED WebSearch deny is stripped even from a foreign-edited config, ownership
+ *  being the proof; the MCP registration is the deny's web-search replacement, so it goes only once
+ *  no owned deny remains. Desktop's owned entries are resolved with the rest of the plan, so the
+ *  sweep takes exactly what the dry run named. The profiles' files went with their profiles. */
 function claudeUninstall(): UninstallPlan {
   const claudeHome = resolveClaudeHome();
   const mcpRegistration = plannedClaudeMcpRemoval();
+  const desktop = listClaudeDesktopOwnedArtifacts();
   return {
-    targets: { claudeHome, mcpRegistration },
+    targets: { claudeHome, mcpRegistration, desktop },
     apply(): UninstallNarration {
       const { ownedDenyRemains } = removeClaudeDefaultWiring(claudeHome);
       if (ownedDenyRemains) {
@@ -75,6 +81,13 @@ function claudeUninstall(): UninstallPlan {
             caught(e, (message) => `could not remove the copilot-env MCP registration: ${message}`),
           );
         }
+      }
+      try {
+        removeAllClaudeDesktopWiring(desktop);
+      } catch (e) {
+        consola.warn(
+          caught(e, (message) => `could not remove the Claude Desktop entries: ${message}`),
+        );
       }
       return () => consola.info("Removed the copilot-env Claude wiring.");
     },

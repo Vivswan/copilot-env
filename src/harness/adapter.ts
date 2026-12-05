@@ -4,9 +4,10 @@
 // one way (agent file -> here <- writers) and cannot cycle.
 
 import type { StaticKeyAgent } from "../store/config_registry.ts";
+import type { ProfileMode } from "../store/env_state.ts";
 import type { Profile, ProfileName } from "../store/profile.ts";
 import type { HarnessId } from "./harness.ts";
-import type { ManagedAgentMode, RequestedMode } from "./provider_mode.ts";
+import type { RequestedMode } from "./provider_mode.ts";
 import type { CredentialWiring } from "./wiring/credential.ts";
 import type { DirectWiring } from "./wiring/direct.ts";
 
@@ -59,7 +60,7 @@ export type DirectCapableAgentId = StaticKeyAgent;
 
 /** A named profile's removal under `agent uninstall`, resolved BEFORE any step runs as an
  *  UninstallPlan is: `targets` names what goes (the plan/apply parity tests read them), `apply`
- *  removes it. What uninstall sweeps itself (Claude Desktop's owned entries) stays out of it. */
+ *  removes it. A derived surface's entries (Claude Desktop's) go with that harness's own uninstall plan. */
 export interface ProfileRemovalPlan {
   readonly targets: Readonly<Record<string, unknown>>;
   apply(): void;
@@ -93,7 +94,7 @@ interface ManagedAgentAdapter {
   removeProfile(name: ProfileName): void;
 
   /** The same files, resolved now and removed by the plan's apply (uninstall names every target
-   *  before its first step); the Desktop entry stays, since uninstall's own sweep takes it. */
+   *  before its first step); the Desktop entry stays, since the harness's uninstall plan sweeps it. */
   planProfileRemoval(name: ProfileName): ProfileRemovalPlan;
 }
 
@@ -151,7 +152,7 @@ export function directCapable(adapters: readonly AgentAdapter[]): DirectCapableA
 
 /** Every "Configuring X for <backend> ..." line goes through here so the backend phrasing
  *  cannot drift between the default flows and `agent profile`. */
-export function configuringLine(subject: string, mode: ManagedAgentMode, suffix = ""): string {
+export function configuringLine(subject: string, mode: ProfileMode, suffix = ""): string {
   return `  Configuring ${subject} for ${
     mode === "direct" ? "GitHub Copilot Direct" : "the local copilot-api proxy"
   }${suffix} ...`;

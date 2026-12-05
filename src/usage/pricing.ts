@@ -5,7 +5,6 @@
 // readers bucket usage on LONG_CONTEXT_PROMPT_TOKENS alone, so a card tier cut at or below it
 // covers the bucket, and one cut above it (none today) would over-price it and is not applied.
 
-import { createHash } from "node:crypto";
 import { join } from "node:path";
 import * as v from "valibot";
 import { ONE_M_SUFFIX } from "../copilot/models/models.ts";
@@ -13,6 +12,7 @@ import { errMessage } from "../lib/errors/error.ts";
 import * as fs from "../lib/fs/facade.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
+import { sha256Hex } from "../lib/text/digest.ts";
 import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
 import { byCodeUnit } from "../lib/text/order.ts";
 import { MILLISECONDS_PER_DAY } from "../lib/time/time.ts";
@@ -250,10 +250,6 @@ export async function loadPricing(
 
 export function pricingCachePath(url: string, cacheDir: string): string {
   return join(cacheDir, `pricing-${sha256Hex(canonicalPricingUrl(url)).slice(0, 16)}.json`);
-}
-
-function sha256Hex(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
 }
 
 // A listed rate: finite and non-negative; a bucket OpenRouter omits is absent.

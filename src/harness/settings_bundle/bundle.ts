@@ -72,18 +72,6 @@ export const CREDENTIAL_BEARING_PREFS = [
   "cost.github-pricing-url",
 ] as const satisfies readonly GlobalMapKey[];
 
-/** A credential-bearing preference is exported as REDACTED_TOKEN by default and, on import, treated
- *  like a redacted token (the local value stays). Absence still means unset, as for every other
- *  preference. */
-export function isRedactedPref(config: CopilotEnvConfigData, key: GlobalMapKey): boolean {
-  return CREDENTIAL_BEARING_PREFS.some((k) => k === key) && config.global[key] === REDACTED_TOKEN;
-}
-
-/** The keys with a value: a lenient read leaves absent keys undefined, and undefined is "unset". */
-function setKeys(section: Record<string, unknown>): string[] {
-  return Object.keys(section).filter((key) => section[key] !== undefined);
-}
-
 function storedPrefs(withCredentials: boolean): CopilotEnvConfigData {
   const data = new CopilotEnvConfig().read();
   const global: GlobalConfigData = { ...data.global };
@@ -127,18 +115,6 @@ export function buildExportBundle(options: { withCredentials?: boolean } = {}): 
 
 export function serializeSettingsBundle(bundle: SettingsBundle): string {
   return `${JSON.stringify(bundle, null, 2)}\n`;
-}
-
-/** Deliberately silent about `modes`: wiring is derived state, so it matters to the import
- *  confirmation (checked separately) but not to a backup (nothing to roll back). */
-export function bundleIsEmpty(bundle: SettingsBundle): boolean {
-  return (
-    setKeys(bundle.config.global).length === 0 &&
-    Object.values(bundle.config.profiles).every((section) => setKeys(section).length === 0) &&
-    bundle.credential.githubToken === null &&
-    bundle.credential.authProvider === null &&
-    Object.keys(bundle.profiles).length === 0
-  );
 }
 
 // --- bundle parsing -------------------------------------------------------------

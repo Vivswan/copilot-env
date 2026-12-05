@@ -1,8 +1,7 @@
 // The listing behind `agent profile models` and the Claude Desktop model list: ids kept verbatim,
 // duplicates merged field-wise, and the Direct rows joined with what discovery found.
-import { isRecord } from "../../lib/text/json.ts";
 import { byCodeUnit } from "../../lib/text/order.ts";
-import { bareId, type CatalogModel, parseCatalogModels, toEntry } from "./models.ts";
+import { bareId, type CatalogModel, modelRows, parseCatalogModels, toEntry } from "./models.ts";
 
 export interface ModelListEntry {
   /** Upstream `id`, VERBATIM (`[1m]` suffix included); duplicates merge field-wise. */
@@ -148,14 +147,13 @@ export function mergeDiscoveredModels(
  *   duplicate ids     -> merged field-wise, first non-null wins, so a bare duplicate cannot mask a named one
  */
 export function parseModelList(body: unknown): ModelListEntry[] {
-  if (!isRecord(body) || !Array.isArray(body.data)) {
+  const rows = modelRows(body);
+  if (rows === null) {
     throw new Error("unexpected /models response shape (no data array)");
   }
   const byId = new Map<string, ModelListEntry>();
-  for (const raw of body.data) {
-    if (!isRecord(raw) || typeof raw.id !== "string" || raw.id === "") {
-      continue;
-    }
+  for (const raw of rows) {
+    if (raw.id === "") continue;
     const entry = toEntry(raw, raw.id);
     const existing = byId.get(entry.id);
     if (existing === undefined) {

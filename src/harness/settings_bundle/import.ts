@@ -29,7 +29,7 @@ import {
   type ProvisionedCredential,
 } from "../../store/env_state.ts";
 import { type Profile, type ProfileName, parseProfileName } from "../../store/profile.ts";
-import type { DirectCapableAgentId } from "../adapter.ts";
+import { type DirectCapableAdapter, type DirectCapableAgentId, directCapable } from "../adapter.ts";
 import { configureDefaultAgents } from "../landing.ts";
 import type { AgentProviderMode } from "../provider_mode.ts";
 import { harnesses, managedAgents } from "../registry.ts";
@@ -202,47 +202,59 @@ function memoizedGhToken(probe: typeof ghAuthToken): (ghUser: string | null) => 
   };
 }
 
-/** Both agents' default landing, decided at PLAN time, so the skip lines and the preview name both
- *  agents' files. `pairUnstored` is the apply's own test (runAgentConfig), judged under the
- *  BUNDLE's overlay: the apply replaces the preferences before it wires, so the local ones would
- *  answer for the wrong document. The plan alone knows one more fact: a default credential landing
- *  takes the pair with it.
+/** One value per Direct-capable agent, keyed by its id: the bundle's `modes` keys ARE those ids. */
+function byDirectCapable<T>(
+  agents: readonly DirectCapableAdapter[],
+  value: (agent: DirectCapableAdapter) => T,
+): Record<DirectCapableAgentId, T> {
+  return Object.fromEntries(agents.map((agent) => [agent.id, value(agent)])) as Record<
+    DirectCapableAgentId,
+    T
+  >;
+}
+
+/** Every Direct-capable agent's default landing, decided at PLAN time, so the skip lines and the
+ *  preview name every agent's file. `pairUnstored` is the apply's own test (runAgentConfig),
+ *  judged under the BUNDLE's overlay: the apply replaces the preferences before it wires, so the
+ *  local ones would answer for the wrong document. The plan alone knows one more fact: a default
+ *  credential landing takes the pair with it.
  *
- *  A bundle with no default wiring still rebakes both on such a default: a landing is where the
- *  pair is probed and stored, and nothing else in the import would wire it. */
+ *  A bundle with no default wiring still rebakes every agent on such a default: a landing is where
+ *  the pair is probed and stored, and nothing else in the import would wire it. */
 function planDefaultModes(
   bundle: SettingsBundle,
   defaultSlot: SlotPlan,
   scope: ImportScope,
 ): { modes: ImportPlan["modes"]; skipped: Message[] } {
   const defaultUsable = defaultSlot.action !== "skip";
-  const codexWiring = importableMode(bundle.modes.codex, "Codex", defaultUsable);
-  const claudeWiring = importableMode(bundle.modes.claude, "Claude", defaultUsable);
-  const modes = { codex: codexWiring.mode, claude: claudeWiring.mode };
-  const wiringSkips = { codex: codexWiring.skipped, claude: claudeWiring.skipped };
+  const agents = directCapable(managedAgents());
+  const wirings = byDirectCapable(agents, (agent) =>
+    importableMode(bundle.modes[agent.id], agent.label, defaultUsable),
+  );
+  const modes = byDirectCapable(agents, (agent) => wirings[agent.id].mode);
+  const wiringSkips = byDirectCapable(agents, (agent) => wirings[agent.id].skipped);
   const recorded = new CopilotEnvState().readProfileSlot(null).mode;
-  const named = modes.codex ?? modes.claude;
-  const oneNamed = named !== null && (modes.codex === null) !== (modes.claude === null);
-  /** A landing overrides a skip line for the OTHER agent (an unmanaged or gated mode there): the
-   *  write sets the mode both agents share, so the line says what lands instead. A plain `none`
-   *  for that agent is no event and gets no line. */
+  const namedAgents = agents.filter((agent) => modes[agent.id] !== null);
+  const named = namedAgents[0] === undefined ? null : modes[namedAgents[0].id];
+  const oneNamed = named !== null && namedAgents.length === 1 && agents.length > 1;
+  /** A landing overrides a skip line for the OTHER agents (an unmanaged or gated mode there): the
+   *  write sets the mode every agent shares, so the line says what lands instead. A plain `none`
+   *  for such an agent is no event and gets no line. */
   const landBoth = (mode: ProfileMode, why: string): void => {
-    const other = modes.codex === null ? "codex" : "claude";
-    if (wiringSkips[other] !== null) {
-      const label = other === "codex" ? "Codex" : "Claude";
-      wiringSkips[other] = `${label} wiring: ${why} (one mode for both)`;
+    for (const agent of agents) {
+      if (modes[agent.id] === null && wiringSkips[agent.id] !== null) {
+        wiringSkips[agent.id] = `${agent.label} wiring: ${why} (one mode for both)`;
+      }
+      modes[agent.id] = mode;
     }
-    modes.codex = mode;
-    modes.claude = mode;
   };
   const pairUnstored =
     scope.defaultWiring &&
     recorded === "direct" &&
     (defaultSlot.action === "write" ||
       directPairIncomplete(null, directOverlayIn(bundle.config, null)));
-  if (bundle.modes.codex === "none" && bundle.modes.claude === "none" && pairUnstored) {
-    modes.codex = "direct";
-    modes.claude = "direct";
+  if (agents.every((agent) => bundle.modes[agent.id] === "none") && pairUnstored) {
+    for (const agent of agents) modes[agent.id] = "direct";
   } else if (scope.defaultWiring && oneNamed && recorded === null) {
     landBoth(
       named,
@@ -251,9 +263,9 @@ function planDefaultModes(
   } else if (oneNamed && named === "direct" && pairUnstored) {
     landBoth("direct", "the default's Direct pair is not stored, so both agents are rebaked");
   }
-  const skipped = [wiringSkips.codex, wiringSkips.claude].filter(
-    (line): line is Message => line !== null,
-  );
+  const skipped = agents
+    .map((agent) => wiringSkips[agent.id])
+    .filter((line): line is Message => line !== null);
   return { modes, skipped };
 }
 
@@ -428,19 +440,18 @@ export async function applyImportPlan(
   if (plan.defaultSlot.action === "write") {
     new CopilotEnvState().setCredential(null, plan.defaultSlot.credential);
   }
-  if (plan.modes.codex !== null || plan.modes.claude !== null) {
-    const { codex, claude, failures } = await configureDefaultAgents(
+  if (Object.values(plan.modes).some((mode) => mode !== null)) {
+    const landed = await configureDefaultAgents(
       {
-        codex: plan.modes.codex,
-        claude: plan.modes.claude,
+        ...plan.modes,
         // null = wire credential-free (only proxy modes survive the gate
         // without a resolvable slot).
         ghToken: plan.defaultSlot.action === "skip" ? null : plan.defaultSlot.resolvedToken,
       },
       managedAgents(),
     );
-    outcome.modes = { codex, claude };
-    outcome.failures.push(...failures);
+    outcome.modes = byDirectCapable(directCapable(managedAgents()), (agent) => landed[agent.id]);
+    outcome.failures.push(...landed.failures);
   }
   await importProfiles(plan, outcome);
   await syncDerivedSurfaces(plan, scope);

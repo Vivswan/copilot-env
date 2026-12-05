@@ -5,7 +5,6 @@
 // file is a YAML list of flat maps of text cells, one per row; a cell that is a number or empty, a
 // row without a model, or a document that is not a list or is empty is a reshaped file.
 
-import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { parse as parseYaml } from "@std/yaml";
 import * as v from "valibot";
@@ -14,6 +13,7 @@ import * as fs from "../lib/fs/facade.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
 import { rethrown } from "../lib/terminal/message.ts";
+import { sha256Hex } from "../lib/text/digest.ts";
 import { parseJsonRecord } from "../lib/text/json.ts";
 import { MILLISECONDS_PER_DAY } from "../lib/time/time.ts";
 import { canonicalPricingUrl } from "../store/config_registry.ts";
@@ -345,10 +345,6 @@ export async function loadGitHubRateCard(
 /** Keyed by the CANONICAL URL, so two spellings of one file share a cache. */
 export function rateCardCachePath(url: string, cacheDir: string): string {
   return join(cacheDir, `rate-card-${sha256Hex(canonicalPricingUrl(url)).slice(0, 16)}.json`);
-}
-
-function sha256Hex(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
 }
 
 // A cached rate: finite and non-negative; a bucket the card did not price is absent.

@@ -90,7 +90,7 @@ function addHealthOptions(cmd: Command): Command {
           ["full", "everything"],
           ["runtime", "is the proxy ready"],
           ["proxy", "bootstrap, proxy, runtime"],
-          ["setup", "shell, CLIs, Codex, Claude"],
+          ["setup", "shell, CLIs, the agents' wiring"],
           ["auth", "the GitHub credential"],
           ["codex", "Codex wiring"],
           ["claude", "Claude wiring"],

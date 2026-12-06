@@ -5,21 +5,21 @@
 // ts-expect-error below becomes an unused directive (TS2578): both fail closed at typecheck time.
 
 import { join } from "node:path";
-import type { AgentAdapter, ManagedWrite } from "../../src/harness/adapter.ts";
-import type { HarnessId } from "../../src/harness/harness.ts";
+import type { AgentAdapter, ManagedWrite, PreferencePolicy } from "../../src/harness/adapter.ts";
 import {
   resolveDefaultMode,
   runAgentConfig,
   writeDefaultAgent,
 } from "../../src/harness/landing.ts";
 import type { RequestedMode } from "../../src/harness/provider_mode.ts";
-import { resolveCredentialWiring } from "../../src/harness/wiring/credential.ts";
+import { resolveCredentialWiring, withPlannedWrite } from "../../src/harness/wiring/credential.ts";
 import {
   type DirectWiring,
   directNeedsCredentialError,
   directWiring,
 } from "../../src/harness/wiring/direct.ts";
 import { errMessage } from "../../src/lib/errors/error.ts";
+import type { StaticKeyAgent } from "../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { withColumns } from "../helpers/columns.ts";
@@ -91,13 +91,14 @@ type Recorded = {
 function fakeAdapter(
   identity: () => Promise<string | null>,
   probeVerdict: boolean,
-  id: HarnessId = "claude",
+  id: StaticKeyAgent = "claude",
 ): { adapter: AgentAdapter; recorded: Recorded } {
   const recorded: Recorded = { identityCalls: 0, probeIds: [], probeTokens: [], writes: [] };
-  const adapter: AgentAdapter = {
+  const adapter: AgentAdapter = withPlannedWrite<PreferencePolicy>({
     id,
     label: id === "claude" ? "Claude" : "Codex",
     directCapable: true,
+    credentialPolicy: { kind: "preference", agent: id },
     check: () => {},
     detectDirect(direct, ghToken) {
       recorded.probeIds.push(direct.directIntegrationId);
@@ -114,7 +115,7 @@ function fakeAdapter(
     },
     removeProfile: () => {},
     planProfileRemoval: () => ({ targets: {}, apply: () => {} }),
-  };
+  });
   return { adapter, recorded };
 }
 
@@ -341,7 +342,7 @@ test("a Direct re-render on a slot holding no pair lands BOTH agents and commits
 
 // What would drift silently: the two credential refusals of a Direct write print as the scannable
 // shape (headline, evidence, a lead, the command table) at 80 columns, not as one paragraph.
-test("a Direct wiring without a credential and a static-key with nothing to bake refuse in the scannable shape at 80 columns", async () => {
+test("a Direct wiring without a credential and a static-key with nothing to bake refuse in the scannable shape at 80 columns; an always-static agent is offered the one repair that works for it", async () => {
   await withColumns(80, async () => {
     expect(directNeedsCredentialError(null).message).toBe(
       [
@@ -360,7 +361,7 @@ test("a Direct wiring without a credential and a static-key with nothing to bake
       new CopilotEnvConfig().setProfile(null, { "static-key": "all" });
       let message = "";
       try {
-        resolveCredentialWiring("claude", "direct", null);
+        resolveCredentialWiring({ kind: "preference", agent: "claude" }, "direct", null);
       } catch (e) {
         message = errMessage(e);
       }
@@ -371,6 +372,22 @@ test("a Direct wiring without a credential and a static-key with nothing to bake
           "Pick one:",
           "  agent auth                         store a credential to bake",
           "  agent profile set static-key none  go back to the resolver command",
+        ].join("\n"),
+      );
+      // An always-static agent (agy) has no command slot: `static-key none` would change nothing,
+      // so the refusal offers storing a credential alone.
+      let alwaysStatic = "";
+      try {
+        resolveCredentialWiring({ kind: "always-static" }, "direct", null);
+      } catch (e) {
+        alwaysStatic = errMessage(e);
+      }
+      expect(alwaysStatic).toBe(
+        [
+          "the agent carries the credential value itself, and none resolves to bake.",
+          "  no GitHub credential configured - run `agent auth` to log in",
+          "Fix:",
+          "  agent auth  store a credential to bake",
         ].join("\n"),
       );
     } finally {

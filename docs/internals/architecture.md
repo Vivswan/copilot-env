@@ -365,6 +365,7 @@ graph TD
   harness["src/harness/"]
   claude["src/harness/claude/"]
   codex["src/harness/codex/"]
+  antigravity["src/harness/antigravity/"]
   copilot["src/copilot/"]
   proxy["src/proxy/"]
   proxy_preload["src/proxy/preload/"]
@@ -393,6 +394,7 @@ graph TD
   commands --> store
   commands --> usage
   commands --> lib
+  harness --> antigravity
   harness --> claude
   harness --> codex
   harness --> copilot
@@ -419,6 +421,7 @@ graph TD
   proxy_preload --> proxy
   proxy_preload --> store
   store --> lib
+  health --> antigravity
   health --> autoupdate
   health --> claude
   health --> codex
@@ -453,6 +456,11 @@ graph TD
   migrations --> shell
   migrations --> store
   migrations --> lib
+  antigravity --> copilot
+  antigravity --> harness
+  antigravity --> proxy
+  antigravity --> store
+  antigravity --> lib
 ```
 
 <!-- END GENERATED: architecture-map -->

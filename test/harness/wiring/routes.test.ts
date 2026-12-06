@@ -5,6 +5,12 @@
 import { afterEach, beforeEach, describe } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { inspectAntigravityWiring } from "../../../src/harness/antigravity/inspect.ts";
+import {
+  antigravityEnvPath,
+  antigravityHome,
+  antigravitySettingsPath,
+} from "../../../src/harness/antigravity/paths.ts";
 import { directHelperCommand, proxyHelperCommand } from "../../../src/harness/claude/config.ts";
 import { inspectClaudeWiring } from "../../../src/harness/claude/inspect.ts";
 import { resolveClaudeHome, settingsPathFor } from "../../../src/harness/claude/paths.ts";
@@ -19,19 +25,34 @@ import {
 import { readTextResult } from "../../../src/lib/fs/facade.ts";
 import { copilotApiResolvePort } from "../../../src/proxy/port.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
-import { writeClaudeSettings, writeCodexConfigToml } from "../../helpers/agent_files.ts";
+import {
+  writeAntigravityEnv,
+  writeAntigravitySettings,
+  writeClaudeSettings,
+  writeCodexConfigToml,
+} from "../../helpers/agent_files.ts";
 import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
-/** The two default modes as the classifiers read them (a test-side view: src reads no agent file
+/** The default modes as the classifiers read them (a test-side view: src reads no agent file
  *  as truth, so this helper exists here alone). */
 function readAgentModes(opts: AgentWiringOptions = {}) {
   const port = opts.expectedPort ?? Number(copilotApiResolvePort());
   const codexHome = opts.homes?.codex ?? getHostLocalCodexHome();
   const claudeHome = opts.homes?.claude ?? resolveClaudeHome();
+  const agyHome = opts.homes?.antigravity ?? antigravityHome();
   const codex = inspectCodexWiring(readTextResult(codexConfigPath(codexHome)), null, port, false);
   const claude = inspectClaudeWiring(readTextResult(settingsPathFor(claudeHome)), port);
-  return { codex: codex.providerMode, claude: claude.providerMode };
+  const antigravity = inspectAntigravityWiring(
+    readTextResult(antigravitySettingsPath(agyHome)),
+    readTextResult(antigravityEnvPath(null)),
+    port,
+  );
+  return {
+    codex: codex.providerMode,
+    claude: claude.providerMode,
+    antigravity: antigravity.providerMode,
+  };
 }
 
 const restoreEnv = envSnapshot();
@@ -79,27 +100,53 @@ function makeClaudeHome(mode: WiredMode): string {
   return home;
 }
 
+/** agy's shared settings file in a home of its own, and the default's rendering where the writer
+ *  stores it (the isolated copilot-api home); `none` leaves both out. */
+function makeAntigravityHome(mode: WiredMode): string {
+  const home = join(dir, "agy-home");
+  mkdirSync(home, { recursive: true });
+  if (mode === "none") return home;
+  writeAntigravitySettings(home);
+  writeAntigravityEnv(null, {
+    route:
+      mode === "direct"
+        ? { mode: "direct", baseUrl: DIRECT_BASE, integrationId: null }
+        : { mode: "proxy", port: "4141" },
+    token: "x",
+    models: ["gpt-4o-mini"],
+  });
+  return home;
+}
+
 /** Only proxy wiring or `agent profile <name> start` creates a profile's daemon home, so its presence
  *  means a local proxy is in use. */
 function addProfileHome(): void {
   mkdirSync(join(dir, "profiles", "work"), { recursive: true });
 }
 
-describe("mode matrix: codex x claude x profile home", () => {
+describe("mode matrix: codex x claude x antigravity x profile home", () => {
   // Health once misdiagnosed the direct/direct/profileHome=true row: the DEFAULT setup needs no
   // proxy, yet the profile's own daemon still runs on the package, so the float must keep floating.
   const MODES: WiredMode[] = ["direct", "proxy", "none"];
   for (const codex of MODES) {
     for (const claude of MODES) {
-      for (const profilePresent of [false, true]) {
-        const bothDirect = codex === "direct" && claude === "direct";
-        test(`codex=${codex} claude=${claude} profileHome=${profilePresent}`, () => {
-          const opts = { homes: { codex: makeCodexHome(codex), claude: makeClaudeHome(claude) } };
-          if (profilePresent) addProfileHome();
-          expect(readAgentModes(opts)).toEqual({ codex, claude });
-          expect(defaultSetupNeedsProxy(opts)).toBe(!bothDirect);
-          expect(proxyUnusedEverywhere(opts)).toBe(bothDirect && !profilePresent);
-        });
+      for (const antigravity of MODES) {
+        for (const profilePresent of [false, true]) {
+          const allDirect = codex === "direct" && claude === "direct" && antigravity === "direct";
+          test(`codex=${codex} claude=${claude} antigravity=${antigravity} profileHome=${profilePresent}`, () => {
+            const opts = {
+              homes: {
+                codex: makeCodexHome(codex),
+                claude: makeClaudeHome(claude),
+                antigravity: makeAntigravityHome(antigravity),
+              },
+            };
+            if (profilePresent) addProfileHome();
+            expect(readAgentModes(opts)).toEqual({ codex, claude, antigravity });
+            expect(defaultSetupNeedsProxy(opts)).toBe(!allDirect);
+            expect(proxyUnusedEverywhere(opts)).toBe(allDirect && !profilePresent);
+          });
+        }
       }
     }
   }
@@ -211,8 +258,14 @@ describe("Claude's base URL against its helper: the route decides, not the mode 
         apiKeyHelper: c.helper === "direct" ? directHelperCommand() : proxyHelperCommand(),
         ...(c.baseUrl === undefined ? {} : { baseUrl: c.baseUrl }),
       });
-      const opts = { homes: { codex: codexHome, claude: claudeHome } };
-      expect(readAgentModes(opts)).toEqual({ codex: c.codex, claude: c.claudeMode });
+      const opts = {
+        homes: { codex: codexHome, claude: claudeHome, antigravity: makeAntigravityHome("direct") },
+      };
+      expect(readAgentModes(opts)).toEqual({
+        codex: c.codex,
+        claude: c.claudeMode,
+        antigravity: "direct",
+      });
       expect(defaultSetupNeedsProxy(opts)).toBe(c.needsProxy);
       expect(proxyUnusedEverywhere(opts)).toBe(c.unused);
     });
@@ -255,11 +308,13 @@ describe("a config that cannot be read as ours reads 'other', never unconfigured
         homes: {
           codex: c.codex === "direct" ? makeCodexHome("direct") : breakCodex(c.codex),
           claude: c.claude === "direct" ? makeClaudeHome("direct") : breakClaude(c.claude),
+          antigravity: makeAntigravityHome("direct"),
         },
       };
       expect(readAgentModes(opts)).toEqual({
         codex: c.codex === "direct" ? "direct" : "other",
         claude: c.claude === "direct" ? "direct" : "other",
+        antigravity: "direct",
       });
       expect(defaultSetupNeedsProxy(opts)).toBe(true);
       expect(proxyUnusedEverywhere(opts)).toBe(false);
@@ -285,8 +340,19 @@ describe("default home resolution", () => {
         baseUrl: DIRECT_BASE,
       });
       process.env.CLAUDE_CONFIG_DIR = claudeHome;
+      // agy follows HOME alone (the suite's scratch one): its settings there, its rendering ours.
+      writeAntigravitySettings(antigravityHome());
+      writeAntigravityEnv(null, {
+        route: { mode: "direct", baseUrl: DIRECT_BASE, integrationId: null },
+        token: "x",
+        models: ["gpt-4o-mini"],
+      });
 
-      expect(readAgentModes()).toEqual({ codex: "direct", claude: "direct" });
+      expect(readAgentModes()).toEqual({
+        codex: "direct",
+        claude: "direct",
+        antigravity: "direct",
+      });
       expect(defaultSetupNeedsProxy()).toBe(false);
       expect(proxyUnusedEverywhere()).toBe(true);
     },

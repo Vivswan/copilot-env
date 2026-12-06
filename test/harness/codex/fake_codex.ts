@@ -17,10 +17,8 @@ import {
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resetCatalogProbeState } from "../../../src/harness/codex/catalog/file.ts";
-import {
-  CI_NO_LIVE_LOOKUPS_ENV,
-  resetCodexVersionMemo,
-} from "../../../src/harness/codex/version.ts";
+import { resetCodexVersionMemo } from "../../../src/harness/codex/version.ts";
+import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
 import { runSync } from "../../helpers/run.ts";
 import { tempDir } from "../../helpers/testing.ts";
 

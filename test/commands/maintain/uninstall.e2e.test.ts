@@ -22,6 +22,7 @@ import {
 import { Credential } from "../../../src/copilot/auth/credential.ts";
 import { configureClaudeConfig } from "../../../src/harness/claude/config.ts";
 import type { ClaudeDesktopOwnedArtifacts } from "../../../src/harness/claude/desktop/entry.ts";
+import { CLAUDE_DESKTOP_CLAIM } from "../../../src/harness/claude/desktop/entry.ts";
 import {
   CLAUDE_DESKTOP_DIR_ENV,
   desktopLibraryDirUnder,
@@ -489,7 +490,7 @@ test("uninstall --dry-run prints every file and store slot it would take as the 
       ],
     })}\n`,
   );
-  new OwnershipLedger().record("claudeDesktop", join(library, "ours.json"));
+  new OwnershipLedger().record(CLAUDE_DESKTOP_CLAIM, join(library, "ours.json"));
 
   const root = sandboxRoot();
   // The farm record is POSIX only (Windows builds no farm).
@@ -550,7 +551,7 @@ test("uninstall removes owned Claude Desktop entries from the library the env se
       ],
     })}\n`,
   );
-  new OwnershipLedger().record("claudeDesktop", join(library, "ours.json"));
+  new OwnershipLedger().record(CLAUDE_DESKTOP_CLAIM, join(library, "ours.json"));
 
   await runUninstall({ yes: true }, sandboxRoot());
 
@@ -638,9 +639,9 @@ function plantPlanFixture(proxyHome: string, claudeHome: string, codexHome: stri
   writeFileSync(join(library, "ours.json"), desktopEntry());
   writeFileSync(join(library, "_meta.json"), `${JSON.stringify({ entries: metaRows })}\n`);
   const ledger = new OwnershipLedger();
-  ledger.record("claudeDesktop", join(library, "ours.json"));
+  ledger.record(CLAUDE_DESKTOP_CLAIM, join(library, "ours.json"));
   // A stale claim: an owned row whose file is already gone.
-  ledger.record("claudeDesktop", join(library, "gone.json"));
+  ledger.record(CLAUDE_DESKTOP_CLAIM, join(library, "gone.json"));
   // The float's own artifacts, the record and bun's cache, go through the plan's list ahead of the
   // home sweep, so each is named.
   const bunCache = proxyBunCacheDir(proxyHome);
@@ -775,7 +776,7 @@ test("uninstall's dry run and live run land ONE resolved plan", async () => {
   writeFileSync(join(fx.library, "late.json"), desktopEntry());
   fx.metaRows.push({ id: "late", name: "copilot-env (work, late)" });
   writeFileSync(join(fx.library, "_meta.json"), `${JSON.stringify({ entries: fx.metaRows })}\n`);
-  fx.ledger.record("claudeDesktop", join(fx.library, "late.json"));
+  fx.ledger.record(CLAUDE_DESKTOP_CLAIM, join(fx.library, "late.json"));
 
   deferWriteReports();
   await applyUninstall(ctx);

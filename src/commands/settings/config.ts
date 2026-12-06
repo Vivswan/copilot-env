@@ -3,6 +3,7 @@
 // prints). The key registry is src/store/config_registry.ts.
 import type { Command } from "commander";
 import { consola } from "consola";
+import { harnesses } from "../../harness/registry.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
 import {
@@ -34,7 +35,6 @@ import {
   GLOBAL_STATE_KEYS,
   PROFILE_STATE_KEYS,
 } from "../../store/env_state.ts";
-import { LEDGER_KEY_NAMES } from "../../store/ownership.ts";
 import {
   agentStartCommand,
   agentStopCommand,
@@ -63,7 +63,10 @@ const STATE_KEY_OWNERS: ReadonlyArray<readonly [readonly string[], string]> = [
     "`agent auth`, `agent profile`, and the wiring commands (the profile's slot)",
   ],
   [GLOBAL_STATE_KEYS, "the Codex catalog sync and the Claude model discovery"],
-  [LEDGER_KEY_NAMES, "the wiring commands (their claims on the files they wrote)"],
+  [
+    harnesses().flatMap((harness) => harness.claims.map((claim) => claim.key)),
+    "the wiring commands (their claims on the files they wrote)",
+  ],
   [["ownership"], "the wiring commands (their claims on the files they wrote)"],
 ];
 

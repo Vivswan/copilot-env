@@ -67,9 +67,11 @@ Classic and fine-grained PATs can't perform the proxy's editor token exchange. S
 
 `static-key` names which agent's config carries the credential value itself instead of a resolver command: `none` (the default), `claude`, `codex`, or `all`. An agent in scope runs no copilot-env process at request time.
 
+Antigravity is always in scope and never named: agy has no command slot, so its [rendering](../agents/antigravity.md#how-agy-is-wired) carries the value under every setting.
+
 ```bash
 agent profile set static-key codex   # bake Codex's config only; Claude keeps its helper
-agent profile set static-key all     # both agents and Claude Desktop
+agent profile set static-key all     # Claude, Codex, and Claude Desktop (Antigravity always)
 ```
 
 | `static-key`     | Claude Code `settings.json`                   | Codex `config.toml`, managed provider                  | Claude Desktop entry                                                       |
@@ -81,8 +83,8 @@ agent profile set static-key all     # both agents and Claude Desktop
 
 - **Claude Desktop** follows Claude's scope (`claude` or `all`).
 - **Direct** bakes the GitHub credential (`gh-cli` is resolved once, at write time); **proxy** bakes the daemon's own API key.
-- **The value does not follow a credential change.** A named profile's `agent profile <name> auth` rewires both agents itself, so its baked value is fresh at once.
+- **The value does not follow a credential change.** A named profile's `agent profile <name> auth` rewires every agent itself, so its baked value is fresh at once.
 - **The default's `agent auth`** only stores the credential: re-run `agent init` after it, which notes that the agents in scope keep their baked value until that rewire.
 - **Proxy mode loses the resolver's side effects** for the agent in scope: the daemon is not auto-started and no idle heartbeat is recorded. Start it with `agent start`, or launch through `cl` / `cx`, which do.
-- **`agent profile check`** (`--claude` / `--codex`) and `agent health` report the static shape as wired.
+- **`agent profile check`** (`--claude` / `--codex` / `--antigravity`) and `agent health` report the static shape as wired.
 - **`agent health`** also warns when the baked value no longer matches the store (or the daemon's key), naming the rewire.

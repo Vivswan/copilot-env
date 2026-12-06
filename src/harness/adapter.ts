@@ -8,7 +8,7 @@ import type { ProfileMode } from "../store/env_state.ts";
 import type { Profile, ProfileName } from "../store/profile.ts";
 import type { HarnessId } from "./harness.ts";
 import type { RequestedMode } from "./provider_mode.ts";
-import type { CredentialWiring } from "./wiring/credential.ts";
+import type { CredentialWiring, StaticCredential } from "./wiring/credential.ts";
 import type { DirectWiring } from "./wiring/direct.ts";
 
 /**
@@ -20,9 +20,36 @@ export type ManagedMode =
   | { mode: "direct"; direct: DirectWiring | null }
   | { mode: "proxy"; direct?: never };
 
-/** `credential` is required, never defaulted: resolveCredentialWiring is its ONE constructor, so a
- *  writer can never fall back to the command shape when the preference asked for the value. */
-export type ManagedWrite = ManagedMode & { credential: CredentialWiring };
+/** How a Direct-capable agent's write obtains the credential (resolveCredentialWiring): the
+ *  `static-key` scope decides for an agent with a command slot (the scope names it by id); an
+ *  agent whose only credential carrier is a value (an env variable) always bakes it. */
+export type PreferencePolicy = { kind: "preference"; agent: StaticKeyAgent };
+
+export type AlwaysStaticPolicy = { kind: "always-static" };
+
+export type CredentialPolicy = PreferencePolicy | AlwaysStaticPolicy;
+
+/** The credential shapes a policy resolves to: the preference either, an always-static agent the value alone. */
+export type CredentialWiringFor<P extends CredentialPolicy> = P extends AlwaysStaticPolicy
+  ? StaticCredential
+  : CredentialWiring;
+
+/** One agent's write, its credential typed by the agent's policy: an always-static agent's writer
+ *  never meets the command shape, by type. `credential` is required, never defaulted:
+ *  resolveCredentialWiring is its ONE constructor (planWrite binds the two). */
+export type ManagedWriteFor<P extends CredentialPolicy> = ManagedMode & {
+  credential: CredentialWiringFor<P>;
+};
+
+/** The write a preference-policy agent takes: either credential shape. */
+export type ManagedWrite = ManagedWriteFor<PreferencePolicy>;
+
+/** One agent's write, planned: `credential` is what the policy resolved (a named landing feeds the
+ *  first static token to the next agent and the identity probe); `run` lands it with the identity. */
+interface PlannedWrite {
+  credential: CredentialWiring;
+  run(identity: ManagedMode, options: AgentProfileWriteOptions): void | Promise<void>;
+}
 
 /** The one write a proxy-only agent can take (proxyOnlyWrite): its arm's write type, so a Direct
  *  write to such an agent does not compile. */
@@ -39,6 +66,9 @@ export type AgentRunAction = { kind: "check" } | { kind: "configure"; mode: Requ
 export interface AgentRunOptions {
   /** Pre-resolved Direct credential: skips the store resolve (absent = the writer resolves it). */
   ghToken?: string | null;
+
+  /** The launcher hot path: no discovery, no catalog request (absent = a full write). */
+  quiet?: boolean;
 }
 
 /** Knobs of one write; the mode and direct identity travel in the ManagedWrite beside it.
@@ -50,13 +80,12 @@ export interface AgentProfileWriteOptions {
   /** Threaded to Claude Desktop's wire as its launcher hot path: no discovery, no notices. */
   quiet: boolean;
 
+  /** An explicit sync: a rendered model list is fetched again (absent, `!quiet` decides; the quiet named sweep refreshes). */
+  refresh?: boolean;
+
   /** The default writers' already-resolved GitHub credential, so gh-cli is never spawned twice. */
   directToken?: string | null;
 }
-
-/** The agents that can take Copilot Direct, and so the ones the `static-key` scope can single out
- *  and the Direct verdict consults; a proxy-only harness reaches Copilot through the proxy alone. */
-export type DirectCapableAgentId = StaticKeyAgent;
 
 /** A named profile's removal under `agent uninstall`, resolved BEFORE any step runs as an
  *  UninstallPlan is: `targets` names what goes (the plan/apply parity tests read them), `apply`
@@ -76,7 +105,12 @@ export interface ProfileRemovalPlan {
  * identity selection the Direct verdict runs; a proxy-only agent carries neither, so no caller can
  * ask it for Direct, and the profile's mode is the Direct-capable agents' alone.
  */
-export type AgentAdapter = ManagedAgentAdapter & (DirectCapableArm | ProxyOnlyArm);
+export type AgentAdapter = ManagedAgentAdapter &
+  (DirectCapableArm<PreferencePolicy> | DirectCapableArm<AlwaysStaticPolicy> | ProxyOnlyArm);
+
+/** A Direct-capable adapter under one policy: what each harness's adapter function returns. */
+export type DirectCapableAdapterOf<P extends CredentialPolicy> = ManagedAgentAdapter &
+  DirectCapableArm<P>;
 
 interface ManagedAgentAdapter {
   /** Indexes DefaultAgentRequest and the landed-modes map; `label` is what the user sees. */
@@ -106,20 +140,27 @@ interface ManagedAgentAdapter {
 // that picks the probe's model and, with no CLI on the machine, pings the wire itself; null
 // (nothing stored) is the proxy verdict. The identity selection (resolveDirectWiring) sits on the
 // adapter because this module must not import the per-agent probe machinery.
-interface DirectCapableArm {
-  /** One of the two ids the `static-key` scope and the Direct verdict know. */
-  readonly id: DirectCapableAgentId;
+interface DirectCapableArm<P extends CredentialPolicy> {
+  /** The harness the Direct verdict and the credential policy are keyed by. */
+  readonly id: HarnessId;
 
   /** The discriminant: this arm carries the probe and the identity selection. */
   readonly directCapable: true;
 
-  /** Never probes: the identity arrives inside `write`. Async when the adapter also refreshes
-   *  a derived surface (Claude's Desktop config library). */
+  /** How its writes obtain the credential: the `static-key` scope, or always the value. */
+  readonly credentialPolicy: P;
+
+  /** Never probes: the identity arrives inside `write`, whose credential shape the policy fixed.
+   *  Async when the adapter also refreshes a derived surface (Claude's Desktop config library). */
   configureProfile(
     profile: Profile,
-    write: ManagedWrite,
+    write: ManagedWriteFor<P>,
     options: AgentProfileWriteOptions,
   ): void | Promise<void>;
+
+  /** The write in two steps (PlannedWrite): the credential the policy resolves, then the write once
+   *  the identity is known. Built by withPlannedWrite over `configureProfile`, never by hand. */
+  planWrite(profile: Profile, mode: ProfileMode, directToken?: string | null): PlannedWrite;
 
   /** The live Direct probe (the block above); true means Direct, false the proxy. */
   detectDirect(

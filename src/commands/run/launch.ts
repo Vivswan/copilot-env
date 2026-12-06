@@ -12,7 +12,14 @@ import { type CliCommand, resolveAgentCli } from "../../harness/cli/clis.ts";
 import { refreshCodexCatalogAndSync } from "../../harness/codex/catalog/reference.ts";
 import type { Harness, HarnessId, LaunchInput, LaunchPlan } from "../../harness/harness.ts";
 import { runAgentConfig } from "../../harness/landing.ts";
-import { COPILOT_LAUNCHER, harnessByCli, harnesses, harnessFor } from "../../harness/registry.ts";
+import {
+  COPILOT_LAUNCHER,
+  harnessByCli,
+  harnesses,
+  harnessFor,
+  launcherNames,
+  relaxedLauncherNames,
+} from "../../harness/registry.ts";
 import { wireManagedAgents } from "../../harness/wiring/named.ts";
 import { deferWriteReports, flushWriteReports } from "../../lib/fs/report_write.ts";
 import { childEnv } from "../../lib/os/command.ts";
@@ -110,7 +117,8 @@ async function wireDefaultProvider(harness: Harness): Promise<ProfileMode | "non
   const mode = new CopilotEnvState().readProfileSlot(null).mode ?? "none";
   if (mode === "proxy" || mode === "none") {
     if (!(await ensureProxyUp(null))) return null;
-    await runAgentConfig(harness.adapter, { kind: "configure", mode: "proxy" });
+    // The launcher hot path: the re-render refreshes the port and the key, never a catalog.
+    await runAgentConfig(harness.adapter, { kind: "configure", mode: "proxy" }, { quiet: true });
   }
   return mode;
 }
@@ -246,13 +254,13 @@ export function registerLaunchVerb({ rawProfile, verb }: ProfileVerbContext): vo
   verb(
     HELP_GROUPS.run,
     "launch",
-    "Run an agent CLI (claude | codex | copilot)",
-    "Run an agent CLI under this profile's wiring, as the cl / co / cx launchers do. " +
+    `Run an agent CLI (${launchCliNames().join("|")})`,
+    `Run an agent CLI under this profile's wiring, as the ${launcherNames()} launchers do. ` +
       "Put the CLI's own arguments after --.",
   )
-    .argument("<cli>", "claude | codex | copilot (copilot: default profile only).")
+    .argument("<cli>", `${launchCliNames().join(" | ")} (copilot: default profile only).`)
     .argument("[args...]", "Arguments for the CLI, passed on as-is.")
-    .option("--relaxed", "Add the CLI's most-relaxed flag (clx / cox / cxx).")
+    .option("--relaxed", `Add the CLI's most-relaxed flag (${relaxedLauncherNames()}).`)
     .option("--dry-run", DRY_RUN_HELP)
     .action((cli: string, args: string[], opts: Opts) =>
       runLaunch(

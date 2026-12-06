@@ -7,7 +7,7 @@ import * as fs from "../../lib/fs/facade.ts";
 import { caught, printKeyValue, scannable } from "../../lib/terminal/message.ts";
 import { copilotApiResolvePort } from "../../proxy/port.ts";
 import type { ProfileName } from "../../store/profile.ts";
-import type { DirectCapableAdapter } from "../adapter.ts";
+import type { DirectCapableAdapterOf, PreferencePolicy } from "../adapter.ts";
 import type {
   DefaultRoute,
   DefaultRouteOptions,
@@ -21,15 +21,17 @@ import {
   providerModeDetail,
   providerModeExitCode,
 } from "../provider_mode.ts";
-import { resolvedDirectToken } from "../wiring/credential.ts";
+import { resolvedDirectToken, withPlannedWrite } from "../wiring/credential.ts";
 import { directWiringFor } from "../wiring/direct.ts";
 import {
+  CLAUDE_CREDENTIAL_POLICY,
   claudeProfileArtifacts,
   configureClaudeConfig,
   removeClaudeDefaultWiring,
   removeClaudeProfile,
 } from "./config.ts";
 import {
+  CLAUDE_DESKTOP_CLAIM,
   listClaudeDesktopOwnedArtifacts,
   removeAllClaudeDesktopWiring,
   removeClaudeDesktopEntry,
@@ -38,13 +40,14 @@ import {
 import { printClaudeDesktopCheck, reconcileClaudeDesktopWiring } from "./desktop/reconcile.ts";
 import { detectClaudeDirect } from "./direct_probe.ts";
 import { AUTH_TOKEN_ENV, BASE_URL_ENV, inspectClaudeWiring } from "./inspect.ts";
-import { claudeLaunch, managedClaudeBaseUrl } from "./launch.ts";
+import { claudeLaunch, claudeLiveLaunch, managedClaudeBaseUrl } from "./launch.ts";
 import {
   claudeJsonPath,
   plannedClaudeMcpRemoval,
   removeClaudeMcpRegistration,
 } from "./mcp_registration.ts";
 import { resolveClaudeHome, settingsPathFor } from "./paths.ts";
+import { WEB_SEARCH_DENY_CLAIM } from "./web_search.ts";
 
 /** An exact-path OWNED WebSearch deny is stripped even from a foreign-edited config, ownership
  *  being the proof; the MCP registration is the deny's web-search replacement, so it goes only once
@@ -146,11 +149,12 @@ function checkClaudeConfig(): void {
   process.exitCode = providerModeExitCode(status.providerMode);
 }
 
-export function claudeAdapter(): DirectCapableAdapter {
-  return {
+export function claudeAdapter(): DirectCapableAdapterOf<PreferencePolicy> {
+  return withPlannedWrite<PreferencePolicy>({
     id: "claude",
     label: "Claude",
     directCapable: true,
+    credentialPolicy: CLAUDE_CREDENTIAL_POLICY,
     check: checkClaudeConfig,
     detectDirect: detectClaudeDirect,
     // The skeleton passes the token it already resolved so gh-cli is not spawned twice.
@@ -182,7 +186,7 @@ export function claudeAdapter(): DirectCapableAdapter {
         apply: () => removeClaudeProfile(claudeHome, name, artifacts),
       };
     },
-  };
+  });
 }
 
 export function claudeHarness(): Harness {
@@ -197,6 +201,11 @@ export function claudeHarness(): Harness {
       check: "Claude Code's settings file: 0 Direct, 2 proxy or none, 1 other.",
     },
     providerEnvPrefixes: ["ANTHROPIC_", "CLAUDE_"],
+    claims: [WEB_SEARCH_DENY_CLAIM, CLAUDE_DESKTOP_CLAIM],
+    health: {
+      home: () => resolveClaudeHome(),
+      liveStart: (home, profile) => ({ kind: "launch", launch: claudeLiveLaunch(home, profile) }),
+    },
     uninstall: claudeUninstall,
     env: (profile) => ({ [BASE_URL_ENV]: managedClaudeBaseUrl(profile) }),
     defaultRoute: claudeDefaultRoute,

@@ -19,6 +19,7 @@ import { errMessage } from "../../../lib/errors/error.ts";
 import * as fs from "../../../lib/fs/facade.ts";
 import { removeScratchDir, type ScratchDir, scratchDir } from "../../../lib/fs/facade.ts";
 import { childEnv } from "../../../lib/os/command.ts";
+import { liveLookupsDisabled } from "../../../lib/os/live_lookups.ts";
 import { createStderrLogger } from "../../../lib/terminal/logger.ts";
 import { caught } from "../../../lib/terminal/message.ts";
 import { sha256Hex } from "../../../lib/text/digest.ts";
@@ -33,11 +34,7 @@ import { CopilotApiPaths } from "../../../store/paths.ts";
 import { type AgentCliLook, resolveAgentCli } from "../../cli/clis.ts";
 import { codexUserAgent } from "../../wiring/direct_user_agent.ts";
 import { codexConfigPath } from "../paths.ts";
-import {
-  CODEX_VERSION_TIMEOUT_MS,
-  installedCodexVersion,
-  liveLookupsDisabled,
-} from "../version.ts";
+import { CODEX_VERSION_TIMEOUT_MS, installedCodexVersion } from "../version.ts";
 
 // Warnings to stderr: the refresh rides inside a launch or a wiring write and owns no stdout.
 const logger = createStderrLogger();

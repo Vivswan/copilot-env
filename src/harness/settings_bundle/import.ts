@@ -29,7 +29,8 @@ import {
   type ProvisionedCredential,
 } from "../../store/env_state.ts";
 import { type Profile, type ProfileName, parseProfileName } from "../../store/profile.ts";
-import { type DirectCapableAdapter, type DirectCapableAgentId, directCapable } from "../adapter.ts";
+import type { AgentAdapter } from "../adapter.ts";
+import { HARNESS_IDS, type HarnessId } from "../harness.ts";
 import { configureDefaultAgents } from "../landing.ts";
 import type { AgentProviderMode } from "../provider_mode.ts";
 import { harnesses, managedAgents } from "../registry.ts";
@@ -57,7 +58,7 @@ export interface ImportDeps {
  *  stream's width. */
 export interface ImportOutcome {
   /** Both agents' modes after the default re-derivation; null when neither agent was written. */
-  modes: Record<DirectCapableAgentId, AgentProviderMode> | null;
+  modes: Record<HarnessId, AgentProviderMode> | null;
 
   /** Named profiles fully restored (credential + mode + both agents wired). */
   wiredProfiles: ProfileName[];
@@ -174,7 +175,7 @@ interface PlannedProfile {
 export interface ImportPlan {
   bundle: SettingsBundle;
   defaultSlot: SlotPlan;
-  modes: Record<DirectCapableAgentId, ProfileMode | null>;
+  modes: Record<HarnessId, ProfileMode | null>;
   profiles: PlannedProfile[];
   skipped: Message[];
 }
@@ -202,18 +203,18 @@ function memoizedGhToken(probe: typeof ghAuthToken): (ghUser: string | null) => 
   };
 }
 
-/** One value per Direct-capable agent, keyed by its id: the bundle's `modes` keys ARE those ids. */
-function byDirectCapable<T>(
-  agents: readonly DirectCapableAdapter[],
-  value: (agent: DirectCapableAdapter) => T,
-): Record<DirectCapableAgentId, T> {
-  return Object.fromEntries(agents.map((agent) => [agent.id, value(agent)])) as Record<
-    DirectCapableAgentId,
-    T
-  >;
+/** One value per harness, keyed by its id: the bundle's `modes` keys ARE the harness ids. */
+function byHarness<T>(
+  agents: readonly AgentAdapter[],
+  value: (agent: AgentAdapter) => T,
+): Record<HarnessId, T> {
+  const out = {} as Record<HarnessId, T>;
+  for (const agent of agents) out[agent.id] = value(agent);
+  for (const id of HARNESS_IDS) if (!(id in out)) throw new Error(`no adapter registered as ${id}`);
+  return out;
 }
 
-/** Every Direct-capable agent's default landing, decided at PLAN time, so the skip lines and the
+/** Every agent's default landing, decided at PLAN time, so the skip lines and the
  *  preview name every agent's file. `pairUnstored` is the apply's own test (runAgentConfig),
  *  judged under the BUNDLE's overlay: the apply replaces the preferences before it wires, so the
  *  local ones would answer for the wrong document. The plan alone knows one more fact: a default
@@ -227,23 +228,24 @@ function planDefaultModes(
   scope: ImportScope,
 ): { modes: ImportPlan["modes"]; skipped: Message[] } {
   const defaultUsable = defaultSlot.action !== "skip";
-  const agents = directCapable(managedAgents());
-  const wirings = byDirectCapable(agents, (agent) =>
+  const agents = managedAgents();
+  const wirings = byHarness(agents, (agent) =>
     importableMode(bundle.modes[agent.id], agent.label, defaultUsable),
   );
-  const modes = byDirectCapable(agents, (agent) => wirings[agent.id].mode);
-  const wiringSkips = byDirectCapable(agents, (agent) => wirings[agent.id].skipped);
+  const modes = byHarness(agents, (agent) => wirings[agent.id].mode);
+  const wiringSkips = byHarness(agents, (agent) => wirings[agent.id].skipped);
   const recorded = new CopilotEnvState().readProfileSlot(null).mode;
   const namedAgents = agents.filter((agent) => modes[agent.id] !== null);
+  // The schema refuses two managed modes, so every named agent names this one.
   const named = namedAgents[0] === undefined ? null : modes[namedAgents[0].id];
-  const oneNamed = named !== null && namedAgents.length === 1 && agents.length > 1;
+  const partial = named !== null && namedAgents.length < agents.length;
   /** A landing overrides a skip line for the OTHER agents (an unmanaged or gated mode there): the
    *  write sets the mode every agent shares, so the line says what lands instead. A plain `none`
    *  for such an agent is no event and gets no line. */
-  const landBoth = (mode: ProfileMode, why: string): void => {
+  const landEvery = (mode: ProfileMode, why: string): void => {
     for (const agent of agents) {
       if (modes[agent.id] === null && wiringSkips[agent.id] !== null) {
-        wiringSkips[agent.id] = `${agent.label} wiring: ${why} (one mode for both)`;
+        wiringSkips[agent.id] = `${agent.label} wiring: ${why} (one mode for every agent)`;
       }
       modes[agent.id] = mode;
     }
@@ -255,13 +257,13 @@ function planDefaultModes(
       directPairIncomplete(null, directOverlayIn(bundle.config, null)));
   if (agents.every((agent) => bundle.modes[agent.id] === "none") && pairUnstored) {
     for (const agent of agents) modes[agent.id] = "direct";
-  } else if (scope.defaultWiring && oneNamed && recorded === null) {
-    landBoth(
+  } else if (scope.defaultWiring && partial && recorded === null) {
+    landEvery(
       named,
-      `the default profile has no recorded mode, so the bundle's ${named} wiring lands for both agents`,
+      `the default profile has no recorded mode, so the bundle's ${named} wiring lands for every agent`,
     );
-  } else if (oneNamed && named === "direct" && pairUnstored) {
-    landBoth("direct", "the default's Direct pair is not stored, so both agents are rebaked");
+  } else if (partial && named === "direct" && pairUnstored) {
+    landEvery("direct", "the default's Direct pair is not stored, so every agent is rebaked");
   }
   const skipped = agents
     .map((agent) => wiringSkips[agent.id])
@@ -450,7 +452,7 @@ export async function applyImportPlan(
       },
       managedAgents(),
     );
-    outcome.modes = byDirectCapable(directCapable(managedAgents()), (agent) => landed[agent.id]);
+    outcome.modes = byHarness(managedAgents(), (agent) => landed[agent.id]);
     outcome.failures.push(...landed.failures);
   }
   await importProfiles(plan, outcome);

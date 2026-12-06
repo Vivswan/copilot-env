@@ -17,6 +17,7 @@ import {
   proxyHelperCommand,
   SETTINGS_SECRETS,
 } from "../harness/claude/config.ts";
+import { CLAUDE_DESKTOP_CLAIM } from "../harness/claude/desktop/entry.ts";
 import {
   desktopEntryName,
   META_FILENAME,
@@ -1115,7 +1116,7 @@ export function rewriteDesktopMcpArgv(): void {
   const ledger = new OwnershipLedger();
   for (const entry of meta.entries) {
     const path = join(dir, `${entry.id}.json`);
-    if (!ledger.owns("claudeDesktop", path)) continue;
+    if (!ledger.owns(CLAUDE_DESKTOP_CLAIM, path)) continue;
     const doc = parseJsonRecord(readFileUnlessAbsent(path) ?? "");
     if (doc === null) continue;
     const profile = legacyEntryProfileAt(doc);
@@ -1142,7 +1143,7 @@ function retargetOwnedEntry(
   from: ProfileName,
   to: ProfileName,
 ): boolean {
-  if (!ledger.owns("claudeDesktop", path) || entryProfileAt(path) !== from) return false;
+  if (!ledger.owns(CLAUDE_DESKTOP_CLAIM, path) || entryProfileAt(path) !== from) return false;
   const doc = parseJsonRecord(readFileUnlessAbsent(path) ?? "");
   if (doc === null) return false;
   retargetEntryProfile(doc, from, to);

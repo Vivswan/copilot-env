@@ -76,6 +76,9 @@ export interface ProbeDescriptor {
   /** `home` is the temp config dir; `model` pins the catalog pick (null = the CLI's own choice). */
   args: (prompt: string, home: string, model: string | null) => string[];
 
+  /** Laid over the child env last, per hop, for a CLI wired by its environment; absent, the throwaway home's files carry the config. */
+  env?: (home: string, model: string | null) => Record<string, string>;
+
   /** What the too-old refusal (CliTooOldError) tells the user to run. */
   updateCommand: string;
 }
@@ -428,7 +431,12 @@ export async function probeDirectWorks(
       omit: (upper) => providerEnvPrefixes().some((prefix) => upper.startsWith(prefix)),
     });
     return await smokeThroughCli(descriptor, smoke, first.model, (model) =>
-      runProbe(cliPath, descriptor.args(PROBE_PROMPT, home, model), probeEnv, home),
+      runProbe(
+        cliPath,
+        descriptor.args(PROBE_PROMPT, home, model),
+        { ...probeEnv, ...descriptor.env?.(home, model) },
+        home,
+      ),
     );
   } catch (e) {
     if (e instanceof CliTooOldError) throw e;

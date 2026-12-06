@@ -10,6 +10,7 @@ import {
   setIntegrationProbeFetch,
 } from "../../src/copilot/integration_identity.ts";
 import { directHelperCommand, proxyHelperCommand } from "../../src/harness/claude/config.ts";
+import { CLAUDE_DESKTOP_CLAIM } from "../../src/harness/claude/desktop/entry.ts";
 import { CLAUDE_DESKTOP_DIR_ENV, META_FILENAME } from "../../src/harness/claude/desktop/library.ts";
 import { mcpServeArgs } from "../../src/harness/claude/desktop/payload.ts";
 import {
@@ -457,7 +458,7 @@ test("5.0.2 helper scripts: an owned entry the wiring pass left on its script is
     };
     // The library index is junk on purpose: the look reads the ledger's claims, not the index.
     writeFileSync(join(library, META_FILENAME), "{ not json");
-    new OwnershipLedger().record("claudeDesktop", entryPath);
+    new OwnershipLedger().record(CLAUDE_DESKTOP_CLAIM, entryPath);
     const noPass = () => Promise.resolve();
     const rows: { key: boolean; repair: string }[] = [
       { key: false, repair: "agent config set claude.desktop true" },
@@ -1298,7 +1299,7 @@ test("4.0.9 state fold: the three stores become one state.json (global, profiles
   expect(new CopilotEnvConfig().defaultPort()).toBe(4199);
   expect(new CopilotEnvConfig().read().profiles).toEqual({ default: { passthrough: "on" } });
   expect(new CopilotEnvState().readProfileSlot(null).mode).toBe("proxy");
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual(["/lib/uuid.json"]);
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual(["/lib/uuid.json"]);
   // Idempotent and quiet once folded.
   const bytes = readFileSync(stateFile, "utf8");
   expect(warningsDuring(fold, "info")).toEqual([]);

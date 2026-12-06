@@ -6,7 +6,12 @@ import { join } from "node:path";
 import { parse } from "smol-toml";
 import { type AddArgs, addProfile } from "../../src/commands/wire/add.ts";
 import { setIntegrationProbeFetch } from "../../src/copilot/integration_identity.ts";
-import type { AgentAdapter, DirectCapableAdapter } from "../../src/harness/adapter.ts";
+import type {
+  AgentAdapter,
+  AgentProfileWriteOptions,
+  DirectCapableAdapter,
+  ManagedMode,
+} from "../../src/harness/adapter.ts";
 import { proxyHelperCommand } from "../../src/harness/claude/config.ts";
 import { CLAUDE_PROBE } from "../../src/harness/claude/direct_probe.ts";
 import { claudeAdapter } from "../../src/harness/claude/harness.ts";
@@ -15,8 +20,9 @@ import type { HarnessId } from "../../src/harness/harness.ts";
 import { configureDefaultAgents, runAgentConfig } from "../../src/harness/landing.ts";
 import { proxyTokenCommand } from "../../src/harness/launcher.ts";
 import { CliTooOldError } from "../../src/harness/live_probe.ts";
-import { managedAgents } from "../../src/harness/registry.ts";
-import { directWiring } from "../../src/harness/wiring/direct.ts";
+import { harnessFor, managedAgents } from "../../src/harness/registry.ts";
+import { type CredentialWiring, withPlannedWrite } from "../../src/harness/wiring/credential.ts";
+import { type DirectWiring, directWiring } from "../../src/harness/wiring/direct.ts";
 import {
   ScannableError,
   ScannableMessage,
@@ -26,7 +32,7 @@ import { ProxyConfig } from "../../src/proxy/proxy_config.ts";
 import type { StaticKeyScope } from "../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
-import { parseProfileName } from "../../src/store/profile.ts";
+import { type Profile, parseProfileName } from "../../src/store/profile.ts";
 import { agentHomeEnv, envSnapshot, isolateAgentHomes, isolateProxyHome } from "../helpers/env.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import { runCli } from "../helpers/run.ts";
@@ -98,14 +104,14 @@ test("the both-agents write moves a recorded default; a single-agent write onto 
   const state = new CopilotEnvState();
   state.recordDefaultMode("direct");
   const single = await configureDefaultAgents(
-    { codex: "proxy", claude: null, ghToken: "ghu_test" },
+    { codex: "proxy", claude: null, antigravity: null, ghToken: "ghu_test" },
     managedAgents(),
   );
   expect(single.failedAgents).toEqual(["codex"]);
   expect(existsSync(join(homes.codexHome, "config.toml"))).toBe(false);
   expect(state.readProfileSlot(null).mode).toBe("direct");
   const both = await configureDefaultAgents(
-    { codex: "proxy", claude: "proxy", ghToken: "ghu_test" },
+    { codex: "proxy", claude: "proxy", antigravity: "proxy", ghToken: "ghu_test" },
     managedAgents(),
   );
   expect(both.failures).toEqual([]);
@@ -117,13 +123,18 @@ test("the both-agents write moves a recorded default; a single-agent write onto 
 
 /** One ordered trace of what the landing did: `probe:<id>:<credential>` events (the credential the
  *  throwaway config authenticates with: `command`, or `static:<token>`), then `write:<id>:<mode>`. */
-function probeAdapter(id: HarnessId, verdict: boolean, trace: string[]): DirectCapableAdapter {
+/** The arm's parts minus the write: what every probe adapter shares. */
+function probeParts(id: HarnessId, verdict: boolean, trace: string[]) {
   return {
     id,
     label: id,
-    directCapable: true,
+    directCapable: true as const,
     check: () => {},
-    detectDirect: (_direct, _ghToken, credential) => {
+    detectDirect: (
+      _direct: DirectWiring,
+      _ghToken: string | null,
+      credential: CredentialWiring,
+    ) => {
       trace.push(
         `probe:${id}:${credential.kind === "static" ? `static:${credential.token}` : "command"}`,
       );
@@ -131,13 +142,38 @@ function probeAdapter(id: HarnessId, verdict: boolean, trace: string[]): DirectC
     },
     resolveDirectWiring: () =>
       Promise.resolve(directWiring("copilot-developer-cli", "https://api.githubcopilot.com")),
-    configureProfile(_profile, write) {
-      trace.push(`write:${id}:${write.mode}`);
-      return Promise.resolve();
-    },
     removeProfile: () => {},
     planProfileRemoval: () => ({ targets: {}, apply: () => {} }),
   };
+}
+
+/** A probe adapter under the registry's own policy for `id`, so the fake lands the shape the real
+ *  adapter would; `configure` records the write (the default traces `write:<id>:<mode>`). */
+function probeAdapter(
+  id: HarnessId,
+  verdict: boolean,
+  trace: string[],
+  configure: (profile: Profile, write: ManagedMode, options: AgentProfileWriteOptions) => void = (
+    _profile,
+    write,
+  ) => {
+    trace.push(`write:${id}:${write.mode}`);
+  },
+): DirectCapableAdapter {
+  const real = harnessFor(id).adapter;
+  if (!real.directCapable) throw new Error(`${id} is not Direct-capable`);
+  const parts = probeParts(id, verdict, trace);
+  const configureProfile = (
+    profile: Profile,
+    write: ManagedMode,
+    options: AgentProfileWriteOptions,
+  ) => {
+    configure(profile, write, options);
+    return Promise.resolve();
+  };
+  return real.credentialPolicy.kind === "always-static"
+    ? withPlannedWrite({ ...parts, credentialPolicy: real.credentialPolicy, configureProfile })
+    : withPlannedWrite({ ...parts, credentialPolicy: real.credentialPolicy, configureProfile });
 }
 
 test("`agent init` (auto) probes both agents BEFORE any write and lands one mode; disagreeing probes put both on the proxy", async () => {
@@ -149,7 +185,7 @@ test("`agent init` (auto) probes both agents BEFORE any write and lands one mode
     const trace: string[] = [];
     state.recordDefaultMode("direct"); // whatever the record says, init never refuses itself
     const out = await configureDefaultAgents(
-      { codex: "auto", claude: "auto", ghToken: "ghu_test" },
+      { codex: "auto", claude: "auto", antigravity: "auto", ghToken: "ghu_test" },
       [probeAdapter("claude", true, trace), probeAdapter("codex", c.codex, trace)],
     );
     expect({
@@ -161,6 +197,7 @@ test("`agent init` (auto) probes both agents BEFORE any write and lands one mode
       codexProbe: c.codex,
       codex: c.expected,
       claude: c.expected,
+      antigravity: "none",
       failures: [],
       failedAgents: [],
       trace: [
@@ -177,16 +214,47 @@ test("`agent init` (auto) probes both agents BEFORE any write and lands one mode
 // The record and the Direct pair are what both agents share, so they land only once both writes
 // succeeded (commitDefaultWiring, AFTER the writes; a named profile stores its pair before them):
 // a move one agent did not make leaves the previous record and stores no pair.
+// The launchers re-sync the default quietly (no discovery, no catalog request). A default with no
+// recorded mode lands every agent instead of one, and that landing must stay quiet too: with the
+// flag dropped, `ag` on a half-wired default would fetch Copilot's catalog and replace the stored
+// Antigravity picker on a plain start.
+test("the launcher's quiet re-sync on a default with no recorded mode lands every agent quiet", async () => {
+  const seen: string[] = [];
+  const quietAdapter = (id: HarnessId): DirectCapableAdapter =>
+    probeAdapter(id, false, [], (_profile, _write, options) => {
+      seen.push(`${id}:${options.quiet === true ? "quiet" : "loud"}`);
+    });
+  const adapters = [quietAdapter("claude"), quietAdapter("codex")];
+  const first = adapters[0];
+  if (first === undefined) throw new Error("unreachable");
+  await runAgentConfig(
+    first,
+    { kind: "configure", mode: "proxy" },
+    { ghToken: "ghu_test", quiet: true },
+    adapters,
+  );
+  expect(seen.sort()).toEqual(["claude:quiet", "codex:quiet"]);
+  // The control: the same no-record landing without the flag is loud.
+  seen.length = 0;
+  new CopilotEnvState().recordDefaultMode(null);
+  await runAgentConfig(
+    first,
+    { kind: "configure", mode: "proxy" },
+    { ghToken: "ghu_test" },
+    adapters,
+  );
+  expect(seen.sort()).toEqual(["claude:loud", "codex:loud"]);
+});
+
 test("a failed write in a both-agents landing leaves the previous record and no pair, and names the agent that did not move", async () => {
   const state = new CopilotEnvState();
   state.recordDefaultMode("proxy");
   const trace: string[] = [];
-  const failing: AgentAdapter = {
-    ...probeAdapter("codex", true, trace),
-    configureProfile: () => Promise.reject(new Error("disk full")),
-  };
+  const failing: AgentAdapter = probeAdapter("codex", true, trace, () => {
+    throw new Error("disk full");
+  });
   const out = await configureDefaultAgents(
-    { codex: "direct", claude: "direct", ghToken: "ghu_test" },
+    { codex: "direct", claude: "direct", antigravity: "direct", ghToken: "ghu_test" },
     [probeAdapter("claude", true, trace), failing],
   );
   expect({
@@ -197,6 +265,7 @@ test("a failed write in a both-agents landing leaves the previous record and no 
   }).toEqual({
     codex: "none",
     claude: "direct",
+    antigravity: "none",
     failures: ["codex: disk full"],
     failedAgents: ["codex"],
     trace: ["write:claude:direct"],
@@ -217,13 +286,12 @@ test("a failed write that throws a scannable keeps its parts in failures under t
   const trace: string[] = [];
   const adapters: AgentAdapter[] = [
     probeAdapter("claude", true, trace),
-    {
-      ...probeAdapter("codex", true, trace),
-      configureProfile: () => Promise.reject(new ScannableError(refusal)),
-    },
+    probeAdapter("codex", true, trace, () => {
+      throw new ScannableError(refusal);
+    }),
   ];
   const out = await configureDefaultAgents(
-    { codex: "proxy", claude: "proxy", ghToken: "ghu_test" },
+    { codex: "proxy", claude: "proxy", antigravity: "proxy", ghToken: "ghu_test" },
     adapters,
   );
   const [failure] = out.failures;
@@ -268,13 +336,13 @@ test("a Direct landing with no resolvable credential is refused before any write
   const refusal =
     /needs a credential and none resolves[\s\S]*\n {2}agent auth {2}log in first, then retry/;
   const direct = await configureDefaultAgents(
-    { codex: "direct", claude: "direct" },
+    { codex: "direct", claude: "direct", antigravity: "direct" },
     managedAgents(),
   );
-  expect(direct.failures.map((f) => refusal.test(String(f)))).toEqual([true, true]);
+  expect(direct.failures.map((f) => refusal.test(String(f)))).toEqual([true, true, true]);
   // `auto` is refused the same way: a proxy landing on that credential would serve nothing.
   await expect(
-    configureDefaultAgents({ codex: "auto", claude: "auto" }, managedAgents()),
+    configureDefaultAgents({ codex: "auto", claude: "auto", antigravity: "auto" }, managedAgents()),
   ).rejects.toThrow(refusal);
   // The re-render gap takes the same refusal, once per agent beneath the landing's own sentence:
   // a Direct record whose slot holds no pair.
@@ -312,7 +380,7 @@ test("static-key scopes the baked value to the named agent; the other keeps its 
   for (const c of SCOPE_CASES) {
     new CopilotEnvConfig().setProfile(null, { "static-key": c.scope });
     const out = await configureDefaultAgents(
-      { codex: "proxy", claude: "proxy", ghToken: "ghu_test" },
+      { codex: "proxy", claude: "proxy", antigravity: "proxy", ghToken: "ghu_test" },
       managedAgents(),
     );
     const settings = record(
@@ -538,10 +606,10 @@ test("a probe that throws (an outdated CLI) aborts the landing before any write:
     detectDirect: () => Promise.reject(new CliTooOldError(CLAUDE_PROBE, "2.1.181", "2.1.251")),
   };
   await expect(
-    configureDefaultAgents({ codex: "auto", claude: "auto", ghToken: "ghu_test" }, [
-      tooOld,
-      probeAdapter("codex", true, trace),
-    ]),
+    configureDefaultAgents(
+      { codex: "auto", claude: "auto", antigravity: "auto", ghToken: "ghu_test" },
+      [tooOld, probeAdapter("codex", true, trace)],
+    ),
   ).rejects.toThrow("claude is too old for Copilot Direct");
   expect([trace, state.readProfileSlot(null).mode]).toEqual([[], "proxy"]);
 });

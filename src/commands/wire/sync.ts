@@ -4,7 +4,7 @@ import type { Command } from "commander";
 import type { AgentAdapter } from "../../harness/adapter.ts";
 import type { HarnessId } from "../../harness/harness.ts";
 import { runAgentConfig } from "../../harness/landing.ts";
-import { harnessesNamed } from "../../harness/registry.ts";
+import { harnessesNamed, harnessLabels } from "../../harness/registry.ts";
 import { syncNamedProfiles, wireProfileAgents } from "../../harness/wiring/named.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { caught } from "../../lib/terminal/message.ts";
@@ -30,10 +30,12 @@ async function syncDefault(agent: HarnessId | null): Promise<void> {
   for (const harness of named) await harness.afterDefaultSync?.();
 }
 
+/** A sync is the explicit refresh: a rendered picker is fetched again (the launcher's re-render
+ *  is the quiet reuse); quiet for Claude Desktop, whose discovery is the default's sync's. */
 async function syncNamed(name: ProfileName, agents: readonly AgentAdapter[]): Promise<void> {
   const slot = new CopilotEnvState().readProfileSlot(name);
   if (slot.kind === "partial") throw new Error(partialSlotGap(name, slot));
-  await wireProfileAgents(name, slot.mode, true, "stored", agents);
+  await wireProfileAgents(name, slot.mode, true, "stored", agents, { refresh: true });
 }
 
 /** `agent profile [<name>] sync [--<agent>]`: the agent files from the recorded mode, one agent
@@ -60,9 +62,10 @@ async function syncProfile(
   logger.log(`  ✓ Synced ${profileLabel(profile)}${only}.`);
 }
 
-/** `agent sync`: every profile's re-render. The default's is `profile sync`'s (each agent's own,
- *  the Desktop entry discovered); the named loop is the launcher's quiet hook and stays
- *  discovery-free, so the default is not folded into it. One landing for both phases, so a dry
+/** `agent sync`: every profile's re-render, a refresh like every explicit sync (a rendered picker
+ *  is fetched again; reuse is the launcher's alone). The default's is `profile sync`'s (each
+ *  agent's own, the Desktop entry discovered); the named loop stays discovery-free, so the default
+ *  is not folded into it. One landing for both phases, so a dry
  *  run plans the named files over the default's planned content and prints one plan. The
  *  default's failure is recorded, never a stop: the named sweep still runs, and the exit code says
  *  a profile did not land. */
@@ -116,9 +119,9 @@ export function registerSyncCommand(program: Command): void {
   program
     .command("sync")
     .helpGroup(HELP_GROUPS.wire)
-    .summary("Rewrite every profile's Codex and Claude files")
+    .summary("Rewrite every profile's agent files")
     .description(
-      "Rewrite every profile's Codex and Claude config files from the recorded modes. " +
+      `Rewrite every profile's agent files (${harnessLabels()}) from the recorded modes. ` +
         "One profile: `agent profile [<name>] sync`.",
     )
     .option("--dry-run", DRY_RUN_HELP)

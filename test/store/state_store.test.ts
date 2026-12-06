@@ -7,6 +7,7 @@ import { afterEach, beforeEach } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runConfig } from "../../src/commands/settings/config.ts";
+import { CLAUDE_DESKTOP_CLAIM } from "../../src/harness/claude/desktop/entry.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { OwnershipLedger } from "../../src/store/ownership.ts";
@@ -33,7 +34,7 @@ test("the three writers share one file under one lock, and each preserves the ke
     provider: "gh-token",
     token: "ghu_x",
   });
-  new OwnershipLedger().record("claudeDesktop", "/lib/uuid.json");
+  new OwnershipLedger().record(CLAUDE_DESKTOP_CLAIM, "/lib/uuid.json");
   // One lock marker for the whole store, under locks/, released on return; none per former store.
   expect(existsSync(paths.stateStoreLock)).toBe(false);
   expect(existsSync(join(paths.locksDir, "credentials.json.lock"))).toBe(false);
@@ -56,7 +57,7 @@ test("the three writers share one file under one lock, and each preserves the ke
     authProvider: "gh-token",
     futureSlotKey: true,
   });
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual(["/lib/uuid.json"]);
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual(["/lib/uuid.json"]);
 });
 
 test("a settings reader never surfaces a state key, so the export bundle carries settings only", () => {
@@ -79,12 +80,12 @@ test("a settings reader never surfaces a state key, so the export bundle carries
 
 test("a map emptied by its writer leaves the file; a missing or non-object map reads empty", () => {
   const paths = new CopilotApiPaths();
-  new OwnershipLedger().record("claudeDesktop", "/lib/uuid.json");
-  new OwnershipLedger().release("claudeDesktop", "/lib/uuid.json");
+  new OwnershipLedger().record(CLAUDE_DESKTOP_CLAIM, "/lib/uuid.json");
+  new OwnershipLedger().release(CLAUDE_DESKTOP_CLAIM, "/lib/uuid.json");
   expect(existsSync(paths.stateStoreFile)).toBe(true);
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual([]);
   writeFileSync(paths.stateStoreFile, `${JSON.stringify({ ownership: 7, global: [] })}\n`);
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual([]);
   expect(new CopilotEnvConfig().read()).toEqual({ global: {}, profiles: {} });
   expect(new CopilotEnvState().read().codexCatalogLastAttemptMs).toBe(0);
 });

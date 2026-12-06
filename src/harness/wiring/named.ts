@@ -21,12 +21,7 @@ import {
 } from "../../store/profile.ts";
 import type { AgentAdapter, ManagedMode, ProfileRemovalPlan } from "../adapter.ts";
 import { harnesses, managedAgents } from "../registry.ts";
-import {
-  type CredentialWiring,
-  proxyOnlyWrite,
-  resolveCredentialWiring,
-  resolvedDirectToken,
-} from "./credential.ts";
+import { proxyOnlyWrite, resolvedDirectToken } from "./credential.ts";
 import {
   type DirectResolution,
   type DirectWiring,
@@ -37,7 +32,11 @@ import {
 /** The optional knobs of one profile wiring: the credential the caller already holds (so no second
  *  gh-cli spawn). */
 export interface ProfileWiringOptions {
+  /** The credential the caller already holds, so gh-cli is not spawned twice. */
   credentialToken?: string | null;
+
+  /** An explicit sync's refetch of a rendered model list (AgentProfileWriteOptions.refresh). */
+  refresh?: boolean;
 }
 
 /** Every adapter runs even after one throws, and the collected failures then fail the wiring as
@@ -67,7 +66,7 @@ export async function wireProfileAgents(
   agents: readonly AgentAdapter[],
   options: ProfileWiringOptions = {},
 ): Promise<void> {
-  const { credentialToken } = options;
+  const { credentialToken, refresh } = options;
   let token = credentialToken;
   // A proxy-only agent's write needs no identity and is typed as the proxy write alone, so it is
   // bound in full here, inside the narrowed arm. A Direct-capable one waits for the identity
@@ -78,16 +77,13 @@ export async function wireProfileAgents(
     if (!agent.directCapable) {
       writes.push({
         agent,
-        run: () => agent.configureProfile(name, proxyOnlyWrite(name), { quiet }),
+        run: () => agent.configureProfile(name, proxyOnlyWrite(name), { quiet, refresh }),
       });
       continue;
     }
-    const credential: CredentialWiring = resolveCredentialWiring(agent.id, mode, name, token);
-    token ??= resolvedDirectToken(mode, credential);
-    writes.push({
-      agent,
-      run: (identity) => agent.configureProfile(name, { ...identity, credential }, { quiet }),
-    });
+    const planned = agent.planWrite(name, mode, token);
+    token ??= resolvedDirectToken(mode, planned.credential);
+    writes.push({ agent, run: (identity) => planned.run(identity, { quiet, refresh }) });
   }
   // A probing wiring that ends in a definitive refusal throws here, after the credential landed,
   // and the files keep the previous pair: a credential refused under every identity works under
@@ -193,7 +189,9 @@ export async function syncNamedProfiles(
     const slot = state.readProfileSlot(name);
     if (slot.kind !== "complete") continue;
     try {
-      await wireManagedAgents(name, slot.mode, true, "stored");
+      // Quiet (no Desktop discovery: the default's sync did that) but a refresh, as every
+      // explicit sync is: a rendered picker is fetched again.
+      await wireManagedAgents(name, slot.mode, true, "stored", { refresh: true });
       synced++;
     } catch (e) {
       failed++;

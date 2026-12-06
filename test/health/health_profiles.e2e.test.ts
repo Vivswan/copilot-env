@@ -12,14 +12,14 @@ import { claudeLiveLaunch, claudeLiveOmitEnv } from "../../src/harness/claude/la
 import { configureCodexConfig } from "../../src/harness/codex/config.ts";
 import { codexLiveLaunch } from "../../src/harness/codex/launch.ts";
 import type { LaunchPlan, LiveLaunch } from "../../src/harness/harness.ts";
+import type { ClaudeFacts } from "../../src/health/agents/claude.ts";
 import { checkClaude } from "../../src/health/agents/claude.ts";
+import type { CodexFacts } from "../../src/health/agents/codex.ts";
 import { checkCodex } from "../../src/health/agents/codex.ts";
 import { worstStatus } from "../../src/health/aggregate.ts";
 import { checkAuth, checkProfileConsistency, evaluateAll } from "../../src/health/checks.ts";
 import {
   type AuthFacts,
-  type ClaudeFacts,
-  type CodexFacts,
   classifyPortState,
   type HealthFacts,
   type NamedRuntimeTarget,
@@ -40,7 +40,7 @@ import { writeRunState } from "../helpers/agent_files.ts";
 import { dryRunChanges, fingerprintTree } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, isolateProxyHome } from "../helpers/env.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
-import { probeOf, runIdentity, runOrphan, runPid, runPort } from "./probe_fixture.ts";
+import { agentDeps, probeOf, runIdentity, runOrphan, runPid, runPort } from "./probe_fixture.ts";
 
 // --- fixtures -----------------------------------------------------------------
 
@@ -846,8 +846,7 @@ test("a named target's daemon is probed only on a proxy slot with a home and a p
         probed.push(url);
         return false;
       },
-      codexHome: () => join(home, "no-codex"),
-      claudeHome: () => join(home, "no-claude"),
+      ...agentDeps({ codex: join(home, "no-codex"), claude: join(home, "no-claude") }),
     });
     const target = async (profile: ProfileName) =>
       named((await gatherFacts("proxy", { profile }, deps)).runtimes?.[0]);
@@ -913,8 +912,7 @@ test("a named profile narrows gathering to its target and excludes account-wide 
           probed.push(url);
           return false;
         },
-        codexHome: () => codexHome,
-        claudeHome: () => claudeHome,
+        ...agentDeps({ codex: codexHome, claude: claudeHome }),
       }),
     );
     expect(facts.profile).toBe(P);
@@ -986,8 +984,7 @@ test("health gathering does zero writes over a home with seeded profiles, and cr
 
     const before = fingerprintTree(home);
     const deps = offlineDeps({
-      codexHome: () => join(home, "no-codex"),
-      claudeHome: () => join(home, "no-claude"),
+      ...agentDeps({ codex: join(home, "no-codex"), claude: join(home, "no-claude") }),
     });
     await gatherFacts("proxy", {}, deps); // the default sweep
     await gatherFacts("full", { profile: P }, deps); // narrowed, homed proxy
@@ -1005,8 +1002,7 @@ test("health gathering does zero writes over a home with seeded profiles, and cr
         "proxy",
         {},
         offlineDeps({
-          codexHome: () => join(root, "codex-home"),
-          claudeHome: () => join(root, "claude-home"),
+          ...agentDeps({ codex: join(root, "codex-home"), claude: join(root, "claude-home") }),
         }),
       );
       expect(facts.runtimes?.map((t) => t.profile)).toEqual([null]);
@@ -1034,8 +1030,7 @@ async function expectStaticWiringAsksStoreForFreshnessOnly(
   store.commitProfile(P, { credential: { kind: "gh-cli", ghUser: null }, mode: "direct" });
   let ghProbes = 0;
   const ghCounting = offlineDeps({
-    codexHome: () => codexHome,
-    claudeHome: () => join(home, "no-claude"),
+    ...agentDeps({ codex: codexHome, claude: join(home, "no-claude") }),
     directAuth: () => {
       ghProbes += 1;
       return Promise.resolve({ kind: "absent", command: null });
@@ -1121,8 +1116,7 @@ test("gatherFacts narrowed to a DIRECT profile inspects direct wiring with the p
       "codex",
       { profile: P },
       offlineDeps({
-        codexHome: () => codexHome,
-        claudeHome: () => join(home, "no-claude"),
+        ...agentDeps({ codex: codexHome, claude: join(home, "no-claude") }),
       }),
     );
     // The slot's stored token means Direct needs no gh.
@@ -1158,20 +1152,18 @@ test("--live probes run for the narrowed profile alone, else for the default alo
       mode: "proxy",
     });
     mkdirSync(profileHome(b), { recursive: true });
-    const seen: { agent: string; home: string; profile: Profile }[] = [];
+    const seen: { agent: string; profile: Profile }[] = [];
+    const skipped = (agent: string) => async (profile: Profile) => {
+      seen.push({ agent, profile });
+      return { kind: "skipped", reason: "not-installed" } as const;
+    };
     const deps = offlineDeps({
-      codexHome: () => join(home, "no-codex"),
-      claudeHome: () => join(home, "no-claude"),
+      ...agentDeps(
+        { codex: join(home, "no-codex"), claude: join(home, "no-claude") },
+        { codex: skipped("codex"), claude: skipped("claude") },
+      ),
       shellTargets: () => [],
       commandLook: () => ({ kind: "absent" }),
-      codexLive: async (h, profile) => {
-        seen.push({ agent: "codex", home: h, profile });
-        return { kind: "skipped", reason: "not-installed" };
-      },
-      claudeLive: async (h, profile) => {
-        seen.push({ agent: "claude", home: h, profile });
-        return { kind: "skipped", reason: "not-installed" };
-      },
     });
 
     const narrowed = await gatherFacts("full", { live: true, profile: P }, deps);
@@ -1264,8 +1256,7 @@ test("a shell-target discovery failure marks the census UNPROVEN, never 'not wir
           throw new Error("powershell exploded");
         },
         commandLook: () => ({ kind: "absent" }),
-        codexHome: () => join(home, "no-codex"),
-        claudeHome: () => join(home, "no-claude"),
+        ...agentDeps({ codex: join(home, "no-codex"), claude: join(home, "no-claude") }),
       }),
     );
     expect(facts.shell).toEqual({

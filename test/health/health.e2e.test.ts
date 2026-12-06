@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { directHelperCommand } from "../../src/harness/claude/config.ts";
 import { codexLiveLaunch } from "../../src/harness/codex/launch.ts";
 import { checkClaude } from "../../src/health/agents/claude.ts";
+import type { CodexFacts } from "../../src/health/agents/codex.ts";
 import { checkCodex } from "../../src/health/agents/codex.ts";
 import {
   buildHealthJson,
@@ -27,7 +28,6 @@ import {
 import {
   type AuthFacts,
   type BootstrapFacts,
-  type CodexFacts,
   type CodexHostFacts,
   classifyPortState,
   type DaemonProbed,
@@ -51,6 +51,8 @@ import { parseProfileName } from "../../src/store/profile.ts";
 import {
   type ClaudeSettingsOptions,
   type CodexConfigTomlOptions,
+  writeAntigravityEnv,
+  writeAntigravitySettings,
   writeClaudeSettings,
   writeCodexConfigToml,
   writeRunState,
@@ -59,7 +61,7 @@ import { withColumns } from "../helpers/columns.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
-import { probeOf, runIdentity, runOrphan, runPid, runPort } from "./probe_fixture.ts";
+import { agentDeps, probeOf, runIdentity, runOrphan, runPid, runPort } from "./probe_fixture.ts";
 
 // --- fixtures ---------------------------------------------------------------
 
@@ -800,6 +802,16 @@ const DIRECT_HOST = "https://api.githubcopilot.com";
 /** `proxyAnswers` is what the identity probe answers when it fires: ours (true) or a foreign
  *  service (false). `whenDown` is the same wiring with the daemon down: the port and pid verdicts
  *  (auto-start defaults off). */
+/** agy's settings key in `home` and the default's Direct rendering (the generic host, no id). */
+function writeAntigravityDirect(home: string): void {
+  writeAntigravitySettings(home);
+  writeAntigravityEnv(null, {
+    route: { mode: "direct", baseUrl: DIRECT_HOST, integrationId: null },
+    token: "x",
+    models: ["gpt-4o-mini"],
+  });
+}
+
 interface IdentityRow {
   name: string;
   scope: HealthScope;
@@ -812,12 +824,14 @@ interface IdentityRow {
   identity: { status: CheckStatus; detail?: string };
   sweep?: CheckStatus;
   whenDown?: { port: { status: CheckStatus; fix: string }; pid: CheckStatus };
+  antigravityDirect?: true;
 }
 
 // Nothing routes to a both-direct port, so the identity probe must not fire and the misroute
 // warning is structurally unreachable there, not merely suppressed; one proxy-wired agent brings
 // the probe back and a foreign responder earns the warning. The fast `runtime` scope never
-// spends the extra request.
+// spends the extra request. `antigravityDirect` renders the default's Antigravity Direct too, so
+// a both-direct row is direct for every harness; absent, agy stays unwired.
 
 const IDENTITY_ROWS: IdentityRow[] = [
   {
@@ -825,6 +839,7 @@ const IDENTITY_ROWS: IdentityRow[] = [
     scope: "proxy",
     codex: { baseUrl: DIRECT_HOST },
     claude: { apiKeyHelper: directHelperCommand(), baseUrl: DIRECT_HOST },
+    antigravityDirect: true,
     identityCalls: 0,
     proxyExpected: false,
     proxyAnswers: false,
@@ -876,7 +891,7 @@ const IDENTITY_ROWS: IdentityRow[] = [
 async function assertDownVerdicts(
   row: IdentityRow,
   want: NonNullable<IdentityRow["whenDown"]>,
-  homes: Pick<ProbeDeps, "codexHome" | "claudeHome">,
+  homes: Pick<ProbeDeps, "agents">,
 ): Promise<void> {
   const down = await gatherFacts(row.scope, {}, { ...homes, reach: async () => false });
   const downTarget = down.runtimes?.[0];
@@ -900,7 +915,11 @@ async function assertIdentityRow(row: IdentityRow): Promise<void> {
     if (row.codex) writeCodexConfigToml(codexHome, row.codex);
     const claudeHome = join(root, "claude-home");
     if (row.claude) writeClaudeSettings(claudeHome, row.claude);
-    const homes = { codexHome: () => codexHome, claudeHome: () => claudeHome };
+    const agyHome = join(root, "agy-home");
+    if (row.antigravityDirect) writeAntigravityDirect(agyHome);
+    const homes = {
+      ...agentDeps({ codex: codexHome, claude: claudeHome, antigravity: agyHome }),
+    };
     let identityCalls = 0;
     const facts = await gatherFacts(
       row.scope,
@@ -953,8 +972,7 @@ test("an unreadable agent config reaches health as other/read-error, never as no
     const codexHome = join(home, "codex-home");
     mkdirSync(join(codexHome, "config.toml"), { recursive: true });
     const deps = {
-      claudeHome: () => claudeHome,
-      codexHome: () => codexHome,
+      ...agentDeps({ claude: claudeHome, codex: codexHome }),
       directAuth: () => Promise.resolve({ kind: "absent" as const, command: null }),
       ghActiveLogin: () => Promise.resolve(null),
     };
@@ -1042,10 +1060,12 @@ test("gatherFacts derives proxy.floatSkips from the float's own predicate", asyn
       baseUrl: "https://api.githubcopilot.com",
     });
 
+    const agyHome = join(root, "agy-home");
+    writeAntigravityDirect(agyHome);
+
     const overrides = {
       reach: async () => false,
-      codexHome: () => codexHome,
-      claudeHome: () => claudeHome,
+      ...agentDeps({ codex: codexHome, claude: claudeHome, antigravity: agyHome }),
     };
     const direct = await gatherFacts("proxy", {}, overrides);
     expect(direct.proxy?.floatSkips).toBe(true);
@@ -1382,8 +1402,7 @@ test("the shell census reads each target file for the marker; launchersWired is 
     const deps = {
       shellTargets: () => [wired, bare, missing],
       commandLook: (): CommandLook => ({ kind: "absent" }),
-      codexHome: () => join(home, "no-codex"),
-      claudeHome: () => join(home, "no-claude"),
+      ...agentDeps({ codex: join(home, "no-codex"), claude: join(home, "no-claude") }),
     };
     const facts = await gatherFacts("setup", {}, deps);
     expect(facts.shell).toEqual({
@@ -1520,6 +1539,9 @@ describe("proxyFloatSkips", () => {
     const dir = tempDir("copilot-health-skips-");
     const restoreEnv = envSnapshot(["COPILOT_API_VERSION"]);
     delete process.env.COPILOT_API_VERSION; // an inherited pin would force the float
+    process.env.COPILOT_API_HOME = join(dir, "api-home"); // the Antigravity rendering lands here
+    const agyHome = join(dir, "agy-home");
+    writeAntigravityDirect(agyHome);
     try {
       const codexHome = join(dir, "codex-home");
       mkdirSync(codexHome, { recursive: true });
@@ -1533,11 +1555,12 @@ describe("proxyFloatSkips", () => {
           env: { ANTHROPIC_BASE_URL: "https://api.githubcopilot.com" },
         }),
       );
-      expect(proxyFloatSkips({ codex: codexHome, claude: claudeHome })).toBe(true);
+      const homes = { codex: codexHome, claude: claudeHome, antigravity: agyHome };
+      expect(proxyFloatSkips(homes)).toBe(true);
       // An env pin is per-invocation intent: the float must run (and health's
       // bounds exemption must not fire) even on a direct-only machine.
       process.env.COPILOT_API_VERSION = "1.2.3";
-      expect(proxyFloatSkips({ codex: codexHome, claude: claudeHome })).toBe(false);
+      expect(proxyFloatSkips(homes)).toBe(false);
     } finally {
       restoreEnv();
       removeDir(dir);

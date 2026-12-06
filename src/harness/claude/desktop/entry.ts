@@ -18,7 +18,7 @@ import { isRecord, parseJsonRecord } from "../../../lib/text/json.ts";
 import { fetchRawModels } from "../../../proxy/catalog_source.ts";
 import { copilotApiResolvePort, proxyLoopbackOrigin } from "../../../proxy/port.ts";
 import { CopilotEnvConfig } from "../../../store/env_config.ts";
-import { OwnershipLedger } from "../../../store/ownership.ts";
+import { type OwnedArtifact, OwnershipLedger } from "../../../store/ownership.ts";
 import { CopilotApiPaths } from "../../../store/paths.ts";
 import { type Profile, profileKey, profileLabel } from "../../../store/profile.ts";
 import type { ManagedMode, ManagedWrite } from "../../adapter.ts";
@@ -54,6 +54,9 @@ import type { DesktopOwnedEntry } from "./status.ts";
 
 // Narration goes to stderr, like every writer's, so no stdout contract ever picks it up.
 const logger = createStderrLogger();
+
+/** The Claude Desktop config-library entries WE created or adopted (the ledger's JSON key: never rename). */
+export const CLAUDE_DESKTOP_CLAIM: OwnedArtifact = { key: "claudeDesktopPaths" };
 
 /** How a removal's report names an entry file. */
 const ENTRY = "Claude Desktop entry";
@@ -229,7 +232,7 @@ function adoptableEntry(
 ): DesktopMetaEntry | undefined {
   for (const candidate of library.meta.entries) {
     const path = entryConfigPath(library.dir, candidate.id);
-    if (library.ledger.owns("claudeDesktop", path)) continue;
+    if (library.ledger.owns(CLAUDE_DESKTOP_CLAIM, path)) continue;
     const raw = readFileUnlessAbsent(path);
     if (raw === null) continue;
     // Malformed is foreign, never adopted.
@@ -261,7 +264,7 @@ function locateDesktopEntry(library: WireLibrary, opts: DesktopWireOptions): Loc
 
   const ours = meta.entries.find(
     (e) =>
-      ledger.owns("claudeDesktop", entryConfigPath(dir, e.id)) &&
+      ledger.owns(CLAUDE_DESKTOP_CLAIM, entryConfigPath(dir, e.id)) &&
       entryProfileAt(entryConfigPath(dir, e.id)) === opts.profile,
   );
   if (ours !== undefined) return { entry: ours, owned: true, created: false };
@@ -270,7 +273,7 @@ function locateDesktopEntry(library: WireLibrary, opts: DesktopWireOptions): Loc
   if (adopted !== undefined) return { entry: adopted, owned: false, created: false };
 
   const foreignNamesake = meta.entries.some(
-    (e) => e.name === name && !ledger.owns("claudeDesktop", entryConfigPath(dir, e.id)),
+    (e) => e.name === name && !ledger.owns(CLAUDE_DESKTOP_CLAIM, entryConfigPath(dir, e.id)),
   );
   if (foreignNamesake) {
     logger.warn(
@@ -412,7 +415,7 @@ export async function wireClaudeDesktopEntry(opts: DesktopWireOptions): Promise<
   // Only a NEW claim is recorded, so the ledger write is a real change, never a byte-identical
   // one. The app files land on their own, after the claim, so a failure there leaves a complete,
   // OWNED entry.
-  if (!owned) ledger.record("claudeDesktop", configPath);
+  if (!owned) ledger.record(CLAUDE_DESKTOP_CLAIM, configPath);
   appFiles();
 }
 
@@ -499,7 +502,7 @@ function removeOwned(what: string, selects: (owned: OwnedDesktopEntry) => boolea
 
 function releaseClaims(paths: readonly string[]): void {
   const ledger = new OwnershipLedger();
-  for (const path of paths) ledger.release("claudeDesktop", path);
+  for (const path of paths) ledger.release(CLAUDE_DESKTOP_CLAIM, path);
 }
 
 /** The uninstall sweep. */
@@ -638,7 +641,7 @@ interface OwnedLibrary {
  *  or a nested path changes nothing), as one snapshot: one ledger read, not one per row. */
 function claimsUnder(ledger: OwnershipLedger, dir: string): Set<string> {
   return new Set(
-    ledger.ownedPaths("claudeDesktop").filter((p) => {
+    ledger.ownedPaths(CLAUDE_DESKTOP_CLAIM).filter((p) => {
       const rel = relative(dir, p);
       return (
         rel !== "" &&

@@ -8,7 +8,7 @@ import { parseToml } from "../../lib/text/toml.ts";
 import { copilotApiResolvePort } from "../../proxy/port.ts";
 import { CopilotEnvRunState } from "../../proxy/run_state.ts";
 import type { ProfileName } from "../../store/profile.ts";
-import type { DirectCapableAdapter } from "../adapter.ts";
+import type { DirectCapableAdapterOf, PreferencePolicy } from "../adapter.ts";
 import type {
   DefaultRoute,
   DefaultRouteOptions,
@@ -17,7 +17,9 @@ import type {
   UninstallPlan,
 } from "../harness.ts";
 import { providerModeDetail, providerModeExitCode } from "../provider_mode.ts";
+import { withPlannedWrite } from "../wiring/credential.ts";
 import { directWiringFor } from "../wiring/direct.ts";
+import { CODEX_CATALOG_CLAIM } from "./catalog/reference.ts";
 import {
   applyCodexConfig,
   codexWriteRequest,
@@ -36,7 +38,7 @@ import {
 } from "./home.ts";
 import { codexHostDrift, codexHostDriftLine, probeCodexFarm } from "./host_farm.ts";
 import { codexModeDetail, inspectCodexWiring } from "./inspect.ts";
-import { codexLaunch } from "./launch.ts";
+import { codexLaunch, codexLiveLaunch } from "./launch.ts";
 import { codexConfigPath, codexProfileConfigPath } from "./paths.ts";
 
 // The check's failure goes to stderr; its key-value report (printKeyValue) owns stdout.
@@ -136,11 +138,12 @@ function serviceTierDetail(doc: Record<string, unknown>): string {
   return `"${String(tier)}" (unrecognized; left alone)`;
 }
 
-export function codexAdapter(): DirectCapableAdapter {
-  return {
+export function codexAdapter(): DirectCapableAdapterOf<PreferencePolicy> {
+  return withPlannedWrite<PreferencePolicy>({
     id: "codex",
     label: "Codex",
     directCapable: true,
+    credentialPolicy: { kind: "preference", agent: "codex" },
     check: checkCodexConfig,
     detectDirect: detectCodexDirect,
     resolveDirectWiring: (ghToken) => directWiringFor(null, ghToken, "probe"),
@@ -161,7 +164,7 @@ export function codexAdapter(): DirectCapableAdapter {
       const codexHome = effectiveCodexHome();
       return { targets: { codexHome }, apply: () => removeCodexProfile(codexHome, name) };
     },
-  };
+  });
 }
 
 export function codexHarness(): Harness {
@@ -176,6 +179,11 @@ export function codexHarness(): Harness {
       check: "Codex's config: 0 Direct, 2 proxy or none, 1 other.",
     },
     providerEnvPrefixes: ["OPENAI_", "CODEX_"],
+    claims: [CODEX_CATALOG_CLAIM],
+    health: {
+      home: effectiveCodexHome,
+      liveStart: (home, profile) => ({ kind: "launch", launch: codexLiveLaunch(home, profile) }),
+    },
     uninstall: codexUninstall,
     env: () => ({ CODEX_HOME: managedCodexHome() }),
     defaultRoute: codexDefaultRoute,

@@ -6,7 +6,7 @@ order: 2
 
 # Shell integration and launchers
 
-The installer wires the `agent` wrapper into your shell and exports the proxy env; the `cl` / `co` / `cx` launchers are opt-in shell functions over `agent profile launch`.
+The installer wires the `agent` wrapper into your shell and exports the proxy env; the `ag` / `cl` / `co` / `cx` launchers are opt-in shell functions over `agent profile launch`.
 
 ## Shell integration
 
@@ -27,6 +27,8 @@ agent config set shell.launchers false
 ```
 
 ```text
+ag  = agent profile launch agy       composes agy's gateway environment from the profile's rendering;
+                                      a proxy-backed or unconfigured setup starts the proxy first
 cl  = agent profile launch claude    reads the configured Claude provider; a proxy-backed or
                                       unconfigured setup starts the proxy first, re-syncing port and token
 cx  = agent profile launch codex     reads the configured Codex provider; a proxy-backed or
@@ -34,13 +36,14 @@ cx  = agent profile launch codex     reads the configured Codex provider; a prox
 co  = agent profile launch copilot   runs Copilot
 ```
 
-- **Named profiles:** `cl --profile <name>` / `cx --profile <name>` launch under a [named profile](../wire/profiles.md) instead, the same as `agent profile <name> launch claude` / `codex`. Leading arguments only; the default setup is untouched.
-- **Without the shell functions:** `agent profile [<name>] launch <claude|codex|copilot> [--relaxed] -- <args...>` works directly too.
+- **Named profiles:** `ag --profile <name>` / `cl --profile <name>` / `cx --profile <name>` launch under a [named profile](../wire/profiles.md) instead, the same as `agent profile <name> launch agy` / `claude` / `codex`. Leading arguments only; the default setup is untouched.
+- **Without the shell functions:** `agent profile [<name>] launch <claude|codex|agy|copilot> [--relaxed] -- <args...>` works directly too.
 
 Each has a more-permissive variant that adds the agent's most-relaxed flag (`agent profile launch ... --relaxed`):
 
 | Launcher | Adds                                                                         |
 | -------- | ---------------------------------------------------------------------------- |
+| `agx`    | `--dangerously-skip-permissions`                                             |
 | `clx`    | `--dangerously-skip-permissions`                                             |
 | `cox`    | `--allow-all`                                                                |
 | `cxx`    | `--dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust` |

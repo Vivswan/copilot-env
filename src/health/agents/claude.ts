@@ -8,12 +8,18 @@ import {
   type ClaudeDesktopStatus,
   renderClaudeDesktopStatus,
 } from "../../harness/claude/desktop/status.ts";
-import { bakedClaudeToken, inspectClaudeWiring } from "../../harness/claude/inspect.ts";
+import {
+  bakedClaudeToken,
+  type ClaudeWiringStatus,
+  inspectClaudeWiring,
+} from "../../harness/claude/inspect.ts";
 import { settingsPathFor } from "../../harness/claude/paths.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import * as fs from "../../lib/fs/facade.ts";
+import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
 import { agentStartCommand, type Profile } from "../../store/profile.ts";
-import { authShapeOf, type ClaudeFacts, type HealthFacts } from "../facts.ts";
+import type { BakedCredentialFreshness, DirectAuthFacts } from "../facts.ts";
+import { authShapeOf, type HealthFacts } from "../facts.ts";
 import type { ProbeRun } from "../probe.ts";
 import { type CheckOutcome, type CheckResult, meta, profileAddFix } from "../types.ts";
 import type { AgentHealth } from "./registry.ts";
@@ -25,9 +31,35 @@ import {
   modeMismatch,
 } from "./shared.ts";
 
+/** Claude's wiring plus the same store facts as CodexFacts (`provider`, `expectedMode`, and
+ *  `bakedCredential` read alike). `directUsesToken` holds because a GitHub token is provisioned in
+ *  the store for the resolver (`agent auth --get`) or because the wiring is static. */
+export type ClaudeFacts = ClaudeWiringStatus & {
+  /** The Claude config dir inspected, from the ProbeDeps seam (deps.agents.claude.home()). */
+  home: string;
+
+  /** settingsPathFor(home, profile): settings.json, or a named profile's settings-<name>.json. */
+  settingsPath: string;
+
+  /** directAuthFor's gh verdict for this wiring; a token or static shape gets the unprobed row. */
+  directAuth: DirectAuthFacts;
+
+  /** The slot's provider, framing a non-gh-cli credential miss; omitted for a static wiring. */
+  provider?: AuthProvider | null;
+
+  /** Narrowed named runs only: the profile's recorded mode (see CodexFacts). */
+  expectedMode?: ProfileMode | null;
+
+  /** Direct only, else false: no `gh` login needed (a provisioned store token or static wiring). */
+  directUsesToken: boolean;
+
+  /** Present only for a static wiring. */
+  bakedCredential?: BakedCredentialFreshness;
+};
+
 async function gatherClaude(run: ProbeRun, facts: HealthFacts): Promise<void> {
   const profile = run.profile;
-  const home = run.deps.claudeHome();
+  const home = run.deps.agents.claude.home();
   // A named profile answers from its own settings-<name>.json, read three-way
   // (readTextResult) so an unreadable file classifies other/read-error, not "none".
   const settingsPath = settingsPathFor(home, profile);
@@ -244,6 +276,4 @@ function claudeChecks(facts: HealthFacts, profile: Profile): CheckResult[] {
 export const claudeHealth: AgentHealth = {
   gather: (run, _scope, facts) => gatherClaude(run, facts),
   checks: claudeChecks,
-  live: (deps, profile) => deps.claudeLive(deps.claudeHome(), profile),
-  home: (deps) => deps.claudeHome(),
 };

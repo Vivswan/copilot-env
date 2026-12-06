@@ -1,15 +1,15 @@
 import { afterEach } from "bun:test";
-import { DEFAULT_COPILOT_API_BASE } from "../../src/copilot/integration_identity.ts";
+import { DEFAULT_COPILOT_API_BASE } from "../../../src/copilot/integration_identity.ts";
 import {
   discoverServableClaudeModels,
   forgetDiscoveryAnswers,
-} from "../../src/copilot/models/discovery.ts";
-import { withDryRun } from "../../src/lib/fs/dry_run.ts";
-import type { Fetch } from "../../src/lib/net/fetch.ts";
-import { CopilotEnvState } from "../../src/store/env_state.ts";
-import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
-import { fetchStub } from "../helpers/fetch_input.ts";
-import { expect, test } from "../helpers/testing.ts";
+} from "../../../src/copilot/models/discovery.ts";
+import { withDryRun } from "../../../src/lib/fs/dry_run.ts";
+import type { Fetch } from "../../../src/lib/net/fetch.ts";
+import { CopilotEnvState } from "../../../src/store/env_state.ts";
+import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
+import { fetchStub } from "../../helpers/fetch_input.ts";
+import { expect, test } from "../../helpers/testing.ts";
 
 // Verification verdicts persist in the shared state store, so every test isolates its own home.
 const restoreEnv = envSnapshot();

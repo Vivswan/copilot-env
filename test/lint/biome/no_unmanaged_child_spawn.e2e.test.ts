@@ -71,7 +71,7 @@ test("biome.local.jsonc scopes the rule to the test tree, minus the two files th
     "scripts/suite/test_docker.ts": raw,
   };
   // The counts are every plugin's: in a unit file the e2e-boundary rule
-  // (biome/no_e2e_helper_imports.grit) reports the same spawn, so test/example.test.ts reads 2;
+  // (biome/no_e2e_helper_imports.grit) reports the same spawn, so the unit fixture (test/example) reads 2;
   // mcp.ts is a banned helper that rule leaves alone, so it reads this rule's 1.
   expect(lintFixtures(files, repositoryOverrides())).toEqual({
     "test/example.test.ts": 2,

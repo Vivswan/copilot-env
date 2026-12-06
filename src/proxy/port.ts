@@ -224,7 +224,7 @@ export function reserveProfilePort(profile: ProfileName): number {
 }
 
 /**
- * The WRITE-path port for `profile`'s agent wiring (src/claude/config.ts, src/codex/config.ts):
+ * The WRITE-path port for `profile`'s agent wiring (src/harness/claude/config.ts, src/harness/codex/config.ts):
  * PERSISTED, so the baked base URLs and the daemon agree across restarts. Read-only checks use
  * copilotApiResolvePort, which peeks without recording.
  */

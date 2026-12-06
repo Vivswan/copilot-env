@@ -445,8 +445,10 @@ test("describeDaysWindow phrases each window kind for the report header", () => 
 
 // ---------- runCost ----------
 
+/** The price source every runCost row below fetches from. */
 const PRICE_URL = "https://pricing.example/models";
 
+/** What PRICE_URL answers: one priced model in the OpenRouter shape. */
 const PRICED_BODY = {
   data: [
     {
@@ -458,7 +460,7 @@ const PRICED_BODY = {
 
 /** GitHub's published rate card, as the parser fixture holds it. */
 const RATE_CARD_TEXT = readFileSync(
-  join(PROJECT_ROOT, "test", "usage", "pricing", "fixtures", "github-rate-card.yml"),
+  join(PROJECT_ROOT, "test", "usage", "fixtures", "github-rate-card.yml"),
   "utf8",
 );
 

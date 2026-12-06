@@ -1,6 +1,6 @@
 // The repository's own biome layer: exclusions, the formatter, extra rules, and per-path overrides with their
 // reasons. The managed biome.json extends this file and applies last, so the floor cannot be lowered here; the one
-// relaxation is a per-path `overrides` entry below with its reason beside it (docs/modules/typescript.md).
+// relaxation is a per-path `overrides` entry below with its reason beside it (repo-platform:docs/modules/typescript.md).
 {
   "$schema": "https://biomejs.dev/schemas/2.6.3/schema.json",
   "vcs": {
@@ -30,7 +30,7 @@
       "!.github/workflows/pr-title.yml",
       "!test/install/fixtures/provenance/v4.0.0/attestation.json",
       "!test/install/fixtures/provenance/v4.0.0/trusted_root.json",
-      "!test/usage/pricing/fixtures/github-rate-card.yml"
+      "!test/usage/fixtures/github-rate-card.yml"
     ]
   },
   "formatter": {
@@ -112,7 +112,7 @@
         "!test/helpers/run.ts",
         "!test/helpers/net.ts",
         "!test/helpers/fakes/model_endpoint.ts",
-        "!test/helpers/fake_codex.ts",
+        "!test/harness/codex/fake_codex.ts",
         "!test/usage/generator/goldens.ts",
         "!test/lint/biome/biome_plugin.ts",
         "!test/helpers/fakes/daemon.ts",

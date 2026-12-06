@@ -6,7 +6,7 @@
 //
 // ASSET_ROOT is distinct because an install materializes only some assets onto disk
 // (`copilot-env.config` in particular is read out of the binary): the compile step
-// (scripts/compile.ts) bundles every module into one file at the virtual root and embeds the
+// (scripts/build/compile.ts) bundles every module into one file at the virtual root and embeds the
 // assets beside it at their repository paths, so under a standalone this module's own directory
 // IS the asset root.
 import { basename, dirname, join, resolve } from "node:path";

@@ -49,7 +49,7 @@ export const DEFAULT_COPILOT_API_BASE = "https://api.githubcopilot.com";
 /** The base-URL SHAPE of a Direct wiring: an https origin, whatever the host. Detection keys on
  *  copilot-env's own markers (the managed helper, provider name, auth shape) plus this shape, never
  *  on a host list, so a wiring baked for a past plan host or literal stays ours and a rewire moves
- *  it from the slot's stored pair (resolveDirectWiring, src/agents/profile_wiring.ts). */
+ *  it from the slot's stored pair (resolveDirectWiring, src/harness/wiring/direct.ts). */
 export function isDirectBaseUrl(url: string): boolean {
   if (!URL.canParse(url)) return false;
   const parsed = new URL(url);

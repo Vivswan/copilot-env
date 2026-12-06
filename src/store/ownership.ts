@@ -1,14 +1,14 @@
 // Which entries copilot-env ITSELF wrote into external config artifacts, so a removal takes back exactly
 // what we added and never an entry the user or another program put there. It names THIS machine's files,
 // so it is never part of the `agent settings` bundle.
-//   webSearchDeny  -> settings.json files whose `permissions.deny` WE gave the `WebSearch` entry (src/claude/config.ts)
-//   claudeDesktop  -> Claude Desktop config-library entries WE created or adopted (src/claude/desktop.ts)
-//   codexCatalog   -> Codex config.toml files WE wrote the `model_catalog_json` reference into (src/codex/config.ts)
+//   webSearchDeny  -> settings.json files whose `permissions.deny` WE gave the `WebSearch` entry (src/harness/claude/config.ts)
+//   claudeDesktop  -> Claude Desktop config-library entries WE created or adopted (src/harness/claude/desktop/reconcile.ts)
+//   codexCatalog   -> Codex config.toml files WE wrote the `model_catalog_json` reference into (src/harness/codex/config.ts)
 // Ordering doctrine for every kind, so a crash or a bad read lands on the safe side of a claim:
 //   record AFTER the write                      -> a crash leaves the entry we wrote UNCLAIMED, never a false claim
 //   release AFTER the take-back                 -> a crash leaves a claim on an entry already gone; a take-back
 //                                                  that selects it finds nothing to strip and releases the claim
-//   one exception, the Codex catalog reference  -> claims BEFORE its write (record(), src/codex/catalog_reference.ts),
+//   one exception, the Codex catalog reference  -> claims BEFORE its write (record(), src/harness/codex/catalog/reference.ts),
 //                                                  so a crash there claims an unwritten path
 //   unreadable store                            -> loadStrict THROWS; "owns nothing" is a verdict, never a default
 //   mutations under the store's lock, reads on none -> read-only commands write nothing; the lock covers

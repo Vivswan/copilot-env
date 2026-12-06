@@ -3,7 +3,7 @@
 // in report_write.ts, and a write that failed is named only for what a before/after look PROVES
 // changed. test/lint/no_unreported_fs_writes.ts refuses a raw node:fs filesystem call
 // anywhere else, bar the lock protocol's internals (file_lock.ts), the dry-run marker (dry_run.ts),
-// the preloads that run before the seam or patch the proxy's own stream (src/scripts/), the usage
+// the preloads that run before the seam or patch the proxy's own stream (src/proxy/preload/), the usage
 // scanners' partial reads (src/usage/), the daemon spawn's raw `/dev/null` handle
 // (copilot_api/process.ts), and src/migrations/.
 //

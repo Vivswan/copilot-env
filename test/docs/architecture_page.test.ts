@@ -15,7 +15,7 @@ import {
   readArchitecture,
   renderArchitectureMap,
   spliceGeneratedRegion,
-} from "../lint/architecture.ts";
+} from "../lint/layout/architecture.ts";
 import { exportedNames } from "../lint/syntax.ts";
 
 /** The architecture page, checkout-relative: a problem names it this way. */

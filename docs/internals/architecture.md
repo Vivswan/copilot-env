@@ -106,7 +106,7 @@ flowchart TD
 - **A pin is configuration, an overlay:** it is rendered over the stored pair and never enters it, so setting or clearing it applies at the next re-render.
 - **A landing under a pin or literal** stores only the half the probe answered, and the other half is probed once when the overlay is cleared.
 
-Demonstrated by: [test/copilot/integration_identity.test.ts](../../test/copilot/integration_identity.test.ts), [test/copilot/host.e2e.test.ts](../../test/copilot/host.e2e.test.ts), [test/store/profiles.e2e.test.ts](../../test/store/profiles.e2e.test.ts).
+Demonstrated by: [test/copilot/integration_identity.test.ts](../../test/copilot/integration_identity.test.ts), [test/copilot/integration_identity_host.e2e.test.ts](../../test/copilot/integration_identity_host.e2e.test.ts), [test/store/profile_isolation.e2e.test.ts](../../test/store/profile_isolation.e2e.test.ts).
 
 ## Profiles are atomic units
 
@@ -142,7 +142,7 @@ flowchart LR
 - **The record has two writers:** the landing after every agent wrote, and `add` with no credential yet, which records the mode alone.
 - **A proxy-only agent is a type, not a flag:** `AgentAdapter` is a Direct-capable arm or a proxy-only arm (`directCapable`), so the Direct verdict never consults a proxy-only agent, and the arm's `configureProfile` takes the proxy write alone (`ProxyWrite`).
 
-Demonstrated by: [test/store/profiles.e2e.test.ts](../../test/store/profiles.e2e.test.ts), [test/harness/codex/profile_wiring.e2e.test.ts](../../test/harness/codex/profile_wiring.e2e.test.ts).
+Demonstrated by: [test/store/profile_isolation.e2e.test.ts](../../test/store/profile_isolation.e2e.test.ts), [test/harness/codex/config_named_profile.e2e.test.ts](../../test/harness/codex/config_named_profile.e2e.test.ts).
 
 ## The proxy floats; runtime needs are preload shims
 
@@ -206,7 +206,7 @@ flowchart LR
 - **The three accessors** the daemon-side gates reach read degraded instead (`autoStartEnabled()`, `autoUpdateEnabled()`, `idleTimeoutSeconds()`): a throw there would kill the serving daemon, and their flatten is the safe direction (lifecycle off, default window, no self-update).
 - **One registry** (`CONFIG_REGISTRY`) owns each key's CLI name, storage key, parser, default, and description; [docs/reference/configuration.md](../reference/configuration.md) is pinned against it by `test/docs/config_page.test.ts`.
 
-Demonstrated by: [test/store/env_config.test.ts](../../test/store/env_config.test.ts), [test/install/update_apply.e2e.test.ts](../../test/install/update_apply.e2e.test.ts).
+Demonstrated by: [test/store/env_config.test.ts](../../test/store/env_config.test.ts), [test/autoupdate/apply.e2e.test.ts](../../test/autoupdate/apply.e2e.test.ts).
 
 ## Install, update, provenance
 
@@ -251,7 +251,7 @@ flowchart TD
 - **Trust on first use:** the installer never verifies the release it was fetched from (that would be circular). `agent update` proves origin with Sigstore and fails closed; `--no-verify` and the `update.verify-provenance` key are the two opt-outs, and the skip warning names the way back.
 - **Nothing before the commit is best-effort;** past the `current` flip the install has moved forward, so `agent migrate` and the GC (one previous version kept) may fail without stranding it.
 
-Demonstrated by: [test/install/installer.e2e.test.ts](../../test/install/installer.e2e.test.ts), [test/install/update_apply.e2e.test.ts](../../test/install/update_apply.e2e.test.ts), [test/install/provenance.test.ts](../../test/install/provenance.test.ts).
+Demonstrated by: [test/install/installer.e2e.test.ts](../../test/install/installer.e2e.test.ts), [test/autoupdate/apply.e2e.test.ts](../../test/autoupdate/apply.e2e.test.ts), [test/install/provenance.test.ts](../../test/install/provenance.test.ts).
 
 ## Agents are harnesses in one registry
 
@@ -328,18 +328,31 @@ flowchart LR
 
 Demonstrated by: [test/commands/run/launch.e2e.test.ts](../../test/commands/run/launch.e2e.test.ts), [test/commands/run/env.e2e.test.ts](../../test/commands/run/env.e2e.test.ts), [test/shell/shell_integration.e2e.test.ts](../../test/shell/shell_integration.e2e.test.ts).
 
+## The tree guards
+
+Four lints under `test/lint/layout/` read the tree itself, never a hand-kept list, so a move that leaves a name behind fails the unit suite:
+
+| Guard             | Refuses                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `architecture.ts` | An import no declared layer edge allows, a declared edge no file draws, a folder over 12 files                      |
+| `mirror.ts`       | A test whose name mirrors no subject, a helper in `test/helpers/` one folder reaches, data outside `fixtures/`      |
+| `repo_paths.ts`   | A repository path named in a comment, a page, a workflow, a config, or a shell script that does not exist           |
+| `cli_mirror.ts`   | A help group with no folder under `src/commands/`, a folder with no group, a command registered under another group |
+
+Each lint's test runs it over the real tree and over a planted violation, so a green run proves the lint can see.
+
 ## The module map
 
 Each node is one layer, labelled with the paths it owns; an arrow means the layer imports the other.
 
-Rendered from `architecture.json` by `bun run docs:arch` (`--check` fails on drift), and the lint in `test/lint/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
+Rendered from `architecture.json` by `bun run docs:arch` (`--check` fails on drift), and the lint in `test/lint/layout/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
 
-| Lint message                                                                     | What to do                                                                 |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `forbidden import a -> b: src/a/x.ts -> src/b/y.ts; move it or declare the edge` | Move the import, or add `b` under `edges.a` when the dependency is right   |
-| `stale allowance a -> b: no file draws it; remove it from architecture.json`     | Delete `b` from `edges.a`; the declaration lists only edges the code draws |
-| `src/z.ts belongs to no layer in architecture.json`                              | Add the file to a layer or to `exclude`; nothing is dropped silently       |
-| `layer a names src/a/, which owns no file of the graph`                          | Fix the path, or delete it from `layers`                                   |
+| Lint message                                                                                                    | What to do                                                                           |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `forbidden import store -> harness: src/store/paths.ts -> src/harness/registry.ts; move it or declare the edge` | Move the import, or add `harness` under `edges.store` when the dependency is right   |
+| `stale allowance store -> harness: no file draws it; remove it from architecture.json`                          | Delete `harness` from `edges.store`; the declaration lists only edges the code draws |
+| `src/mcp/server.ts belongs to no layer in architecture.json`                                                    | Add the file to a layer or to `exclude`; nothing is dropped silently                 |
+| `layer mcp names src/mcp/, which owns no file of the graph`                                                     | Fix the path, or delete it from `layers`                                             |
 
 An edge is any relative import: runtime, type-only, re-export, side-effect, or a string-literal `import()`. Imports inside one layer are not edges, and a layer absent from `edges` imports nothing outside itself.
 

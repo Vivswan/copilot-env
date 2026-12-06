@@ -16,6 +16,7 @@ import {
   resolveAgentCli,
 } from "../../src/harness/cli/clis.ts";
 import { installProofTarget } from "../../src/harness/cli/install.ts";
+import { AGY_PROFILE_FILES, AGY_PROFILE_MARKER, VENDORS } from "../../src/harness/cli/vendors.ts";
 import { installedBinaryName } from "../../src/install/targets.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
 import { CopilotApiPaths } from "../../src/store/paths.ts";
@@ -160,6 +161,53 @@ function verifyOptionalClis(): void {
         : `${cli.command} correctly absent`,
     );
   }
+}
+
+/** The PATH edit `agy install` (the step the Antigravity installer ends with) makes, as the vendor
+ *  row (VENDORS.agy) discloses it: on POSIX its marker and line appended to each of its profile
+ *  files that exists, on Windows the user Path value. The smoke proves the row's claim on the real
+ *  installer; the CLI rows run in order, so the files earlier installers created exist by then. */
+function verifyAgyInstallerWrites(): void {
+  const host = currentHost();
+  const binDir = VENDORS.agy.binDir(host);
+  if (isWindows) {
+    const userPath =
+      output("pwsh", [
+        "-NoProfile",
+        "-Command",
+        "[Environment]::GetEnvironmentVariable('Path','User')",
+      ]) ?? "";
+    const entries = userPath
+      .split(";")
+      .map((entry) => entry.trim().replace(/\\+$/, "").toLowerCase());
+    if (!entries.includes(binDir.toLowerCase())) {
+      console.error(
+        `::error::agy install did not add ${binDir} to the user Path (value: ${userPath})`,
+      );
+      process.exit(1);
+    }
+    console.log(`agy install added ${binDir} to the user Path`);
+    return;
+  }
+  const candidates = AGY_PROFILE_FILES.map((segments) => join(host.home, ...segments));
+  const present = candidates.filter((file) => existsSync(file));
+  // A zero carries its evidence: with none of the files present nothing was proven, and the
+  // earlier installers (Codex's, Copilot's) create a bash profile on every leg of the matrix.
+  if (present.length === 0) {
+    console.error(
+      `::error::none of agy's profile files exists, so its PATH line was not proven: ${candidates.join(", ")}`,
+    );
+    process.exit(1);
+  }
+  for (const file of present) {
+    if (!fileContains(file, AGY_PROFILE_MARKER)) {
+      console.error(
+        `::error::agy install left ${file} without its PATH line (${AGY_PROFILE_MARKER})`,
+      );
+      process.exit(1);
+    }
+  }
+  console.log(`agy install appended its PATH line to ${present.join(", ")}`);
 }
 
 function profilePaths(): string[] {
@@ -442,6 +490,7 @@ function verifyOutcome(): void {
   verifyCompiledHealth(launcher);
   verifyDaemonSpawn(launcher);
   verifyOptionalClis();
+  if (envBool("EXPECT_CLIS")) verifyAgyInstallerWrites();
   verifyShellWiring();
   verifyLauncherWiring(launcher);
   console.log(

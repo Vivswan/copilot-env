@@ -408,7 +408,7 @@ function runCodexDebugModels(
 ): DebugModelsRun {
   const codex = codexCliLook();
   if (codex.kind === "absent") return { kind: "skipped", reason: "codex did not resolve on PATH" };
-  if (codex.kind === "npm-shim") return { kind: "skipped", reason: codex.note };
+  if (codex.kind === "command-script") return { kind: "skipped", reason: codex.note };
   const deadline = Date.now() + budgetMs;
   let tmpHome: ScratchDir;
   try {

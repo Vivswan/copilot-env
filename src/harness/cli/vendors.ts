@@ -43,7 +43,26 @@ const CODEX_INSTALL_SH = "https://chatgpt.com/codex/install.sh";
 /** The Windows twin; a pin travels as `-Release <version>` through the scriptblock form. */
 const CODEX_INSTALL_PS1 = "https://chatgpt.com/codex/install.ps1";
 
-/** The User PATH the Codex Windows installer and winget edit. */
+/** Antigravity's documented one-liner; its only flag is `--dir`, so no pin travels. */
+const AGY_INSTALL_SH = "https://antigravity.google/cli/install.sh";
+
+/** The Windows twin, the same shape. */
+const AGY_INSTALL_PS1 = "https://antigravity.google/cli/install.ps1";
+
+/** The profile files `agy install` appends its PATH line to, each that exists (it creates none, whatever SHELL says; agy 1.5.25 in scratch homes), in its order. */
+export const AGY_PROFILE_FILES = [
+  [".bashrc"],
+  [".bash_profile"],
+  [".profile"],
+  [".zshrc"],
+  [".zprofile"],
+  [".config", "fish", "config.fish"],
+] as const;
+
+/** The comment `agy install` writes above its PATH line in each of those files (agy 1.5.25). */
+export const AGY_PROFILE_MARKER = "# Added by Antigravity CLI installer";
+
+/** The User PATH the Codex and Antigravity Windows installers and winget edit. */
 const WINDOWS_USER_PATH = "HKCU\\Environment\\Path";
 
 /** The host an install is planned for: what the vendors' install scripts read to decide where
@@ -69,6 +88,9 @@ export interface InstallHost {
 
   /** The Copilot installer picks a bash profile by which of the user's files exist. */
   exists(path: string): boolean;
+
+  /** A dry run only: the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
+  planned?: ReadonlySet<string>;
 }
 
 /** One write an installer makes outside copilot-env's homes; a `value` is a registry value, no
@@ -78,15 +100,22 @@ export type VendorWrite =
   | { kind: "link"; path: string; target: string; detail?: string }
   | { kind: "value"; path: string; detail: string };
 
-/** How one vendor installs its CLI. `pin` is what `--cooldown` resolved: Claude's `stable`
- *  channel, a release version for a GitHub-released CLI, or null for the vendor's latest;
- *  `releases.version` spells a tag the way the installer takes it. */
-interface Vendor {
-  /** The repo whose newest old-enough stable release is the pin; null for a channel vendor. */
-  releases: { repo: ReleaseRepo; version(tag: string): string } | null;
+/** What `--cooldown` can pin for a vendor: a GitHub release old enough (`version` spells its tag
+ *  the way the installer takes it), a channel the installer takes in a version's place, or nothing
+ *  because the installer takes no version at all. */
+type VendorReleases =
+  | { kind: "github"; repo: ReleaseRepo; version(tag: string): string }
+  | { kind: "channel"; pin: string; label: string }
+  | { kind: "none"; label: string };
 
-  /** The npm package an older install came from, named when such a copy shadows the new one. */
-  npmPackage: string;
+/** How one vendor installs its CLI. `pin` is what `--cooldown` resolved: the channel, a release
+ *  version, or null for the vendor's latest. */
+interface Vendor {
+  /** What `--cooldown` can pin for this vendor (VendorReleases). */
+  releases: VendorReleases;
+
+  /** The npm package an older install came from (it shadows the new one); null for a vendor that ships none. */
+  npmPackage: string | null;
 
   /** The vendor's documented one-liner for a POSIX shell. */
   posixLine(pin: string | null): string;
@@ -159,6 +188,17 @@ function copilotProfile(host: InstallHost): string {
   }
 }
 
+/** The Copilot installer's bin: winget's package directory on Windows; `$PREFIX/bin`, with the
+ *  prefix /usr/local for root and ~/.local otherwise, elsewhere. */
+function copilotBinDir(host: InstallHost): string {
+  if (host.platform === "win32") {
+    return win32.join(host.localAppData, "Microsoft", "WinGet", "Packages", COPILOT_WINGET_PACKAGE);
+  }
+  const prefix =
+    knob(host, "PREFIX") ?? (host.root ? "/usr/local" : posix.join(host.home, ".local"));
+  return posix.join(prefix, "bin");
+}
+
 function codexBinDir(host: InstallHost): string {
   const set = knob(host, "CODEX_INSTALL_DIR");
   if (set !== undefined) return set;
@@ -167,9 +207,14 @@ function codexBinDir(host: InstallHost): string {
     : posix.join(host.home, ".local", "bin");
 }
 
-export const VENDORS: Record<CliCommand, Vendor> = {
+export const VENDORS = {
   claude: {
-    releases: null,
+    // Claude's `stable` channel runs about a week behind `latest`.
+    releases: {
+      kind: "channel",
+      pin: "stable",
+      label: "the stable channel, about a week behind latest",
+    },
     npmPackage: "@anthropic-ai/claude-code",
     posixLine: (pin) => `curl -fsSL ${CLAUDE_INSTALL_SH} | bash${pin === null ? "" : ` -s ${pin}`}`,
     windows: {
@@ -229,6 +274,7 @@ export const VENDORS: Record<CliCommand, Vendor> = {
   },
   copilot: {
     releases: {
+      kind: "github",
       repo: { repo: "github/copilot-cli", tagPattern: /^v\d+\.\d+\.\d+$/ },
       version: (tag) => tag,
     },
@@ -242,20 +288,7 @@ export const VENDORS: Record<CliCommand, Vendor> = {
       id: COPILOT_WINGET_ID,
       manualDownload: `${COPILOT_RELEASES_URL} (copilot-x64.msi, or copilot-win32-x64.zip onto PATH)`,
     },
-    binDir: (host) => {
-      if (host.platform === "win32") {
-        return win32.join(
-          host.localAppData,
-          "Microsoft",
-          "WinGet",
-          "Packages",
-          COPILOT_WINGET_PACKAGE,
-        );
-      }
-      const prefix =
-        knob(host, "PREFIX") ?? (host.root ? "/usr/local" : posix.join(host.home, ".local"));
-      return posix.join(prefix, "bin");
-    },
+    binDir: copilotBinDir,
     writes: (host, binary) => {
       if (host.platform !== "win32") {
         return [
@@ -274,7 +307,7 @@ export const VENDORS: Record<CliCommand, Vendor> = {
         // The archive's files land beside winget's portable index, <PackageId>_<SourceId>.db.
         {
           kind: "file",
-          path: tree(host, VENDORS.copilot.binDir(host)),
+          path: tree(host, copilotBinDir(host)),
           detail: "the archive's other files and winget's portable index",
         },
         // The alias is a symlink where the process may make one (Developer Mode or elevation);
@@ -320,6 +353,7 @@ export const VENDORS: Record<CliCommand, Vendor> = {
   },
   codex: {
     releases: {
+      kind: "github",
       repo: { repo: "openai/codex", tagPattern: /^rust-v\d+\.\d+\.\d+$/ },
       version: (tag) => tag.slice("rust-v".length),
     },
@@ -386,4 +420,51 @@ export const VENDORS: Record<CliCommand, Vendor> = {
       ];
     },
   },
-};
+  // Antigravity's installer reads a manifest for the newest build and takes no version (agy
+  // updates itself in the background afterwards). Both scripts stage the download, verify it, copy
+  // the binary, then hand over to `agy install` for the PATH edit: the User PATH on Windows, the
+  // AGY_PROFILE_FILES rule on POSIX.
+  agy: {
+    releases: {
+      kind: "none",
+      label: "latest; the installer takes no version and leaves an existing agy to update itself",
+    },
+    npmPackage: null,
+    posixLine: () => `curl -fsSL ${AGY_INSTALL_SH} | bash`,
+    windows: { kind: "powershell", line: () => `irm ${AGY_INSTALL_PS1} | iex` },
+    binDir: (host) =>
+      host.platform === "win32"
+        ? win32.join(host.localAppData, "agy", "bin")
+        : posix.join(host.home, ".local", "bin"),
+    writes: (host, binary) => {
+      if (host.platform === "win32") {
+        return [
+          { kind: "file", path: binary },
+          {
+            kind: "file",
+            path: tree(host, host.localAppData, "antigravity", "staging"),
+            detail: "a download it removes again",
+          },
+          { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
+        ];
+      }
+      const profiles = AGY_PROFILE_FILES.map((segments) => posix.join(host.home, ...segments));
+      return [
+        { kind: "file", path: binary },
+        {
+          kind: "file",
+          path: tree(host, host.home, ".cache", "antigravity", "staging"),
+          detail: "a download it removes again",
+        },
+        ...profiles.flatMap((path): VendorWrite[] => {
+          if (host.exists(path)) return [{ kind: "file", path, detail: "a PATH line it appends" }];
+          if (host.planned?.has(path)) {
+            const detail = "a PATH line it appends, once the earlier installer creates the file";
+            return [{ kind: "file", path, detail }];
+          }
+          return [];
+        }),
+      ];
+    },
+  },
+} satisfies Record<CliCommand, Vendor>;

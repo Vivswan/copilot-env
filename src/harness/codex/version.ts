@@ -25,7 +25,7 @@ function parseCodexVersion(output: string): string | null {
 }
 
 let cachedCodexVersion: string | null | undefined;
-/** The npm-shim note still to say: a muted call (an import's preview) must not spend it. */
+/** The command-script note still to say: a muted call (an import's preview) must not spend it. */
 let unsaidShimNote: string | null = null;
 
 function sayShimNote(): void {
@@ -52,7 +52,7 @@ export function installedCodexVersion(): string | null {
           ? null
           : parseCodexVersion(`${result.stdout ?? ""}\n${result.stderr ?? ""}`);
     } else {
-      if (codex.kind === "npm-shim") unsaidShimNote = codex.note;
+      if (codex.kind === "command-script") unsaidShimNote = codex.note;
       cachedCodexVersion = null;
     }
   }

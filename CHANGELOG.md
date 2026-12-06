@@ -1,5 +1,20 @@
 # Changelog
 
+## [5.0.5](https://github.com/Vivswan/copilot-env/compare/v5.0.4...v5.0.5) (2026-12-06)
+
+
+### Features
+
+* **agents:** register each agent CLI as one harness ([#590](https://github.com/Vivswan/copilot-env/issues/590)) ([c81249c](https://github.com/Vivswan/copilot-env/commit/c81249c6fc1ce87096469f2710685c24b53318fc))
+* **cli:** group the help by what the reader does and name the agent commands by their tree ([#599](https://github.com/Vivswan/copilot-env/issues/599)) ([784f99f](https://github.com/Vivswan/copilot-env/commit/784f99fe4d236164e83e9a3d9bfafd191ad6cfac))
+* **lint:** mirror tests to their subjects, refuse stale repository paths, and keep the help groups and the command folders equal ([#600](https://github.com/Vivswan/copilot-env/issues/600)) ([2741df9](https://github.com/Vivswan/copilot-env/commit/2741df9b578c52a23457d24c4febb94fa4054c68))
+
+
+### Bug Fixes
+
+* **commands:** land the start's heartbeats through recordHeartbeat, and fold the source helpers onto their libraries and the registry ([#602](https://github.com/Vivswan/copilot-env/issues/602)) ([ff10289](https://github.com/Vivswan/copilot-env/commit/ff10289ea88e720c28943f95c33a995cb3b4890c))
+* **lint:** resolve a file to its longest layer prefix, cap folder width, and ban e2e helpers by basename ([#591](https://github.com/Vivswan/copilot-env/issues/591)) ([0905680](https://github.com/Vivswan/copilot-env/commit/090568062365af6122655521de6a42232bbac11d))
+
 ## [5.0.4](https://github.com/Vivswan/copilot-env/compare/v5.0.3...v5.0.4) (2026-11-30)
 
 

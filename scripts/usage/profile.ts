@@ -21,18 +21,25 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { zstdDecompressSync } from "node:zlib";
 import { Command, InvalidArgumentError } from "commander";
+import { antigravityBrainDirs } from "../../src/harness/antigravity/paths.ts";
 import { resolveClaudeHome } from "../../src/harness/claude/paths.ts";
 import { knownCodexHomes } from "../../src/harness/codex/home.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../../src/lib/fs/errno.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
 import { byCodeUnit } from "../../src/lib/text/order.ts";
+import type { UsageSource } from "../../src/usage/contribution.ts";
 import { localDayKey } from "../../src/usage/day_key.ts";
 import { SYNTHETIC_MODEL } from "../../src/usage/transcripts/claude.ts";
 import { ROLLOUT_FILE } from "../../src/usage/transcripts/codex.ts";
+import {
+  perTranscriptSource,
+  TRANSCRIPT_SOURCE_IDS,
+  type TranscriptSourceId,
+  USAGE_SOURCES,
+} from "../../src/usage/transcripts/sources.ts";
 import { mulberry32, type Rng } from "../../test/usage/generator/generator.ts";
 import {
-  claudeLineType,
   codexLineType,
   filenameShape,
   type ModelProfile,
@@ -44,7 +51,7 @@ import {
   RESUME_GAP_MS,
   type SourceProfile,
   TORN_LINE_TYPE,
-  type UsageSource,
+  TRANSCRIPT_LINE_TYPE,
 } from "../../test/usage/generator/profile_contract.ts";
 
 /** Samples a distribution keeps (Algorithm R past it), so quantiles come from a bounded sample. */
@@ -59,6 +66,12 @@ const CLAUDE_FILE = /\.jsonl$/;
 /** The Claude reader's own walk depth, down to the subagent workflow files. */
 const CLAUDE_MAX_DEPTH = 8;
 
+/** agy's transcript, at `<brain>/<conversation>/.system_generated/logs/`; the full copy and the chunks beside it are never read. */
+const ANTIGRAVITY_FILE = /^transcript\.jsonl$/;
+
+/** brain/<conversation>/.system_generated/logs/: the depth the transcript sits at. */
+const ANTIGRAVITY_MAX_DEPTH = 4;
+
 /** This checkout, symlinks resolved: the one place the profile must never be written. */
 const REPO_ROOT = realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -69,7 +82,7 @@ const program = new Command()
   .description(
     [
       "Walks the Codex session roots (sessions/, archived_sessions/ under every known",
-      "Codex home) and the Claude transcript root (<claude-home>/projects) read-only",
+      "Codex home), the Claude transcript root (<claude-home>/projects), and agy's brains read-only",
       "and writes a distributions-only profile to FILE. The profile is personal data",
       "(this machine's usage fingerprint): FILE is required and must lie outside the",
       "repository; a path inside this checkout is refused.",
@@ -301,7 +314,7 @@ interface WalkEntry {
  * incomplete home sweep, is counted so the profile is refused rather than
  * measured over part of the logs.
  */
-function sessionRoots(unreadable: string[]): { codex: string[]; claude: string[] } {
+function sessionRoots(unreadable: string[]): Record<UsageSource, string[]> {
   const codex: string[] = [];
   const homes = knownCodexHomes();
   if (!homes.complete) unreadable.push("codex farm homes (incomplete sweep)");
@@ -321,9 +334,14 @@ function sessionRoots(unreadable: string[]): { codex: string[]; claude: string[]
   for (const home of homes.homes) {
     for (const sub of ["sessions", "archived_sessions"]) consider(codex, path.join(home, sub));
   }
-  const claude: string[] = [];
-  consider(claude, path.join(resolveClaudeHome(), "projects"));
-  return { codex, claude };
+  return {
+    codex,
+    ...perTranscriptSource((id) => {
+      const out: string[] = [];
+      for (const dir of TRANSCRIPT_ROOT_CANDIDATES[id]()) consider(out, dir);
+      return out;
+    }),
+  };
 }
 
 /** A directory listing as the readers see it: Dirent entries, sorted by name, or null when
@@ -699,7 +717,7 @@ async function profileClaudeFile(
     const bytes = Buffer.byteLength(raw);
     const parsed = parsedLine(raw, bytes, transcript.trace);
     if (parsed === null) continue;
-    const type = claudeLineType(parsed);
+    const type = TRANSCRIPT_LINE_TYPE.claude(parsed);
     transcript.trace.line(type, bytes, timestampMs(parsed));
     if (type === "user/prompt") transcript.trace.turns++;
     if (type !== "assistant" || !isRecord(parsed.message)) continue;
@@ -708,6 +726,131 @@ async function profileClaudeFile(
   }
   transcript.finish(statSync(file).size, depth, name);
 }
+
+// ---------- Antigravity ----------
+
+/** Each conversation's transcript, oldest first. */
+function selectedAntigravityFiles(roots: string[], unreadable: string[]): WalkEntry[] {
+  const found: WalkEntry[] = [];
+  for (const root of roots)
+    walk(root, 1, ANTIGRAVITY_FILE, ANTIGRAVITY_MAX_DEPTH, found, unreadable);
+  found.sort((a, b) => {
+    const am = statSync(a.file).mtimeMs;
+    const bm = statSync(b.file).mtimeMs;
+    return am === bm ? a.file.localeCompare(b.file) : am - bm;
+  });
+  return found;
+}
+
+/** One parsed step into the trace and, for a planner response seen for the first time under its
+ *  conversation and index (the reader's dedup), one usage event; agy writes no cache-write count. */
+function bookAntigravityLine(
+  acc: SourceAccumulator,
+  trace: FileTrace,
+  parsed: Record<string, unknown>,
+  bytes: number,
+  conversation: string,
+  seen: Set<string>,
+): void {
+  const type = TRANSCRIPT_LINE_TYPE.antigravity(parsed);
+  const created =
+    typeof parsed.created_at === "string" ? Date.parse(parsed.created_at) : Number.NaN;
+  trace.line(type, bytes, Number.isFinite(created) ? created : undefined);
+  if (type === "USER_INPUT") trace.turns++;
+  if (type !== "PLANNER_RESPONSE" || typeof parsed.step_index !== "number") return;
+  acc.usageLines++;
+  const key = `${conversation}:${parsed.step_index}`;
+  if (seen.has(key)) {
+    acc.repeatedLines++;
+    return;
+  }
+  seen.add(key);
+  trace.usageEvents++;
+  acc.usageEvent(
+    modelLabel(parsed.model),
+    num(parsed.input_tokens),
+    num(parsed.output_tokens),
+    num(parsed.cache_read_tokens),
+    0,
+  );
+  acc.repeatsPerUsageKey.add(1);
+}
+
+/** Profile one transcript; `seen` is the run-wide step ledger (a conversation copied between the
+ *  brains repeats its steps). */
+async function profileAntigravityFile(
+  acc: SourceAccumulator,
+  file: string,
+  depth: number,
+  seen: Set<string>,
+): Promise<void> {
+  const trace = new FileTrace(acc);
+  const conversation = path.basename(path.resolve(file, "..", "..", ".."));
+  for await (const raw of lines(file)) {
+    if (raw.length === 0) continue;
+    const bytes = Buffer.byteLength(raw);
+    const parsed = parsedLine(raw, bytes, trace);
+    if (parsed !== null) bookAntigravityLine(acc, trace, parsed, bytes, conversation, seen);
+  }
+  if (trace.firstMs !== undefined) acc.sessionsPerDay.add(localDayKey(trace.firstMs));
+  trace.finish(statSync(file).size, depth, path.basename(file), false);
+}
+
+/** Each transcript source's candidate roots on this machine, by id; listed here so an unreadable one counts, never reads as absent. */
+const TRANSCRIPT_ROOT_CANDIDATES: Record<TranscriptSourceId, () => string[]> = {
+  claude: () => [path.join(resolveClaudeHome(), "projects")],
+  antigravity: () => antigravityBrainDirs(),
+};
+
+/** The Claude pass: every transcript into the run-wide message ledger, then one sample per
+ *  message id at its run-wide maximum, the way the readers price it. */
+async function profileClaudeTranscripts(
+  acc: SourceAccumulator,
+  roots: string[],
+  unreadable: string[],
+  failed: string[],
+): Promise<void> {
+  const files = selectedClaudeFiles(roots, acc, unreadable);
+  console.error(`profiling ${files.length} claude transcript files`);
+  const messages = new Map<string, Snapshot>();
+  await profileEach("claude", files, failed, (entry) =>
+    profileClaudeFile(acc, entry.file, entry.depth, messages),
+  );
+  for (const snapshot of messages.values()) {
+    acc.usageEvent(
+      snapshot.model,
+      snapshot.input,
+      snapshot.output,
+      snapshot.cacheRead,
+      snapshot.cacheWrite,
+    );
+    acc.repeatsPerUsageKey.add(snapshot.lines);
+  }
+}
+
+/** The Antigravity pass: every transcript, each step once across the brains. */
+async function profileAntigravityTranscripts(
+  acc: SourceAccumulator,
+  roots: string[],
+  unreadable: string[],
+  failed: string[],
+): Promise<void> {
+  const files = selectedAntigravityFiles(roots, unreadable);
+  console.error(`profiling ${files.length} antigravity transcript files`);
+  const steps = new Set<string>();
+  await profileEach("antigravity", files, failed, (entry) =>
+    profileAntigravityFile(acc, entry.file, entry.depth, steps),
+  );
+}
+
+/** Each transcript source's pass, by id: the registry's entry is a compile error here until it has one. */
+const TRANSCRIPT_PROFILERS: Record<
+  TranscriptSourceId,
+  (acc: SourceAccumulator, roots: string[], unreadable: string[], failed: string[]) => Promise<void>
+> = {
+  claude: profileClaudeTranscripts,
+  antigravity: profileAntigravityTranscripts,
+};
 
 // ---------- main ----------
 
@@ -791,19 +934,24 @@ function refuseIncomplete(out: string, unreadable: string[], failed: string[]): 
 /** The profile written to `out`, or refused when there is too little to measure (no usage lines
  *  at all): one the generator could not sample from is never written. */
 function writeProfile(out: string, accs: Record<UsageSource, SourceAccumulator>): void {
-  const totalBytes = accs.codex.bytes + accs.claude.bytes;
+  const sources = USAGE_SOURCES;
+  const totalBytes = sources.reduce((sum, source) => sum + accs[source].bytes, 0);
+  if (sources.every((source) => accs[source].usageLines === 0)) {
+    die(`refusing to write ${out}: no usage lines in any source`);
+  }
   let profile: Profile;
   try {
     profile = parseProfile({
       version: 1,
       codex: accs.codex.profile(totalBytes),
-      claude: accs.claude.profile(totalBytes),
+      ...perTranscriptSource((id) => accs[id].profile(totalBytes)),
     });
   } catch (e) {
     die(`refusing to write ${out}: ${e instanceof Error ? e.message : String(e)}`);
   }
   writeFileSync(out, `${JSON.stringify(profile, null, 2)}\n`);
-  console.error(`wrote ${out}: codex ${accs.codex.files} files, claude ${accs.claude.files} files`);
+  const counts = sources.map((source) => `${source} ${accs[source].files} files`).join(", ");
+  console.error(`wrote ${out}: ${counts}`);
 }
 
 async function main(): Promise<void> {
@@ -811,7 +959,7 @@ async function main(): Promise<void> {
   const rng = mulberry32(args.seed);
   const accs: Record<UsageSource, SourceAccumulator> = {
     codex: new SourceAccumulator(rng),
-    claude: new SourceAccumulator(rng),
+    ...perTranscriptSource(() => new SourceAccumulator(rng)),
   };
   const unreadable: string[] = [];
   const failed: string[] = [];
@@ -823,23 +971,8 @@ async function main(): Promise<void> {
   await profileEach("codex", codexFiles, failed, (entry) =>
     profileCodexFile(accs.codex, entry.file, entry.depth, infoHashesBySession),
   );
-
-  const claudeFiles = selectedClaudeFiles(roots.claude, accs.claude, unreadable);
-  console.error(`profiling ${claudeFiles.length} claude transcript files`);
-  const messages = new Map<string, Snapshot>();
-  await profileEach("claude", claudeFiles, failed, (entry) =>
-    profileClaudeFile(accs.claude, entry.file, entry.depth, messages),
-  );
-  // One sample per message id at its run-wide maximum, the way the readers price it.
-  for (const snapshot of messages.values()) {
-    accs.claude.usageEvent(
-      snapshot.model,
-      snapshot.input,
-      snapshot.output,
-      snapshot.cacheRead,
-      snapshot.cacheWrite,
-    );
-    accs.claude.repeatsPerUsageKey.add(snapshot.lines);
+  for (const id of TRANSCRIPT_SOURCE_IDS) {
+    await TRANSCRIPT_PROFILERS[id](accs[id], roots[id], unreadable, failed);
   }
 
   refuseIncomplete(args.out, unreadable, failed);

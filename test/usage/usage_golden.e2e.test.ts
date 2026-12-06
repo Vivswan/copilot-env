@@ -4,11 +4,15 @@ import { join } from "node:path";
 import { must } from "../../src/lib/errors/assert.ts";
 import { buildSourceJson, type CostRuntime } from "../../src/usage/cost.ts";
 import { estimateCost, type PricingTier } from "../../src/usage/pricing.ts";
+import {
+  perTranscriptSource,
+  sessionsKey,
+  type TranscriptSourceId,
+} from "../../src/usage/transcripts/sources.ts";
 import type { ReadonlyUsageReport } from "../../src/usage/usage.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
-import type { GeneratedTree } from "./generator/generator.ts";
+import { canonicalLedger, type GeneratedTree, treeSha256 } from "./generator/generator.ts";
 import {
-  canonicalLedger,
   describeMismatch,
   expectedCurrent,
   GOLDEN_COST_ARGS,
@@ -23,7 +27,6 @@ import {
   readText,
   runCurrentCost,
   sourceEventCounts,
-  treeSha256,
   utcPinnable,
 } from "./generator/goldens.ts";
 
@@ -76,18 +79,23 @@ function loadGolden(entry: GoldenCase): Promise<Golden> {
 const NO_PRICING = new Map<string, PricingTier>();
 
 /** The per-source blocks of a payload that the readers determine: each Codex provider's
- *  block and the Claude block, without the `roots` count runCost adds beside them. */
+ *  block and each transcript source's, without the `roots` count runCost adds beside them. */
 function sourceBlocks(payload: Record<string, unknown>): Record<string, unknown> {
   const codex = payload.codexSessions as { providers: Record<string, unknown> };
-  const { roots: _roots, ...claude } = payload.claudeSessions as Record<string, unknown>;
-  return { codex: codex.providers, claude };
+  return {
+    codex: codex.providers,
+    ...perTranscriptSource((id) => {
+      const { roots: _roots, ...block } = payload[sessionsKey(id)] as Record<string, unknown>;
+      return block;
+    }),
+  };
 }
 
 /** The same blocks from reports (the readers' or the ledger's), composed the way runCost
  *  composes them. */
 function blocksFromReports(
   codex: ReadonlyMap<string, ReadonlyUsageReport>,
-  claude: ReadonlyUsageReport,
+  transcripts: Record<TranscriptSourceId, ReadonlyUsageReport>,
 ): Record<string, unknown> {
   const block = (report: ReadonlyUsageReport): unknown =>
     buildSourceJson(report, estimateCost(report, NO_PRICING), NO_PRICING, {
@@ -100,7 +108,7 @@ function blocksFromReports(
           .sort()
           .map((p) => [p, block(must(codex.get(p), "p is one of the map's own keys"))]),
       ),
-      claude: block(claude),
+      ...perTranscriptSource((id) => block(transcripts[id])),
     }),
   );
 }
@@ -109,7 +117,7 @@ function blocksFromReports(
 function ledgerBlocks(tree: GeneratedTree): Record<string, unknown> {
   return blocksFromReports(
     new Map([...tree.expected.codex].map(([p, r]) => [p, canonicalLedger(r)])),
-    canonicalLedger(tree.expected.claude),
+    perTranscriptSource((id) => canonicalLedger(tree.expected[id])),
   );
 }
 

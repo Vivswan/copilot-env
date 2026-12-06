@@ -7,7 +7,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { consola } from "consola";
 import { must } from "../../src/lib/errors/assert.ts";
 import { errMessage } from "../../src/lib/errors/error.ts";
@@ -21,6 +21,7 @@ import {
   type IndexStats,
   parseEveryCandidate,
   type Reconcile,
+  type UsageSource,
 } from "../../src/usage/contribution.ts";
 import {
   buildSourceJson,
@@ -59,13 +60,17 @@ import { captureAllWrites, captureChannels } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { indexDbFile, storedIndexPaths } from "./index/index_db.ts";
 import {
+  antigravityUsage,
   assistantLine,
   claudeUsage,
   codexUsage,
   type ProxyRow,
+  plannerLine,
   sessionMeta,
+  sessionRootsOf,
   tokenCount,
   turnContext,
+  writeBrainTranscript,
   writeProxyDb,
   writeRollout,
   writeTranscript,
@@ -565,20 +570,23 @@ async function withCostHome(body: (ctx: CostHome) => Promise<void>): Promise<voi
   }
 }
 
-const NO_SOURCES = { sessionRoots: { codex: () => [] as string[], claude: () => [] as string[] } };
+const NO_SOURCES = rootsOf({});
 
 // The CLI's entry point wraps the global consola to the terminal; the 80-column rows below pin
 // what the terminal shows, so this file wraps it the same way (a width-less capture is untouched).
 wrapToTerminal(consola, false);
 
-function rootsOf(codex: string[], claude: string[]): { sessionRoots: SessionRootDiscovery } {
-  return { sessionRoots: { codex: () => codex, claude: () => claude } };
+function rootsOf(roots: Partial<Record<UsageSource, string[]>>): {
+  sessionRoots: SessionRootDiscovery;
+} {
+  return { sessionRoots: sessionRootsOf(roots) };
 }
 
 interface CostJson {
   runtime: CostRuntime;
   usageByModel: Record<string, ModelUsage>;
   claudeSessions: { totalUsd: number; billedUsd?: number };
+  antigravitySessions: { totalUsd: number };
   note: string;
 }
 
@@ -615,6 +623,7 @@ test("runCost with no sources returns early and never asks for the price list", 
         "  no copilot-api usage databases",
         "  no Codex session logs",
         "  no Claude transcripts",
+        "  no Antigravity transcripts",
         "Then:",
         "  agent start  start the proxy, then make some requests",
         "  agent cost   re-run",
@@ -635,7 +644,7 @@ test("a cold run fetches the price list only after the synchronous parse, so the
       { pricingUrl: PRICE_URL },
       {
         fetchImpl: net.fetch,
-        ...rootsOf([], [claudeRoot]),
+        ...rootsOf({ claude: [claudeRoot] }),
       },
     );
     const afterParse = { open: false, paths: [transcript] };
@@ -656,10 +665,10 @@ test("runCost discovers roots before it opens the index, so a failing discovery 
           {
             fetchImpl: net.fetch,
             sessionRoots: {
+              ...sessionRootsOf({ claude: [claudeRoot] }),
               codex: () => {
                 throw new Error("codex homes unreadable");
               },
-              claude: () => [claudeRoot],
             },
           },
         ),
@@ -676,7 +685,7 @@ test("runCost discovers roots before it opens the index, so a failing discovery 
         { pricingUrl: PRICE_URL },
         {
           fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
-          ...rootsOf([], [claudeRoot]),
+          ...rootsOf({ claude: [claudeRoot] }),
         },
       ),
     );
@@ -784,7 +793,7 @@ for (const {
       const run = () =>
         jsonRun(
           { pricingUrl: stored ? undefined : url, noIndex },
-          { fetchImpl, ...rootsOf([], [claudeRoot]) },
+          { fetchImpl, ...rootsOf({ claude: [claudeRoot] }) },
         );
       const { payload, stderr } = layout ? await withColumns(80, run) : await run();
       for (const line of lines) expect(stderr).toContain(line);
@@ -820,7 +829,7 @@ test("runCost warns when the fetched price list cannot be cached: the OS's reaso
     const { payload, stderr } = await withColumns(80, () =>
       jsonRun(
         { pricingUrl: PRICE_URL, noIndex: true },
-        { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf([], [claudeRoot]) },
+        { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf({ claude: [claudeRoot] }) },
       ),
     );
     const block =
@@ -847,14 +856,11 @@ test("runCost warns when the fetched price list cannot be cached: the OS's reaso
 
 async function runtimeOf(
   args: { noIndex?: boolean },
-  roots: { codex: string[]; claude: string[] },
+  roots: Partial<Record<UsageSource, string[]>>,
 ): Promise<CostRuntime> {
   const { payload } = await jsonRun(
     { pricingUrl: PRICE_URL, ...args },
-    {
-      fetchImpl: jsonFetchStub(PRICED_BODY).fetch,
-      ...rootsOf(roots.codex, roots.claude),
-    },
+    { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf(roots) },
   );
   return payload.runtime;
 }
@@ -887,7 +893,7 @@ test("a message's GitHub bill lands once in billedUsd and in one report line, ho
       },
     ],
   };
-  const deps = { fetchImpl: jsonFetchStub(fable).fetch, ...rootsOf([], [claudeRoot]) };
+  const deps = { fetchImpl: jsonFetchStub(fable).fetch, ...rootsOf({ claude: [claudeRoot] }) };
 
   // 40 credits at $0.01, once. The proxy block carried no bill and has no key for it.
   const { payload } = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps);
@@ -910,7 +916,7 @@ test("a message's GitHub bill lands once in billedUsd and in one report line, ho
       { pricingUrl: "https://pricing.example/unreachable-models", noIndex: true },
       {
         fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
-        ...rootsOf([], [claudeRoot]),
+        ...rootsOf({ claude: [claudeRoot] }),
       },
     ),
   );
@@ -932,7 +938,7 @@ test("runCost --json keeps stdout pure JSON while the index narrates a rebuild o
       { pricingUrl: PRICE_URL },
       {
         fetchImpl: jsonFetchStub(PRICED_BODY).fetch,
-        ...rootsOf([], [claudeRoot]),
+        ...rootsOf({ claude: [claudeRoot] }),
       },
     );
     expect(stderr).toContain("rebuilding the usage index (parser_fingerprint another-parser).");
@@ -961,7 +967,7 @@ test("runtime.timing.pricing is the wait for the price list alone, never the war
           { pricingUrl: PRICE_URL, noIndex: true },
           {
             fetchImpl,
-            ...rootsOf([], [claudeRoot]),
+            ...rootsOf({ claude: [claudeRoot] }),
             now: () => nowMs,
           },
         );
@@ -995,7 +1001,7 @@ test("runCost reads GitHub's card from the stored URL, prices at it, names the c
     const card = `${RATE_CARD_TEXT}\n- model: GPT-7\n  provider: openai\n  input: $1.00\n  cached_input: $0.10\n  output: $2.00\n`;
     const deps = (text: string, url = cardUrl): CostDeps => ({
       fetchImpl: routedFetch(jsonFetchStub(PRICED_BODY).fetch, text, url),
-      ...rootsOf([], [claudeRoot]),
+      ...rootsOf({ claude: [claudeRoot] }),
     });
 
     // The list prices opus-4.8 at $15/M in and $75/M out, the card at $5/M and $25/M: the card
@@ -1071,7 +1077,7 @@ test("runCost prices from the cached copies when the fetches fail and names thei
     const down = jsonFetchStub(null, { fail: true }).fetch;
     const deps = (fetchImpl: typeof fetch): CostDeps => ({
       fetchImpl,
-      ...rootsOf([], [claudeRoot]),
+      ...rootsOf({ claude: [claudeRoot] }),
     });
     const args: CostArgs = { pricingUrl: PRICE_URL, noIndex: true };
 
@@ -1207,7 +1213,10 @@ test("the combined view counts a request the proxy DB and a client log both reco
       input: 100,
       output: 200,
     };
-    const deps = { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf([], [claudeRoot]) };
+    const deps = {
+      fetchImpl: jsonFetchStub(PRICED_BODY).fetch,
+      ...rootsOf({ claude: [claudeRoot] }),
+    };
     const report = (args: CostArgs) =>
       captureChannels(() => runCost({ pricingUrl: PRICE_URL, ...args }, deps));
 
@@ -1242,9 +1251,42 @@ test("the combined view counts a request the proxy DB and a client log both reco
     expect(payload.usageByModel["claude-opus-4.8"]?.events).toBe(3);
   }));
 
+// agy's steps through the gateway are the daemon's rows too: the combined view pairs them like
+// Claude's lines, and the source block prices agy's traffic on its own.
+test("agy's transcript step pairs the proxy row of the same request in the combined view, and its block prices agy's traffic alone", () =>
+  withCostHome(async ({ home }) => {
+    // One agy step through the gateway: Copilot's id and the same counts the daemon's row holds,
+    // recorded by the daemon three seconds later.
+    const brain = join(dirname(home), "brain");
+    writeBrainTranscript(brain, "conv-a", [
+      plannerLine("2026-06-01T10:00:00Z", "claude-opus-4.8", 1, antigravityUsage(10, 20)),
+    ]);
+    writeProxyDb(home, "work-bot", [
+      { at: "2026-06-01T10:00:03.000Z", model: "claude-opus-4.8", input: 10, output: 20 },
+      { at: "2026-06-01T12:00:00.000Z", model: "claude-opus-4.8", input: 100, output: 200 },
+    ]);
+    const deps = {
+      fetchImpl: jsonFetchStub(PRICED_BODY).fetch,
+      ...rootsOf({ antigravity: [brain] }),
+    };
+    const plain = await captureChannels(() =>
+      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+    );
+    expect(plain.stdout).toContain(
+      "| 1 proxy db + 1 antigravity brain root | 2 requests (1 seen in both a proxy row and a client log, counted once) | ",
+    );
+    const { payload } = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps);
+    // 10 in at $15/M + 20 out at $75/M.
+    expect(payload.antigravitySessions.totalUsd).toBe(0.0017);
+    expect(payload.usageByModel["claude-opus-4.8"]?.events).toBe(2);
+  }));
+
 test("runCost's human report ends with one index line only when the index was used", () =>
   withCostHome(async ({ claudeRoot }) => {
-    const deps = { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf([], [claudeRoot]) };
+    const deps = {
+      fetchImpl: jsonFetchStub(PRICED_BODY).fetch,
+      ...rootsOf({ claude: [claudeRoot] }),
+    };
     // Pad the transcript to exactly 1200 bytes with a user line: the byte count
     // crosses into the kB unit, so the line proves the count is formatted, not echoed.
     const file = join(claudeRoot, "-Users-x-proj", "aaa.jsonl");
@@ -1352,23 +1394,24 @@ test("ReconcileMeter sums every IndexStats field over both readers' reconciles",
   });
 });
 
-// What would drift silently: the footer's note on the three sources prints as the scannable shape
+// What would drift silently: the footer's note on the four sources prints as the scannable shape
 // at 80 columns in both views, its long evidence line wrapped under its own indent.
 test("the footer's note takes the scannable shape at 80 columns in the combined view and under --sources", () =>
   withCostHome(async ({ claudeRoot }) => {
     const deps: CostDeps = {
       fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
-      ...rootsOf([], [claudeRoot]),
+      ...rootsOf({ claude: [claudeRoot] }),
     };
     const args: CostArgs = { pricingUrl: PRICE_URL, noIndex: true };
     await withColumns(80, async () => {
       const combined = await captureChannels(() => runCost(args, deps));
       expect(combined.stdout).toContain(
         [
-          "Three sources, merged into one table.",
+          "Four sources, merged into one table.",
           "  proxy DBs: proxied traffic",
           "  Codex session logs: Codex's full traffic, Direct included",
           "  Claude transcripts: Claude's full traffic, Direct included",
+          "  Antigravity transcripts: agy's full traffic, Direct included",
           "  a request in both the proxy and a client log (same model, token counts, and",
           "    time): counted once",
           "Then:",
@@ -1379,10 +1422,11 @@ test("the footer's note takes the scannable shape at 80 columns in the combined 
       const perSource = await captureChannels(() => runCost({ ...args, sources: true }, deps));
       expect(perSource.stdout).toContain(
         [
-          "Three sources, one table each.",
+          "Four sources, one table each.",
           "  proxy DBs: proxied traffic",
           "  Codex session logs: Codex's full traffic, Direct included",
           "  Claude transcripts: Claude's full traffic, Direct included",
+          "  Antigravity transcripts: agy's full traffic, Direct included",
           "  summed tables: proxied traffic counted twice",
           "  the default view: such a request counted once",
           "Prices are off: ",

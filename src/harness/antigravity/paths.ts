@@ -1,5 +1,5 @@
-// Where Antigravity (`agy`) keeps its settings, and where copilot-env keeps the environment it
-// renders for it. One settings file serves every profile: agy takes `modelProvider` in the
+// Where Antigravity (`agy`) keeps its settings and its conversations, and where copilot-env keeps
+// the environment it renders for it. One settings file serves every profile: agy takes `modelProvider` in the
 // settings FILE alone (`--settings` refuses it), so a named profile differs from the default by its
 // environment, never by a file of its own.
 import { join } from "node:path";
@@ -11,6 +11,15 @@ import { agentProfileVerbCommand, type Profile, profileKey } from "../../store/p
  *  move ($HOME on POSIX, %USERPROFILE% on Windows: userHomeDir reads what agy reads). */
 export function antigravityHome(userHome: string = userHomeDir()): string {
   return join(userHome, ".gemini", "antigravity-cli");
+}
+
+/** The brains conversations live under, one directory per conversation: the CLI's, and the
+ *  Antigravity IDE's, which writes the same transcript shape (`agent cost` reads both). */
+export function antigravityBrainDirs(userHome: string = userHomeDir()): string[] {
+  return [
+    join(antigravityHome(userHome), "brain"),
+    join(userHome, ".gemini", "antigravity", "brain"),
+  ];
 }
 
 /** The settings file agy reads at start, in `home` (antigravityHome). */

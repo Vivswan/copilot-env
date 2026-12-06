@@ -13,25 +13,35 @@ import {
   parseEveryCandidate,
   type Reconcile,
   TAIL_PROBE_BYTES,
+  type UsageSource,
 } from "../../src/usage/contribution.ts";
 import { ReconcileMeter, runCost } from "../../src/usage/cost.ts";
 import { openUsageIndex, USAGE_INDEX_DB_NAME } from "../../src/usage/index.ts";
+import { readAntigravitySessions } from "../../src/usage/transcripts/antigravity.ts";
 import { readClaudeSessions } from "../../src/usage/transcripts/claude.ts";
 import { readCodexSessions } from "../../src/usage/transcripts/codex.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { storedIndexPaths } from "./index/index_db.ts";
 import {
+  antigravityUsage,
   assistantLine,
   claudeUsage,
   codexUsage,
+  plannerLine,
   sessionMeta,
+  sessionRootsOf,
   tokenCount,
   turnContext,
+  writeBrainTranscript,
   writeRollout,
   writeTranscript,
 } from "./sessions/session_lines.ts";
-import { CLAUDE_SCENARIOS, CODEX_SCENARIOS } from "./sessions/session_scenarios.ts";
+import {
+  ANTIGRAVITY_SCENARIOS,
+  CLAUDE_SCENARIOS,
+  CODEX_SCENARIOS,
+} from "./sessions/session_scenarios.ts";
 
 const dirs: string[] = [];
 
@@ -126,6 +136,18 @@ for (const scenario of CLAUDE_SCENARIOS) {
   });
 }
 
+for (const scenario of ANTIGRAVITY_SCENARIOS) {
+  test(`antigravity fixture reads the same three ways: ${scenario.name}`, async () => {
+    const dir = trackedDir();
+    const { roots, sinceMs, timeZone } = scenario.build(dir);
+    scenario.check(
+      await assertThreeWaysAgree(dir, (reconcile) =>
+        readAntigravitySessions(roots, sinceMs, timeZone, reconcile),
+      ),
+    );
+  });
+}
+
 // ---------- change between runs ----------
 
 /** The index database is opened read-only. */
@@ -203,6 +225,21 @@ const APPEND_CASES = [
     },
     (report) => report.get("copilot-env")?.byModel.get("gpt-5.6")?.events,
   ),
+  appendCase(
+    "antigravity",
+    (dir) => {
+      const brain = join(dir, "brain");
+      const file = writeBrainTranscript(brain, "conv-a", [
+        plannerLine("2026-06-01T10:00:00Z", "claude-haiku-5.5", 1, antigravityUsage(10, 20)),
+      ]);
+      return {
+        file,
+        read: (reconcile) => readAntigravitySessions([brain], undefined, undefined, reconcile),
+        appended: `${plannerLine("2026-06-01T10:00:05Z", "claude-haiku-5.5", 3, antigravityUsage(1, 2))}\n`,
+      };
+    },
+    (report) => report.byModel.get("claude-haiku-5.5")?.events,
+  ),
 ];
 
 for (const { source, check } of APPEND_CASES) {
@@ -261,15 +298,12 @@ const pricedFetch = ((): Promise<Response> =>
 
 async function costJson(
   args: { noIndex?: boolean },
-  roots: { codex: string[]; claude: string[] },
+  roots: Partial<Record<UsageSource, string[]>>,
 ): Promise<Record<string, unknown>> {
   const out = await captureAllWrites(() =>
     runCost(
       { json: true, perDay: true, pricingUrl: PRICE_URL, ...args },
-      {
-        fetchImpl: pricedFetch,
-        sessionRoots: { codex: () => roots.codex, claude: () => roots.claude },
-      },
+      { fetchImpl: pricedFetch, sessionRoots: sessionRootsOf(roots) },
     ),
   );
   const payload: unknown = JSON.parse(out.slice(out.indexOf("{")));
@@ -297,7 +331,11 @@ test("agent cost --json is identical without the index, cold, and warm, except r
         claudeUsage(10, 20, 300, 40),
       ),
     ]);
-    const roots = { codex: [codexRoot], claude: [claudeRoot] };
+    const brain = join(dir, "brain");
+    writeBrainTranscript(brain, "conv-a", [
+      plannerLine("2026-06-01T10:00:00Z", "claude-opus-4.8", 1, antigravityUsage(10, 20, 300)),
+    ]);
+    const roots = { codex: [codexRoot], claude: [claudeRoot], antigravity: [brain] };
 
     const plain = await costJson({ noIndex: true }, roots);
     const cold = await costJson({}, roots);
@@ -318,7 +356,7 @@ test("agent cost --json is identical without the index, cold, and warm, except r
     const runtimeOf = (payload: Record<string, unknown>) =>
       payload.runtime as { indexed: boolean; index: IndexStats };
     expect(runtimeOf(plain).indexed).toBe(false);
-    expect(runtimeOf(warm).index.filesReused).toBe(2);
+    expect(runtimeOf(warm).index.filesReused).toBe(3);
     expect(runtimeOf(warm).index.bytesRead).toBe(0);
   } finally {
     process.env.COPILOT_API_HOME = savedHome;

@@ -11,15 +11,13 @@
 // Transcript filenames carry no date, so `--days` skips a file by its mtime, which an append
 // refreshes: a resumed session is never dropped.
 
-import { type Dirent, readdirSync, realpathSync, statSync } from "node:fs";
+import { type Dirent, readdirSync, type Stats, statSync } from "node:fs";
 import path from "node:path";
 import { consola } from "consola";
 import { resolveClaudeHome } from "../../harness/claude/paths.ts";
-import { isDir } from "../../lib/fs/facade.ts";
 import { caught } from "../../lib/terminal/message.ts";
 import { isRecord, parseJsonRecord } from "../../lib/text/json.ts";
 import { byCodeUnit } from "../../lib/text/order.ts";
-import { MILLISECONDS_PER_DAY } from "../../lib/time/time.ts";
 import {
   type ClaudeContribution,
   type ClaudeOccurrence,
@@ -45,6 +43,7 @@ import {
   type UsageReport,
   usageReport,
 } from "../usage.ts";
+import { existingDistinctDirs, walkedTranscript } from "./roots.ts";
 
 /** Error placeholders carry this model id and no real usage attribution. */
 export const SYNTHETIC_MODEL = "<synthetic>";
@@ -55,26 +54,10 @@ const CLAUDE_NEEDLES: readonly string[] = ['"type":"assistant"'];
 /** Headroom over the deepest layout seen: projects/<slug>/<session>/subagents/workflows/<wf>/agent-<id>.jsonl */
 const MAX_WALK_DEPTH = 8;
 
-/** A day of slack on the mtime cutoff, for clock skew. */
-const MTIME_CUTOFF_SLACK_MS = MILLISECONDS_PER_DAY;
-
 /** There is one Claude home, but the injectable list keeps the shape of discoverCodexSessionRoots,
- *  and the realpath dedup guards against symlinked spellings of the same directory. */
+ *  and existingDistinctDirs guards against symlinked spellings of the same directory. */
 export function discoverClaudeSessionRoots(homes: string[] = [resolveClaudeHome()]): string[] {
-  const byRealpath = new Map<string, string>();
-  for (const home of homes) {
-    const dir = path.join(home, "projects");
-    let real: string;
-    try {
-      real = realpathSync(dir);
-    } catch {
-      continue; // directory does not exist
-    }
-    if (isDir(real) && !byRealpath.has(real)) {
-      byRealpath.set(real, dir);
-    }
-  }
-  return [...byRealpath.values()];
+  return existingDistinctDirs(homes.map((home) => path.join(home, "projects")));
 }
 
 /** `timeZone` exists so the per-day slicing is assertable without pinning the process `TZ`, which
@@ -250,16 +233,14 @@ function collectTranscriptFiles(
     if (!entry.name.endsWith(".jsonl")) {
       continue;
     }
-    let size: number;
-    let mtimeMs: number;
+    let stat: Stats;
     try {
-      ({ size, mtimeMs } = statSync(full));
+      stat = statSync(full);
     } catch (e) {
       consola.warn(caught(e, (message) => `could not read ${full} (${message}).`));
       continue;
     }
-    const candidate = sinceMs === undefined || !(mtimeMs + MTIME_CUTOFF_SLACK_MS < sinceMs);
-    out.push({ path: full, size, mtimeMs, candidate, resumable: true });
+    out.push(walkedTranscript(full, stat, sinceMs));
   }
 }
 

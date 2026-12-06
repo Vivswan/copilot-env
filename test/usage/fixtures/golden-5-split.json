@@ -2,6 +2,85 @@
   "activeDayPercent": null,
   "activeDaySpan": 0,
   "activeDays": 0,
+  "antigravitySessions": {
+    "activeDayPercent": 20,
+    "activeDaySpan": 25,
+    "activeDays": 5,
+    "avgCostPerDayUsd": 0,
+    "medianCostPerDayUsd": 0,
+    "perDay": [
+      {
+        "cacheCreation": 0,
+        "cacheRead": 469128,
+        "costUsd": 0,
+        "day": "2026-07-30",
+        "input": 102627,
+        "output": 2615,
+        "requests": 8,
+        "total": 574370
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 716819,
+        "costUsd": 0,
+        "day": "2026-08-07",
+        "input": 328395,
+        "output": 5133,
+        "requests": 18,
+        "total": 1050347
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 142698,
+        "costUsd": 0,
+        "day": "2026-08-09",
+        "input": 31805,
+        "output": 5197,
+        "requests": 5,
+        "total": 179700
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 422547,
+        "costUsd": 0,
+        "day": "2026-08-21",
+        "input": 138208,
+        "output": 6694,
+        "requests": 5,
+        "total": 567449
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 552915,
+        "costUsd": 0,
+        "day": "2026-08-23",
+        "input": 33178,
+        "output": 1872,
+        "requests": 6,
+        "total": 587965
+      }
+    ],
+    "perModel": {},
+    "roots": 1,
+    "totalUsd": 0,
+    "unpriced": ["claude-haiku-5.5", "mai-code-2"],
+    "usageByModel": {
+      "claude-haiku-5.5": {
+        "cacheCreation": 0,
+        "cacheRead": 1338711,
+        "events": 27,
+        "input": 340496,
+        "output": 12927
+      },
+      "mai-code-2": {
+        "cacheCreation": 0,
+        "cacheRead": 965396,
+        "events": 15,
+        "input": 293717,
+        "output": 8584
+      }
+    }
+  },
   "avgCostPerDayUsd": null,
   "claudeSessions": {
     "activeDayPercent": 25,

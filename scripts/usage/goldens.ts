@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Command } from "commander";
 import { stableStringify } from "../../src/lib/text/json.ts";
-import { FIXTURES_DIR } from "../../test/usage/generator/generator.ts";
+import { FIXTURES_DIR, treeSha256 } from "../../test/usage/generator/generator.ts";
 import {
   describeMismatch,
   expectedCurrent,
@@ -24,9 +24,9 @@ import {
   type Recording,
   runCurrentCost,
   sourceEventCounts,
-  treeSha256,
   usageTreeEnv,
   utcPinnable,
+  withUnrecordedLedgers,
 } from "../../test/usage/generator/goldens.ts";
 
 function parseArgs(argv: string[]): { out: string } {
@@ -37,7 +37,8 @@ function parseArgs(argv: string[]): { out: string } {
       [
         "Records test/usage/fixtures/<name>.json (the old cli's payload) and <name>.recording.json",
         "for every entry of the golden matrix. Nothing is written unless every entry passes: the old",
-        "cli read both sources, and the current implementation printed the same payload (plus exactly",
+        "cli read the recorded sources, its payload took every later source's block from the",
+        "generator's ledger, and the current implementation printed the same payload (plus exactly",
         "the planted lines' usage for the split case). The old code is a deno checkout: it runs from a",
         `detached git worktree of ${PRE_INDEX_COMMIT.slice(0, 7)} that this script creates, installs`,
         "(deno ci, with the deno on PATH), and removes. The child runs with TZ=UTC, which deno honors",
@@ -130,7 +131,9 @@ async function recordEntry(
     args: [...GOLDEN_COST_ARGS],
     timeZone: GOLDEN_TIME_ZONE,
   };
-  const { payload, note } = runOldCostJson(old, root, cache);
+  const { payload: oldPayload, note } = runOldCostJson(old, root, cache);
+  // A source the old cli never read gets its block from the generator's ledger, as every golden carries it.
+  const payload = withUnrecordedLedgers(oldPayload, generated.tree);
   const events = sourceEventCounts(payload);
   const silent = Object.entries(events)
     .filter(([, n]) => n === 0)

@@ -35,8 +35,9 @@ function parseArgs(argv: string[]): Args {
     .usage("--out DIR --mb N --seed N [--days N] [--end ISO] [--no-adversarial]")
     .description(
       [
-        "Writes <DIR>/.codex/sessions/... and <DIR>/.claude/projects/... totalling about",
-        "N MiB, deterministic for a given seed. Point agent cost at the tree with",
+        "Writes <DIR>/.codex/sessions/..., <DIR>/.claude/projects/..., and the Antigravity",
+        "brain <DIR>/.gemini/antigravity-cli/brain/... totalling about N MiB (the brain on top,",
+        "its share), deterministic for a given seed. Point agent cost at the tree with",
         "HOME=<DIR> CODEX_HOME=<DIR>/.codex CLAUDE_CONFIG_DIR=<DIR>/.claude",
         "COPILOT_API_HOME=<DIR>/.copilot-env.",
       ].join(" "),

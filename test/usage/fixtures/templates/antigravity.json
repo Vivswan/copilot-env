@@ -1,0 +1,25 @@
+{
+  "lines": {
+    "USER_INPUT": {
+      "step_index": "@step",
+      "source": "USER_EXPLICIT",
+      "type": "USER_INPUT",
+      "status": "DONE",
+      "created_at": "@ts",
+      "content": "@fill"
+    },
+    "PLANNER_RESPONSE": {
+      "step_index": "@step",
+      "source": "MODEL",
+      "type": "PLANNER_RESPONSE",
+      "status": "DONE",
+      "created_at": "@ts",
+      "model": "@model",
+      "input_tokens": "@input",
+      "cache_read_tokens": "@cacheRead",
+      "output_tokens": "@output",
+      "content": "@fill"
+    }
+  },
+  "blocks": {}
+}

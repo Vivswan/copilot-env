@@ -1,6 +1,6 @@
 // The index stores contributions, never results: per file, exactly the facts a fresh fold needs to
-// reproduce the cross-file dedup (Codex fork prefixes, Claude streaming repeats) and nothing a
-// session's owner might delete for privacy: no text, no raw ids (every id is hashed), no paths
+// reproduce the cross-file dedup (Codex fork prefixes, Claude streaming repeats, Antigravity step
+// copies) and nothing a session's owner might delete for privacy: no text, no raw ids (every id is hashed), no paths
 // inside the contribution itself. Nothing here pulls in SQLite, the scanner, or a reader.
 //
 // A parser change that alters the output for the same bytes (a new field, a fixed bug in what
@@ -100,11 +100,30 @@ export interface ClaudeContribution {
   occurrences: ClaudeOccurrence[];
 }
 
+// ---------- Antigravity ----------
+
+/** One planner-response step. `idHash` is `dedupKey("<conversation>:<step_index>")`, so a step
+ *  present twice (a transcript copied between brains) counts once; agy logs no cache writes. */
+export type AntigravityOccurrence = [
+  idHash: string,
+  tsMs: number | null,
+  rawModel: string,
+  input: number,
+  output: number,
+  cacheRead: number,
+];
+
+export interface AntigravityContribution {
+  v: typeof CONTRIBUTION_VERSION;
+  occurrences: AntigravityOccurrence[];
+}
+
 /** The contribution each source's reader produces. Keyed by every UsageSource: a harness with no
  *  entry here is a compile error at `ContributionOf`. */
 interface ContributionBySource {
   codex: CodexContribution;
   claude: ClaudeContribution;
+  antigravity: AntigravityContribution;
 }
 
 type Contribution = ContributionBySource[UsageSource];
@@ -159,7 +178,8 @@ export type ScanLines = (
 /**
  * Every walked path is reported, candidate or not, so the index can drop rows for files that no
  * longer exist. The reader hands candidates over in FOLD order: Codex ascending by basename (the
- * filename embeds the start time, so a fork's parent precedes the fork), Claude ascending by path.
+ * filename embeds the start time, so a fork's parent precedes the fork), Claude and Antigravity
+ * ascending by path.
  * A live rollout and its same-basename `.zst` are two copies of one session, never both candidates.
  */
 export interface WalkedFile {

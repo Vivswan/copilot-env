@@ -607,13 +607,17 @@ function totalUsd(section: unknown): number {
  * the checkout the payload came from.
  */
 function assertWindowHasUsage(window: string, side: string, json: Record<string, unknown>): void {
+  // Every `<id>Sessions` block but Codex's (priced per provider): one per transcript source the head has.
+  const transcripts = Object.entries(json)
+    .filter(([key]) => key.endsWith("Sessions") && key !== "codexSessions")
+    .map(([, block]) => block);
   const sources = [
-    json.claudeSessions,
+    ...transcripts,
     ...Object.values(record(record(json.codexSessions)?.providers) ?? {}),
   ];
   if (sources.reduce((sum: number, source) => sum + activeDays(source), 0) === 0) {
     throw new Error(
-      `${window}: the synthetic tree has no Codex or Claude usage inside the window, ` +
+      `${window}: the synthetic tree has no session usage inside the window, ` +
         "so a base/head match would prove nothing",
     );
   }

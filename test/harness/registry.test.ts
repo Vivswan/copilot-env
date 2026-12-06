@@ -39,11 +39,12 @@ test("provider env families are upper-case prefixes ending in an underscore", ()
   }
 });
 
-test("every Direct-capable harness is a `static-key` scope value", () => {
+test("every Direct-capable harness whose credential follows the `static-key` preference is a scope value naming itself", () => {
   const staticKey = configKeyDef("static-key");
   if (staticKey === undefined) throw new Error("the static-key config key is unregistered");
   for (const adapter of managedAgents()) {
-    if (!adapter.directCapable) continue;
+    if (!adapter.directCapable || adapter.credentialPolicy.kind !== "preference") continue;
+    expect(adapter.credentialPolicy.agent).toBe(adapter.id);
     expect(staticKey.parse(adapter.id)).toBe(adapter.id);
   }
 });

@@ -18,7 +18,7 @@ Copilot reads the client from two things on every request: the `Copilot-Integrat
 - **The first `GET /models` that answers 2xx** on the host in use wins, so a later candidate is reached only when every earlier one answered without a 2xx.
 - **Probed at a landing, stored in the slot:** a credential landing (`agent profile [<name>] add`, `agent profile <name> auth`) probes on the host in use and stores the halves the probe answered. A pinned identity or a literal host is an overlay, never stored.
 - **Read back everywhere else:** every Direct re-render and every daemon start read the slot under the `identity` pin and `host` literal, with no request; a half still unknown is probed once and stored.
-- **Direct** bakes the header set into the agent configs: Codex `http_headers`, Claude `ANTHROPIC_CUSTOM_HEADERS`.
+- **Direct** bakes the header set into the agent configs: Codex `http_headers`, Claude `ANTHROPIC_CUSTOM_HEADERS`, Antigravity `AGY_LLM_GATEWAY_HEADERS` in its rendering (agy's own User-Agent is not overridable).
 - **Proxy** applies the same header set inside the daemon: a preload rewrites `User-Agent` and `Copilot-Integration-Id` on every fetch and WebSocket to the Copilot API hosts, deleting the id for `codex`. So the proxy serves the catalog Direct sees.
 - **`agent profile models --proxy`** is copilot-api's trimmed view of that catalog.
 - **Identity slots:** each identity's catalog differs (`codex` lists Fable and no Gemini; the id-sending ones list Gemini and no Fable). `agent profile models --direct` reads every candidate's catalog and shows one slot per identity beside each row.
@@ -98,7 +98,7 @@ GET /models on https://api.githubcopilot.com answered
 - **`host` or `identity` set or cleared:** at the next re-render (`agent profile [<name>] add` / `sync`, `agent sync`, the `cl --profile` hook, the Claude Desktop reconcile while the stored pair is complete) and the next proxy start.
 - **With a half unstored,** the reconcile leaves the entry as it is and names the repair command: `agent profile sync --claude` for the default, `agent sync` for a named profile.
 - **A new credential** takes the stored pair with it. A named profile's next re-render probes once and stores the new pair; for the default, see the next point.
-- **A default with no record yet, or a Direct default whose stored pair is incomplete:** the next `agent profile sync` or launcher write lands both agents and says so.
-- **`agent settings import` of a bundle naming both agents,** or of one Direct agent on a Direct default whose stored pair is incomplete or whose credential the import replaces: lands both agents, and the plan names both files.
+- **A default with no record yet, or a Direct default whose stored pair is incomplete:** the next `agent profile sync` or launcher write lands every agent and says so.
+- **`agent settings import` of a bundle naming every agent,** or of one Direct agent on a Direct default whose stored pair is incomplete or whose credential the import replaces: lands every agent, and the plan names every file.
 - **A Direct landing with no resolvable credential** is refused before any write (`agent profile auth` first): a selection made without one would store the fallback identity and host.
 - **A write that fails on one agent:** the previous record stays, and the output names the agent that did not move.

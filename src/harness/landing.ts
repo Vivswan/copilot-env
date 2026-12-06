@@ -21,16 +21,11 @@ import {
   type DirectCapableAdapter,
   directCapable,
   type ManagedMode,
-  type ManagedWrite,
 } from "./adapter.ts";
 import { HARNESS_IDS, type HarnessId } from "./harness.ts";
 import type { AgentProviderMode, RequestedMode } from "./provider_mode.ts";
 import { harnessFor, managedAgents } from "./registry.ts";
-import {
-  type CredentialWiring,
-  proxyOnlyWrite,
-  resolveCredentialWiring,
-} from "./wiring/credential.ts";
+import { type CredentialWiring, proxyOnlyWrite } from "./wiring/credential.ts";
 import {
   type DirectWiring,
   directNeedsCredentialError,
@@ -52,18 +47,16 @@ export async function writeDefaultAgent(
   adapter: AgentAdapter,
   chosen: ManagedMode,
   ghToken: string | null,
+  quiet = false,
 ): Promise<void> {
-  const options: AgentProfileWriteOptions = { quiet: false, directToken: ghToken };
+  const options: AgentProfileWriteOptions = { quiet, directToken: ghToken };
   if (!adapter.directCapable) {
     logger.log(configuringLine(adapter.label, "proxy"));
     await adapter.configureProfile(null, proxyOnlyWrite(null), options);
     return;
   }
   logger.log(configuringLine(adapter.label, chosen.mode));
-  const credential = resolveCredentialWiring(adapter.id, chosen.mode, null, ghToken);
-  const write: ManagedWrite =
-    chosen.mode === "direct" ? { ...chosen, credential } : { mode: "proxy", credential };
-  await adapter.configureProfile(null, write, options);
+  await adapter.planWrite(null, chosen.mode, ghToken).run(chosen, options);
 }
 
 /** Whose Direct access the probe judges: how its pair is selected (the default's adapter selection,
@@ -187,7 +180,7 @@ export async function runAgentConfig(
   const landBoth = async (mode: RequestedMode, why: string): Promise<ProfileMode | null> => {
     logger.log(`  ${why}: wiring every agent, as \`${initCommand(mode)}\` would.`);
     const outcome = await configureDefaultAgents(
-      { ...everyAgent(mode), ghToken: opts.ghToken },
+      { ...everyAgent(mode), ghToken: opts.ghToken, quiet: opts.quiet },
       adapters,
     );
     if (outcome.failures.length > 0) {
@@ -227,11 +220,11 @@ export async function runAgentConfig(
     const rendered = renderDirectWiring(null);
     if (rendered === null) throw new Error("the default's stored Direct pair did not render");
     const ghToken = opts.ghToken === undefined ? new Credential().resolve() : opts.ghToken;
-    await writeDefaultAgent(adapter, { mode: "direct", direct: rendered }, ghToken);
+    await writeDefaultAgent(adapter, { mode: "direct", direct: rendered }, ghToken, opts.quiet);
     return recorded;
   }
   const ghToken = opts.ghToken === undefined ? new Credential().resolve() : opts.ghToken;
-  await writeDefaultAgent(adapter, { mode: "proxy" }, ghToken);
+  await writeDefaultAgent(adapter, { mode: "proxy" }, ghToken, opts.quiet);
   return recorded;
 }
 
@@ -245,7 +238,7 @@ export async function runHarness(
 }
 
 /** The same request for every harness: what `agent init` and the no-record landing ask. */
-function everyAgent<T>(mode: T): Record<HarnessId, T> {
+export function everyAgent<T>(mode: T): Record<HarnessId, T> {
   return Object.fromEntries(HARNESS_IDS.map((id) => [id, mode])) as Record<HarnessId, T>;
 }
 
@@ -256,10 +249,13 @@ function everyAgent<T>(mode: T): Record<HarnessId, T> {
  *                  resolves from the store itself; see AgentRunOptions.ghToken)
  *    onVerdict  -> a both-`auto` request whose probe verdict differs from the recorded mode asks it
  *                  which one lands (the CLI asks the user; a script or a dry run keeps the record);
- *                  absent, the verdict lands, as on a fresh default */
+ *                  absent, the verdict lands, as on a fresh default
+ *    quiet      -> every write's launcher hot path (AgentRunOptions.quiet): a launch that lands the
+ *                  first wiring makes no catalog request either */
 type DefaultAgentRequest = Record<HarnessId, RequestedMode | null> & {
   ghToken?: string | null;
   onVerdict?: (recorded: ProfileMode, verdict: ProfileMode) => Promise<ProfileMode>;
+  quiet?: boolean;
 };
 
 /** What configureDefaultAgents landed; `failures` keeps each thrown scannable's parts under its
@@ -300,6 +296,7 @@ interface DefaultLanding {
   bothNamed: boolean;
   chosen: Map<HarnessId, ManagedMode>;
   ghToken: string | null;
+  quiet: boolean;
 }
 
 /** One agent's default write and the mode it landed. With both named, the landing with the mode
@@ -314,13 +311,13 @@ async function landDefaultAgent(
     const resolved =
       landing.chosen.get(adapter.id) ?? (await resolveDefaultMode(adapter, mode, landing.ghToken));
     landing.chosen.set(adapter.id, resolved);
-    await writeDefaultAgent(adapter, resolved, landing.ghToken);
+    await writeDefaultAgent(adapter, resolved, landing.ghToken, landing.quiet);
     return resolved.mode;
   }
   const landed = await runAgentConfig(
     adapter,
     { kind: "configure", mode },
-    { ghToken: landing.ghToken },
+    { ghToken: landing.ghToken, quiet: landing.quiet },
     landing.adapters,
   );
   return landed ?? "none";
@@ -349,7 +346,13 @@ export async function configureDefaultAgents(
   const chosen = bothAuto
     ? await probedModes(request, adapters, ghToken)
     : new Map<HarnessId, ManagedMode>();
-  const landing: DefaultLanding = { adapters, bothNamed, chosen, ghToken };
+  const landing: DefaultLanding = {
+    adapters,
+    bothNamed,
+    chosen,
+    ghToken,
+    quiet: request.quiet === true,
+  };
   for (const adapter of named) {
     const mode = request[adapter.id];
     if (mode === null) continue;

@@ -29,7 +29,11 @@ import {
   inspectCatalogFile,
   UNVERIFIED_SUFFIX,
 } from "./catalog/file.ts";
-import { resolvesToCatalogFile, syncCodexCatalogReference } from "./catalog/reference.ts";
+import {
+  CODEX_CATALOG_CLAIM,
+  resolvesToCatalogFile,
+  syncCodexCatalogReference,
+} from "./catalog/reference.ts";
 import { knownCodexHomes } from "./home.ts";
 import { AUTHORIZATION_HEADER } from "./inspect.ts";
 import {
@@ -325,8 +329,8 @@ function ensureCodexHome(codexHome: string): void {
  *  never enters the ledger. Recording on every enabled write keeps the claim current; the cleared
  *  branch drops any claim, ours or stale. */
 function claimCatalogReference(catalog: CatalogReferenceWrite, hostConfig: string): void {
-  if (catalog.ref === "written") new OwnershipLedger().record("codexCatalog", hostConfig);
-  else new OwnershipLedger().release("codexCatalog", hostConfig);
+  if (catalog.ref === "written") new OwnershipLedger().record(CODEX_CATALOG_CLAIM, hostConfig);
+  else new OwnershipLedger().release(CODEX_CATALOG_CLAIM, hostConfig);
 }
 
 /**
@@ -491,5 +495,5 @@ export function removeCodexDefaultWiring(codexHome: string): void {
   }
   if (changed) saveCodexToml(configPath, doc);
   // Never claim-drop before the artifact write actually landed.
-  if (catalogWasReferenced) new OwnershipLedger().release("codexCatalog", configPath);
+  if (catalogWasReferenced) new OwnershipLedger().release(CODEX_CATALOG_CLAIM, configPath);
 }

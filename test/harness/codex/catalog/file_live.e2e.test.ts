@@ -11,8 +11,8 @@ import {
   generateCodexModelCatalog,
   parseCopilotModels,
 } from "../../../../src/harness/codex/catalog/file.ts";
-import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../../src/harness/codex/version.ts";
 import { childEnv, resolveCommand } from "../../../../src/lib/os/command.ts";
+import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../../src/lib/os/live_lookups.ts";
 import { PROJECT_ROOT } from "../../../../src/lib/self/root.ts";
 import { CopilotEnvConfig } from "../../../../src/store/env_config.ts";
 import { CopilotApiPaths } from "../../../../src/store/paths.ts";

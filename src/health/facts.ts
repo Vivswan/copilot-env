@@ -4,14 +4,13 @@
 
 import type { AutoupdateData } from "../autoupdate/state.ts";
 import type { ClaudeDesktopStatus } from "../harness/claude/desktop/status.ts";
-import type { ClaudeWiringStatus } from "../harness/claude/inspect.ts";
-import type { CodexWiringStatus } from "../harness/codex/inspect.ts";
 import type { HarnessId } from "../harness/harness.ts";
 import type { CommandLook } from "../lib/os/command.ts";
 import type { ProxyVersionStatus } from "../proxy/float/version.ts";
 import type { AuthProvider, ProfileMode } from "../store/env_state.ts";
 import type { CopilotApiPaths } from "../store/paths.ts";
 import type { Profile, ProfileName } from "../store/profile.ts";
+import type { AgentFactsById } from "./agents/registry.ts";
 
 /** A projection, never a second hand-maintained shape. */
 type RuntimePathsView = Pick<
@@ -306,62 +305,6 @@ export type LiveProbeFacts =
  *                  daemon key, or a store that could not be read */
 export type BakedCredentialFreshness = "fresh" | "stale" | "unchecked";
 
-/** Codex's wiring plus the store facts the check frames a credential miss with.
- *    provider         -> omitted for a static wiring: the store is then consulted for
- *                        `bakedCredential` alone, and only best-effort
- *    expectedMode     -> the store slot's recorded mode, the source of truth the wiring derives
- *                        from; a wiring whose managed mode disagrees is an interrupted rewire,
- *                        never green
- *    directNeedsNoGh  -> the wiring execs `agent auth --get` AND the store classifies the
- *                        credential as a stored token, or the wiring is static (the value sits in
- *                        the config, whatever the slot's provider); distinct from the wiring's own
- *                        `directUsesToken`, a pure CONFIG fact */
-export type CodexFacts = CodexWiringStatus & {
-  /** The CODEX_HOME inspected, from the ProbeDeps seam (deps.codexHome). */
-  home: string;
-
-  /** directAuthFor's gh verdict for this wiring; a token or static shape gets the unprobed row. */
-  directAuth: DirectAuthFacts;
-
-  /** The slot's provider, framing a non-gh-cli credential miss; omitted for a static wiring. */
-  provider?: AuthProvider | null;
-
-  /** Named runs only: the store slot's recorded mode, which the managed mode must match. */
-  expectedMode?: ProfileMode | null;
-
-  /** Direct only: no `gh` login needed, per directAuthFor: a stored token, or a static wiring. */
-  directNeedsNoGh: boolean;
-
-  /** Present only for a static wiring. */
-  bakedCredential?: BakedCredentialFreshness;
-};
-
-/** Claude's wiring plus the same store facts as CodexFacts (`provider`, `expectedMode`, and
- *  `bakedCredential` read alike). `directUsesToken` holds because a GitHub token is provisioned in
- *  the store for the resolver (`agent auth --get`) or because the wiring is static. */
-export type ClaudeFacts = ClaudeWiringStatus & {
-  /** The Claude config dir inspected, from the ProbeDeps seam (deps.claudeHome). */
-  home: string;
-
-  /** settingsPathFor(home, profile): settings.json, or a named profile's settings-<name>.json. */
-  settingsPath: string;
-
-  /** directAuthFor's gh verdict for this wiring; a token or static shape gets the unprobed row. */
-  directAuth: DirectAuthFacts;
-
-  /** The slot's provider, framing a non-gh-cli credential miss; omitted for a static wiring. */
-  provider?: AuthProvider | null;
-
-  /** Narrowed named runs only: the profile's recorded mode (see CodexFacts). */
-  expectedMode?: ProfileMode | null;
-
-  /** Direct only, else false: no `gh` login needed (a provisioned store token or static wiring). */
-  directUsesToken: boolean;
-
-  /** Present only for a static wiring. */
-  bakedCredential?: BakedCredentialFreshness;
-};
-
 export interface CodexHostFacts {
   /** The per-host CODEX_HOME farm needs POSIX symlinks (Linux/macOS, not Windows). */
   supported: boolean;
@@ -391,9 +334,10 @@ export type AutoupdateStatus = AutoupdateData & { enabled: boolean; cooldownDays
 
 /** Every fact a run gathered. A group is absent when its scope did not run or, for an account-wide
  *  group (bootstrap, proxy, shell, clis, codexHost, claudeDesktop, autoupdate), when the run was
- *  narrowed to a profile. `claudeDesktop` is judged against the `claude.desktop` key, which is
- *  root-wide. */
-export interface HealthFacts {
+ *  narrowed to a profile. Each agent's wiring facts sit under its id (AgentFactsById, declared by
+ *  its own health module), gathered under agentScopes(id). `claudeDesktop` is judged against the
+ *  `claude.desktop` key, which is root-wide. */
+export interface HealthFacts extends Partial<AgentFactsById> {
   /** The narrowing (null/absent = the whole environment); the codex/claude/live checks carry it. */
   profile?: Profile;
 
@@ -415,14 +359,8 @@ export interface HealthFacts {
   /** AUTH_SCOPES: the run's credential line, the default's or the narrowed profile's own slot. */
   auth?: AuthFacts;
 
-  /** agentScopes("codex"); a narrowed run inspects the profile's own `<name>.config.toml` selection. */
-  codex?: CodexFacts;
-
   /** SETUP_SCOPES, whole-environment runs only; the per-host CODEX_HOME farm. */
   codexHost?: CodexHostFacts;
-
-  /** agentScopes("claude"); a narrowed run inspects the profile's own settings-<name>.json. */
-  claude?: ClaudeFacts;
 
   /** agentScopes("claude"), whole-environment runs only: the Desktop library spans every profile. */
   claudeDesktop?: ClaudeDesktopStatus;
@@ -501,7 +439,10 @@ export type WiringCredential = "command" | "static" | "none";
 /** The shape directAuthFor judges: a static wiring in EITHER mode carries its value, so the
  *  store is never asked and no gh probe runs; a proxy command shape keeps the gh probe (the
  *  daemon resolves the same credential). */
-export function authShapeOf(wiring: ClaudeWiringStatus | CodexWiringStatus): WiringCredential {
+export function authShapeOf(wiring: {
+  credential: WiringCredential | null;
+  providerMode: string;
+}): WiringCredential {
   if (wiring.credential === "static" || wiring.providerMode === "direct") {
     return wiring.credential ?? "none";
   }

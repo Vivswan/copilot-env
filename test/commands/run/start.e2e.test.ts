@@ -20,11 +20,9 @@ import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../../src/copilot/integration_identity.ts";
-import {
-  CI_NO_LIVE_LOOKUPS_ENV,
-  resetCodexVersionMemo,
-} from "../../../src/harness/codex/version.ts";
+import { resetCodexVersionMemo } from "../../../src/harness/codex/version.ts";
 import { probeFileLock, withFileLock } from "../../../src/lib/fs/file_lock.ts";
+import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
 import { pidAlive } from "../../../src/lib/os/pid.ts";
 import { packageVersion } from "../../../src/lib/self/version.ts";
 import { MILLISECONDS_PER_DAY } from "../../../src/lib/time/time.ts";

@@ -14,18 +14,19 @@ import { runDryRun } from "../../../src/commands/dry_run.ts";
 import { DEFAULT_COPILOT_API_BASE } from "../../../src/copilot/integration_identity.ts";
 import { CATALOG_PATCH_VERSION } from "../../../src/harness/codex/catalog/file.ts";
 import {
+  CODEX_CATALOG_CLAIM,
   refreshCodexCatalogAndSync,
   syncCodexCatalogReference,
 } from "../../../src/harness/codex/catalog/reference.ts";
 import { configureCodexConfig } from "../../../src/harness/codex/config.ts";
 import { detectCodexDirect } from "../../../src/harness/codex/direct_probe.ts";
 import { type CodexWiringStatus, inspectCodexWiring } from "../../../src/harness/codex/inspect.ts";
-import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/harness/codex/version.ts";
 import { runHarness } from "../../../src/harness/landing.ts";
 import { agentLauncherCommand, proxyTokenCommand } from "../../../src/harness/launcher.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import { FALLBACK_CODEX_UA_VERSION } from "../../../src/harness/wiring/direct_user_agent.ts";
 import type { CommandLook } from "../../../src/lib/os/command.ts";
+import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
 import { asRecord } from "../../../src/lib/text/json.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
@@ -631,7 +632,7 @@ test("detectCodexDirect: the probe home carries the Direct provider table alone,
   expect(verdict).toBe(true);
   const seen = spawn as unknown as { cwd: string; home: string };
   expect(seen.cwd).toBe(seen.home);
-  expect(new OwnershipLedger().ownedPaths("codexCatalog")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(CODEX_CATALOG_CLAIM)).toEqual([]);
 
   const realHome = join(dir, ".codex");
   configureCodexConfig(realHome, {
@@ -785,7 +786,7 @@ function seedCatalogCase(c: CatalogReferenceCase, codexHome: string): void {
       configPath,
       stringify({ model_catalog_json: c.seed === "ours" ? catalogFile : FOREIGN_MISSING }),
     );
-    if (c.seed === "ours") new OwnershipLedger().record("codexCatalog", configPath);
+    if (c.seed === "ours") new OwnershipLedger().record(CODEX_CATALOG_CLAIM, configPath);
   }
   installedCodex(c.accepts ?? null);
 }
@@ -814,7 +815,7 @@ test("model_catalog_json on the write: set and claimed only with the opt-in on, 
       name: c.name,
       key: c.key ? catalogFile : undefined,
     });
-    expect(new OwnershipLedger().owns("codexCatalog", configPath), c.name).toBe(c.claimed);
+    expect(new OwnershipLedger().owns(CODEX_CATALOG_CLAIM, configPath), c.name).toBe(c.claimed);
     expect(existsSync(catalogFile), c.name).toBe(c.file !== "absent");
   }
 });
@@ -856,7 +857,7 @@ test("a write to an unknown home never enters the ledger", () => {
   });
   const doc = asRecord(parse(readFileSync(join(probeHome, "config.toml"), "utf8")));
   expect(doc.model_catalog_json).toBe(catalogFile);
-  expect(new OwnershipLedger().ownedPaths("codexCatalog")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(CODEX_CATALOG_CLAIM)).toEqual([]);
 });
 
 test("syncCodexCatalogReference (enabled) heals a managed config missing the key in place and touches nothing else: a config not on our provider, an absent one, a user-pinned path", () => {
@@ -934,9 +935,9 @@ test("disabled: one sync strips our reference from every config carrying it (the
   mkdirSync(join(dir, "retired-home"), { recursive: true });
   writeFileSync(outside, referencing);
   const ledger = new OwnershipLedger();
-  ledger.record("codexCatalog", outside);
+  ledger.record(CODEX_CATALOG_CLAIM, outside);
   // And a stale claim: the recorded config no longer exists at all.
-  ledger.record("codexCatalog", join(dir, "gone", "config.toml"));
+  ledger.record(CODEX_CATALOG_CLAIM, join(dir, "gone", "config.toml"));
   new CopilotEnvState().set({
     codexCatalogLastAttemptMs: 123,
     codexCatalogCodexVersion: "1.0.0",
@@ -953,7 +954,7 @@ test("disabled: one sync strips our reference from every config carrying it (the
   }
   expect(asRecord(parse(readFileSync(active, "utf8"))).user_key).toBe("kept");
   expect(existsSync(catalogFile)).toBe(false);
-  expect(new OwnershipLedger().ownedPaths("codexCatalog")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(CODEX_CATALOG_CLAIM)).toEqual([]);
   const state = new CopilotEnvState().read();
   expect(state.codexCatalogLastAttemptMs).toBe(0);
   expect(state.codexCatalogCodexVersion).toBeNull();
@@ -1243,7 +1244,7 @@ test("syncCodexCatalogReference strips our reference when the installed codex re
       user_key: "kept",
     }),
   );
-  new OwnershipLedger().record("codexCatalog", configPath);
+  new OwnershipLedger().record(CODEX_CATALOG_CLAIM, configPath);
 
   // Rejected: the reference goes (user keys stay), the claim is released, the
   // file and the throttle state are untouched (this is not the opt-out sweep).
@@ -1253,7 +1254,7 @@ test("syncCodexCatalogReference strips our reference when the installed codex re
   let doc = asRecord(parse(readFileSync(configPath, "utf8")));
   expect(doc.model_catalog_json).toBeUndefined();
   expect(doc.user_key).toBe("kept");
-  expect(new OwnershipLedger().owns("codexCatalog", configPath)).toBe(false);
+  expect(new OwnershipLedger().owns(CODEX_CATALOG_CLAIM, configPath)).toBe(false);
   expect(existsSync(catalogFile)).toBe(true);
   expect(new CopilotEnvState().read().codexCatalogLastAttemptMs).toBe(123);
 
@@ -1331,18 +1332,18 @@ test("a rejected catalog is stripped from every known config even when the activ
     model_catalog_json: catalogFile,
   });
   writeFileSync(otherConfig, referenced);
-  new OwnershipLedger().record("codexCatalog", otherConfig);
+  new OwnershipLedger().record(CODEX_CATALOG_CLAIM, otherConfig);
 
   // Active config ABSENT: the sweep still strips the other home.
   installedCodex(false);
   syncCodexCatalogReference();
   expect(asRecord(parse(readFileSync(otherConfig, "utf8"))).model_catalog_json).toBeUndefined();
-  expect(new OwnershipLedger().owns("codexCatalog", otherConfig)).toBe(false);
+  expect(new OwnershipLedger().owns(CODEX_CATALOG_CLAIM, otherConfig)).toBe(false);
 
   // Active config on a FOREIGN provider, both configs referencing the file: both
   // stripped, the foreign provider kept.
   writeFileSync(otherConfig, referenced);
-  new OwnershipLedger().record("codexCatalog", otherConfig);
+  new OwnershipLedger().record(CODEX_CATALOG_CLAIM, otherConfig);
   writeFileSync(
     join(active, "config.toml"),
     stringify({ model_provider: "openai", model_catalog_json: catalogFile }),
@@ -1425,7 +1426,7 @@ test("the disabled sync names the file it deletes and every reference it strips;
   const outside = join(dir, "retired-home", "config.toml");
   mkdirSync(join(dir, "retired-home"), { recursive: true });
   writeFileSync(outside, stringify({ model_catalog_json: catalogFile }));
-  new OwnershipLedger().record("codexCatalog", outside);
+  new OwnershipLedger().record(CODEX_CATALOG_CLAIM, outside);
   new CopilotEnvConfig().set({ "codex.model-catalog": false });
   const cleaned = stderrOfSync(() => syncCodexCatalogReference());
   expect(asRecord(parse(readFileSync(configPath, "utf8"))).model_catalog_json).toBeUndefined();
@@ -1461,7 +1462,7 @@ test("the launch hook: a throttled refresh leaves the file alone, and the sync t
   expect(new CopilotEnvState().read().codexCatalogLastAttemptMs).toBe(attemptMs);
   expect(readFileSync(catalogFile, "utf8")).toBe(onDisk);
   expect(asRecord(parse(readFileSync(configPath, "utf8"))).model_catalog_json).toBe(catalogFile);
-  expect(new OwnershipLedger().owns("codexCatalog", configPath)).toBe(true);
+  expect(new OwnershipLedger().owns(CODEX_CATALOG_CLAIM, configPath)).toBe(true);
   expect(said).toContain(
     `rewritten -> ${configPath} (Codex config; model_catalog_json = "${catalogFile}" set)`,
   );

@@ -12,7 +12,7 @@ import { parseToml, stringifyToml } from "../../../lib/text/toml.ts";
 import type { CatalogSource } from "../../../proxy/catalog_source.ts";
 import { CopilotEnvConfig } from "../../../store/env_config.ts";
 import { CopilotEnvState } from "../../../store/env_state.ts";
-import { OwnershipLedger } from "../../../store/ownership.ts";
+import { type OwnedArtifact, OwnershipLedger } from "../../../store/ownership.ts";
 import { CopilotApiPaths } from "../../../store/paths.ts";
 import { effectiveCodexHome, knownCodexHomes } from "../home.ts";
 import { CODEX_PROVIDER_ID, codexConfigPath } from "../paths.ts";
@@ -25,7 +25,11 @@ import {
   withCatalogRefreshDeadline,
 } from "./file.ts";
 
+/** Narration to stderr, in order with the wiring's own. */
 const logger = createStderrLogger();
+
+/** The config.toml files WE wrote the `model_catalog_json` reference into (the ledger's JSON key: never rename). */
+export const CODEX_CATALOG_CLAIM: OwnedArtifact = { key: "codexCatalogConfigPaths" };
 
 /**
  * Runs after the default Codex wiring write and on a direct launch. ENABLED, it is an ADD-only self-heal for a config that predates a
@@ -92,7 +96,7 @@ export function syncCodexCatalogReference(): void {
 
 function recordCatalogOwnership(configPath: string): boolean {
   try {
-    new OwnershipLedger().record("codexCatalog", configPath);
+    new OwnershipLedger().record(CODEX_CATALOG_CLAIM, configPath);
     return true;
   } catch {
     return false;
@@ -214,7 +218,7 @@ function stripCodexCatalogReferences(catalogFile: string): {
 } {
   const ledger = new OwnershipLedger();
   const { configs, complete } = codexCatalogConfigCandidates();
-  const recordedPaths = new Set(ledger.ownedPaths("codexCatalog"));
+  const recordedPaths = new Set(ledger.ownedPaths(CODEX_CATALOG_CLAIM));
   let deletionSafe = complete;
   let stripped = false;
   for (const configPath of new Set([...configs, ...recordedPaths])) {
@@ -230,7 +234,7 @@ function stripCodexCatalogReferences(catalogFile: string): {
     const claimed = verdict === "stripped" || recordedPaths.has(configPath);
     if (!claimed || !catalogBookkeepingAllowed()) continue;
     try {
-      ledger.release("codexCatalog", configPath);
+      ledger.release(CODEX_CATALOG_CLAIM, configPath);
     } catch {
       deletionSafe = false;
     }

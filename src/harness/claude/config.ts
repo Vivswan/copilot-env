@@ -13,13 +13,13 @@ import {
   DEFAULT_COPILOT_API_BASE,
   directClientHeaders,
 } from "../../copilot/integration_identity.ts";
-import { isEnoentOrNotdir } from "../../lib/fs/errno.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
 import { rethrown, ScannableError } from "../../lib/terminal/message.ts";
-import { isRecord, parseJsonRecord } from "../../lib/text/json.ts";
+import { isRecord } from "../../lib/text/json.ts";
 import { copilotApiResolvePort, proxyLoopbackOrigin } from "../../proxy/port.ts";
 import { CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
+import { loadJsonForUpdate } from "../../store/json_store.ts";
 import { OwnershipLedger } from "../../store/ownership.ts";
 import {
   agentAuthCommand,
@@ -27,7 +27,7 @@ import {
   type ProfileName,
   profileLabel,
 } from "../../store/profile.ts";
-import type { ManagedWrite } from "../adapter.ts";
+import type { ManagedWrite, PreferencePolicy } from "../adapter.ts";
 import { staticKeyDetail } from "../credential_detail.ts";
 import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../launcher.ts";
 import { type CredentialWiring, reservePlannedPort } from "../wiring/credential.ts";
@@ -42,7 +42,15 @@ import {
   winQuote,
 } from "./inspect.ts";
 import { resolveClaudeHome, settingsPathFor } from "./paths.ts";
-import { NO_PAIR, prepareWebSearchPair, stripManagedWebSearchDeny } from "./web_search.ts";
+import {
+  NO_PAIR,
+  prepareWebSearchPair,
+  stripManagedWebSearchDeny,
+  WEB_SEARCH_DENY_CLAIM,
+} from "./web_search.ts";
+
+/** Claude has a command slot (apiKeyHelper), so the `static-key` scope decides its shape. */
+export const CLAUDE_CREDENTIAL_POLICY: PreferencePolicy = { kind: "preference", agent: "claude" };
 
 /** Claude runs apiKeyHelper through sh on POSIX and cmd on Windows, hence the two quoters. */
 function helperCommandLine({ command, args }: { command: string; args: string[] }): string {
@@ -55,27 +63,6 @@ export function directHelperCommand(profile: Profile = null): string {
 
 export function proxyHelperCommand(profile: Profile = null): string {
   return helperCommandLine(proxyTokenCommand(profile));
-}
-
-/**
- * Absence agrees with fs.readTextResult's "absent" (ENOENT or ENOTDIR), so a caller that classified
- * the read as none can never throw here. A malformed file throws: settings we could not read are
- * never overwritten. Read through the facade, so a dry run's planned content answers.
- */
-function loadSettings(settingsPath: string): Record<string, unknown> {
-  let text: string;
-  try {
-    text = fs.readText(settingsPath);
-  } catch (e) {
-    if (isEnoentOrNotdir(e)) return {};
-    throw e;
-  }
-  if (text.trim() === "") return {};
-  const doc = parseJsonRecord(text);
-  if (doc === null) {
-    throw new Error(`${settingsPath} is not valid JSON; refusing to overwrite it`);
-  }
-  return doc;
 }
 
 function settingsText(doc: Record<string, unknown>): string {
@@ -191,7 +178,7 @@ export function syncDefaultWebSearch(claudeHome = resolveClaudeHome()): void {
   // strips nothing), so a default with no recorded mode takes the strip arm like proxy: a deny we
   // wrote before the record was cleared is still ours to take back.
   const mode = new CopilotEnvState().readProfileSlot(null).mode ?? "proxy";
-  const doc = loadSettings(settingsPath);
+  const doc = loadJsonForUpdate(settingsPath);
   const before = JSON.stringify(doc);
   const pair = prepareWebSearchPair(doc, mode, settingsPath);
   pair.before();
@@ -225,7 +212,7 @@ export function configureClaudeConfig(claudeHome: string, request: ClaudeWriteRe
   }
 
   const settingsPath = settingsPathFor(claudeHome, profile);
-  const doc = loadSettings(settingsPath);
+  const doc = loadJsonForUpdate(settingsPath);
   // A named profile never takes over a pre-existing settings-<name>.json wired to something we do
   // not manage; the default settings.json keeps its contract that an explicit write reclaims even a
   // custom config.
@@ -335,7 +322,7 @@ export function removeClaudeDefaultWiring(claudeHome: string): ClaudeDefaultWiri
   const wiring = inspectClaudeWiring(fs.readTextResult(settingsPath), 0);
   const parseable = wiring.otherReason !== "malformed" && wiring.otherReason !== "read-error";
   if (wiring.wired) {
-    const doc = loadSettings(settingsPath);
+    const doc = loadJsonForUpdate(settingsPath);
     delete doc.apiKeyHelper;
     const env = isRecord(doc.env) ? doc.env : {};
     delete env[BASE_URL_ENV];
@@ -349,7 +336,7 @@ export function removeClaudeDefaultWiring(claudeHome: string): ClaudeDefaultWiri
   } else if (parseable) {
     // An untouched doc is not rewritten, but the commit still releases a stale marker. An
     // unwritable file keeps its ownership record: never released while the entry may still stand.
-    const doc = loadSettings(settingsPath);
+    const doc = loadJsonForUpdate(settingsPath);
     const before = JSON.stringify(doc);
     const strip = stripManagedWebSearchDeny(doc, settingsPath);
     let saved = true;
@@ -362,5 +349,5 @@ export function removeClaudeDefaultWiring(claudeHome: string): ClaudeDefaultWiri
     }
     if (saved) strip.commit();
   }
-  return { ownedDenyRemains: new OwnershipLedger().owns("webSearchDeny", settingsPath) };
+  return { ownedDenyRemains: new OwnershipLedger().owns(WEB_SEARCH_DENY_CLAIM, settingsPath) };
 }

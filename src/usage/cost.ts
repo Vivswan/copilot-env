@@ -1,5 +1,4 @@
 import { consola } from "consola";
-import type { HarnessId } from "../harness/harness.ts";
 import { must } from "../lib/errors/assert.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
@@ -17,6 +16,7 @@ import {
   type IndexStats,
   parseEveryCandidate,
   type Reconcile,
+  type UsageSource,
 } from "./contribution.ts";
 import {
   activeDayCoverage,
@@ -193,7 +193,7 @@ const EMPTY_REPORT: ReadonlyUsageReport = usageReport();
 
 /** One discovery per harness, supplied together or not at all, so a test cannot redirect one
  *  source and still sweep another's real home. */
-export type SessionRootDiscovery = Record<HarnessId, () => string[]>;
+export type SessionRootDiscovery = Record<UsageSource, () => string[]>;
 
 const DEFAULT_SESSION_ROOTS: SessionRootDiscovery = {
   codex: () => discoverCodexSessionRoots(),
@@ -557,7 +557,7 @@ async function reportCost(
 }
 
 /** The roots each reader walks, discovered together before the index opens. */
-type SessionRoots = Record<HarnessId, string[]>;
+type SessionRoots = Record<UsageSource, string[]>;
 
 interface SessionLogs {
   /** One report per `model_provider`; Codex's built-in provider is `default`. */

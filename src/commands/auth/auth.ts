@@ -6,13 +6,13 @@
 import { type Command, Option } from "commander";
 import { accountSourceLabel, Credential } from "../../copilot/auth/credential.ts";
 import { ghTokenEnvVarsLabel } from "../../copilot/auth/gh_cli.ts";
-import { profileLaunchers } from "../../harness/registry.ts";
+import { directCapable } from "../../harness/adapter.ts";
+import { managedAgents, profileLaunchers } from "../../harness/registry.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { printWrapped, ScannableError, scannable } from "../../lib/terminal/message.ts";
 import { stopTrackedProxy } from "../../proxy/daemon.ts";
 import { DAEMON_SIGKILL_GRACE_MS } from "../../proxy/process_scan.ts";
-import type { StaticKeyScope } from "../../store/config_registry.ts";
 import { CopilotEnvConfig, configSetCommand } from "../../store/env_config.ts";
 import {
   AUTH_PROVIDERS,
@@ -20,6 +20,7 @@ import {
   assertKnownProfile,
   CopilotEnvState,
   missingProfileSlotError,
+  type ProfileMode,
 } from "../../store/env_state.ts";
 import {
   agentAddCommand,
@@ -53,13 +54,6 @@ import {
 
 // Narration to stderr so `--get`'s stdout stays a clean machine-readable token.
 const logger = createStderrLogger();
-
-/** Whose baked value a static-key scope names (noteStaticKeyStale). */
-const STATIC_KEY_SCOPE_OWNER: Record<Exclude<StaticKeyScope, "none">, string> = {
-  all: "Claude's and Codex's",
-  claude: "Claude's",
-  codex: "Codex's",
-};
 
 /** A dry run runs no login and no prompt; the read-only lookups do (gh-cli's `gh auth token`
  *  resolve and the saved-account look, gh-env's env read), so the slot is planned from what the
@@ -405,18 +399,47 @@ async function runAuthenticate(
   };
 }
 
-/** A baked value (static-key) never follows the store, so only the rewire brings it up to date. */
+/** The agents whose files carry the credential VALUE, by their policies: an always-static agent's
+ *  always, a preference agent's when the `static-key` scope names it; each with the reason. */
+function bakedCredentialHolders(profile: Profile): string[] {
+  const config = new CopilotEnvConfig();
+  const holders: string[] = [];
+  for (const adapter of directCapable(managedAgents())) {
+    const policy = adapter.credentialPolicy;
+    if (policy.kind === "always-static") {
+      holders.push(`${adapter.label}'s: it carries the value itself`);
+    } else if (config.staticKeyFor(policy.agent, profile)) {
+      holders.push(`${adapter.label}'s: static-key is ${config.staticKeyScope(profile)}`);
+    }
+  }
+  return holders;
+}
+
+/** The landing that rewrites a profile's baked values: `agent init` for the default; a named
+ *  profile's `sync` when its mode is recorded, else its `add`. */
+function rewireCommand(profile: Profile, mode: ProfileMode | null): string {
+  if (profile === null) return agentAddCommand(null);
+  if (mode === null) return `${agentAddCommand(profile)} --direct|--proxy`;
+  return agentProfileVerbCommand(profile, "sync");
+}
+
+/** A baked value never follows the store, so only the rewire brings it up to date: `agent init` for
+ *  the default, a named profile's `sync` when its mode is recorded (every agent from the slot, the
+ *  pickers fetched), else its `add`. An always-static agent holds one only once a mode is
+ *  recorded, since its files are written by that wiring. */
 function noteStaticKeyStale(profile: Profile): void {
-  const scope = new CopilotEnvConfig().staticKeyScope(profile);
-  if (scope === "none") return;
-  const whose = STATIC_KEY_SCOPE_OWNER[scope];
-  const rewire = `${agentAddCommand(profile)}${profile === null ? "" : " --direct|--proxy"}`;
+  const mode = new CopilotEnvState().readProfileSlot(profile).mode;
+  const holders = bakedCredentialHolders(profile).filter(
+    (holder) => mode !== null || !holder.includes("carries the value itself"),
+  );
+  if (holders.length === 0) return;
+  const rewire = rewireCommand(profile, mode);
   logger.info(
     scannable({
-      headline: `static-key is ${scope}.`,
-      evidence: [`${whose} baked value stays as it is`],
+      headline: "A baked credential value stays as it is until the rewire.",
+      evidence: holders,
       lead: "Fix:",
-      actions: [[rewire, "rewrites it"]],
+      actions: [[rewire, "rewrites them"]],
     }),
   );
 }
@@ -494,7 +517,7 @@ export function registerAuthVerb({ rawProfile, verb, refuseStrayWords }: Profile
       HELP_GROUPS.auth,
       "auth",
       "Sign in, or manage its Copilot credential",
-      "Sign this profile in to GitHub Copilot, or manage its credential; both agents use it. " +
+      "Sign this profile in to GitHub Copilot, or manage its credential; every agent uses it. " +
         "Default profile: `agent auth`.",
     ),
   ).action((opts: Opts, cmd: Command) => {
@@ -511,7 +534,7 @@ export function registerAuthCommand(program: Command): void {
       .helpGroup(HELP_GROUPS.auth)
       .summary("Manage the default profile's Copilot credential")
       .description(
-        "Sign the default profile in to GitHub Copilot, or manage its credential; both agents " +
+        "Sign the default profile in to GitHub Copilot, or manage its credential; every agent " +
           "use it. Named profile: `agent profile <name> auth`.",
       ),
   ).action((opts: Opts) => runAuth(authAction(authArgs(opts))));

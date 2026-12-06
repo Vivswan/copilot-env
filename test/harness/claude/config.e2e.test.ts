@@ -34,7 +34,10 @@ import {
 } from "../../../src/harness/claude/inspect.ts";
 import { claudeJsonPath } from "../../../src/harness/claude/mcp_registration.ts";
 import { resolveClaudeHome, settingsPathFor } from "../../../src/harness/claude/paths.ts";
-import { WEBSEARCH_DENY_RULE } from "../../../src/harness/claude/web_search.ts";
+import {
+  WEB_SEARCH_DENY_CLAIM,
+  WEBSEARCH_DENY_RULE,
+} from "../../../src/harness/claude/web_search.ts";
 import { runHarness } from "../../../src/harness/landing.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import { deferWriteReports, flushWriteReports } from "../../../src/lib/fs/report_write.ts";
@@ -657,7 +660,9 @@ test("a direct default write registers the MCP server and denies the builtin Web
   expect(denyOf(readSettings(home))).toEqual([WEBSEARCH_DENY_RULE]);
   const servers = readClaudeJson().mcpServers as Record<string, unknown>;
   expect(servers["copilot-env"]).toMatchObject({ type: "stdio" });
-  expect(new OwnershipLedger().ownedPaths("webSearchDeny")).toEqual([join(home, "settings.json")]);
+  expect(new OwnershipLedger().ownedPaths(WEB_SEARCH_DENY_CLAIM)).toEqual([
+    join(home, "settings.json"),
+  ]);
 
   const seeded = readSettings(home);
   seeded.permissions = { allow: ["Bash"], deny: ["Foreign", WEBSEARCH_DENY_RULE] };
@@ -670,7 +675,7 @@ test("a direct default write registers the MCP server and denies the builtin Web
   const after = readSettings(home);
   expect(denyOf(after)).toEqual(["Foreign"]);
   expect(readClaudeJson().mcpServers).toBeUndefined();
-  expect(new OwnershipLedger().ownedPaths("webSearchDeny")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(WEB_SEARCH_DENY_CLAIM)).toEqual([]);
 });
 
 // The register-then-deny pair forbids a denied builtin with no replacement, so an unreadable
@@ -711,7 +716,7 @@ test("a pre-existing user WebSearch deny is never claimed nor removed", () => {
     `${JSON.stringify({ permissions: { deny: [WEBSEARCH_DENY_RULE] } }, null, 2)}\n`,
   );
   configureClaudeConfig(home, { mode: "direct", direct: null, credential: COMMAND });
-  expect(new OwnershipLedger().ownedPaths("webSearchDeny")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(WEB_SEARCH_DENY_CLAIM)).toEqual([]);
 
   configureClaudeConfig(home, { mode: "proxy", credential: COMMAND });
   expect(denyOf(readSettings(home))).toEqual([WEBSEARCH_DENY_RULE]); // user policy survives
@@ -731,7 +736,7 @@ test("registration failure skips a fresh deny and strips a PRIOR managed one - n
     configureClaudeConfig(home, { mode: "direct", direct: null, credential: COMMAND }),
   );
   expect(denyOf(readSettings(home))).toBeUndefined();
-  expect(new OwnershipLedger().ownedPaths("webSearchDeny")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(WEB_SEARCH_DENY_CLAIM)).toEqual([]);
   expect(stderr).toContain(
     [
       "copilot-env MCP registration failed.",
@@ -752,7 +757,7 @@ test("registration failure skips a fresh deny and strips a PRIOR managed one - n
   writeFileSync(claudeJsonPath(), "{ not json");
   configureClaudeConfig(home, { mode: "direct", direct: null, credential: COMMAND });
   expect(denyOf(readSettings(home))).toBeUndefined();
-  expect(new OwnershipLedger().ownedPaths("webSearchDeny")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(WEB_SEARCH_DENY_CLAIM)).toEqual([]);
 });
 
 test("a named profile's refusals at 80 columns: no credential of its own, and a settings file wired elsewhere", () => {
@@ -817,7 +822,7 @@ test("wire-mcp false: a direct write wires nothing and clears prior managed arti
   const doc = readSettings(home);
   expect(doc.permissions).toBeUndefined();
   expect(readClaudeJson().mcpServers).toBeUndefined();
-  expect(new OwnershipLedger().ownedPaths("webSearchDeny")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(WEB_SEARCH_DENY_CLAIM)).toEqual([]);
 });
 
 test("removeClaudeDefaultWiring strips every managed key (command or static) and our deny, keeps user keys, and deletes an emptied settings.json", () => {
@@ -826,7 +831,7 @@ test("removeClaudeDefaultWiring strips every managed key (command or static) and
   // The managed keys + our deny are ALL the file holds -> uninstall removes the file.
   removeClaudeDefaultWiring(home);
   expect(existsSync(join(home, "settings.json"))).toBe(false);
-  expect(new OwnershipLedger().ownedPaths("webSearchDeny")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(WEB_SEARCH_DENY_CLAIM)).toEqual([]);
 
   // A user key keeps the file: the managed keys go, and the emptied permissions object with them.
   configureClaudeConfig(home, { mode: "direct", direct: null, credential: COMMAND });
@@ -968,7 +973,7 @@ test("removeClaudeDefaultWiring over a foreign-edited, foreign, unverifiable, or
     row.arrange(home, settingsPath);
     const { ownedDenyRemains } = removeClaudeDefaultWiring(home);
     expect(ownedDenyRemains, row.name).toBe(row.ownedDenyRemains);
-    expect(new OwnershipLedger().ownedPaths("webSearchDeny"), row.name).toEqual(
+    expect(new OwnershipLedger().ownedPaths(WEB_SEARCH_DENY_CLAIM), row.name).toEqual(
       row.owned ? [settingsPath] : [],
     );
     row.after(home, settingsPath, row.name);
@@ -991,7 +996,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
       const { ownedDenyRemains } = removeClaudeDefaultWiring(home);
       expect(ownedDenyRemains).toBe(true);
       expect(denyOf(readSettings(home))).toEqual([WEBSEARCH_DENY_RULE]);
-      expect(new OwnershipLedger().owns("webSearchDeny", settingsPath)).toBe(true);
+      expect(new OwnershipLedger().owns(WEB_SEARCH_DENY_CLAIM, settingsPath)).toBe(true);
     } finally {
       chmodSync(settingsPath, 0o644);
     }
@@ -1081,7 +1086,7 @@ test("syncDefaultWebSearch applies the pair to existing direct wiring (the migra
   delete doc.permissions;
   writeFileSync(join(home, "settings.json"), `${JSON.stringify(doc, null, 2)}\n`);
   rmSync(claudeJsonPath(), { force: true });
-  new OwnershipLedger().release("webSearchDeny", join(home, "settings.json"));
+  new OwnershipLedger().release(WEB_SEARCH_DENY_CLAIM, join(home, "settings.json"));
 
   syncDefaultWebSearch(home);
   expect(denyOf(readSettings(home))).toEqual([WEBSEARCH_DENY_RULE]);
@@ -1102,7 +1107,9 @@ test("syncDefaultWebSearch strips a claimed deny with no recorded mode; a foreig
   expect(new CopilotEnvState().readProfileSlot(null).mode).toBeNull();
   syncDefaultWebSearch(home);
   expect(denyOf(readSettings(home))).toBeUndefined(); // the emptied permissions key goes too
-  expect(new OwnershipLedger().owns("webSearchDeny", join(home, "settings.json"))).toBe(false);
+  expect(new OwnershipLedger().owns(WEB_SEARCH_DENY_CLAIM, join(home, "settings.json"))).toBe(
+    false,
+  );
   // Control: the same deny the user wrote (no claim) is left alone.
   const doc = readSettings(home);
   doc.permissions = { deny: [WEBSEARCH_DENY_RULE] };

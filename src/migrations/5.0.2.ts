@@ -15,6 +15,7 @@
 
 import { isAbsolute, join, relative } from "node:path";
 import { consola } from "consola";
+import { CLAUDE_DESKTOP_CLAIM } from "../harness/claude/desktop/entry.ts";
 import { readFileUnlessAbsent } from "../harness/claude/desktop/library.ts";
 import { reconcileClaudeDesktopWiring } from "../harness/claude/desktop/reconcile.ts";
 import * as fs from "../lib/fs/facade.ts";
@@ -72,7 +73,7 @@ function isUnder(dir: string, path: string): boolean {
  *  entry throws (the runner warns and the step is re-run), never reads as "none". */
 function entriesNamingScriptsUnder(dir: string): string[] {
   const naming: string[] = [];
-  for (const path of new OwnershipLedger().ownedPaths("claudeDesktop")) {
+  for (const path of new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)) {
     const doc = parseJsonRecord(readFileUnlessAbsent(path) ?? "");
     const helper = doc?.inferenceCredentialHelper;
     if (typeof helper === "string" && isUnder(dir, helper)) naming.push(path);

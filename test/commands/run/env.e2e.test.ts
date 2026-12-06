@@ -349,17 +349,21 @@ test("env emits the launcher functions only when the launchers config key is on,
   expect(envLines()).toEqual([]); // default: opt-in, so nothing is defined
   new CopilotEnvConfig().set({ "shell.launchers": true });
   expect(envLines()).toEqual([
+    'ag() { agent profile launch agy -- "$@"; }',
     'cl() { agent profile launch claude -- "$@"; }',
     'co() { agent profile launch copilot -- "$@"; }',
     'cx() { agent profile launch codex -- "$@"; }',
+    'agx() { agent profile launch agy --relaxed -- "$@"; }',
     'clx() { agent profile launch claude --relaxed -- "$@"; }',
     'cox() { agent profile launch copilot --relaxed -- "$@"; }',
     'cxx() { agent profile launch codex --relaxed -- "$@"; }',
   ]);
   expect(envLines(undefined, "powershell")).toEqual([
+    "function global:ag { agent profile launch agy '--' @args }",
     "function global:cl { agent profile launch claude '--' @args }",
     "function global:co { agent profile launch copilot '--' @args }",
     "function global:cx { agent profile launch codex '--' @args }",
+    "function global:agx { agent profile launch agy --relaxed '--' @args }",
     "function global:clx { agent profile launch claude --relaxed '--' @args }",
     "function global:cox { agent profile launch copilot --relaxed '--' @args }",
     "function global:cxx { agent profile launch codex --relaxed '--' @args }",

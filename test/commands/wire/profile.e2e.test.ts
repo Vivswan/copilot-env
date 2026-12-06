@@ -17,6 +17,7 @@ import {
   expectIdentical,
   observe,
   type ScratchHome,
+  SEEDED_AGY_MODELS,
   scratchHome as scratchHomeOf,
   seedProxyProfiles,
   treeContents,
@@ -168,30 +169,34 @@ test("a wiring verb's dry run names the files its scope would touch and no other
   const config = join(scratch.home, ".codex", "config.toml");
   const workConfig = join(scratch.home, ".codex", "work.config.toml");
   const store = join(scratch.home, "state.json");
+  const rendering = join(scratch.home, "antigravity", "default.env.json");
+  const workRendering = join(scratch.home, "antigravity", "work.env.json");
   // A named profile's codex wiring is its own toml AND its selection into config.toml; its
-  // Claude wiring is its own settings file alone.
+  // Claude wiring is its own settings file alone; its Antigravity wiring is its own rendering
+  // (the shared settings key was set by the seed and is not rewritten).
   const rows: [string[], string[]][] = [
     [
       ["profile", "sync", "--dry-run"],
-      [settings, config],
+      [settings, config, rendering],
     ],
     [["profile", "sync", "--claude", "--dry-run"], [settings]],
     [["profile", "sync", "--codex", "--dry-run"], [config]],
+    [["profile", "sync", "--antigravity", "--dry-run"], [rendering]],
     [
       ["profile", "work", "sync", "--dry-run"],
-      [workSettings, config, workConfig],
+      [workSettings, config, workConfig, workRendering],
     ],
     [
       ["sync", "--dry-run"],
-      [settings, config, workSettings, workConfig],
+      [settings, config, workSettings, workConfig, rendering, workRendering],
     ],
     [
       ["profile", "work", "add", "--proxy", "--dry-run"],
-      [store, workSettings, config, workConfig],
+      [store, workSettings, config, workConfig, workRendering],
     ],
     [
       ["profile", "add", "--proxy", "--dry-run"],
-      [store, settings, config],
+      [store, settings, config, rendering],
     ],
   ];
   const before = treeContents(scratch.home);
@@ -298,9 +303,10 @@ test("add and del ask before a change: a script without --yes is refused, --yes 
   expect(ready.stderr).toContain("profile 'work' is ready.\n");
   expect(ready.stderr).toContain(
     [
-      "Launch it with either agent.",
+      "Launch it with any agent.",
       "  its proxy daemon starts on demand",
       "Then:",
+      "  ag --profile work         launch Antigravity",
       "  cl --profile work         launch Claude",
       "  cx --profile work         launch Codex",
       "  agent profile work start  start its proxy daemon by hand",
@@ -562,6 +568,38 @@ interface HealthReport {
   }[];
 }
 
+/** The directives a proxy profile's `env` prints: Claude's base URL and the Antigravity rendering.
+ *  The rendering's key is the profile daemon's own, minted at the wiring, so its value is read
+ *  back from the rendering and the shape is what is pinned. */
+function proxyDirectives(
+  scratch: ScratchHome,
+  profileDir: string,
+  port: number | string,
+  format: "posix" | "powershell",
+): string {
+  const key = (
+    JSON.parse(
+      readFileSync(join(scratch.home, "antigravity", `${profileDir}.env.json`), "utf8"),
+    ) as { AGY_LLM_GATEWAY_API_KEY: string }
+  ).AGY_LLM_GATEWAY_API_KEY;
+  const origin = `http://127.0.0.1:${port}`;
+  const rows: [string, string | null][] = [
+    ["ANTHROPIC_BASE_URL", origin],
+    ["AGY_LLM_GATEWAY_URL", origin],
+    ["AGY_LLM_GATEWAY_API_KEY", key],
+    ["AGY_LLM_GATEWAY_WIRE_PROTOCOL", "openai"],
+    ["AGY_LLM_GATEWAY_HEADERS", null],
+    ["AGY_LLM_GATEWAY_MODELS", SEEDED_AGY_MODELS],
+  ];
+  const line = ([name, value]: [string, string | null]): string => {
+    if (format === "posix") return value === null ? `unset ${name}` : `export ${name}='${value}'`;
+    return value === null
+      ? `Remove-Item -LiteralPath Env:${name} -ErrorAction SilentlyContinue`
+      : `$env:${name} = '${value}'`;
+  };
+  return `${rows.map(line).join("\n")}\n`;
+}
+
 test("each runtime verb reaches its command on the named profile: env on the port its health reports, the daemon verbs' down verdicts, the eval contracts' empty stdout, and the unknown-name refusal", () => {
   const scratch = scratchHome();
   seedProxyProfiles(scratch);
@@ -577,13 +615,13 @@ test("each runtime verb reaches its command on the named profile: env on the por
   expect(port).not.toBe(PORT);
   const env = observe(["profile", "work", "env"], scratch);
   expect(env.exitCode).toBe(0);
-  expect(env.stdout).toBe(`export ANTHROPIC_BASE_URL='http://127.0.0.1:${port}'\n`);
+  expect(env.stdout).toBe(proxyDirectives(scratch, "work", String(port), "posix"));
   const powershell = observe(["profile", "work", "env", "--format", "powershell"], scratch);
   expect(powershell.exitCode).toBe(0);
-  expect(powershell.stdout).toBe(`$env:ANTHROPIC_BASE_URL = 'http://127.0.0.1:${port}'\n`);
+  expect(powershell.stdout).toBe(proxyDirectives(scratch, "work", String(port), "powershell"));
   expect(observe(["profile", "env"], scratch)).toMatchObject({
     exitCode: 0,
-    stdout: `export ANTHROPIC_BASE_URL='http://127.0.0.1:${PORT}'\n`,
+    stdout: proxyDirectives(scratch, "default", PORT, "posix"),
   });
   // The auth scope narrowed to work is its one credential check, passing on the stored token.
   const auth = observe(["profile", "work", "health", "--scope", "auth", "--json"], scratch);
@@ -721,21 +759,26 @@ function expectScopedExports(scratch: ScratchHome): string {
   expect(named.credential).toEqual({ githubToken: null, authProvider: null, ghUser: null });
   expect(Object.keys(named.profiles)).toEqual(["work"]);
   expect(named.profiles.work).toMatchObject({ mode: "proxy", authProvider: "gh-token" });
-  expect(named.modes).toEqual({ codex: "none", claude: "none" });
+  expect(named.modes).toEqual({ codex: "none", claude: "none", antigravity: "none" });
 
   const byDefault = JSON.parse(
     observe(["profile", "settings", "export"], scratch).stdout,
   ) as Bundle;
-  // The shared proxy default travels with the default profile; the machine keys never do.
-  expect(byDefault.config.global).toEqual({ "proxy.small-model": "gpt-x" });
+  // The shared defaults (the seeded picker included) travel with the default profile; the
+  // machine keys never do.
+  expect(byDefault.config.global).toEqual({
+    "antigravity.models": SEEDED_AGY_MODELS,
+    "proxy.small-model": "gpt-x",
+  });
   expect(Object.keys(byDefault.config.profiles).filter((k) => k !== "default")).toEqual([]);
   expect(byDefault.credential).toMatchObject({ authProvider: "gh-token" });
   expect(byDefault.profiles).toEqual({});
-  expect(byDefault.modes).toEqual({ codex: "proxy", claude: "proxy" });
+  expect(byDefault.modes).toEqual({ codex: "proxy", claude: "proxy", antigravity: "proxy" });
 
   const whole = observe(["settings", "export"], scratch).stdout;
   const wholeBundle = JSON.parse(whole) as Bundle;
   expect(wholeBundle.config.global).toEqual({
+    "antigravity.models": SEEDED_AGY_MODELS,
     "daemon.port": PORT,
     "daemon.strict-port": true,
     "proxy.small-model": "gpt-x",
@@ -772,7 +815,7 @@ function expectNamedImportLandsAlone(scratch: ScratchHome, twin: ScratchHome): s
     authProvider: "gh-token",
     githubToken: "ghu_twin",
   });
-  expect(twinStore.modes).toEqual({ codex: "none", claude: "none" });
+  expect(twinStore.modes).toEqual({ codex: "none", claude: "none", antigravity: "none" });
   return bundleFile;
 }
 
@@ -868,7 +911,7 @@ function expectSlotlessBundlesRefused(twin: ScratchHome): void {
       config: { global: {}, profiles: {} },
       credential: { githubToken: null, authProvider: null, ghUser: null },
       profiles: {},
-      modes: { codex: "none", claude: "none" },
+      modes: { codex: "none", claude: "none", antigravity: "none" },
     }),
   );
   const beforeEmpty = observe(["settings", "export"], twin).stdout;

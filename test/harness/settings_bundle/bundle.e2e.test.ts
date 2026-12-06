@@ -18,7 +18,10 @@ import {
   DEFAULT_COPILOT_API_BASE,
   setIntegrationProbeFetch,
 } from "../../../src/copilot/integration_identity.ts";
-import { wireClaudeDesktopEntry } from "../../../src/harness/claude/desktop/entry.ts";
+import {
+  CLAUDE_DESKTOP_CLAIM,
+  wireClaudeDesktopEntry,
+} from "../../../src/harness/claude/desktop/entry.ts";
 import {
   CLAUDE_DESKTOP_DIR_ENV,
   desktopLibraryDirUnder,
@@ -30,6 +33,7 @@ import {
 } from "../../../src/harness/claude/desktop/reconcile.ts";
 import { claudeJsonPath } from "../../../src/harness/claude/mcp_registration.ts";
 import { settingsPathFor } from "../../../src/harness/claude/paths.ts";
+import { WEB_SEARCH_DENY_CLAIM } from "../../../src/harness/claude/web_search.ts";
 import { getHostLocalCodexHome } from "../../../src/harness/codex/host_farm.ts";
 import { codexConfigPath } from "../../../src/harness/codex/paths.ts";
 import { runHarness } from "../../../src/harness/landing.ts";
@@ -158,7 +162,7 @@ async function seedStores(): Promise<void> {
     mode: "proxy",
   });
   state.set({ codexCatalogLastAttemptMs: 123, codexCatalogCodexVersion: "9.9.9" });
-  new OwnershipLedger().record("webSearchDeny", "/some/other/machine/settings.json");
+  new OwnershipLedger().record(WEB_SEARCH_DENY_CLAIM, "/some/other/machine/settings.json");
   // The default record is the landing's (`agent init`); each single-agent write re-renders it.
   state.recordDefaultMode("proxy");
   await runHarness("codex", { kind: "configure", mode: "proxy" });
@@ -180,7 +184,7 @@ function rawBundle(overrides: Record<string, unknown> = {}): Record<string, unkn
     config: configOf({}),
     credential: { githubToken: null, authProvider: null },
     profiles: {},
-    modes: { codex: "none", claude: "none" },
+    modes: { codex: "none", claude: "none", antigravity: "none" },
     ...overrides,
   };
 }
@@ -271,7 +275,7 @@ test("export carries the stores + modes and never the machine-local state keys",
     },
     profiles: {},
   });
-  expect(bundle.modes).toEqual({ codex: "proxy", claude: "proxy" });
+  expect(bundle.modes).toEqual({ codex: "proxy", claude: "proxy", antigravity: "proxy" });
   expect(bundle.profiles.work?.mode).toBe("proxy");
   // The reserved default slot travels as the `credential` section, never as a
   // profiles entry (the bundle format is an external contract).
@@ -438,7 +442,9 @@ test("invalid slots are rejections that never echo the token", () => {
   ).toThrow(/ghUser must be a GitHub login/);
 
   expect(() =>
-    parseSettingsBundle(rawBundle({ modes: { codex: "bogus", claude: "direct" } })),
+    parseSettingsBundle(
+      rawBundle({ modes: { codex: "bogus", claude: "direct", antigravity: "none" } }),
+    ),
   ).toThrow(/modes.codex/);
   expect(() => parseSettingsBundle(rawBundle({ profiles: { "NOT A NAME": {} } }))).toThrow(
     /invalid profile name/,
@@ -461,7 +467,7 @@ test("round trip: export -> wipe -> import restores stores and re-derives wiring
   const outcome = await applyImportBundle(bundle);
   expect(outcome.skipped).toEqual([]);
   expect(outcome.failures).toEqual([]);
-  expect(outcome.modes).toEqual({ codex: "proxy", claude: "proxy" });
+  expect(outcome.modes).toEqual({ codex: "proxy", claude: "proxy", antigravity: "proxy" });
   expect(outcome.wiredProfiles).toEqual([WORK]);
 
   expect(new CopilotEnvConfig().read().global["daemon.auto-start"]).toBe(true);
@@ -476,7 +482,7 @@ test("round trip: export -> wipe -> import restores stores and re-derives wiring
   // Machine-local state was re-derived (reset), never copied from the source.
   expect(state.codexCatalogLastAttemptMs).toBe(0);
   expect(state.codexCatalogCodexVersion).toBeNull();
-  expect(new OwnershipLedger().ownedPaths("webSearchDeny")).not.toContain(
+  expect(new OwnershipLedger().ownedPaths(WEB_SEARCH_DENY_CLAIM)).not.toContain(
     "/some/other/machine/settings.json",
   );
   expect(existsSync(settingsPathFor(machine2.claudeHome))).toBe(true);
@@ -550,7 +556,7 @@ const REDACTED_LANDINGS: {
     },
     local: () => {},
     skipped: ["run `agent auth`", "agent profile work add"],
-    modes: { codex: "proxy", claude: "proxy" },
+    modes: { codex: "proxy", claude: "proxy", antigravity: "proxy" },
     wiredProfiles: [],
     profiles: [],
     autoStart: true,
@@ -574,7 +580,7 @@ const REDACTED_LANDINGS: {
       });
     },
     skipped: [],
-    modes: { codex: "proxy", claude: "proxy" },
+    modes: { codex: "proxy", claude: "proxy", antigravity: "proxy" },
     wiredProfiles: [WORK],
     profiles: [WORK],
     autoStart: true,
@@ -642,22 +648,24 @@ for (const row of REDACTED_LANDINGS) {
 
 test("the import's credential gate is direct-only: proxy wires without one", async () => {
   const machine = isolate();
-  // The default is one mode for both agents: a bundle naming two is refused before any write.
+  // The default is one mode for every agent: a bundle naming two is refused before any write.
   expect(() =>
-    parseSettingsBundle(rawBundle({ modes: { codex: "direct", claude: "proxy" } })),
-  ).toThrow(/one mode for both agents/);
+    parseSettingsBundle(
+      rawBundle({ modes: { codex: "direct", claude: "proxy", antigravity: "none" } }),
+    ),
+  ).toThrow(/one mode for every agent/);
 
   const proxy = parseSettingsBundle(
     rawBundle({
       credential: { githubToken: REDACTED_TOKEN, authProvider: "gh-token" },
-      modes: { codex: "none", claude: "proxy" },
+      modes: { codex: "none", claude: "proxy", antigravity: "none" },
     }),
   );
   const wired = await applyImportBundle(proxy);
   // Claude (proxy) was written despite the unresolvable credential; on a fresh default that one
   // write is the landing for BOTH agents (profiles are atomic units), so Codex is proxy-wired too.
   expect(wired.skipped.join("\n")).not.toContain("agent init");
-  expect(wired.modes).toEqual({ codex: "proxy", claude: "proxy" });
+  expect(wired.modes).toEqual({ codex: "proxy", claude: "proxy", antigravity: "proxy" });
   expect(existsSync(settingsPathFor(machine.claudeHome))).toBe(true);
   const codexConfig = join(machine.codexHome, "config.toml");
   const proxyBytes = readFileSync(codexConfig, "utf8");
@@ -665,7 +673,7 @@ test("the import's credential gate is direct-only: proxy wires without one", asy
   const direct = parseSettingsBundle(
     rawBundle({
       credential: { githubToken: REDACTED_TOKEN, authProvider: "gh-token" },
-      modes: { codex: "direct", claude: "none" },
+      modes: { codex: "direct", claude: "none", antigravity: "none" },
     }),
   );
   const gated = await applyImportBundle(direct);
@@ -695,33 +703,37 @@ test("planImport decides the default's modes for both agents: record-less single
 
   // No record: one managed mode is the first landing and wires both; an unmanaged mode for the
   // other agent is overridden, and its "left untouched" line says what lands instead.
-  expect(await files(plan({ codex: "direct", claude: "none" }))).toEqual({
-    modes: { codex: "direct", claude: "direct" },
+  expect(await files(plan({ codex: "direct", claude: "none", antigravity: "none" }))).toEqual({
+    modes: { codex: "direct", claude: "direct", antigravity: "direct" },
     codexFile: true,
     claudeFile: true,
   });
-  const overridden = plan({ codex: "other", claude: "proxy" });
-  expect(overridden.modes).toEqual({ codex: "proxy", claude: "proxy" });
+  const overridden = plan({ codex: "other", claude: "proxy", antigravity: "none" });
+  expect(overridden.modes).toEqual({ codex: "proxy", claude: "proxy", antigravity: "proxy" });
   expect(overridden.skipped).toEqual([
     "Codex wiring: the default profile has no recorded mode, so the bundle's proxy wiring " +
-      "lands for both agents (one mode for both)",
+      "lands for every agent (one mode for every agent)",
   ]);
   // A recorded Direct default: a bundle recording no default wiring rebakes both for the new
   // credential; a bundle whose Codex wiring is unmanaged (`other`, left untouched) does not.
   state.recordDefaultMode("direct");
-  expect(await files(plan({ codex: "none", claude: "none" }))).toEqual({
-    modes: { codex: "direct", claude: "direct" },
+  expect(await files(plan({ codex: "none", claude: "none", antigravity: "none" }))).toEqual({
+    modes: { codex: "direct", claude: "direct", antigravity: "direct" },
     codexFile: true,
     claudeFile: true,
   });
-  expect(await files(plan({ codex: "other", claude: "none" }))).toEqual({
-    modes: { codex: null, claude: null },
+  expect(await files(plan({ codex: "other", claude: "none", antigravity: "none" }))).toEqual({
+    modes: { codex: null, claude: null, antigravity: null },
     codexFile: false,
     claudeFile: false,
   });
   // A recorded proxy default: a mode-less credential landing rebakes nothing (no pair to renew).
   state.recordDefaultMode("proxy");
-  expect(plan({ codex: "none", claude: "none" }).modes).toEqual({ codex: null, claude: null });
+  expect(plan({ codex: "none", claude: "none", antigravity: "none" }).modes).toEqual({
+    codex: null,
+    claude: null,
+    antigravity: null,
+  });
 });
 
 // "Nothing hidden": the credential landing takes the default's pair, so even a bundle naming one
@@ -739,20 +751,20 @@ test("a Direct default whose pair will not be stored at apply time rebakes both 
     parseSettingsBundle(
       rawBundle({
         credential: { githubToken: "ghp_new", authProvider: "gh-token" },
-        modes: { codex: "direct", claude: "other" },
+        modes: { codex: "direct", claude: "other", antigravity: "none" },
       }),
     ),
   );
-  expect(plan.modes).toEqual({ codex: "direct", claude: "direct" });
+  expect(plan.modes).toEqual({ codex: "direct", claude: "direct", antigravity: "direct" });
   expect(await previewLines(plan)).toContain(settingsPathFor(machine.claudeHome));
   expect(plan.skipped).toEqual([
-    "Claude wiring: the default's Direct pair is not stored, so both agents are rebaked (one " +
-      "mode for both)",
+    "Claude wiring: the default's Direct pair is not stored, so every agent is rebaked (one " +
+      "mode for every agent)",
   ]);
   const outcome = await applyImportPlan(plan);
   expect({ failures: outcome.failures, modes: outcome.modes }).toEqual({
     failures: [],
-    modes: { codex: "direct", claude: "direct" },
+    modes: { codex: "direct", claude: "direct", antigravity: "direct" },
   });
   expect(existsSync(settingsPathFor(machine.claudeHome))).toBe(true);
   expect(state.readProfileDirectPair(null).host).toBe(DEFAULT_COPILOT_API_BASE);
@@ -766,17 +778,17 @@ test("a Direct default whose pair will not be stored at apply time rebakes both 
     parseSettingsBundle(
       rawBundle({
         credential: { githubToken: REDACTED_TOKEN, authProvider: "gh-token" },
-        modes: { codex: "direct", claude: "none" },
+        modes: { codex: "direct", claude: "none", antigravity: "none" },
       }),
     ),
   );
   expect(kept.defaultSlot.action).toBe("keep");
-  expect(kept.modes).toEqual({ codex: "direct", claude: "direct" });
+  expect(kept.modes).toEqual({ codex: "direct", claude: "direct", antigravity: "direct" });
   expect(await previewLines(kept)).toContain(settingsPathFor(machine.claudeHome));
   const rebaked = await applyImportPlan(kept);
   expect({ failures: rebaked.failures, modes: rebaked.modes }).toEqual({
     failures: [],
-    modes: { codex: "direct", claude: "direct" },
+    modes: { codex: "direct", claude: "direct", antigravity: "direct" },
   });
   expect(existsSync(settingsPathFor(machine.claudeHome))).toBe(true);
   expect(state.readProfileDirectPair(null).host).toBe(DEFAULT_COPILOT_API_BASE);
@@ -796,17 +808,17 @@ test("a Direct default whose pair will not be stored at apply time rebakes both 
       rawBundle({
         credential: { githubToken: REDACTED_TOKEN, authProvider: "gh-token" },
         config: configOf({}),
-        modes: { codex: "direct", claude: "none" },
+        modes: { codex: "direct", claude: "none", antigravity: "none" },
       }),
     ),
   );
   expect(overlaid.defaultSlot.action).toBe("keep");
-  expect(overlaid.modes).toEqual({ codex: "direct", claude: "direct" });
+  expect(overlaid.modes).toEqual({ codex: "direct", claude: "direct", antigravity: "direct" });
   expect(await previewLines(overlaid)).toContain(settingsPathFor(machine.claudeHome));
   const landed = await applyImportPlan(overlaid);
   expect({ failures: landed.failures, modes: landed.modes }).toEqual({
     failures: [],
-    modes: { codex: "direct", claude: "direct" },
+    modes: { codex: "direct", claude: "direct", antigravity: "direct" },
   });
   expect(existsSync(settingsPathFor(machine.claudeHome))).toBe(true);
   // The control the rule protects: the apply replaced the preferences, so the local pin and literal
@@ -820,7 +832,7 @@ test("gh-cli slots probe gh ONCE end to end: a failed probe skips them unless th
   const bundle = parseSettingsBundle(
     rawBundle({
       credential: { githubToken: null, authProvider: "gh-cli" },
-      modes: { codex: "none", claude: "direct" },
+      modes: { codex: "none", claude: "direct", antigravity: "none" },
       profiles: {
         work: {
           githubToken: null,
@@ -883,7 +895,7 @@ test("a pinned gh-cli slot probes ITS account, and a failed probe only rules out
     parseSettingsBundle(
       rawBundle({
         credential: { githubToken: null, authProvider: "gh-cli", ghUser: "work-bot" },
-        modes: { codex: "none", claude: "none" },
+        modes: { codex: "none", claude: "none", antigravity: "none" },
       }),
     ),
     {
@@ -908,7 +920,7 @@ test("a pinned gh-cli slot probes ITS account, and a failed probe only rules out
     parseSettingsBundle(
       rawBundle({
         credential: { githubToken: null, authProvider: "gh-cli" },
-        modes: { codex: "none", claude: "direct" },
+        modes: { codex: "none", claude: "direct", antigravity: "none" },
       }),
     ),
     { ghAuthToken: () => null },
@@ -1070,7 +1082,7 @@ const FAILING_WRITERS: {
         parseSettingsBundle(
           rawBundle({
             credential: { githubToken: "ghp_default", authProvider: "gh-token" },
-            modes: { codex: "none", claude: "proxy" },
+            modes: { codex: "none", claude: "proxy", antigravity: "none" },
           }),
         ),
       );
@@ -1257,7 +1269,7 @@ test("the MCP registration file is listed when the POST-import wire-mcp value wi
     rawBundle({
       config: configOf(config),
       credential: { githubToken: "ghp_default", authProvider: "gh-token" },
-      modes: { codex: "none", claude: "direct" },
+      modes: { codex: "none", claude: "direct", antigravity: "none" },
     });
 
   // Local false, bundle silent (-> built-in default true): the apply replaces the store before
@@ -1281,7 +1293,7 @@ test.skipIf(process.platform === "win32")(
       rawBundle({
         config: configOf(config),
         credential: { githubToken: "ghp_default", authProvider: "gh-token" },
-        modes: { codex: "proxy", claude: "none" },
+        modes: { codex: "proxy", claude: "none", antigravity: "none" },
       });
     const previewOf = (config: Record<string, unknown>): Promise<string> =>
       previewLines(planImport(parseSettingsBundle(proxyBundle(config))));
@@ -1517,7 +1529,7 @@ test("a config-only import of claude-desktop false sweeps a PROMISED Desktop ent
   expect(new CopilotEnvConfig().claudeDesktopEnabled()).toBe(false);
   expect(entryPath()).toBeNull();
   expect(existsSync(wired ?? "")).toBe(false);
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual([]);
 });
 
 test("a config-only import of claude-desktop true restores the DEFAULT Desktop entry", async () => {
@@ -1626,7 +1638,7 @@ test("preview then apply: the apply issues no request or scan the preview paid, 
       parseSettingsBundle(
         rawBundle({
           credential: { githubToken: "ghp_x", authProvider: "gh-token" },
-          modes: { codex: "direct", claude: "direct" },
+          modes: { codex: "direct", claude: "direct", antigravity: "direct" },
         }),
       ),
     );

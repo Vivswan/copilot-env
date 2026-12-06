@@ -1,6 +1,6 @@
 # copilot-env
 
-copilot-env points the Codex and Claude CLIs at GitHub Copilot, either through a local `@jeffreycao/copilot-api` proxy it manages or straight to Copilot Direct. Everything it does is an `agent` subcommand or an `agent config` key, and these pages cover them by job.
+copilot-env points the Codex, Claude, and Antigravity CLIs at GitHub Copilot, either through a local `@jeffreycao/copilot-api` proxy it manages or straight to Copilot Direct. Everything it does is an `agent` subcommand or an `agent config` key, and these pages cover them by job.
 
 ```text
 docs/
@@ -13,7 +13,7 @@ docs/
 |   |-- first-wiring.md  the first agent profile add: Direct vs proxy, the probe
 |   |-- credential.md    providers, the gh-cli pin, PAT passthrough, static key
 |   |-- identity.md      the client identity survey, the Copilot host, pinning
-|   `-- profiles.md      one credential + one mode, both agents, own daemon
+|   `-- profiles.md      one credential + one mode, every agent, own daemon
 |-- use/          the day-to-day commands
 |   |-- commands.md      the command tree, one table per group, --dry-run, width, color
 |   |-- launchers.md     shell integration, cl / co / cx, the relaxed variants
@@ -22,7 +22,8 @@ docs/
 |   `-- cost.md          agent cost, the price sources, the usage index, agent credits
 |-- agents/       what each agent gets beyond the wiring
 |   |-- codex.md         the model catalog, per-host CODEX_HOME
-|   `-- claude.md        web search on Direct, Claude Desktop
+|   |-- claude.md        web search on Direct, Claude Desktop
+|   `-- antigravity.md   the gateway env, the `#` URL, the model picker
 |-- reference/
 |   |-- configuration.md every agent config key: scope, default, effect; env overrides
 |   `-- files.md         every file written outside copilot-env's homes, per home
@@ -55,6 +56,7 @@ docs/
 | Give Codex Copilot's real context windows                                     | [Codex: model catalog](agents/codex.md#codex-model-catalog)                              |
 | Keep one `CODEX_HOME` per host                                                | [Codex: per-host CODEX_HOME](agents/codex.md#per-host-codex_home)                        |
 | Wire Claude Desktop, or see which files it touches                            | [Claude: Claude Desktop](agents/claude.md#claude-desktop)                                |
+| See how agy is wired, why its Direct URL ends in `#`, or set its model picker | [Antigravity](agents/antigravity.md)                                                     |
 | Pin the proxy version or the cooldown with an env var                         | [Configuration: environment overrides](reference/configuration.md#environment-overrides) |
 | Store the GitHub Copilot credential, or switch how it is obtained             | [Credential: providers](wire/credential.md#providers)                                    |
 | Use a personal access token with the proxy                                    | [Credential: PAT passthrough](wire/credential.md#pat-passthrough)                        |

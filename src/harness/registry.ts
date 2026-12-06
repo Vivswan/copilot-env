@@ -4,6 +4,7 @@
 import { byCodeUnit } from "../lib/text/order.ts";
 import type { ProfileName } from "../store/profile.ts";
 import type { AgentAdapter } from "./adapter.ts";
+import { antigravityHarness } from "./antigravity/harness.ts";
 import { claudeHarness } from "./claude/harness.ts";
 import type { CliCommand } from "./cli/clis.ts";
 import { codexHarness } from "./codex/harness.ts";
@@ -12,11 +13,19 @@ import { HARNESS_IDS, type Harness, type HarnessId, type LaunchPlan } from "./ha
 const HARNESSES: Record<HarnessId, () => Harness> = {
   claude: claudeHarness,
   codex: codexHarness,
+  antigravity: antigravityHarness,
 };
 
 /** Every harness, in HARNESS_IDS order. Built per call: a harness holds closures, never state. */
 export function harnesses(): Harness[] {
   return HARNESS_IDS.map((id) => HARNESSES[id]());
+}
+
+/** Every harness's label, comma-joined, for help text that names the agents. */
+export function harnessLabels(): string {
+  return harnesses()
+    .map((harness) => harness.label)
+    .join(", ");
 }
 
 export function harnessFor(id: HarnessId): Harness {
@@ -89,6 +98,14 @@ export function launchers(): Launcher[] {
 export function launcherNames(separator = " / "): string {
   return launchers()
     .filter((launcher) => !launcher.relaxed)
+    .map((launcher) => launcher.name)
+    .join(separator);
+}
+
+/** The relaxed launcher names the same way: "agx / clx / cox / cxx". */
+export function relaxedLauncherNames(separator = " / "): string {
+  return launchers()
+    .filter((launcher) => launcher.relaxed)
     .map((launcher) => launcher.name)
     .join(separator);
 }

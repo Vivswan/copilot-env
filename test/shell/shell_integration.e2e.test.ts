@@ -10,6 +10,12 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join, sep } from "node:path";
+import { DEFAULT_COPILOT_API_BASE } from "../../src/copilot/integration_identity.ts";
+import {
+  GATEWAY_URL_ENV,
+  renderGatewayEnv,
+  writeGatewayEnv,
+} from "../../src/harness/antigravity/env.ts";
 import { quotePosix, quotePowerShell } from "../../src/lib/text/shell_quote.ts";
 import {
   CI_PS_DOCUMENTS_DIR_ENV,
@@ -22,6 +28,8 @@ import {
   windowsBlock,
   windowsProfileTarget,
 } from "../../src/shell/integration.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { ROOT, runCli, runSync } from "../helpers/run.ts";
 import { expect, tempDir, test } from "../helpers/testing.ts";
 
@@ -696,3 +704,68 @@ for (const { driver: ps, onThisHost } of PS_DRIVERS) {
     60_000,
   );
 }
+
+// The startup import silences stderr by design, so a warning said there never reaches the user:
+// the one safe rendering of an empty Antigravity picker is none at all. Pinned through the real rc
+// and the real CLI, since the direct `agent profile env` call cannot show what the wrapper drops.
+skipWin(
+  "the silent startup import over an empty Antigravity picker exports none of agy's five variables and clears a stale rendering whole, and `ag` then refuses with the repair",
+  () => {
+    const store = join(home, "store");
+    // `ag` resolves agy on PATH before it plans, so a fake stands in; the refusal precedes the
+    // spawn, and the fake's line never prints.
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "agy"), "#!/bin/sh\necho 'fake agy ran'\n");
+    chmodSync(join(bin, "agy"), 0o755);
+    withEnv("COPILOT_API_HOME", store, () => {
+      new CopilotEnvState().recordDefaultMode("direct");
+      new CopilotEnvConfig().set({ "shell.launchers": true });
+      writeGatewayEnv(
+        null,
+        renderGatewayEnv({
+          route: { mode: "direct", baseUrl: DEFAULT_COPILOT_API_BASE, integrationId: null },
+          token: "gho_x",
+          models: [],
+        }),
+      );
+    });
+    const proc = withEnv(CI_RC_DIR_ENV, null, () =>
+      runSync(
+        "bash",
+        [
+          "-c",
+          [
+            'source "$1"',
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: POSIX shell parameter expansions in the script under test
+            'echo "after source: ${AGY_LLM_GATEWAY_URL-unset} ${AGY_LLM_GATEWAY_API_KEY-unset} ${AGY_LLM_GATEWAY_WIRE_PROTOCOL-unset} ${AGY_LLM_GATEWAY_HEADERS-unset} ${AGY_LLM_GATEWAY_MODELS-unset}"',
+            "ag --version",
+            'echo "ag status=$?"',
+          ].join("\n"),
+          "bash",
+          join(ROOT, "shell", "agents.bashrc"),
+        ],
+        {
+          env: {
+            ...process.env,
+            HOME: home,
+            COPILOT_API_HOME: store,
+            PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+            // A stale rendering of ours by shape (the URL decides), which the import must clear whole.
+            [GATEWAY_URL_ENV]: `${DEFAULT_COPILOT_API_BASE}/chat/completions#`,
+            AGY_LLM_GATEWAY_API_KEY: "stale-key",
+            AGY_LLM_GATEWAY_WIRE_PROTOCOL: "openai",
+            AGY_LLM_GATEWAY_HEADERS: "{}",
+            AGY_LLM_GATEWAY_MODELS: "stale-model",
+          },
+        },
+      ),
+    );
+    expect(proc.stdout).toBe("after source: unset unset unset unset unset\nag status=1\n");
+    expect(proc.stderr).toContain("the default profile's Antigravity picker is empty.");
+    expect(proc.stderr).toContain("agent profile sync --antigravity");
+    // The import's own warning (the `the Antigravity picker is empty:` line) is what the startup
+    // import silences; only the refusal reaches the user, and the fake agy never ran.
+    expect(proc.stderr).not.toContain("the Antigravity picker is empty:");
+  },
+);

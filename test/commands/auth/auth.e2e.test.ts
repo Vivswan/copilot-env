@@ -313,6 +313,7 @@ const MESSAGE_ROWS: MessageRow[] = [
       "  for profile 'work'",
       "  every agent is wired for its proxy mode",
       "Then:",
+      "  ag --profile work  launch Antigravity",
       "  cl --profile work  launch Claude",
       "  cx --profile work  launch Codex",
     ],
@@ -541,6 +542,7 @@ const MESSAGE_ROWS: MessageRow[] = [
       `  for profile '${LONGEST}'`,
       "  every agent is wired for its proxy mode",
       "Then:",
+      `  ag --profile ${LONGEST}  launch Antigravity`,
       `  cl --profile ${LONGEST}  launch Claude`,
       `  cx --profile ${LONGEST}  launch Codex`,
     ],
@@ -618,11 +620,12 @@ const MESSAGE_ROWS: MessageRow[] = [
       new CopilotEnvConfig().setProfile(null, { "static-key": "claude" });
       return stderrOf(() => runAuth(authAction({})));
     },
+    // An unwired default holds no Antigravity rendering yet, so the preference's holder alone.
     lines: [
-      "static-key is claude.",
-      "  Claude's baked value stays as it is",
+      "A baked credential value stays as it is until the rewire.",
+      "  Claude's: static-key is claude",
       "Fix:",
-      "  agent init  rewrites it",
+      "  agent init  rewrites them",
     ],
   },
   {

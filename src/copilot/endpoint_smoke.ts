@@ -11,18 +11,21 @@
 //   POST <agent's wire> -> a minimal capped call when no CLI ran; 200 is the Direct verdict,
 //                          anything else the proxy
 //   a probe.*-model key -> that model, as-is: one hop, no catalog fetch (the user chose it)
+import { assertNever } from "../lib/errors/assert.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import { defaultFetch, type Fetch } from "../lib/net/fetch.ts";
 import { directClientHeaders } from "./integration_identity.ts";
 import { fetchModelCatalog } from "./models/models_fetch.ts";
 
-/** The two Copilot wires the managed agents speak (Claude: Anthropic messages, Codex: responses). */
-type DirectWire = "messages" | "responses";
+/** The Copilot wires the managed agents speak: the Anthropic messages route, the OpenAI responses
+ *  route, and the OpenAI chat-completions route. */
+type DirectWire = "messages" | "responses" | "chat";
 
-/** Relative to the host the wiring bakes (apiBase), the same host for both wires. */
+/** Relative to the host the wiring bakes (apiBase), the same host for every wire. */
 const WIRE_PATHS: Record<DirectWire, string> = {
   messages: "/v1/messages",
   responses: "/responses",
+  chat: "/chat/completions",
 };
 
 /** One ping's budget, shared with discovery.ts. */
@@ -170,7 +173,24 @@ export function directSmoke(
 
 /** The smallest request each wire accepts; Copilot bills per REQUEST, so the caps cost nothing extra. */
 function pingBody(wire: DirectWire, model: string): Record<string, unknown> {
-  return wire === "messages"
-    ? { model: model, max_tokens: 1, messages: [{ role: "user", content: "x" }] }
-    : { model: model, input: "x", stream: false, max_output_tokens: RESPONSES_MIN_OUTPUT_TOKENS };
+  switch (wire) {
+    case "messages":
+      return { model: model, max_tokens: 1, messages: [{ role: "user", content: "x" }] };
+    case "responses":
+      return {
+        model: model,
+        input: "x",
+        stream: false,
+        max_output_tokens: RESPONSES_MIN_OUTPUT_TOKENS,
+      };
+    case "chat":
+      return {
+        model: model,
+        max_tokens: 1,
+        stream: false,
+        messages: [{ role: "user", content: "x" }],
+      };
+    default:
+      return assertNever(wire);
+  }
 }

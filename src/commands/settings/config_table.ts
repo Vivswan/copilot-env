@@ -16,6 +16,8 @@ import {
   configDefaultValue,
   configGroup,
   isProxyProjected,
+  PROFILE_DEFAULT_CONSUMERS,
+  profileDefaultGroups,
 } from "../../store/config_registry.ts";
 import {
   CopilotEnvConfig,
@@ -57,12 +59,6 @@ const RESTART_LINE = "restart the proxy to apply";
 
 /** Between the header's parts, on one line. */
 const HEADER_GAP = "  |  ";
-
-/** What reads a profile-default group's value for the profile: the PROFILE heading's note. */
-const PROFILE_DEFAULT_CONSUMER: Partial<Record<ConfigGroup, string>> = {
-  probe: "this profile's Direct probe",
-  proxy: "this profile's daemon",
-};
 
 /** Never splits an item: one longer than `columns` stands on its own line. The one wrap rule for
  *  the header's parts, the description's words, and the right column's cells alike. */
@@ -299,27 +295,20 @@ function banner(title: string, note: string, ctx: TableContext): string {
   return layoutRow(lead, stringWidth(title), wrapNote(`(${note})`, ctx), ctx.columns).join("\n");
 }
 
-/** One block per group with a row of `scope`: the group's heading, then its rows. */
-function groupBlocks(
+/** One block per group of `groups` with a row of `scope`: the group's heading, then its rows. */
+function groupBlocks<G extends ConfigGroup>(
   rows: readonly ConfigRow[],
   scope: ConfigScope,
-  heading: (group: ConfigGroup) => string,
+  groups: readonly G[],
+  heading: (group: G) => string,
   ctx: TableContext,
 ): string[] {
-  return CONFIG_GROUPS.flatMap((group): string[] => {
+  return groups.flatMap((group): string[] => {
     const lines = rows
       .filter((row) => row.def.scope === scope && configGroup(row.def.key) === group)
       .flatMap((row) => renderRow(row, ctx));
     return lines.length === 0 ? [] : [[heading(group), ...lines].join("\n")];
   });
-}
-
-/** A group with no profile-default key needs no entry; one that gains such a key must add its, or
- *  this throws (the table test renders every group). */
-function profileDefaultConsumer(group: ConfigGroup): string {
-  const consumer = PROFILE_DEFAULT_CONSUMER[group];
-  if (consumer === undefined) throw new Error(`no PROFILE heading note for the ${group} group`);
-  return consumer;
 }
 
 /** A profile's view: a PROFILE banner for every key its daemon and wiring consume (its own keys,
@@ -339,10 +328,11 @@ function profileView(rows: readonly ConfigRow[], ctx: TableContext): string {
     ...groupBlocks(
       rows,
       "profile-default",
+      profileDefaultGroups(),
       (group) =>
         banner(
           `${groupIndent}${group}:`,
-          `${profileDefaultConsumer(group)}; the shared default is agent config's`,
+          `${PROFILE_DEFAULT_CONSUMERS[group]}; the shared default is agent config's`,
           ctx,
         ),
       ctx,
@@ -371,11 +361,11 @@ function configView(rows: readonly ConfigRow[], ctx: TableContext): string {
         "agent profile <name> set",
       ctx,
     ),
-    ...groupBlocks(rows, "profile-default", groupHeading, ctx),
+    ...groupBlocks(rows, "profile-default", CONFIG_GROUPS, groupHeading, ctx),
   ].join("\n");
   const globalBlock = [
     banner("GLOBAL", "this machine, every profile", ctx),
-    groupBlocks(rows, "global", groupHeading, ctx).join("\n\n"),
+    groupBlocks(rows, "global", CONFIG_GROUPS, groupHeading, ctx).join("\n\n"),
   ].join("\n");
   return [sharedBlock, globalBlock].join("\n\n");
 }

@@ -108,7 +108,7 @@ test("parseLaunchAction: each flag shape parses to its action or is rejected nam
   const rows: Array<{ flags: LaunchFlags } & ({ action: LaunchAction } | { throws: string })> = [
     {
       flags: { cli: "cursor", args: [] },
-      throws: "unknown agent CLI 'cursor' (expected claude | codex | copilot)",
+      throws: "unknown agent CLI 'cursor' (expected claude | codex | agy | copilot)",
     },
     {
       flags: { cli: "claude", args: ["--profile", "work", "--resume"] },

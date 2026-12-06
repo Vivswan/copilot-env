@@ -155,7 +155,7 @@ export function runLiveCli(
 ): Promise<LiveProbeFacts> {
   const look = classifyAgentCli(launch.cli, find(launch.cli));
   if (look.kind === "absent") return Promise.resolve({ kind: "skipped", reason: "not-installed" });
-  if (look.kind === "npm-shim") {
+  if (look.kind === "command-script") {
     return Promise.resolve({ kind: "failed", cli: look.path, detail: look.note });
   }
   const resolved = look.path;

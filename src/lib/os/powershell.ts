@@ -3,7 +3,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fs from "../fs/facade.ts";
-import { type CapturedRun, runCaptured, type ScanExec } from "./command.ts";
+import { type CapturedRun, childEnv, runCaptured, type ScanExec } from "./command.ts";
 
 /** Mostly startup: PowerShell 5.1 takes seconds cold or under load; the work takes milliseconds. */
 export const POWERSHELL_COMMAND_TIMEOUT_MS = 10_000;
@@ -23,13 +23,7 @@ export function withPowershellChildEnv<T>(
   exe: PowershellExe,
   spawn: (env: Record<string, string>) => T,
 ): T {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value === undefined) continue;
-    if (exe === "powershell" && key.toUpperCase() === "PSMODULEPATH") continue;
-    env[key] = value;
-  }
-  return spawn(env);
+  return spawn(childEnv({ omit: (upper) => exe === "powershell" && upper === "PSMODULEPATH" }));
 }
 
 /** A PowerShell process writes its profile scaffolding (AppData\\Roaming, the PSReadLine history)

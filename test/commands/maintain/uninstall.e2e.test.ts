@@ -32,6 +32,7 @@ import {
 } from "../../../src/harness/claude/mcp_registration.ts";
 import { settingsPathFor } from "../../../src/harness/claude/paths.ts";
 import { WEBSEARCH_DENY_RULE } from "../../../src/harness/claude/web_search.ts";
+import { AGENT_CLIS } from "../../../src/harness/cli/clis.ts";
 import { configureCodexConfig } from "../../../src/harness/codex/config.ts";
 import { codexConfigPath, codexProfileConfigPath } from "../../../src/harness/codex/paths.ts";
 import type { HarnessId } from "../../../src/harness/harness.ts";
@@ -440,7 +441,7 @@ test("uninstall is idempotent: a second run finds nothing and exits 0", async ()
   expect(all).toContain(
     [
       "Not removed: these are yours, not copilot-env's.",
-      "  the agent CLIs themselves (claude / copilot / codex, installed by their vendors' installers)",
+      `  the agent CLIs themselves (${AGENT_CLIS.map((cli) => cli.command).join(" / ")}, installed by their vendors' installers)`,
       "  the PowerShell execution policy",
       "  Codex's sandbox_workspace_write.network_access key",
       "  other hosts' ~/.codex/hosts/* dirs on a shared home",

@@ -33,8 +33,8 @@ import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
 import { captureChannels } from "../../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../../helpers/testing.ts";
 
-/** The three CLIs in registry order, each a fixture's subject. */
-const [CLAUDE, COPILOT, CODEX] = AGENT_CLIS;
+/** The CLIs in census order, each a fixture's subject. */
+const [CLAUDE, COPILOT, CODEX, AGY] = AGENT_CLIS;
 
 /** `shell clis` with no knob: every vendor's latest, the system package manager allowed. */
 const INSTALL: CliSetup = { mode: "install", cooldown: null, noSudo: false };
@@ -77,6 +77,8 @@ const CLAUDE_PS1 = "https://claude.ai/install.ps1";
 const COPILOT_SH = "https://gh.io/copilot-install";
 const CODEX_SH = "https://chatgpt.com/codex/install.sh";
 const CODEX_PS1 = "https://chatgpt.com/codex/install.ps1";
+const AGY_SH = "https://antigravity.google/cli/install.sh";
+const AGY_PS1 = "https://antigravity.google/cli/install.ps1";
 const POWERSHELL_ARGS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"];
 const COPILOT_PACKAGE_DIR =
   "C:\\Users\\user\\AppData\\Local\\Microsoft\\WinGet\\Packages\\GitHub.Copilot_Microsoft.Winget.Source_8wekyb3d8bbwe";
@@ -115,9 +117,10 @@ const LATEST_POSIX_LINES = [
   `curl -fsSL ${CLAUDE_SH} | bash`,
   `curl -fsSL ${COPILOT_SH} | bash`,
   `curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh`,
+  `curl -fsSL ${AGY_SH} | bash`,
 ];
 
-/** Each vendor's documented POSIX installer line, latest and pinned. */
+/** Each vendor's documented POSIX installer line, latest and pinned; agy's takes no pin. */
 const POSIX_INSTALLER_ROWS: Array<[AgentCli, string | null, string]> = [
   [CLAUDE, null, `curl -fsSL ${CLAUDE_SH} | bash`],
   [CLAUDE, "stable", `curl -fsSL ${CLAUDE_SH} | bash -s stable`],
@@ -125,6 +128,7 @@ const POSIX_INSTALLER_ROWS: Array<[AgentCli, string | null, string]> = [
   [COPILOT, "v1.0.95", `curl -fsSL ${COPILOT_SH} | VERSION=v1.0.95 bash`],
   [CODEX, null, `curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh`],
   [CODEX, "0.163.0", `curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh -s -- --release 0.163.0`],
+  [AGY, null, `curl -fsSL ${AGY_SH} | bash`],
 ];
 
 /** Each vendor's documented Windows installer, latest and pinned: the scripts, and winget for Copilot. */
@@ -192,6 +196,16 @@ const WINDOWS_INSTALLER_ROWS: Array<
       file: "winget",
       args: [...WINGET_ARGS, "--version", "v1.0.95"],
       line: `winget ${WINGET_ARGS.join(" ")} --version v1.0.95`,
+    },
+  ],
+  [
+    AGY,
+    null,
+    {
+      kind: "powershell",
+      file: "powershell",
+      args: [...POWERSHELL_ARGS, `irm ${AGY_PS1} | iex`],
+      line: `irm ${AGY_PS1} | iex`,
     },
   ],
 ];
@@ -417,6 +431,33 @@ test("the Claude writes follow the XDG homes and CLAUDE_CONFIG_DIR on POSIX, an 
   ]);
 });
 
+// `agy install` (the step both Antigravity installer scripts end with) appends its PATH line to
+// each of six profile files that already exists, whatever SHELL names, and creates none (agy
+// 1.5.25, observed in scratch homes). The binary and staging rows are the vendor table's own and
+// are not restated here.
+test("the Antigravity writes name only the profile files already present, whatever SHELL says", () => {
+  const writes = (at: InstallHost): VendorWrite[] | null => {
+    const plan = planCliInstall(AGY, null, at, false);
+    return plan.kind === "run" ? plan.command.writes : null;
+  };
+  const profileEdits = (at: InstallHost) =>
+    writes(at)?.filter((write) => write.detail === "a PATH line it appends");
+  expect(profileEdits(host("linux"))).toEqual([]);
+  const present = new Set([
+    "/home/user/.bashrc",
+    "/home/user/.zshrc",
+    "/home/user/.bash_login",
+    "/home/user/.config/fish/config.fish",
+  ]);
+  const some = host("darwin", { env: { SHELL: "/bin/zsh" }, exists: (path) => present.has(path) });
+  expect(profileEdits(some)).toEqual([
+    { kind: "file", path: "/home/user/.bashrc", detail: "a PATH line it appends" },
+    { kind: "file", path: "/home/user/.zshrc", detail: "a PATH line it appends" },
+    { kind: "file", path: "/home/user/.config/fish/config.fish", detail: "a PATH line it appends" },
+  ]);
+  expect(profileEdits(host("win32"))).toEqual([]);
+});
+
 /** The PATH edit a vendor's script discloses: the last write of its plan. */
 function pathEdit(cli: AgentCli, at: InstallHost): VendorWrite | undefined {
   const plan = planCliInstall(cli, null, at, false);
@@ -603,7 +644,7 @@ test("judgePin compares the --version line's version token with the pin as a sem
 test("classifyAgentCli reads a .cmd or .bat path as an npm shim this build cannot run, with the uninstall line; any other path is found; absent stays absent", () => {
   const found = (path: string): CommandLook => ({ kind: "found", path });
   const shim = (path: string): ReturnType<typeof classifyAgentCli> => ({
-    kind: "npm-shim",
+    kind: "command-script",
     path,
     note: `${path} is an npm-installed copy of codex this build cannot run; npm uninstall -g @openai/codex, then agent shell clis`,
   });
@@ -625,8 +666,13 @@ test("classifyAgentCli reads a .cmd or .bat path as an npm shim this build canno
     expect(classifyAgentCli("codex", look), JSON.stringify(look)).toEqual(classified);
   }
   const claude = classifyAgentCli("claude", found("C:\\npm\\claude.cmd"));
-  expect(claude.kind === "npm-shim" ? claude.note : null).toContain(
+  expect(claude.kind === "command-script" ? claude.note : null).toContain(
     "npm uninstall -g @anthropic-ai/claude-code",
+  );
+  // Antigravity ships no npm package, so its command script is named as one to remove, with no npm line.
+  const agy = classifyAgentCli("agy", found("C:\\tools\\agy.cmd"));
+  expect(agy.kind === "command-script" ? agy.note : null).toBe(
+    "C:\\tools\\agy.cmd is a command script of agy this build cannot run; remove it, then agent shell clis",
   );
 });
 
@@ -874,9 +920,12 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `linked -> ${join(f.vendorBin, "codex")} (to ${join(f.home, ".codex", "packages", "standalone", "current", "bin", "codex")}, by the Codex CLI installer)`,
       `created -> ${join(f.home, ".codex", "packages", "standalone")}/ (by the Codex CLI installer)`,
       `created -> ${join(f.home, CODEX_BASH_PROFILE)} (a PATH block it appends when its directory is not on PATH, by the Codex CLI installer)`,
+      `created -> ${join(f.vendorBin, "agy")} (by the Antigravity CLI installer)`,
+      `created -> ${join(f.home, ".cache", "antigravity", "staging")}/ (a download it removes again, by the Antigravity CLI installer)`,
       `Claude Code CLI: claude 9.9.9 (fake) (${join(f.vendorBin, "claude")}).`,
       `GitHub Copilot CLI: copilot 9.9.9 (fake) (${join(f.vendorBin, "copilot")}).`,
       `Codex CLI: codex 9.9.9 (fake) (${join(f.vendorBin, "codex")}).`,
+      `Antigravity CLI: agy 9.9.9 (fake) (${join(f.vendorBin, "agy")}).`,
       "Set shell.launchers to true (`shell clis` turns the launchers on).",
       "Launchers: enabled (the shell.launchers config key)",
     ],
@@ -886,13 +935,14 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     wired: true,
   },
   {
-    name: "one installer failing warns as itself; the other two still install and the wiring lands",
+    name: "one installer failing warns as itself; the others still install and the wiring lands",
     opts: { fails: ["copilot"] },
     args: { clis: INSTALL },
     lines: () => [
       "Could not install GitHub Copilot CLI (the installer exited 1); continuing.",
       "Claude Code CLI: claude 9.9.9 (fake)",
       "Codex CLI: codex 9.9.9 (fake)",
+      "Antigravity CLI: agy 9.9.9 (fake)",
       "Launchers: enabled (the shell.launchers config key)",
     ],
     never: ["GitHub Copilot CLI: copilot"],
@@ -901,21 +951,23 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     wired: true,
   },
   {
-    name: "--cooldown pins codex and copilot to the newest stable release old enough and puts claude on its stable channel",
+    name: "--cooldown pins codex and copilot to the newest stable release old enough, puts claude on its stable channel, and leaves agy on its latest",
     opts: { releases: { "github/copilot-cli": COPILOT_PAGES, "openai/codex": CODEX_PAGES } },
     args: { clis: AGED },
     lines: () => [
       "Installing Claude Code CLI (the stable channel, about a week behind latest) through its vendor's installer ...",
       "Installing GitHub Copilot CLI (v1.0.95, the newest release at least 7 days old) through its vendor's installer ...",
       "Installing Codex CLI (0.163.0, the newest release at least 7 days old) through its vendor's installer ...",
+      "Installing Antigravity CLI (latest; the installer takes no version and leaves an existing agy to update itself) through its vendor's installer ...",
       "GitHub Copilot CLI proved 9.9.9, not the pinned v1.0.95.",
       "Codex CLI proved 9.9.9, not the pinned 0.163.0.",
     ],
-    never: ["Could not"],
+    never: ["Could not", "Antigravity CLI proved"],
     runs: [
       `curl -fsSL ${CLAUDE_SH} | bash -s stable`,
       `curl -fsSL ${COPILOT_SH} | VERSION=v1.0.95 bash`,
       `curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh -s -- --release 0.163.0`,
+      `curl -fsSL ${AGY_SH} | bash`,
     ],
     launchers: true,
     wired: true,
@@ -935,6 +987,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `curl -fsSL ${CLAUDE_SH} | bash -s stable`,
       `curl -fsSL ${COPILOT_SH} | VERSION=v1.0.95 bash`,
       `curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh -s -- --release 0.163.0`,
+      `curl -fsSL ${AGY_SH} | bash`,
     ],
     launchers: true,
     wired: true,
@@ -949,6 +1002,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `curl -fsSL ${CLAUDE_SH} | bash -s stable`,
       `curl -fsSL ${COPILOT_SH} | VERSION=v1.0.95 bash`,
       `curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh -s -- --release 0.163.0`,
+      `curl -fsSL ${AGY_SH} | bash`,
     ],
     launchers: true,
     wired: true,
@@ -966,6 +1020,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     runs: [
       `curl -fsSL ${CLAUDE_SH} | bash -s stable`,
       `curl -fsSL ${COPILOT_SH} | VERSION=v1.0.95 bash`,
+      `curl -fsSL ${AGY_SH} | bash`,
     ],
     launchers: true,
     wired: true,
@@ -987,6 +1042,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     runs: [
       `curl -fsSL ${CLAUDE_SH} | bash -s stable`,
       `curl -fsSL ${COPILOT_SH} | VERSION=v1.0.95 bash`,
+      `curl -fsSL ${AGY_SH} | bash`,
     ],
     launchers: true,
     wired: true,
@@ -1079,11 +1135,29 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       "Would install Codex CLI (latest) through its vendor's installer.",
       `runs: curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh`,
       `would link: ${join(f.vendorBin, "codex")} (to ${join(f.home, ".codex", "packages", "standalone", "current", "bin", "codex")})`,
+      "Would install Antigravity CLI (latest) through its vendor's installer.",
+      `runs: curl -fsSL ${AGY_SH} | bash`,
+      `would write: ${join(f.home, ".cache", "antigravity", "staging")}/ (a download it removes again)`,
       "Would set shell.launchers to true (`shell clis` turns the launchers on).",
       "Launchers: enabled (the shell.launchers config key)",
       "DRY RUN: nothing was written.",
     ],
     never: ["Installing", "Set shell.launchers", "created ->", "linked ->"],
+    runs: [],
+    launchers: false,
+    wired: false,
+  },
+  {
+    // Codex's installer appends to the bash profile (creating it) before agy's runs; a dry run that
+    // judged agy's edit by the file's existence at plan time hid it on an empty HOME.
+    name: "the dry run shows agy's edit of the profile file an earlier installer may create, as conditional",
+    opts: { vendorOffPath: true },
+    args: { clis: INSTALL, dryRun: true },
+    lines: (f) => [
+      `would write: ${join(f.home, CODEX_BASH_PROFILE)} (a PATH block it appends when its directory is not on PATH)`,
+      `would write: ${join(f.home, CODEX_BASH_PROFILE)} (a PATH line it appends, once the earlier installer creates the file)`,
+    ],
+    never: ["Installing", "created ->"],
     runs: [],
     launchers: false,
     wired: false,
@@ -1097,6 +1171,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       // The basic reporter (NO_COLOR, pinned for the suite) keeps the backticks CI sees too.
       "GitHub Copilot CLI ('copilot') is not installed; `agent shell clis` installs it.",
       `Codex CLI: ${join(f.pathBin, "codex")} is installed, but 'codex --version' did not run (exit 1; stderr: boom).`,
+      "Antigravity CLI ('agy') is not installed; `agent shell clis` installs it.",
       "Launchers: disabled (the shell.launchers config key)",
     ],
     never: ["Installing", "Would", "shell.launchers to true"],

@@ -197,7 +197,7 @@ function requireCli(cli: CliCommand): string {
   if (look.kind === "absent") {
     throw new Error(`'${cli}' is not installed. Run 'agent shell clis' to install the agent CLIs.`);
   }
-  if (look.kind === "npm-shim") throw new Error(look.note);
+  if (look.kind === "command-script") throw new Error(look.note);
   return look.path;
 }
 

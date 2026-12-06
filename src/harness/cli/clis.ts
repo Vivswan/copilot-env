@@ -24,6 +24,7 @@ export const AGENT_CLIS = [
   { command: "claude", name: "Claude Code CLI" },
   { command: "copilot", name: "GitHub Copilot CLI" },
   { command: "codex", name: "Codex CLI" },
+  { command: "agy", name: "Antigravity CLI" },
 ] as const;
 
 export type AgentCli = (typeof AGENT_CLIS)[number];
@@ -34,22 +35,31 @@ const CLI_VERSION_TIMEOUT_MS = 15_000;
 
 export type VersionProof = { kind: "version"; line: string } | { kind: "failed"; detail: string };
 
+/** `command-script` is a `.cmd` or `.bat` on PATH (npm's shim, or any other), which no spawn of
+ *  ours can run; `note` says how to clear it. */
 export type AgentCliLook =
   | { kind: "found"; path: string }
   | { kind: "absent" }
-  | { kind: "npm-shim"; path: string; note: string };
+  | { kind: "command-script"; path: string; note: string };
+
+/** The line that removes a vendor's npm copy, or null for a vendor that ships no npm package. */
+export function npmUninstallLine(command: CliCommand): string | null {
+  const { npmPackage } = VENDORS[command];
+  return npmPackage === null ? null : `npm uninstall -g ${npmPackage}`;
+}
 
 /** The classification over a raw PATH look (the install fixtures inject one). Pure. */
 export function classifyAgentCli(command: CliCommand, look: CommandLook): AgentCliLook {
   if (look.kind === "absent") return look;
-  // An npm .cmd or .bat shim needs cmd.exe, which nothing of ours routes through (a direct spawn
-  // is EINVAL).
+  // A .cmd or .bat command script (npm's shim, or any other) needs cmd.exe, which nothing of ours
+  // routes through (a direct spawn is EINVAL).
   if (!/\.(?:cmd|bat)$/i.test(look.path)) return { kind: "found", path: look.path };
-  return {
-    kind: "npm-shim",
-    path: look.path,
-    note: `${look.path} is an npm-installed copy of ${command} this build cannot run; npm uninstall -g ${VENDORS[command].npmPackage}, then agent shell clis`,
-  };
+  const uninstall = npmUninstallLine(command);
+  const note =
+    uninstall === null
+      ? `${look.path} is a command script of ${command} this build cannot run; remove it, then agent shell clis`
+      : `${look.path} is an npm-installed copy of ${command} this build cannot run; ${uninstall}, then agent shell clis`;
+  return { kind: "command-script", path: look.path, note };
 }
 
 /** The one look every agent-CLI spawn site takes, over `searchPath`. */

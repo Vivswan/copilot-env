@@ -16,6 +16,7 @@ import { HARNESS_IDS, type Harness, type HarnessId, type LiveLaunch } from "../h
 import { jsonOutputReason, PROBE_TIMEOUT_MS, probeOutputLines } from "../harness/live_probe.ts";
 import { harnesses } from "../harness/registry.ts";
 import { assertNever } from "../lib/errors/assert.ts";
+import { childEndReason, waitForChild } from "../lib/os/child_wait.ts";
 import { type CommandLook, childEnv, findCommand } from "../lib/os/command.ts";
 import { classifyOwnedDaemonPid } from "../proxy/process_scan.ts";
 import { shellTargetFiles } from "../shell/integration.ts";
@@ -177,57 +178,38 @@ function formatLiveFailure(
 
 /** `--live` tests the real setup: the parent env inherited whole but for `launch.omitEnv`, the
  *  scrub a named profile needs so a shell export of the default wiring cannot answer for it. */
-export function runLiveCli(
+export async function runLiveCli(
   launch: LiveLaunch,
   find: (command: string) => CommandLook = findCommand,
 ): Promise<LiveProbeFacts> {
   const look = classifyAgentCli(launch.cli, find(launch.cli));
-  if (look.kind === "absent") return Promise.resolve({ kind: "skipped", reason: "not-installed" });
-  if (look.kind === "command-script") {
-    return Promise.resolve({ kind: "failed", cli: look.path, detail: look.note });
-  }
+  if (look.kind === "absent") return { kind: "skipped", reason: "not-installed" };
+  if (look.kind === "command-script") return { kind: "failed", cli: look.path, detail: look.note };
+
   const resolved = look.path;
-  return new Promise((resolve) => {
-    // Output is captured so a failure reports the FULL reason. The 64 MB cap is effectively
-    // unbounded (a smoke prompt's output is tiny) and only guards a pathologically chatty CLI.
-    const child = spawn(resolved, launch.args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: PROBE_TIMEOUT_MS,
-      windowsHide: true,
-      env: childEnv({
-        extra: launch.env,
-        omit: (upper) => launch.omitEnv.includes(upper),
-      }),
-    });
-    const CAP = 64 * 1024 * 1024;
-    let out = "";
-    let err = "";
-    child.stdout?.on("data", (d: Buffer) => {
-      if (out.length < CAP) out += d.toString();
-    });
-    child.stderr?.on("data", (d: Buffer) => {
-      if (err.length < CAP) err += d.toString();
-    });
-    child.on("error", (e: Error) =>
-      resolve({
-        kind: "failed",
-        cli: resolved,
-        detail: formatLiveFailure(null, null, e.message, out, err),
-      }),
-    );
-    child.on("close", (code, signal) => {
-      if (code === 0 && launch.answered(out)) {
-        resolve({ kind: "ok", cli: resolved });
-      } else {
-        const reason = formatLiveFailure(code, signal, undefined, out, err);
-        resolve({
-          kind: "failed",
-          cli: resolved,
-          detail: code === 0 ? `exit 0 without a model answer\n${reason}` : reason,
-        });
-      }
-    });
+  // Output is captured so a failure reports the FULL reason.
+  const child = spawn(resolved, launch.args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: PROBE_TIMEOUT_MS,
+    windowsHide: true,
+    env: childEnv({
+      extra: launch.env,
+      omit: (upper) => launch.omitEnv.includes(upper),
+    }),
   });
+  const { end, stdout, stderr } = await waitForChild(child, { timeoutMs: PROBE_TIMEOUT_MS });
+  if (end.kind !== "exited") {
+    const detail = formatLiveFailure(null, null, childEndReason(end), stdout, stderr);
+    return { kind: "failed", cli: resolved, detail };
+  }
+  if (end.code === 0 && launch.answered(stdout)) return { kind: "ok", cli: resolved };
+
+  const reason = formatLiveFailure(end.code, end.signal, undefined, stdout, stderr);
+  return {
+    kind: "failed",
+    cli: resolved,
+    detail: end.code === 0 ? `exit 0 without a model answer\n${reason}` : reason,
+  };
 }
 
 export function defaultProbeDeps(): ProbeDeps {

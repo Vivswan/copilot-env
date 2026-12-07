@@ -203,6 +203,8 @@ function childEnv(home: string): Record<string, string | undefined> {
     [TEST_HOME_ENV]: home,
   };
   if (process.platform === "win32") env.USERPROFILE = home;
+  // Bun on macOS can lose a child's kqueue exit dispatch (oven-sh/bun#41024); the waiter thread reaps on its own thread, so the lost dispatch no longer matters.
+  if (process.platform === "darwin") env.BUN_FEATURE_FLAG_FORCE_WAITER_THREAD = "1";
   return env;
 }
 

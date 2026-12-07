@@ -400,8 +400,7 @@ export function parseProcessRows(stdout: string): ProcessRow[] {
  * this feeds, so an elevated shell must never see another user's daemons. `-ww` asks for the whole
  * command line: a piped `ps` otherwise cuts each row at an exported COLUMNS, and the gates read argv.
  * Any failure (including a user with no processes, where `ps` exits non-zero) degrades to no rows,
- * which the selfPid control downstream reads as a FAILED scan; the raised maxBuffer keeps a
- * process-heavy listing out of that path.
+ * which the selfPid control downstream reads as a FAILED scan.
  */
 async function listUserProcesses(): Promise<ProcessRow[]> {
   const uid = process.getuid?.();
@@ -409,7 +408,7 @@ async function listUserProcesses(): Promise<ProcessRow[]> {
   const { exitCode, stdout } = await runCaptured(
     "ps",
     ["-ww", "-U", String(uid), "-o", "pid=,ucomm=,args="],
-    { timeoutMs: PROCESS_SCAN_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 },
+    { timeoutMs: PROCESS_SCAN_TIMEOUT_MS },
   );
   if (exitCode !== 0) return [];
   return parseProcessRows(stdout);

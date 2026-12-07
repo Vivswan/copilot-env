@@ -1,9 +1,9 @@
 // The command look and the child environment every CLI probe and launch share. Its own module
 // under lib/, which imports nothing above it: the probe (src/harness/live_probe.ts) and both
 // launches (src/harness/claude/launch.ts, src/harness/codex/launch.ts) reach it with no cycle.
-import { type ChildProcess, execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { delimiter } from "node:path";
-import { deadline } from "@std/async/deadline";
+import { waitForChild } from "./child_wait.ts";
 
 /** Not TERM: a child ignoring it holds a sync spawn forever; the runtime waits for the exit. */
 export const LOOK_KILL_SIGNAL = "SIGKILL";
@@ -62,47 +62,25 @@ export interface CapturedRun {
   launchFailed?: true;
 }
 
-/** Never rejects, and never outlives `timeoutMs`. A spawn failure (ENOENT, a killing signal, the
- *  bound) maps to exit 1, the same code many scans use for a real "ran, found nothing", so that case
- *  also carries `launchFailed`; a completed run never does. */
+/** Never rejects. A completed run carries the child's own exit code; a look that never completed
+ *  (ENOENT, the timeout's kill, an exit the runtime lost) maps to exit 1, the same code many scans
+ *  use for a real "ran, found nothing", so that case also carries `launchFailed`. */
 export async function runCaptured(
   file: string,
   args: readonly string[],
-  opts: { timeoutMs: number; maxBuffer?: number; env?: Record<string, string | undefined> },
+  opts: { timeoutMs: number; env?: Record<string, string | undefined> },
 ): Promise<CapturedRun> {
-  let child: ChildProcess | undefined;
-  const run = new Promise<CapturedRun>((resolve) => {
-    // `windowsHide` keeps a no-console Windows parent from flashing a console window. An overflow
-    // of `maxBuffer` (16 MiB here, past node's 1 MiB) kills the child and reads as a marked launch
-    // failure.
-    child = execFile(
-      file,
-      args,
-      {
-        windowsHide: true,
-        maxBuffer: opts.maxBuffer ?? 16 * 1024 * 1024,
-        env: opts.env,
-        timeout: opts.timeoutMs,
-        killSignal: LOOK_KILL_SIGNAL,
-      },
-      (error, stdout) => {
-        if (error === null) return resolve({ exitCode: 0, stdout });
-        if (typeof error.code === "number" && error.code !== 0) {
-          return resolve({ exitCode: error.code, stdout });
-        }
-        resolve({ exitCode: 1, stdout, launchFailed: true });
-      },
-    );
+  // `windowsHide` keeps a no-console Windows parent from flashing a console window.
+  const child = spawn(file, args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+    env: opts.env,
+    timeout: opts.timeoutMs,
+    killSignal: LOOK_KILL_SIGNAL,
   });
-  try {
-    return await deadline(run, opts.timeoutMs);
-  } catch {
-    // Bun on macOS can drop a child's exit notification (oven-sh/bun#41024): the child is gone,
-    // yet the callback never comes, and the library's own timeout only kills and then waits for
-    // that same exit.
-    child?.unref();
-    return { exitCode: 1, stdout: "", launchFailed: true };
-  }
+  const { end, stdout } = await waitForChild(child, { timeoutMs: opts.timeoutMs });
+  if (end.kind === "exited" && end.code !== null) return { exitCode: end.code, stdout };
+  return { exitCode: 1, stdout, launchFailed: true };
 }
 
 /** runCaptured's shape; a test's fake may ignore `opts`. */

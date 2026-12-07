@@ -1,6 +1,7 @@
 // The gh CLI look-ups behind a `gh-cli` credential: one `gh auth token` per look (the pinned
 // `--user` form for a pin), the account listing, and the proven/unproven marks a consumer renders.
 import { spawn, spawnSync } from "node:child_process";
+import { childEndReason, waitForChild } from "../../lib/os/child_wait.ts";
 import { findCommand } from "../../lib/os/command.ts";
 import {
   type GhAccount,
@@ -61,56 +62,21 @@ function runGhSpec(s: GhSpawnSpec): GhSpawnResult {
   });
 }
 
-/** A settled child's pipes get this long to hand over their last bytes while another holder keeps them open. */
-const PIPE_HANDOVER_GRACE_MS = 100;
-
-/**
- * Exported for tests. Settles on `exit`, never on `close`: a descendant gh left behind holding the
- * pipes (a credential helper, a browser opener) keeps `close` from firing for seconds while gh's
- * answer is already here. The streams then end on their own right after the exit; when they do
- * not, a short grace hands over what was read and the rest is the descendant's, not gh's.
- */
-export function runGhSpecAsync(s: GhSpawnSpec): Promise<GhSpawnResult> {
-  return new Promise((resolve) => {
-    const child = spawn(s.file, s.args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: s.timeout,
-      windowsHide: true,
-      env: s.env,
-    });
-    let stdout = "";
-    let stderr = "";
-    let exited: Pick<GhSpawnResult, "status" | "error"> | null = null;
-    let openStreams = 2;
-    let settled = false;
-    const finish = (): void => {
-      if (settled || exited === null) return;
-      settled = true;
-      // Our ends of the pipes close with the answer; a descendant's writes are not gh's.
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      resolve({ ...exited, stdout, stderr });
-    };
-    const streamEnded = (): void => {
-      openStreams--;
-      if (openStreams === 0) finish();
-    };
-    child.stdout?.on("data", (chunk) => {
-      stdout += String(chunk);
-    });
-    child.stderr?.on("data", (chunk) => {
-      stderr += String(chunk);
-    });
-    child.stdout?.on("end", streamEnded);
-    child.stderr?.on("end", streamEnded);
-    const onExit = (result: Pick<GhSpawnResult, "status" | "error">): void => {
-      exited = result;
-      if (openStreams === 0) finish();
-      else setTimeout(finish, PIPE_HANDOVER_GRACE_MS).unref();
-    };
-    child.on("error", (error) => onExit({ status: null, error }));
-    child.on("exit", (code, signal) => onExit({ status: signal === null ? code : null }));
+/** Exported for tests. Settles on gh's exit, never on `close`: a descendant gh left behind holding
+ *  the pipes (a credential helper, a browser opener) keeps `close` from firing for seconds while
+ *  gh's answer is already here. */
+export async function runGhSpecAsync(s: GhSpawnSpec): Promise<GhSpawnResult> {
+  const child = spawn(s.file, s.args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: s.timeout,
+    windowsHide: true,
+    env: s.env,
   });
+  const { end, stdout, stderr } = await waitForChild(child, { timeoutMs: s.timeout });
+  if (end.kind !== "exited") {
+    return { status: null, error: new Error(childEndReason(end)), stdout, stderr };
+  }
+  return { status: end.signal === null ? end.code : null, stdout, stderr };
 }
 
 /**

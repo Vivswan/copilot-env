@@ -15,10 +15,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import { runAuth } from "../../../../src/commands/auth/auth.ts";
 import { rewireNamedProfile } from "../../../../src/commands/run/launch.ts";
 import { addProfile } from "../../../../src/commands/wire/add.ts";
 import {
+  COPILOT_CLI_INTEGRATION_ID,
+  COPILOT_SANDBOX_INTEGRATION_ID,
   DEFAULT_COPILOT_API_BASE,
+  INTEGRATION_ID_HEADER,
   setIntegrationProbeFetch,
 } from "../../../../src/copilot/integration_identity.ts";
 import {
@@ -61,7 +65,7 @@ import {
   inspectClaudeDesktopWiring,
   renderClaudeDesktopStatus,
 } from "../../../../src/harness/claude/desktop/status.ts";
-import { resolveClaudeHome } from "../../../../src/harness/claude/paths.ts";
+import { resolveClaudeHome, settingsPathFor } from "../../../../src/harness/claude/paths.ts";
 import { runHarness } from "../../../../src/harness/landing.ts";
 import { agentLauncherCommand } from "../../../../src/harness/launcher.ts";
 import { harnessFor } from "../../../../src/harness/registry.ts";
@@ -2274,4 +2278,63 @@ test("the Desktop reconcile never lands a Direct default's missing pair: it name
     ].join("\n"),
   );
   expect(readdirSync(library)).toEqual(["_meta.json"]);
+});
+
+// What would drift silently: a named profile's Claude pin landing in settings-<name>.json while
+// Desktop's entry keeps the previous identity's rows, models the new identity refuses among them
+// (the named re-render runs quiet; the explicit write is loud, so the scoped hook follows it).
+test("a named Claude identity pin re-renders Desktop's entry under the new identity: its rows follow the pinned catalog, Codex's files untouched", async () => {
+  const { library } = isolateWithDesktop();
+  new CopilotEnvConfig().set({ "claude.desktop": true });
+  const state = new CopilotEnvState();
+  state.commitProfile(WORK, {
+    credential: { kind: "stored", provider: "gh-token", token: "ghu_x" },
+    mode: "direct",
+  });
+  state.setProfileDirectPair(WORK, {
+    integrationId: COPILOT_CLI_INTEGRATION_ID,
+    host: DEFAULT_COPILOT_API_BASE,
+  });
+  // Copilot's catalog per identity: the CLI id serves CATALOG, the sandbox id refuses the Fable
+  // row; a discovery ping (a POST) finds nothing, the daemon is offline.
+  const catalogFor = (init?: RequestInit): typeof CATALOG =>
+    new Headers(init?.headers).get(INTEGRATION_ID_HEADER) === COPILOT_SANDBOX_INTEGRATION_ID
+      ? CATALOG.filter((m) => m.id !== "claude-fable-5")
+      : CATALOG;
+  const copilot: Fetch = (input, init) => {
+    const url = String(input);
+    if (!url.startsWith("https://")) return Promise.reject(new Error("offline"));
+    if (init?.method === "POST") return Promise.resolve(new Response("not found", { status: 404 }));
+    return catalogFetch(catalogFor(init))(url, init);
+  };
+  globalThis.fetch = copilot as unknown as typeof fetch;
+  setIntegrationProbeFetch(copilot);
+  await wireClaudeDesktopEntry({
+    profile: WORK,
+    mode: "direct",
+    direct: directWiring(COPILOT_CLI_INTEGRATION_ID, DEFAULT_COPILOT_API_BASE),
+    credential: COMMAND,
+    directToken: "ghu_x",
+    quiet: false,
+  });
+  const entry = entryPathNamed(library, "copilot-env: work");
+  const rows = (): string => JSON.stringify(readJson(entry).inferenceModels);
+  expect(rows()).toContain("claude-fable-5");
+
+  await captureChannels(() =>
+    runAuth({
+      kind: "identity",
+      profile: WORK,
+      choice: { kind: "pin", id: COPILOT_SANDBOX_INTEGRATION_ID },
+      harness: "claude",
+    }),
+  );
+  expect(state.readHarnessIdentities(WORK)).toEqual({ claude: COPILOT_SANDBOX_INTEGRATION_ID });
+  const settings = readJson(settingsPathFor(resolveClaudeHome(), WORK));
+  expect(String((settings.env as Record<string, unknown>).ANTHROPIC_CUSTOM_HEADERS)).toContain(
+    `Copilot-Integration-Id: ${COPILOT_SANDBOX_INTEGRATION_ID}`,
+  );
+  expect(rows()).not.toContain("claude-fable-5");
+  expect(rows()).toContain("claude-opus-4-8");
+  expect(existsSync(join(dir, ".codex", "work.config.toml"))).toBe(false);
 });

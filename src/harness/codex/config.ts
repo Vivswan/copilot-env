@@ -414,7 +414,13 @@ export async function applyCodexConfig(
   // Seeded (best-effort, unthrottled) BEFORE the config write, so the very first wiring can already
   // reference the file; the launch-time refresh (src/commands/run/launch.ts) keeps it fresh afterwards.
   // Account-wide, keyed to the default credential, so named-profile writes never touch it.
-  if (profile === null) await generateCodexModelCatalog(write.mode, directToken ?? undefined);
+  if (profile === null) {
+    await generateCodexModelCatalog(
+      write.mode,
+      directToken ?? undefined,
+      write.mode === "direct" ? write.direct : null,
+    );
+  }
 
   configureCodexConfig(codexHome, codexWriteRequest(write, profile));
 

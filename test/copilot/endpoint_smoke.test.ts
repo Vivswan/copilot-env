@@ -3,7 +3,9 @@
 // claude_config.e2e.test.ts / codex_config.e2e.test.ts through detect*Direct; here every arm must land on
 // the right verdict, and a failure must carry its reason, because the live probe prints that
 // detail as the one explanation of a fall to the proxy.
+
 import { directSmoke } from "../../src/copilot/endpoint_smoke.ts";
+import { directClientHeaders } from "../../src/copilot/integration_identity.ts";
 import { expect, test } from "../helpers/testing.ts";
 
 const HOST = "https://api.githubcopilot.com";
@@ -95,7 +97,9 @@ test("directSmoke: only a 200 ping is Direct; every other arm reports its own re
   ];
   for (const c of cases) {
     const { calls, impl } = fetchStub(c.responses);
-    const smoke = directSmoke(SMOKE, "tok", "codex_exec/1.0.0", null, HOST, { fetchImpl: impl });
+    const smoke = directSmoke(SMOKE, "tok", directClientHeaders("codex_exec/1.0.0", null), HOST, {
+      fetchImpl: impl,
+    });
     const picked = await smoke.pickModel();
     const outcome = picked.ok ? await smoke.ping(picked.model) : picked;
     expect({ name: c.name, ok: outcome.ok, pings: Math.max(0, calls.length - 1) }).toEqual({

@@ -8,6 +8,7 @@ import {
   codexHostFarm,
 } from "../../harness/codex/host_farm.ts";
 import {
+  bakedCodexIntegrationId,
   bakedCodexToken,
   CODEX_ENV_KEY,
   type CodexOtherReason,
@@ -25,7 +26,7 @@ import { readTextOrNull } from "../../lib/fs/facade.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
 import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
 import { agentStartCommand, type Profile } from "../../store/profile.ts";
-import type { BakedCredentialFreshness, DirectAuthFacts } from "../facts.ts";
+import type { BakedCredentialFreshness, BakedIdentity, DirectAuthFacts } from "../facts.ts";
 import { authShapeOf, type CodexHostFacts, type HealthFacts } from "../facts.ts";
 import type { ProbeRun } from "../probe.ts";
 import {
@@ -39,6 +40,7 @@ import {
 import type { AgentHealth } from "./registry.ts";
 import {
   bakedCredentialClause,
+  bakedIdentityLine,
   checkAgentLive,
   directAuthJson,
   directAuthVerdict,
@@ -73,6 +75,9 @@ export type CodexFacts = CodexWiringStatus & {
 
   /** Present only for a static wiring. */
   bakedCredential?: BakedCredentialFreshness;
+
+  /** The file's baked integration id against the slot's (judgeBakedIdentity); unjudged off Direct. */
+  identity: BakedIdentity;
 };
 
 async function gatherCodex(run: ProbeRun, facts: HealthFacts): Promise<void> {
@@ -108,6 +113,7 @@ async function gatherCodex(run: ProbeRun, facts: HealthFacts): Promise<void> {
     ...wiring,
     ...run.storeFacts(wiring.credential),
     ...run.bakedCredentialFacts(wiring, () => bakedCodexToken(configRead, profile)),
+    ...run.bakedIdentityFacts("codex", wiring, () => bakedCodexIntegrationId(configRead, profile)),
   };
 }
 
@@ -195,12 +201,16 @@ function codexDirectOutcome(
     directFix,
     profile,
   );
+  const identity = bakedIdentityLine(f.identity, "codex", profile);
   const detail = [
     "provider: direct",
     ...fileLines,
     `model_provider ${f.modelProvider ?? "(unset)"} (direct) → ${f.baseUrl ?? "(missing)"}`,
+    ...(identity === null ? [] : [identity.line]),
     verdict.authLine,
   ].join("\n");
+  // A stale rendering outranks a clean credential: the file sends what the slot no longer says.
+  if (identity?.fix) return { status: "warn", detail, fix: identity.fix };
   if (verdict.status === "ok") return { status: "ok", detail };
   return { status: "warn", detail, fix: verdict.fix };
 }

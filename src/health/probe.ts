@@ -7,7 +7,12 @@ import { join } from "node:path";
 import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
 import { Credential } from "../copilot/auth/credential.ts";
 import { AGENT_CLIS } from "../harness/cli/clis.ts";
-import { HARNESS_IDS } from "../harness/harness.ts";
+import { HARNESS_IDS, type HarnessId } from "../harness/harness.ts";
+import {
+  type DirectWiring,
+  harnessDirectWiring,
+  renderDirectWiring,
+} from "../harness/wiring/direct.ts";
 import {
   defaultSetupNeedsProxy,
   type HarnessHomes,
@@ -51,6 +56,7 @@ import { AGENT_HEALTH, harnessHomes } from "./agents/registry.ts";
 import {
   type AuthFacts,
   type BakedCredentialFreshness,
+  type BakedIdentity,
   type BootstrapFacts,
   classifyPortState,
   type DaemonProbed,
@@ -456,6 +462,35 @@ export class ProbeRun {
     return { bakedCredential: this.bakedFreshness(mode, baked()) };
   }
 
+  /** One harness's Direct file against the slot (BakedIdentity): `baked` reads the file's own
+   *  header set once the wiring is Direct, and the expectation is the accessor's view of the
+   *  slot's rendered pair (harnessDirectWiring); off Direct, or with no rendered pair, nothing
+   *  is judged. A static wiring resolves nothing at request time, so a slot that cannot be read
+   *  leaves it unjudged (bakedFreshness's tolerance); the command shape keeps the strict read,
+   *  since its requests depend on that store. */
+  bakedIdentityFacts(
+    harness: HarnessId,
+    wiring: { providerMode: string; credential: WiringCredential | null },
+    baked: () => string | null,
+  ): { identity: BakedIdentity } {
+    if (wiring.providerMode !== "direct") return { identity: { kind: "unjudged" } };
+    let rendered: DirectWiring | null;
+    try {
+      rendered = renderDirectWiring(this.profile);
+    } catch (e) {
+      if (wiring.credential !== "static") throw e;
+      return { identity: { kind: "unjudged" } };
+    }
+    if (rendered === null) return { identity: { kind: "unjudged" } };
+    return {
+      identity: {
+        kind: "judged",
+        baked: baked(),
+        expected: harnessDirectWiring(rendered, harness).directIntegrationId,
+      },
+    };
+  }
+
   /** The store facts the checks frame a credential miss with. A static wiring omits the provider:
    *  it resolves nothing at request time, so an unreadable store must not fail its agent check. A
    *  named profile's recorded mode stays whatever the shape: the slot DEFINES the profile, and an
@@ -577,6 +612,7 @@ async function gatherAuth(run: ProbeRun, facts: HealthFacts): Promise<void> {
       profiles: authProfiles(),
       // The `identity` config key; null when unset or `auto` (src/store/env_config.ts).
       pinnedIntegrationId: new CopilotEnvConfig().pinnedIntegrationId(null),
+      harnessIntegrationIds: { ...new CopilotEnvState().readHarnessIdentities(null) },
     };
     return;
   }
@@ -584,6 +620,7 @@ async function gatherAuth(run: ProbeRun, facts: HealthFacts): Promise<void> {
     profile,
     ...resolution,
     slot: credential.slotExists ? { provider: credential.provider, mode: credential.mode } : null,
+    harnessIntegrationIds: { ...new CopilotEnvState().readHarnessIdentities(profile) },
   };
 }
 

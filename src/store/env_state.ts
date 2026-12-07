@@ -217,7 +217,7 @@ interface CopilotEnvStateData {
   /** Catalog hash and codex version last parsed together, so the reference sync re-asks only when either changes. */
   codexCatalogAccepted: { sha256: string; codexVersion: string } | null;
 
-  /** Keyed `<credentialDigest>|<integrationId, or codex for none>|<modelId>`; billed pings, shared by all. */
+  /** Keyed `<credentialDigest>|<User-Agent family>|<integrationId, or codex for none>|<modelId>`; billed pings, shared by all. */
   claudeModelVerdicts: Record<string, ModelVerdict>;
 }
 
@@ -245,12 +245,12 @@ const PROFILE_SCHEMA = v.object({
   mode: v.fallback(v.nullable(v.picklist(PROFILE_MODES)), null),
 });
 
+/** An identity NAME as the slot stores it: the header value, or CODEX_IDENTITY_NAME for the set that sends none. */
+const IDENTITY_NAME_SCHEMA = v.pipe(v.string(), v.trim(), v.regex(INTEGRATION_ID_RE));
+
 // The probed Direct pair: state beside the credential, never a cache; a hand-mangled half reads as never probed.
 const DIRECT_PAIR_SCHEMA = v.object({
-  integrationIdentity: v.fallback(
-    v.nullable(v.pipe(v.string(), v.trim(), v.regex(INTEGRATION_ID_RE))),
-    null,
-  ),
+  integrationIdentity: v.fallback(v.nullable(IDENTITY_NAME_SCHEMA), null),
   copilotHost: v.fallback(
     v.nullable(
       // The same origin shape the `host` literal takes (an https origin, no path, not loopback):
@@ -282,6 +282,41 @@ const DIRECT_PAIR_SCHEMA = v.object({
 export interface StoredDirectPair {
   integrationId?: string | null;
   host?: string;
+}
+
+/** The `harnessIdentities` map (its JSON key is a contract): `<harness id> -> <integration id>`,
+ *  the identity ONE harness bakes instead of the profile's, Direct's alone. Keyed by a plain string
+ *  here, since the store imports no harness; src/harness/wiring/direct.ts reads it by HarnessId
+ *  and an entry under no harness's id is never read. Absent for a harness = the profile's. */
+export type HarnessIdentities = Readonly<Record<string, string>>;
+
+/** The map's JSON key in the profile slot: a contract. */
+const HARNESS_IDENTITIES_KEY = "harnessIdentities";
+
+/** A harness id as HARNESS_IDS spells them: one lowercase word. */
+const HARNESS_ID_RE = /^[a-z]+$/;
+
+// Entry by entry: a hand-mangled entry drops alone, the valid ones still read.
+const HARNESS_IDENTITIES_SCHEMA = v.fallback(
+  v.pipe(
+    v.record(v.string(), v.unknown()),
+    v.transform((raw): HarnessIdentities => {
+      const kept: Record<string, string> = {};
+      for (const [harness, value] of Object.entries(raw)) {
+        const id = v.safeParse(IDENTITY_NAME_SCHEMA, value);
+        if (HARNESS_ID_RE.test(harness) && id.success) kept[harness] = id.output;
+      }
+      return kept;
+    }),
+  ),
+  {},
+);
+
+/** A per-harness identity is Direct's (the proxy sends one identity for every client), so the map
+ *  goes with the mode at its one owner: every writer of `mode` runs the raw slot through this, and
+ *  no reader asks the mode before reading the map. */
+function settleHarnessIdentities(raw: Record<string, unknown>, mode: ProfileMode | null): void {
+  if (mode === "proxy") delete raw[HARNESS_IDENTITIES_KEY];
 }
 
 // Every field FALLS BACK rather than throwing: a hand-mangled value reads as unset.
@@ -421,6 +456,7 @@ export function assertProfileSlot(name: ProfileName): ProfileSlot {
 export const PROFILE_STATE_KEYS: readonly string[] = [
   ...Object.keys(PROFILE_SCHEMA.entries),
   ...Object.keys(DIRECT_PAIR_SCHEMA.entries),
+  HARNESS_IDENTITIES_KEY,
 ];
 
 /** The `global` map's state keys, derived the same way; src/commands/settings/config.ts refuses them too. */
@@ -579,6 +615,7 @@ export class CopilotEnvState {
         (committed.ghUser ?? null) === next.ghUser;
       writeCredentialFields(committed, next);
       committed.mode = slot.mode;
+      settleHarnessIdentities(committed, slot.mode);
       if (!credentialUnchanged) {
         delete committed.integrationIdentity;
         delete committed.copilotHost;
@@ -598,6 +635,7 @@ export class CopilotEnvState {
       const raw = profiles[name];
       const slot: Record<string, unknown> = isRecord(raw) ? raw : {};
       slot.mode = mode;
+      settleHarnessIdentities(slot, mode);
       profiles[name] = slot;
       d.profiles = profiles;
     });
@@ -672,8 +710,46 @@ export class CopilotEnvState {
       }
       const slot: Record<string, unknown> = isRecord(raw) ? raw : {};
       slot.mode = mode;
+      settleHarnessIdentities(slot, mode);
       profiles[DEFAULT_PROFILE_NAME] = slot;
       d.profiles = profiles;
+    });
+  }
+
+  /** The per-harness identity pins of `profile`'s slot (HarnessIdentities); a hand-mangled entry
+   *  reads as absent. */
+  readHarnessIdentities(profile: Profile): HarnessIdentities {
+    const profiles = this.store.loadStrict().profiles;
+    const raw = isRecord(profiles) ? profiles[profileKey(profile)] : undefined;
+    if (!isRecord(raw)) return {};
+    return v.parse(HARNESS_IDENTITIES_SCHEMA, raw[HARNESS_IDENTITIES_KEY]);
+  }
+
+  /** `agent profile [<name>] set identity <id> --<harness>`: one harness's own identity; null
+   *  (`auto --<harness>`) drops it, back to the profile's. A map left empty goes. The slot must
+   *  exist (the command requires a Direct one, so it does); a deletion that raced loses the pin. */
+  setHarnessIdentity(profile: Profile, harness: string, id: string | null): void {
+    this.store.update((d) => {
+      const profiles = isRecord(d.profiles) ? d.profiles : {};
+      const raw = profiles[profileKey(profile)];
+      if (!isRecord(raw)) return;
+      const next: Record<string, string> = {
+        ...v.parse(HARNESS_IDENTITIES_SCHEMA, raw[HARNESS_IDENTITIES_KEY]),
+      };
+      delete next[harness];
+      if (id !== null) next[harness] = id;
+      if (Object.keys(next).length === 0) delete raw[HARNESS_IDENTITIES_KEY];
+      else raw[HARNESS_IDENTITIES_KEY] = next;
+    });
+  }
+
+  /** `set identity <id|auto>` with no harness flag: every harness takes the profile's, so the
+   *  per-harness pins go. */
+  clearHarnessIdentities(profile: Profile): void {
+    this.store.update((d) => {
+      const profiles = isRecord(d.profiles) ? d.profiles : {};
+      const raw = profiles[profileKey(profile)];
+      if (isRecord(raw)) delete raw[HARNESS_IDENTITIES_KEY];
     });
   }
 

@@ -14,7 +14,6 @@
 import { assertNever } from "../lib/errors/assert.ts";
 import { errMessage } from "../lib/errors/error.ts";
 import { defaultFetch, type Fetch } from "../lib/net/fetch.ts";
-import { directClientHeaders } from "./integration_identity.ts";
 import { fetchModelCatalog } from "./models/models_fetch.ts";
 
 /** The Copilot wires the managed agents speak: the Anthropic messages route, the OpenAI responses
@@ -79,19 +78,18 @@ type CatalogLook = { ok: true; body: unknown } | { ok: false; detail: string };
  * the proxy. `apiBase` is the host the wiring bakes (selectDirectIdentityAndHost). The ping verdict is 200
  * alone, the same bar as discovery's pingModel (src/copilot/models/discovery.ts); no retry, matching
  * every other raw fetch in this layer. `pinnedModel` is the user's probe.*-model value: every pick
- * answers with it, there is no second hop, and nothing is fetched.
+ * answers with it, there is no second hop, and nothing is fetched. `identity` is the client header
+ * set the probed harness sends (DirectWiring.directHeaders), so the smoke carries its bytes.
  */
 export function directSmoke(
   smoke: EndpointSmoke,
   token: string,
-  userAgent: string,
-  integrationId: string | null,
+  identity: Readonly<Record<string, string>>,
   apiBase: string,
   opts: { fetchImpl?: Fetch; pinnedModel?: string | null } = {},
 ): DirectSmoke {
   const fetchImpl: Fetch = opts.fetchImpl ?? defaultFetch;
   const pinned = opts.pinnedModel ?? null;
-  const identity = directClientHeaders(userAgent, integrationId);
   const headers = { ...identity, Authorization: `Bearer ${token}` };
   const catalog = async (): Promise<CatalogLook> => {
     const got = await fetchModelCatalog({ host: apiBase, token, headers: identity, fetchImpl });

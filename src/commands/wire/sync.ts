@@ -42,6 +42,20 @@ async function syncNamed(name: ProfileName, agents: readonly AgentAdapter[]): Pr
   await wireProfileAgents(name, slot.mode, true, "stored", agents, { refresh: true });
 }
 
+/** The re-render behind `sync [--<agent> ...]`, for a caller already inside its own landing (a
+ *  dry run's overlay included): the profile's agent files from the recorded mode, the named
+ *  agents or every one, with no narration of its own. `set identity` re-renders through it. */
+export async function resyncProfile(profile: Profile, agents: readonly HarnessId[]): Promise<void> {
+  if (profile === null) {
+    await syncDefault(agents);
+    return;
+  }
+  await syncNamed(
+    profile,
+    harnessesNamed(agents).map((harness) => harness.adapter),
+  );
+}
+
 /** `agent profile [<name>] sync [--<agent> ...]`: the agent files from the recorded mode, the
  *  named agents or every one; a mode is set by `add` alone. */
 export async function syncProfile(
@@ -49,21 +63,15 @@ export async function syncProfile(
   agents: readonly HarnessId[],
   dryRun: boolean,
 ): Promise<void> {
-  if (profile === null) {
-    const land = () => syncDefault(agents);
-    if (dryRun) await runDryRun(land);
-    else await land();
-    return;
-  }
-  const adapters = harnessesNamed(agents).map((harness) => harness.adapter);
-  const land = () => syncNamed(profile, adapters);
+  const land = () => resyncProfile(profile, agents);
   if (dryRun) {
     await runDryRun(land);
     return;
   }
   await land();
-  const only =
-    agents.length === 0 ? "" : ` (${adapters.map((adapter) => adapter.label).join(", ")} only)`;
+  if (profile === null) return;
+  const labels = harnessesNamed(agents).map((harness) => harness.label);
+  const only = agents.length === 0 ? "" : ` (${labels.join(", ")} only)`;
   logger.log(`  ✓ Synced ${profileLabel(profile)}${only}.`);
 }
 

@@ -3,7 +3,11 @@
 // share one classification instead of shell/TOML copies. The writer imports the constants it shares
 // with the reader from here.
 
-import { DEFAULT_COPILOT_API_BASE, isDirectBaseUrl } from "../../copilot/integration_identity.ts";
+import {
+  DEFAULT_COPILOT_API_BASE,
+  INTEGRATION_ID_HEADER,
+  isDirectBaseUrl,
+} from "../../copilot/integration_identity.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import type { TextReadResult } from "../../lib/fs/facade.ts";
 import { isRecord, sameStrings } from "../../lib/text/json.ts";
@@ -87,6 +91,26 @@ export function bakedCodexToken(
     return null;
   }
   return String(table.http_headers[AUTHORIZATION_HEADER]).slice("Bearer ".length);
+}
+
+/** The `Copilot-Integration-Id` the managed provider table's `http_headers` carry (null: none,
+ *  or no table), for the health compare against the slot. */
+export function bakedCodexIntegrationId(
+  configToml: TextReadResult,
+  profile: Profile = null,
+): string | null {
+  if (configToml.kind !== "text") return null;
+  let doc: Record<string, unknown>;
+  try {
+    doc = parseToml(configToml.text);
+  } catch {
+    return null;
+  }
+  const providers = doc.model_providers;
+  const table = isRecord(providers) ? providers[codexProviderId(profile)] : undefined;
+  const headers = isRecord(table) ? table.http_headers : undefined;
+  const id = isRecord(headers) ? headers[INTEGRATION_ID_HEADER] : undefined;
+  return typeof id === "string" && id !== "" ? id : null;
 }
 
 /** Minted with providerMode by inspectCodexWiring (mirrors ClaudeOtherReason). The profile-

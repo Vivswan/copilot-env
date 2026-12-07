@@ -1,7 +1,7 @@
-// The fetch stubs the tests hand a seam: one builder over an answer function, and the JSON body
-// stub the price and credits reads share. A stub's call log reads the address off whichever of
-// `fetch`'s three input spellings the caller passed, so a test asserts on one string whatever the
-// code under test built.
+// The fetch stubs the tests hand a seam: one builder over an answer function, the JSON body
+// stub the price and credits reads share, and the hand-written /models catalog the identity
+// probes answer with. A stub's call log reads the address off whichever of `fetch`'s three input
+// spellings the caller passed, so a test asserts on one string whatever the code under test built.
 
 /** The URL a fetch input addresses: the string itself, a URL's href, or a Request's url. */
 export function requestUrl(input: string | URL | Request): string {
@@ -45,4 +45,20 @@ export function jsonFetchStub(body: unknown, opts: { fail?: boolean } = {}): Fet
       headers: { "Content-Type": "application/json" },
     });
   });
+}
+
+function stubCatalogIds(size: number): string[] {
+  return Array.from({ length: size }, (_, i) => `m${i}`);
+}
+
+/** The ids of a stub catalog of `size` entries (`m0`, `m1`, ...), as a survey reads them
+ *  (parseModelList's id order), so a stub and its expectation share one spelling. */
+export function catalogIds(size: number): string[] {
+  return stubCatalogIds(size).sort();
+}
+
+/** A 2xx /models answer of `size` entries, in generation order, plus `extra` ids after them. */
+export function catalogResponse(size: number, extra: readonly string[] = []): Response {
+  const ids = [...stubCatalogIds(size), ...extra];
+  return new Response(JSON.stringify({ data: ids.map((id) => ({ id })) }), { status: 200 });
 }

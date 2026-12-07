@@ -1,5 +1,5 @@
 import { describe } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { prepareLaunch } from "../../src/commands/run/launch.ts";
 import {
@@ -28,17 +28,18 @@ import {
   type WatchdogFacts,
 } from "../../src/health/facts.ts";
 import { gatherFacts } from "../../src/health/probe.ts";
-import { type ProbeDeps, runLiveCli } from "../../src/health/probe_deps.ts";
+import { runLiveCli } from "../../src/health/probe_deps.ts";
 import type { CheckId, CheckResult, CheckStatus } from "../../src/health/types.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import type { CommandLook } from "../../src/lib/os/command.ts";
 import { openaiBaseUrl, proxyLoopbackOrigin } from "../../src/proxy/port.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
-import { profileHome } from "../../src/store/paths.ts";
+import { CopilotApiPaths, profileHome } from "../../src/store/paths.ts";
 import { type Profile, type ProfileName, parseProfileName } from "../../src/store/profile.ts";
 import { writeRunState } from "../helpers/agent_files.ts";
 import { dryRunChanges, fingerprintTree } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, isolateProxyHome } from "../helpers/env.ts";
+import { offlineProbeDeps } from "../helpers/fakes/probe_deps.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { agentDeps, probeOf, runIdentity, runOrphan, runPid, runPort } from "./probe_fixture.ts";
 
@@ -120,18 +121,6 @@ function namedTarget(name: string, overrides: NamedOverrides = {}): NamedRuntime
 function named(t: RuntimeTarget | undefined): NamedRuntimeTarget {
   if (!t || t.profile === null) throw new Error("expected a named runtime target");
   return t;
-}
-
-/** Overrides that keep gatherFacts offline and deterministic (no ps/gh spawns). */
-function offlineDeps(extra: Partial<ProbeDeps> = {}): Partial<ProbeDeps> {
-  return {
-    reach: async () => false,
-    proxyIdentity: async () => null,
-    classifyTrackedPid: async () => "no" as const,
-    directAuth: () => Promise.resolve({ kind: "absent", command: null }),
-    ghActiveLogin: () => Promise.resolve(null),
-    ...extra,
-  };
 }
 
 // --- profile.consistency (pure) -----------------------------------------------
@@ -350,7 +339,7 @@ type NamedAuthFacts = Extract<AuthFacts, { profile: ProfileName }>;
 interface NamedAuthRow {
   name: string;
   slot: NamedAuthFacts["slot"];
-  resolves: Omit<NamedAuthFacts, "profile" | "slot">;
+  resolves: Omit<NamedAuthFacts, "profile" | "slot" | "harnessIntegrationIds">;
   status: CheckStatus;
   detail?: string[];
   exactDetail?: string;
@@ -477,7 +466,7 @@ const NAMED_AUTH_ROWS: NamedAuthRow[] = [
 
 test("checkAuth (named): the slot and its credential resolution decide status, detail, and fix", () => {
   for (const row of NAMED_AUTH_ROWS) {
-    const r = checkAuth({ profile: P, slot: row.slot, ...row.resolves });
+    const r = checkAuth({ profile: P, slot: row.slot, harnessIntegrationIds: {}, ...row.resolves });
     expect(r.status, row.name).toBe(row.status);
     expect(r.profile, row.name).toBe(P);
     expect(r.group, row.name).toBe("auth");
@@ -511,6 +500,7 @@ test("checkCodex(named): missing wiring warns with the profile re-add fix", () =
     tokenAvailable: false,
     directAuth: { kind: "absent", command: null },
     directUsesToken: false,
+    identity: { kind: "unjudged" },
     directNeedsNoGh: false,
     otherReason: null,
   } satisfies CodexFacts;
@@ -545,6 +535,7 @@ test("checkClaude(named): missing wiring warns; a stale proxy port points at the
     otherReason: null,
     directAuth: { kind: "absent", command: null },
     directUsesToken: false,
+    identity: { kind: "unjudged" },
   } satisfies ClaudeFacts;
   const unwired = checkClaude(base, P);
   expect(unwired.status).toBe("warn");
@@ -620,6 +611,7 @@ test("named wiring in the OTHER mode than the slot records warns as an interrupt
     tokenAvailable: false,
     directAuth: { kind: "absent", command: null },
     directUsesToken: true,
+    identity: { kind: "unjudged" },
     directNeedsNoGh: true,
     otherReason: null,
   } satisfies CodexFacts;
@@ -663,6 +655,7 @@ test("named wiring in the OTHER mode than the slot records warns as an interrupt
       otherReason: null,
       directAuth: { kind: "absent", command: null },
       directUsesToken: false,
+      identity: { kind: "unjudged" },
       expectedMode: "direct",
     },
     P,
@@ -841,7 +834,7 @@ test("a named target's daemon is probed only on a proxy slot with a home and a p
     mkdirSync(join(home, "profiles", "c-half"), { recursive: true });
 
     const probed: string[] = [];
-    const deps = offlineDeps({
+    const deps = offlineProbeDeps({
       reach: async (url) => {
         probed.push(url);
         return false;
@@ -907,7 +900,7 @@ test("a named profile narrows gathering to its target and excludes account-wide 
     const facts = await gatherFacts(
       "full",
       { profile: P },
-      offlineDeps({
+      offlineProbeDeps({
         reach: async (url) => {
           probed.push(url);
           return false;
@@ -983,7 +976,7 @@ test("health gathering does zero writes over a home with seeded profiles, and cr
     mkdirSync(join(home, "profiles", "r-half"), { recursive: true });
 
     const before = fingerprintTree(home);
-    const deps = offlineDeps({
+    const deps = offlineProbeDeps({
       ...agentDeps({ codex: join(home, "no-codex"), claude: join(home, "no-claude") }),
     });
     await gatherFacts("proxy", {}, deps); // the default sweep
@@ -1001,7 +994,7 @@ test("health gathering does zero writes over a home with seeded profiles, and cr
       const facts = await gatherFacts(
         "proxy",
         {},
-        offlineDeps({
+        offlineProbeDeps({
           ...agentDeps({ codex: join(root, "codex-home"), claude: join(root, "claude-home") }),
         }),
       );
@@ -1029,7 +1022,7 @@ async function expectStaticWiringAsksStoreForFreshnessOnly(
   // value in the config, so the same slot is never asked and no gh probe runs.
   store.commitProfile(P, { credential: { kind: "gh-cli", ghUser: null }, mode: "direct" });
   let ghProbes = 0;
-  const ghCounting = offlineDeps({
+  const ghCounting = offlineProbeDeps({
     ...agentDeps({ codex: codexHome, claude: join(home, "no-claude") }),
     directAuth: () => {
       ghProbes += 1;
@@ -1057,6 +1050,29 @@ async function expectStaticWiringAsksStoreForFreshnessOnly(
   expect(staticShape.codex?.provider).toBeUndefined();
   expect(staticShape.codex?.bakedCredential).toBe("unchecked");
   expect(evaluateAll("codex", staticShape)[0]?.status).toBe("ok");
+
+  // The identity compare asks the same slot: the default's static wiring, with its port recorded
+  // and the store unreadable (EACCES), still reports, the identity unjudged like the freshness;
+  // the command shape keeps the strict read. chmod 000 binds no root and no Windows ACL, so the
+  // unreadable store is posed only where it holds.
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    configureCodexConfig(codexHome, {
+      mode: "direct",
+      direct: null,
+      credential: { kind: "static", token: "tok-default" },
+    });
+    writeRunState({ port: 4141 });
+    const stateFile = new CopilotApiPaths().stateStoreFile;
+    chmodSync(stateFile, 0o000);
+    try {
+      const unreadable = await gatherFacts("codex", {}, ghCounting);
+      expect(unreadable.codex?.credential).toBe("static");
+      expect(unreadable.codex?.identity).toEqual({ kind: "unjudged" });
+      expect(evaluateAll("codex", unreadable)[0]?.status).toBe("ok");
+    } finally {
+      chmodSync(stateFile, 0o600);
+    }
+  }
 
   // Freshness is the ONE store question a static wiring asks: equal to the stored token is
   // fresh; a rotated store (agent auth after the wire) is stale and names the profile's rewire.
@@ -1115,7 +1131,7 @@ test("gatherFacts narrowed to a DIRECT profile inspects direct wiring with the p
     const facts = await gatherFacts(
       "codex",
       { profile: P },
-      offlineDeps({
+      offlineProbeDeps({
         ...agentDeps({ codex: codexHome, claude: join(home, "no-claude") }),
       }),
     );
@@ -1157,7 +1173,7 @@ test("--live probes run for the narrowed profile alone, else for the default alo
       seen.push({ agent, profile });
       return { kind: "skipped", reason: "not-installed" } as const;
     };
-    const deps = offlineDeps({
+    const deps = offlineProbeDeps({
       ...agentDeps(
         { codex: join(home, "no-codex"), claude: join(home, "no-claude") },
         { codex: skipped("codex"), claude: skipped("claude") },
@@ -1209,6 +1225,7 @@ test("an UNPROVEN gh probe travels from the directAuth seam into both auth fact 
       provider: "gh-cli",
       profiles: { [P]: { provider: "gh-cli", mode: "direct" } },
       pinnedIntegrationId: null,
+      harnessIntegrationIds: {},
     });
     const authCheck = evaluateAll("auth", facts).find((r) => r.id === "setup.auth");
     expect(authCheck?.status).toBe("warn");
@@ -1225,6 +1242,7 @@ test("an UNPROVEN gh probe travels from the directAuth seam into both auth fact 
     expect(narrowed.auth).toEqual({
       profile: P,
       slot: { provider: "gh-cli", mode: "direct" },
+      harnessIntegrationIds: {},
       storedToken: false,
       ghAuthenticated: false,
       ghDetail: "`gh auth token` did not complete (ETIMEDOUT)",
@@ -1251,7 +1269,7 @@ test("a shell-target discovery failure marks the census UNPROVEN, never 'not wir
     const facts = await gatherFacts(
       "setup",
       {},
-      offlineDeps({
+      offlineProbeDeps({
         shellTargets: () => {
           throw new Error("powershell exploded");
         },
@@ -1292,6 +1310,7 @@ test("profile.consistency and setup.auth reuse ids across the runs `agent health
         provider: "gh-token",
         profiles: {},
         pinnedIntegrationId: null,
+        harnessIntegrationIds: {},
       },
     }),
     ...evaluateAll("full", {
@@ -1300,6 +1319,7 @@ test("profile.consistency and setup.auth reuse ids across the runs `agent health
       auth: {
         profile: P,
         slot: { provider: "gh-token", mode: "direct" },
+        harnessIntegrationIds: {},
         storedToken: true,
         ghAuthenticated: false,
       },
@@ -1317,7 +1337,7 @@ function gatherWithScan(cls: "yes" | "no" | "unknown"): Promise<HealthFacts> {
   return gatherFacts(
     "runtime",
     { profile: P },
-    offlineDeps({
+    offlineProbeDeps({
       reach: async () => true,
       proxyIdentity: async () => true,
       classifyTrackedPid: async () => cls,

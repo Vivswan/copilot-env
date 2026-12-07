@@ -191,6 +191,8 @@ test("renderModelTable groups by vendor; within one the identity in force's rows
       { identity: "vscode-chat", answered: true },
     ],
     inForce: "codex",
+    viewpoint: null,
+    harnesses: { claude: "codex", codex: "codex", antigravity: "copilot-developer-cli" },
   };
   const models: DirectModelRow[] = [
     entry({ id: "mystery-model", identities: [] }),
@@ -288,7 +290,7 @@ test("models --proxy on a config.json that is not JSON rethrows the store's refu
       writeRunState({ pid: process.pid, port });
       let refused: unknown;
       try {
-        await runModels({ mode: "proxy" });
+        await runModels({ mode: "proxy", harness: null });
       } catch (e) {
         refused = e;
       }
@@ -335,6 +337,12 @@ test("models fails actionably offline: --proxy names the down proxy and `agent s
   const cases: { args: string[]; needles: string[] }[] = [
     { args: ["--proxy"], needles: ["proxy is not running", "agent start"] },
     { args: [], needles: ["GitHub Copilot Direct", "no GitHub credential", "agent auth"] },
+    // A harness flag is a Direct identity: it never reads the proxy, and Commander refuses the pair.
+    { args: ["--antigravity"], needles: ["GitHub Copilot Direct", "no GitHub credential"] },
+    {
+      args: ["--proxy", "--antigravity"],
+      needles: ["option '--antigravity' cannot be used with option '--proxy'"],
+    },
   ];
   for (const { args, needles } of cases) {
     const label = args.join(" ") || "(auto)";

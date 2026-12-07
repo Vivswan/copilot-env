@@ -13,7 +13,7 @@ import type { ProfileMode } from "../../../store/env_state.ts";
 import type { Profile } from "../../../store/profile.ts";
 import type { ManagedMode } from "../../adapter.ts";
 import type { CredentialWiring } from "../../wiring/credential.ts";
-import { renderDirectWiring } from "../../wiring/direct.ts";
+import { claudeDirectWiring } from "../config.ts";
 import { type OwnedDesktopEntry, readOwnedLibrary } from "./entry.ts";
 import {
   claudeDesktopInstalled,
@@ -214,11 +214,11 @@ function entryVerdict(
   if ("stale" in read) return stale(read.stale);
   const { raw, doc } = read;
   const gateway = doc.inferenceGatewayBaseUrl;
-  // What a rewire of this target bakes: renderDirectWiring, the same overlay-over-the-slot every
-  // re-render takes. A Direct slot holding no pair is stale by construction: nothing in the entry
+  // What a rewire of this target bakes: claudeDirectWiring, the same overlay-over-the-slot every
+  // re-render takes, under Claude's own identity. A Direct slot holding no pair is stale by construction: nothing in the entry
   // may vouch for itself, and the reconcile never lands the pair (the repair command does, together
   // with both agents' files).
-  const rendered = target.mode === "direct" ? renderDirectWiring(target.profile) : null;
+  const rendered = target.mode === "direct" ? claudeDirectWiring(target.profile) : null;
   if (target.mode === "direct" && rendered === null) {
     return stale(
       "the slot holds no Direct pair (a credential landed since the last wiring); the repair " +

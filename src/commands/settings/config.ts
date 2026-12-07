@@ -44,7 +44,7 @@ import {
 import { setIdentity } from "../auth/auth.ts";
 import { runDryRun } from "../dry_run.ts";
 import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
-import type { ProfileVerbContext } from "../wire/profile.ts";
+import { agentFlag, type ProfileVerbContext, withAgentOptions } from "../wire/profile.ts";
 import { type ConfigView, configTableOutput, viewProfile } from "./config_table.ts";
 
 /** The config face's view, shared by its bare listing and its three verbs. */
@@ -307,34 +307,45 @@ export function registerSetVerb({
   verb,
   refuseStrayWords,
 }: ProfileVerbContext): void {
-  verb(
+  const command = verb(
     HELP_GROUPS.settings,
     "set",
     "Set one of its preferences",
     "Set one of this profile's preferences: a profile key, or a named profile's override of a " +
       "proxy.* / probe.* key. With no name a proxy.* / probe.* key sets the shared default, as " +
-      "`agent config set` does.",
+      "`agent config set` does. `identity` takes a --<harness> flag: that harness's own.",
   )
     .argument("<key>", "A key of `agent profile get`, or `<key>=<value>`.")
     .argument("[value]", "The value; omit it with `<key>=<value>`.")
-    .option("--dry-run", DRY_RUN_HELP)
-    .action((rawKey: string, rawValue: string | undefined, opts: Opts, cmd: Command) => {
-      refuseStrayWords(cmd, "set");
-      const { key, value } = resolveSetPair(
-        rawKey,
-        rawValue,
-        `agent profile${rawProfile === null ? "" : ` ${rawProfile}`} set`,
-      );
-      refuseKeyOfOtherFace(key, "profile");
-      if (configKeyDef(key)?.key === "identity") {
-        return setIdentity(rawProfile, value, Boolean(opts.dryRun));
-      }
-      const view: ConfigView = { kind: "profile", profile: minted() };
-      return runConfig({ kind: "set", key, value, view, dryRun: Boolean(opts.dryRun) });
-    });
+    .option("--dry-run", DRY_RUN_HELP);
+  withAgentOptions(
+    command,
+    (harness) => `\`identity\` alone: ${harness.label}'s own identity, apart from the profile's.`,
+  ).action((rawKey: string, rawValue: string | undefined, opts: Opts, cmd: Command) => {
+    refuseStrayWords(cmd, "set");
+    const { key, value } = resolveSetPair(
+      rawKey,
+      rawValue,
+      `agent profile${rawProfile === null ? "" : ` ${rawProfile}`} set`,
+    );
+    refuseKeyOfOtherFace(key, "profile");
+    const harness = agentFlag(opts);
+    if (configKeyDef(key)?.key === "identity") {
+      return setIdentity(rawProfile, value, Boolean(opts.dryRun), harness);
+    }
+    // The flags are the identity pin's: every other key is one value for the whole profile.
+    if (harness !== null) throw new Error(`--${harness} applies to \`identity\` alone`);
+    const view: ConfigView = { kind: "profile", profile: minted() };
+    return runConfig({ kind: "set", key, value, view, dryRun: Boolean(opts.dryRun) });
+  });
 }
 
-export function registerUnsetVerb({ minted, verb, refuseStrayWords }: ProfileVerbContext): void {
+export function registerUnsetVerb({
+  rawProfile,
+  minted,
+  verb,
+  refuseStrayWords,
+}: ProfileVerbContext): void {
   verb(
     HELP_GROUPS.settings,
     "unset",
@@ -347,6 +358,10 @@ export function registerUnsetVerb({ minted, verb, refuseStrayWords }: ProfileVer
     .action((key: string, opts: Opts, cmd: Command) => {
       refuseStrayWords(cmd, "unset");
       refuseKeyOfOtherFace(key, "profile");
+      // The pin's one owner: an unset is `set identity auto` (every harness, re-rendered).
+      if (configKeyDef(key)?.key === "identity") {
+        return setIdentity(rawProfile, "auto", Boolean(opts.dryRun), null);
+      }
       const view: ConfigView = { kind: "profile", profile: minted() };
       return runConfig({ kind: "unset", key, view, dryRun: Boolean(opts.dryRun) });
     });

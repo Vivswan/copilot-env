@@ -6,7 +6,6 @@ import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "../live_probe.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
 import type { DirectWiring } from "../wiring/direct.ts";
-import { codexUserAgent } from "../wiring/direct_user_agent.ts";
 import { parseCopilotModels } from "./catalog/file.ts";
 import { defaultConfig, managedDirectProvider } from "./config.ts";
 import { CODEX_PROVIDER_ID, codexConfigPath } from "./paths.ts";
@@ -72,7 +71,7 @@ function writeCodexProbeConfig(
           credential,
           null,
           direct.directIntegrationId,
-          codexUserAgent(),
+          direct.directUserAgent,
           direct.directBaseUrl,
         ),
       },
@@ -94,18 +93,11 @@ export function detectCodexDirect(
     (tmpHome) => writeCodexProbeConfig(tmpHome, direct, credential),
     ghToken === null
       ? null
-      : directSmoke(
-          CODEX_ENDPOINT_SMOKE,
-          ghToken,
-          codexUserAgent(),
-          direct.directIntegrationId,
-          direct.directBaseUrl,
-          {
-            fetchImpl: deps?.fetchImpl,
-            pinnedModel:
-              new CopilotEnvConfig().resolve("probe.codex-model", { profile: null }).value ?? null,
-          },
-        ),
+      : directSmoke(CODEX_ENDPOINT_SMOKE, ghToken, direct.directHeaders, direct.directBaseUrl, {
+          fetchImpl: deps?.fetchImpl,
+          pinnedModel:
+            new CopilotEnvConfig().resolve("probe.codex-model", { profile: null }).value ?? null,
+        }),
     deps,
   );
 }

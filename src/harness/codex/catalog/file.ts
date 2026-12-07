@@ -31,7 +31,9 @@ import { type CatalogSource, fetchRawModels } from "../../../proxy/catalog_sourc
 import { CopilotEnvConfig } from "../../../store/env_config.ts";
 import { CopilotEnvState } from "../../../store/env_state.ts";
 import { CopilotApiPaths } from "../../../store/paths.ts";
+import { agentProfileVerbCommand } from "../../../store/profile.ts";
 import { type AgentCliLook, resolveAgentCli } from "../../cli/clis.ts";
+import { type DirectWiring, harnessDirectWiring, renderDirectWiring } from "../../wiring/direct.ts";
 import { codexUserAgent } from "../../wiring/direct_user_agent.ts";
 import { codexConfigPath } from "../paths.ts";
 import { CODEX_VERSION_TIMEOUT_MS, installedCodexVersion } from "../version.ts";
@@ -567,26 +569,58 @@ function probeCatalog(catalogJson: string): boolean | null {
   return parsesAsCatalog(control?.stdout ?? "") ? false : null;
 }
 
+/** What Codex's own Direct requests send (the one accessor, harnessDirectWiring): the write's
+ *  view when the caller holds it, else the default slot's rendered pair as Codex bakes it. With
+ *  no rendered pair the fetch selects as a landing would (`select`), unless Codex has a pin of
+ *  its own: the selection would fetch the profile's catalog while Codex sends its pin, so the
+ *  refresh is `deferred` until the wiring write lands the pair and seeds the catalog itself. */
+type CodexCatalogWiring =
+  | { kind: "wiring"; wiring: DirectWiring }
+  | { kind: "select" }
+  | { kind: "deferred" };
+
+function codexCatalogWiring(direct: DirectWiring | null | undefined): CodexCatalogWiring {
+  if (direct) return { kind: "wiring", wiring: direct };
+  const rendered = renderDirectWiring(null);
+  if (rendered !== null) return { kind: "wiring", wiring: harnessDirectWiring(rendered, "codex") };
+  const pinned = new CopilotEnvState().readHarnessIdentities(null).codex !== undefined;
+  return pinned ? { kind: "deferred" } : { kind: "select" };
+}
+
 /** Copilot's catalog by model id, or null on failure. */
 async function fetchCopilotModels(
   source: CatalogSource,
   directToken?: string,
+  direct?: DirectWiring | null,
 ): Promise<Map<string, CopilotCatalogModel> | null> {
   // The deadline aborts the requests themselves (identity probes included), so a slow Copilot
   // cannot hold a wiring write or a launch past the budget. The catalog feeds Codex's OWN requests,
-  // so the direct fetch asks as Codex does (identity-exact gating, copilot/models/catalog.ts); the
-  // proxy fetch names no identity, and never resolves the User-Agent, whose version lookup would
-  // spawn `codex --version`.
+  // so the direct fetch asks as Codex does: its header set (identity-exact gating,
+  // copilot/models/catalog.ts), a per-harness pin included; the proxy fetch names no identity,
+  // and never resolves the User-Agent, whose version lookup would spawn `codex --version`.
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), COPILOT_FETCH_BUDGET_MS);
   try {
+    // Inside the try: a slot that cannot be read is a failed refresh like a failed GET.
+    const codex = source === "direct" ? codexCatalogWiring(direct) : null;
+    if (codex?.kind === "deferred") {
+      logger.info(
+        "codex model catalog kept: Codex's identity is pinned and the Direct pair is not stored " +
+          `yet; \`${agentProfileVerbCommand(null, "sync")} --codex\` lands it and regenerates.`,
+      );
+      return null;
+    }
+    const wiring = codex?.kind === "wiring" ? codex.wiring : null;
     return parseCopilotModels(
       await fetchRawModels(source, {
         directToken,
         signal: deadline.signal,
         ...(source === "direct"
-          ? { identity: { kind: "agents", userAgent: codexUserAgent() } }
+          ? { identity: { kind: "agents", userAgent: wiring?.directUserAgent ?? codexUserAgent() } }
           : {}),
+        ...(wiring === null
+          ? {}
+          : { pair: { integrationId: wiring.directIntegrationId, apiBase: wiring.directBaseUrl } }),
       }),
     );
   } catch {
@@ -598,7 +632,9 @@ async function fetchCopilotModels(
 
 /** Never throws, never deletes or truncates an existing file: a stale catalog serves until a
  *  refresh succeeds. `directToken`: the caller (a Direct wiring write) has already resolved the
- *  credential; re-resolving here would re-run `gh auth token` (up to 5s) for nothing.
+ *  credential; re-resolving here would re-run `gh auth token` (up to 5s) for nothing. `direct`:
+ *  the write's own view of the pair (Codex's identity pin included); the launch refresh passes
+ *  none and reads the slot's.
  *
  *  opt-in `codex.model-catalog` off -> a no-op
  *  Copilot fetched FIRST            -> no credential, or the proxy down, skips the codex spawn
@@ -606,10 +642,11 @@ async function fetchCopilotModels(
 export async function generateCodexModelCatalog(
   source: CatalogSource,
   directToken?: string,
+  direct?: DirectWiring | null,
 ): Promise<boolean> {
   try {
     if (!new CopilotEnvConfig().codexModelCatalogEnabled()) return false;
-    const copilotModels = await fetchCopilotModels(source, directToken);
+    const copilotModels = await fetchCopilotModels(source, directToken, direct);
     if (copilotModels === null || copilotModels.size === 0) return false;
     const bundled = bundledCatalog();
     if (bundled === null) return false;

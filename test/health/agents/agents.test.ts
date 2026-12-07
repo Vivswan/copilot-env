@@ -27,6 +27,7 @@ const CODEX_EXTRAS = {
   home: "/c",
   directAuth: { kind: "found", command: "/bin/gh", ghCommand: "gh auth token" },
   directUsesToken: false,
+  identity: { kind: "unjudged" },
   directNeedsNoGh: false,
   provider: "gh-cli",
   otherReason: null,
@@ -82,6 +83,7 @@ const CODEX_DIRECT = {
   tokenAvailable: false,
   otherReason: null,
   directUsesToken: false,
+  identity: { kind: "unjudged" },
   directNeedsNoGh: false,
   provider: "gh-cli",
   directAuth: { kind: "found", command: "/bin/gh", ghCommand: "gh auth token" },
@@ -101,6 +103,7 @@ const CLAUDE_DIRECT = {
   otherReason: null,
   directAuth: { kind: "found", command: "/bin/gh", ghCommand: "gh auth token" },
   directUsesToken: false,
+  identity: { kind: "unjudged" },
   provider: "gh-cli",
 } satisfies ClaudeFacts;
 
@@ -661,6 +664,7 @@ test("direct + stored token reports ok with gh absent (no gh requirement)", () =
     tokenAvailable: false,
     directAuth: { kind: "absent", command: null },
     directUsesToken: true,
+    identity: { kind: "unjudged" },
     directNeedsNoGh: true,
     otherReason: null,
   };
@@ -683,6 +687,7 @@ test("direct + stored token reports ok with gh absent (no gh requirement)", () =
     otherReason: null,
     directAuth: { kind: "absent", command: null },
     directUsesToken: true,
+    identity: { kind: "unjudged" },
   };
   const claudeRes = checkClaude(claudeToken, null);
   expect(claudeRes.status).toBe("ok");
@@ -710,6 +715,7 @@ test("static-key (Codex): a baked credential needs no gh; the proxy detail names
     tokenAvailable: false,
     directAuth: { kind: "absent", command: null },
     directUsesToken: false,
+    identity: { kind: "unjudged" },
     directNeedsNoGh: true,
     provider: null,
     otherReason: null,
@@ -771,6 +777,7 @@ test("static-key (Claude): a baked credential needs no gh; the proxy detail name
     otherReason: null,
     directAuth: { kind: "absent", command: null },
     directUsesToken: false,
+    identity: { kind: "unjudged" },
     provider: "gh-cli",
   } satisfies ClaudeFacts;
   const claudeDirect = checkClaude(claudeDirectStatic, null);

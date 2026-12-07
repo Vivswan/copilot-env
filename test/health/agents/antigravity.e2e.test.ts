@@ -96,6 +96,7 @@ test("the wiring row fails, never warns, on an empty picker, naming the profile'
     envPath: "/h/copilot-env/antigravity/work.env.json",
     directAuth: { kind: "absent", command: null },
     directUsesToken: true,
+    identity: { kind: "unjudged" },
     bakedCredential: "fresh",
   } satisfies AntigravityFacts;
   const empty = checkAntigravity(facts, WORK);

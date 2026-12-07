@@ -14,8 +14,7 @@ import { CopilotApiPaths } from "../../../store/paths.ts";
 import { type ProfileName, profileLabel } from "../../../store/profile.ts";
 import type { ManagedWrite } from "../../adapter.ts";
 import { resolveCredentialWiring, resolvedDirectToken } from "../../wiring/credential.ts";
-import { renderDirectWiring } from "../../wiring/direct.ts";
-import { CLAUDE_CREDENTIAL_POLICY } from "../config.ts";
+import { CLAUDE_CREDENTIAL_POLICY, claudeDirectWiring } from "../config.ts";
 import {
   profileStoreWellFormed,
   removeClaudeDesktopOrphan,
@@ -208,7 +207,7 @@ async function reportClaudeDesktopReady(resolution: DesktopTargetResolution): Pr
  *  together with both agents' files (the repair command). */
 async function syncTarget({ profile, mode }: DesktopTarget): Promise<void> {
   try {
-    const rendered = mode === "direct" ? renderDirectWiring(profile) : null;
+    const rendered = mode === "direct" ? claudeDirectWiring(profile) : null;
     if (mode === "direct" && rendered === null) {
       const repair = profile === null ? "agent profile sync --claude" : "agent sync";
       logger.warn(

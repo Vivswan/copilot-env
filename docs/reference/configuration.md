@@ -74,7 +74,7 @@ A state key is refused by `set` and `unset` by name, naming the command that own
 | `passthrough` | `profile` | `auto`                        | Send a PAT as-is; auto detects |
 | `static-key`  | `profile` | `none`                        | Which configs bake the token   |
 
-`host` and `identity` are the [identity and host page](../wire/identity.md): the survey, the pin, how `auto` resolves the host, and when a change applies. `passthrough` is [PAT passthrough](../wire/credential.md#pat-passthrough) and `static-key` is [static key](../wire/credential.md#static-key).
+`host` and `identity` are the [identity and host page](../wire/identity.md): the survey, the pin (for every harness, or one with `set identity <id> --<harness>`), how `auto` resolves the host, and when a change applies. `passthrough` is [PAT passthrough](../wire/credential.md#pat-passthrough) and `static-key` is [static key](../wire/credential.md#static-key).
 
 ## daemon
 

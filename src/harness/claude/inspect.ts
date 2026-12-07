@@ -2,7 +2,11 @@
 // `agent health`, `agent profile check --claude`, and the mode decision share one classification.
 // The writer imports the env names and the quoters it shares with the reader from here.
 
-import { CODEX_EXEC_USER_AGENT, isDirectBaseUrl } from "../../copilot/integration_identity.ts";
+import {
+  CODEX_EXEC_USER_AGENT,
+  INTEGRATION_ID_HEADER,
+  isDirectBaseUrl,
+} from "../../copilot/integration_identity.ts";
 import type { TextReadResult } from "../../lib/fs/facade.ts";
 import { isRecord, parseJsonRecord } from "../../lib/text/json.ts";
 import { quotePosix } from "../../lib/text/shell_quote.ts";
@@ -135,6 +139,18 @@ export function bakedClaudeToken(settings: TextReadResult): string | null {
   const env = doc !== null && isRecord(doc.env) ? doc.env : null;
   const token = env === null ? null : readStringField(env, AUTH_TOKEN_ENV);
   return token === null || token === "" ? null : token;
+}
+
+/** The `Copilot-Integration-Id` a settings file's Direct headers carry (null: none, or no
+ *  headers), for the health compare against the slot. */
+export function bakedClaudeIntegrationId(settings: TextReadResult): string | null {
+  if (settings.kind !== "text") return null;
+  const doc = parseJsonRecord(settings.text);
+  const env = doc !== null && isRecord(doc.env) ? doc.env : null;
+  const headers = env === null ? null : readStringField(env, CUSTOM_HEADERS_ENV);
+  const prefix = `${INTEGRATION_ID_HEADER}: `;
+  const line = headers?.split("\n").find((row) => row.startsWith(prefix));
+  return line === undefined ? null : line.slice(prefix.length).trim() || null;
 }
 
 function noneStatus(settingsExists: boolean): ClaudeWiringStatus {

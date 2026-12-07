@@ -181,6 +181,11 @@ test("a wiring verb's dry run names the files its scope would touch and no other
     [["profile", "sync", "--claude", "--dry-run"], [settings]],
     [["profile", "sync", "--codex", "--dry-run"], [config]],
     [["profile", "sync", "--antigravity", "--dry-run"], [rendering]],
+    // Several flags select several, one family with `init`'s.
+    [
+      ["profile", "sync", "--claude", "--codex", "--dry-run"],
+      [settings, config],
+    ],
     [
       ["profile", "work", "sync", "--dry-run"],
       [workSettings, config, workConfig, workRendering],
@@ -229,6 +234,37 @@ test("a named profile's verbs read that profile's slot and files, never the defa
   expect(codexDefault.stdout).toContain(
     `config.toml: ${join(scratch.home, ".codex", "config.toml")}`,
   );
+  // Several flags report each file in turn and exit with the code the files agree on.
+  const pair = observe(["profile", "check", "--claude", "--codex"], scratch);
+  expect(pair.exitCode).toBe(2);
+  expect(pair.stdout).toContain("Claude provider mode: proxy");
+  expect(pair.stdout).toContain("Codex provider mode: proxy");
+  // The control: files that disagree are not one wiring and exit 1, in either order. Claude's
+  // file is moved to Direct by hand (Codex's stays proxy), then put back.
+  const settingsFile = join(scratch.home, ".claude", "settings.json");
+  const proxySettings = readFileSync(settingsFile, "utf8");
+  const settings = JSON.parse(proxySettings) as {
+    env: Record<string, string>;
+    apiKeyHelper: string;
+  };
+  settings.env.ANTHROPIC_BASE_URL = "https://api.githubcopilot.com";
+  settings.apiKeyHelper = settings.apiKeyHelper.replace("profile proxy-token --yes", "auth --get");
+  writeFileSync(settingsFile, JSON.stringify(settings));
+  expect(observe(["profile", "check", "--claude"], scratch).exitCode).toBe(0);
+  expect(observe(["profile", "check", "--claude", "--codex"], scratch).exitCode).toBe(1);
+  expect(observe(["profile", "check", "--codex", "--claude"], scratch).exitCode).toBe(1);
+  writeFileSync(settingsFile, proxySettings);
+  // The other order in the result (the registry walks Claude first whatever the flags): Codex's
+  // table moved to Direct by its base_url shape, Claude back on the proxy.
+  const configFile = join(scratch.home, ".codex", "config.toml");
+  const proxyConfig = readFileSync(configFile, "utf8");
+  writeFileSync(
+    configFile,
+    proxyConfig.replace(`http://127.0.0.1:${PORT}/v1`, "https://api.githubcopilot.com"),
+  );
+  expect(observe(["profile", "check", "--codex"], scratch).exitCode).toBe(0);
+  expect(observe(["profile", "check", "--claude", "--codex"], scratch).exitCode).toBe(1);
+  writeFileSync(configFile, proxyConfig);
   // The old one-shot add is two commands now: the mode, then the credential that wires.
   expect(observe(["profile", "work", "add", "--proxy", "--no-auth"], scratch).exitCode).toBe(0);
   expect(observe(["profile", "work", "auth", "--set", "ghu_work"], scratch).exitCode).toBe(0);

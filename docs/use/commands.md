@@ -29,28 +29,28 @@ agent
 
 Everything about ONE profile; no name = the default profile. The reserved words, never a new profile's name: the verbs, `help`, and `list`.
 
-| Verb                      | What it does                                                                   | Flags                                                                               |
-| ------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `add`                     | its mode (both agents), then the credential step unless `--no-auth`            | `--direct\|--proxy\|--auto`, `--yes`, `--no-auth`, `--gh-user <login\|auto>`        |
-| `del`                     | delete the named profile everywhere (asks first)                               | `--yes`                                                                             |
-| `show`                    | mode, provider, daemon                                                         |                                                                                     |
-| `auth`                    | its credential; a new named profile is wired here                              | below                                                                               |
-| `identity`                | the client identity survey                                                     | `--set <id\|auto>` = set identity, `--get` = get identity, `--del` = unset identity |
-| `set <key> <value>`       | its preference; `identity <id\|auto>` pins the client identity                 | no name: `agent config set`, for a shared `proxy.*` / `probe.*` key                 |
-| `unset <key>`             | drop one                                                                       | no name: `agent config unset`, for a shared `proxy.*` / `probe.*` key               |
-| `get [<key>]`             | the value in effect for it and its origin, or every key of the profile         |                                                                                     |
-| `sync`                    | re-render its agent files from the store: both agents, or one                  | `--claude\|--codex`                                                                 |
-| `check`                   | its recorded mode; exits 0 direct, 2 proxy, 1 none or partial                  | `--claude\|--codex`: that agent's file; exits 0 direct, 2 proxy or none, 1 other    |
-| `launch <cli> [-- args]`  | run `claude\|codex\|copilot` under its wiring (what `cl` / `co` / `cx` run)    | `--relaxed`                                                                         |
-| `env`                     | its shell directives (what the shell wrapper evals for the default)            | `--format powershell`                                                               |
-| `proxy-token`             | its proxy daemon's API key (auto-starts under `daemon.auto-start`)             | `--yes` never prompts: exit 1 when it is down and auto-start is off                 |
-| `mcp --serve`             | run the web-search MCP server on its credential (what the registration spawns) | `--model <id>`; the machine-wide status and removal: `agent claude mcp`             |
-| `start`                   | its proxy daemon                                                               | `--dry-run`, `--port`, `--check`, `--force`                                         |
-| `stop`                    | its proxy daemon                                                               | every profile's: `agent stop --all`                                                 |
-| `health`                  | its checks                                                                     | `--scope`, `--json`, `--live`                                                       |
-| `models`                  | the models its credential reaches                                              | `--proxy\|--direct`, `--json`                                                       |
-| `credits`                 | its account's Copilot credits this month                                       | `--target N`, `--json`                                                              |
-| `settings export\|import` | a bundle of this profile alone                                                 | the same flags as `agent settings`                                                  |
+| Verb                      | What it does                                                                            | Flags                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `add`                     | its mode (every agent), then the credential step unless `--no-auth`                     | `--direct\|--proxy\|--auto`, `--yes`, `--no-auth`, `--gh-user <login\|auto>`                    |
+| `del`                     | delete the named profile everywhere (asks first)                                        | `--yes`                                                                                         |
+| `show`                    | mode, provider, daemon                                                                  |                                                                                                 |
+| `auth`                    | its credential; a new named profile is wired here                                       | below                                                                                           |
+| `identity`                | the client identity survey                                                              | `--set <id\|auto>` = set identity, `--get` = get identity, `--del` = unset identity             |
+| `set <key> <value>`       | its preference; `identity <id\|auto>` pins the client identity                          | no name: `agent config set`, for a shared `proxy.*` / `probe.*` key                             |
+| `unset <key>`             | drop one                                                                                | no name: `agent config unset`, for a shared `proxy.*` / `probe.*` key                           |
+| `get [<key>]`             | the value in effect for it and its origin, or every key of the profile                  |                                                                                                 |
+| `sync`                    | re-render its agent files from the store: every agent, or one                           | `--claude\|--codex\|--antigravity`                                                              |
+| `check`                   | its recorded mode; exits 0 direct, 2 proxy, 1 none or partial                           | `--claude\|--codex\|--antigravity`: that agent's file; exits 0 direct, 2 proxy or none, 1 other |
+| `launch <cli> [-- args]`  | run `claude\|codex\|agy\|copilot` under its wiring (what `cl` / `cx` / `ag` / `co` run) | `--relaxed`                                                                                     |
+| `env`                     | its shell directives (what the shell wrapper evals for the default)                     | `--format powershell`                                                                           |
+| `proxy-token`             | its proxy daemon's API key (auto-starts under `daemon.auto-start`)                      | `--yes` never prompts: exit 1 when it is down and auto-start is off                             |
+| `mcp --serve`             | run the web-search MCP server on its credential (what the registration spawns)          | `--model <id>`; the machine-wide status and removal: `agent claude mcp`                         |
+| `start`                   | its proxy daemon                                                                        | `--dry-run`, `--port`, `--check`, `--force`                                                     |
+| `stop`                    | its proxy daemon                                                                        | every profile's: `agent stop --all`                                                             |
+| `health`                  | its checks                                                                              | `--scope`, `--json`, `--live`                                                                   |
+| `models`                  | the models its credential reaches                                                       | `--proxy\|--direct`, `--json`                                                                   |
+| `credits`                 | its account's Copilot credits this month                                                | `--target N`, `--json`                                                                          |
+| `settings export\|import` | a bundle of this profile alone                                                          | the same flags as `agent settings`                                                              |
 
 The `auth` flags: `--provider <copilot|gh-cli|gh-token|gh-env>`, `--set <token>`, `--get`, `--del`, `--check`, `--gh-user <login|auto>`.
 
@@ -75,7 +75,7 @@ How `add` picks a mode: `--auto` signs in first and probes direct vs proxy under
 | `agent sync`         | every profile's `sync`, the default's included                                                     |                                                                                                        |
 | `agent config`       | this machine's preferences and the shared `proxy.*` / `probe.*` defaults                           | `set <key> <value>`, `get [<key>]`, `unset <key>`                                                      |
 | `agent settings`     | export/import the WHOLE store as one JSON bundle                                                   | `export [file] [--with-credentials]`, `import <file> [--force] [--no-backup]`                          |
-| `agent health`       | every profile's diagnosis: the account-wide checks, then each profile ([health checks](health.md)) | `--scope full\|runtime\|proxy\|setup\|auth\|codex\|claude`, `--json`, `--live`                         |
+| `agent health`       | every profile's diagnosis: the account-wide checks, then each profile ([health checks](health.md)) | `--scope full\|runtime\|proxy\|setup\|auth\|codex\|claude\|antigravity`, `--json`, `--live`            |
 | `agent credits`      | every distinct account's Copilot AI credits this month ([credits](cost.md#credits))                | `--json`, `--target N`                                                                                 |
 | `agent codex mobile` | pair the Codex desktop app with the phone remote-control flow                                      |                                                                                                        |
 | `agent claude mcp`   | the web-search MCP server's machine-wide wiring in Claude Code ([Claude](../agents/claude.md))     | `--remove` unregisters and opts out, `--dry-run`                                                       |

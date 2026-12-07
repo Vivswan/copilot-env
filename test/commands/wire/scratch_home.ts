@@ -40,9 +40,15 @@ export function observe(args: string[], scratch: ScratchHome): Observation {
   return runCli(args, { env: scratch.env });
 }
 
+/** The picker every seeded home names by key (`antigravity.models`), so its rendering exports. */
+export const SEEDED_AGY_MODELS = "claude-haiku-5.5";
+
 /** A proxy default and a proxy profile `work`, each with a stored token. */
 export function seedProxyProfiles(scratch: ScratchHome): void {
+  // The picker by key: the wiring would fetch Copilot's catalog, which no scratch home reaches,
+  // and an empty picker exports nothing, so the rendering's shape could not be pinned.
   for (const args of [
+    ["config", "set", "antigravity.models", SEEDED_AGY_MODELS],
     ["auth", "--set", "ghu_test"],
     ["init", "--proxy"],
     ["profile", "work", "add", "--proxy", "--no-auth"],
@@ -52,8 +58,21 @@ export function seedProxyProfiles(scratch: ScratchHome): void {
   }
 }
 
+/** The home as the shell prints it and as JSON spells it (on Windows a JSON file doubles the
+ *  backslashes, so the raw spelling alone left every stored path unfolded there), each only as a
+ *  whole path component: `C:\\Users\\u` must not fold the head of `C:\\Users\\user`. */
 function foldHome(home: string, text: string): string {
-  return text.replaceAll(home, "<HOME>");
+  let out = text;
+  for (const spelling of [home, JSON.stringify(home).slice(1, -1)]) {
+    out = out.replace(new RegExp(`${RegExp.escape(spelling)}(?=[\\\\/]|$|["'\\s])`, "g"), "<HOME>");
+  }
+  return out;
+}
+
+/** The daemon's API key is minted at random per home (config.json's `apiKeys`, the Antigravity
+ *  rendering's value), so twin homes agree on everything but its bytes. */
+function foldKeys(text: string): string {
+  return text.replaceAll(/\b[0-9a-f]{64}\b/g, "<minted-key>");
 }
 
 /** Every file under `home` by relative path with its content, the home folded, so two homes
@@ -64,7 +83,7 @@ export function treeContents(home: string): Map<string, string> {
     for (const name of readdirSync(dir).sort()) {
       const path = join(dir, name);
       if (statSync(path).isDirectory()) walk(path);
-      else out.set(relative(home, path), foldHome(home, readFileSync(path, "utf8")));
+      else out.set(relative(home, path), foldKeys(foldHome(home, readFileSync(path, "utf8"))));
     }
   };
   walk(home);

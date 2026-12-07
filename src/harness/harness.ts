@@ -4,6 +4,7 @@
 // plus one line in HARNESS_IDS and one in the registry. The per-agent mechanics stay in src/harness/<id>/.
 import { parseJsonRecord } from "../lib/text/json.ts";
 import type { ProfileMode } from "../store/env_state.ts";
+import type { OwnedArtifact } from "../store/ownership.ts";
 import type { Profile, ProfileName } from "../store/profile.ts";
 import type { AgentAdapter } from "./adapter.ts";
 import type { CliCommand } from "./cli/clis.ts";
@@ -11,7 +12,7 @@ import type { CliCommand } from "./cli/clis.ts";
 // Narration order (Claude first: per-agent output and failure lists come out in this order).
 
 /** The managed agents: the one list every id-keyed record and union derives from. */
-export const HARNESS_IDS = ["claude", "codex"] as const;
+export const HARNESS_IDS = ["claude", "codex", "antigravity"] as const;
 
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
@@ -85,6 +86,22 @@ export interface DefaultRouteOptions {
   expectedPort: number;
 }
 
+/** What `agent health --live` runs for a harness: its one-shot start through the configured home,
+ *  or the refusal that stands in for a spawn (a profile the harness cannot start through OUR wiring
+ *  would answer through its own and pass for Copilot). */
+export type LiveStart =
+  | { kind: "launch"; launch: LiveLaunch }
+  | { kind: "refused"; detail: string };
+
+/** `agent health`'s per-harness seams (health/probe_deps.ts builds its record from these). */
+interface HarnessHealthSeam {
+  /** The configured home the wiring predicates and the gatherer read; a test overrides it. */
+  home(): string;
+
+  /** The `--live` start through `home` for `profile`, judged before any spawn. */
+  liveStart(home: string, profile: Profile): LiveStart;
+}
+
 export interface Harness {
   /** The registry key, and the `--<id>` flag, health scope, and usage source it names. */
   readonly id: HarnessId;
@@ -106,6 +123,12 @@ export interface Harness {
 
   /** Env families the Direct probe strips from its child (an api key, an org, a base url). */
   readonly providerEnvPrefixes: readonly string[];
+
+  /** The ledger kinds this harness's writers claim (OwnershipLedger); `agent config` refuses their keys. */
+  readonly claims: readonly OwnedArtifact[];
+
+  /** The home and the live start `agent health` asks of this harness. */
+  readonly health: HarnessHealthSeam;
 
   /** The uninstall step for this harness's default wiring; the profiles' files went with their
    *  profiles, so `profiles` is what else a home may still carry. */

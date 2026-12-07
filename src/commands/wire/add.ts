@@ -10,13 +10,23 @@ import {
 } from "../../copilot/auth/credential.ts";
 import { type AgentAdapter, configuringLine } from "../../harness/adapter.ts";
 import type { Harness, HarnessId } from "../../harness/harness.ts";
-import { configureDefaultAgents, decideDefaultMode, probedVerdict } from "../../harness/landing.ts";
+import {
+  configureDefaultAgents,
+  decideDefaultMode,
+  everyAgent,
+  probedVerdict,
+} from "../../harness/landing.ts";
 import {
   type AgentProviderMode,
   parseModeFlags,
   type RequestedMode,
 } from "../../harness/provider_mode.ts";
-import { harnesses, managedAgents, profileLaunchers } from "../../harness/registry.ts";
+import {
+  harnesses,
+  harnessLabels,
+  managedAgents,
+  profileLaunchers,
+} from "../../harness/registry.ts";
 import { type DirectWiring, directWiringFor } from "../../harness/wiring/direct.ts";
 import { landNamedProfile } from "../../harness/wiring/named.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
@@ -359,8 +369,7 @@ async function addDefault(
     const mode: RequestedMode = flagged ?? "auto";
     const outcome = await configureDefaultAgents(
       {
-        codex: mode,
-        claude: mode,
+        ...everyAgent(mode),
         onVerdict: (recorded, verdict) => followProbe(null, recorded, verdict, args),
       },
       adapters,
@@ -572,7 +581,7 @@ async function landNamed(
     );
     // Its own line at log level, as before: a quieter run (CONSOLA_LEVEL=2) still sees it.
     logger.log(
-      scannable({ headline: "Launch it with either agent.", evidence, lead: "Then:", actions }),
+      scannable({ headline: "Launch it with any agent.", evidence, lead: "Then:", actions }),
     );
   };
 }
@@ -623,8 +632,8 @@ export function registerAddVerb({
   verb(
     HELP_GROUPS.wire,
     "add",
-    "Create or re-wire the profile, both agents",
-    "Create or re-wire this profile: one mode for both Codex and Claude, plus the sign-in step " +
+    "Create or re-wire the profile, every agent",
+    `Create or re-wire this profile: one mode for every agent (${harnessLabels()}), plus the sign-in step ` +
       "if needed (a mode change asks first). A fresh named profile needs --direct, --proxy, or --auto; " +
       "with no flag a named profile keeps its recorded mode and the default profile probes.",
   )
@@ -656,20 +665,20 @@ export function registerInitCommand(program: Command): void {
   program
     .command("init")
     .helpGroup(HELP_GROUPS.wire)
-    .summary("Set up Codex and Claude for the default profile")
+    .summary("Set up every agent for the default profile")
     .description(
-      "Set up Codex and Claude for the default profile: sign in if needed, probe whether Direct " +
+      `Set up every agent (${harnessLabels()}) for the default profile: sign in if needed, probe whether Direct ` +
         "or the local proxy works, and wire every agent (a mode change asks first). " +
         "Any profile: `agent profile [<name>] add`.",
     )
     .addOption(
-      new Option("--direct", "Wire both agents to GitHub Copilot Direct; no probe.").conflicts([
+      new Option("--direct", "Wire every agent to GitHub Copilot Direct; no probe.").conflicts([
         "proxy",
         "auto",
       ]),
     )
     .addOption(
-      new Option("--proxy", "Wire both agents to the local proxy; no probe.").conflicts(["auto"]),
+      new Option("--proxy", "Wire every agent to the local proxy; no probe.").conflicts(["auto"]),
     )
     .option("--auto", AUTO_HELP)
     .option("--yes", "Switch a recorded mode without asking.")

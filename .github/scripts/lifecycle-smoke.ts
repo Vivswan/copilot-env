@@ -7,15 +7,22 @@
 // start/stop and the probe verify each other, so neither can pass alone.
 import { writeSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { GATEWAY_MODELS_ENV } from "../../src/harness/antigravity/env.ts";
 import { pidLiveness } from "../../src/lib/os/pid.ts";
 import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
-import { parseProfileName } from "../../src/store/profile.ts";
+import { type Profile, parseProfileName } from "../../src/store/profile.ts";
 import { cli, cliOrExit, fail, requireDisposableHome, runnerOs } from "./smoke-support.ts";
 
 requireDisposableHome("lifecycle-smoke.ts", "mutates", "--lifecycle");
 
+/** The runner's label for the messages. */
 const os = runnerOs();
+
+/** The named profile the smoke lands beside the default. */
 const PROFILE = parseProfileName("work");
+
+/** agy's picker, two ids, so the rendering proves the list and not one id's special case. */
+const AGY_MODELS = "claude-haiku-5.5,mai-code-2";
 
 function failOn(message: string): never {
   return fail(`${message} on ${os}`);
@@ -31,6 +38,18 @@ function readProfilePid(): number | undefined {
 
 function daemonAlive(pid: number): boolean {
   return pidLiveness(pid) === "alive";
+}
+
+/** The profile's `env` must export the picker exactly as the key named it (POSIX form on every
+ *  OS: `env` renders posix without `--format`). */
+function assertAgyPicker(profile: Profile): void {
+  const args = profile === null ? ["profile", "env"] : ["profile", profile, "env"];
+  const env = cliOrExit(args, { stdout: "piped" });
+  const want = `export ${GATEWAY_MODELS_ENV}='${AGY_MODELS}'`;
+  if (!env.split(/\r?\n/).includes(want)) {
+    writeSync(1, env);
+    failOn(`${args.join(" ")} did not export the configured agy picker (${want})`);
+  }
 }
 
 // `agent start` and every wiring command need a credential first; the fake proxy never reads the
@@ -64,8 +83,13 @@ if (pidAfter === pidForced) failOn("start --force did not relaunch a fresh daemo
 cliOrExit(["health", "--scope", "runtime"]);
 cliOrExit(["config", "unset", "daemon.auto-start"]);
 
+// agy's picker: the wiring would fetch Copilot's catalog, which `copilot.invalid` cannot serve, and
+// an empty picker is a red setup check by design. The key names the list outright (no fetch), the
+// global value is every profile's default, and the rendered export must be exactly what was set.
+cliOrExit(["config", "set", "antigravity.models", AGY_MODELS]);
 cliOrExit(["init", "--proxy"]);
 cliOrExit(["health", "--scope", "setup"]);
+assertAgyPicker(null);
 console.log(`health OK while running on ${os}`);
 
 // Named-profile daemon BESIDE the default: `add` records the mode, `auth` lands the credential
@@ -79,6 +103,7 @@ cliOrExit(["profile", PROFILE, "add", "--proxy", "--no-auth"]);
 cliOrExit(["profile", PROFILE, "set", "identity", "copilot-developer-cli"]);
 cliOrExit(["profile", PROFILE, "set", "host", "https://copilot.invalid"]);
 cliOrExit(["profile", PROFILE, "auth", "--set", "fake-profile-token"]);
+assertAgyPicker(PROFILE);
 if (!cliOrExit(["list"], { stdout: "piped" }).includes(PROFILE)) {
   failOn("agent list did not report the work profile");
 }

@@ -14,6 +14,7 @@ import { type ProfileName, profileLabel } from "../../../store/profile.ts";
 import type { ManagedWrite } from "../../adapter.ts";
 import { resolveCredentialWiring, resolvedDirectToken } from "../../wiring/credential.ts";
 import { renderDirectWiring } from "../../wiring/direct.ts";
+import { CLAUDE_CREDENTIAL_POLICY } from "../config.ts";
 import {
   profileStoreWellFormed,
   removeClaudeDesktopOrphan,
@@ -216,9 +217,10 @@ async function syncTarget({ profile, mode }: DesktopTarget): Promise<void> {
       return;
     }
     const ghToken = profile === null && mode === "direct" ? new Credential().resolve() : undefined;
-    const credential = resolveCredentialWiring("claude", mode, profile, ghToken);
+    const credential = resolveCredentialWiring(CLAUDE_CREDENTIAL_POLICY, mode, profile, ghToken);
     // A static credential is already resolved: the identity probe and discovery reuse it.
     const token = ghToken ?? resolvedDirectToken(mode, credential);
+    // Hand-built, not planWrite's: the Desktop entry is a derived surface outside any adapter's configureProfile.
     const write: ManagedWrite =
       mode === "direct"
         ? { mode: "direct", direct: rendered, credential }

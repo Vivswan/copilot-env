@@ -17,25 +17,33 @@ export interface AgentHealth {
   /** The agent's rows out of the facts gathered, in report order; absent facts earn no row. */
   checks(facts: HealthFacts, profile: Profile): CheckResult[];
 
-  /** `--live`: the agent's one-shot start through its configured home (the ProbeDeps seam). */
-  live(deps: ProbeDeps, profile: Profile): Promise<LiveProbeFacts>;
-
-  /** The agent's configured home out of the seams, for the wiring predicates' overrides. */
-  home(deps: ProbeDeps): string;
+  /** `--live`'s facts once the seam answered (ProbeDeps.agents): the agent may name a failure
+   *  signature of its own wiring; absent, the facts stand. */
+  judgeLive?(facts: LiveProbeFacts, profile: Profile): LiveProbeFacts;
 }
 
 /** Every agent's home by harness id, as the wiring predicates take them (HarnessHomes). */
 export function harnessHomes(deps: ProbeDeps): Partial<Record<HarnessId, string>> {
   const homes: Partial<Record<HarnessId, string>> = {};
-  for (const id of HARNESS_IDS) homes[id] = AGENT_HEALTH[id].home(deps);
+  for (const id of HARNESS_IDS) homes[id] = deps.agents[id].home();
   return homes;
 }
 
-import { claudeHealth } from "./claude.ts";
-import { codexHealth } from "./codex.ts";
+import { type AntigravityFacts, antigravityHealth } from "./antigravity.ts";
+import { type ClaudeFacts, claudeHealth } from "./claude.ts";
+import { type CodexFacts, codexHealth } from "./codex.ts";
+
+/** Each agent's wiring facts under its id: HealthFacts derives its per-agent groups from this
+ *  record, so a harness without a facts type is a compile error here, never a field in facts.ts. */
+export interface AgentFactsById {
+  codex: CodexFacts;
+  claude: ClaudeFacts;
+  antigravity: AntigravityFacts;
+}
 
 /** Narration order is the registry's (HARNESS_IDS); the record only has to be complete. */
 export const AGENT_HEALTH: Record<HarnessId, AgentHealth> = {
   claude: claudeHealth,
   codex: codexHealth,
+  antigravity: antigravityHealth,
 };

@@ -1,0 +1,53 @@
+---
+title: Antigravity
+group: Agents
+order: 3
+---
+
+# Antigravity
+
+What Antigravity (`agy`) gets beyond the wiring every harness shares: one key in its settings file, and an environment that carries the whole wiring, credential included. The key is the [`antigravity.*` group](../reference/configuration.md#antigravity); the files are on the [files page](../reference/files.md#antigravity).
+
+## How agy is wired
+
+agy's gateway mode reads a settings key and five environment variables. copilot-env sets the key once and renders the variables per profile; `agent profile env` exports the default's, and `ag` / `ag --profile <name>` compose a profile's for the start.
+
+```text
+~/.gemini/antigravity-cli/settings.json       modelProvider = "gateway"        the one managed key, shared by every profile
+<copilot-env home>/antigravity/<name>.env.json            the rendering (`default` for the default):
+  AGY_LLM_GATEWAY_URL            Direct:  https://<copilot host>/chat/completions#
+                                 proxy:   http://127.0.0.1:<port>
+  AGY_LLM_GATEWAY_API_KEY        Direct:  the GitHub credential      proxy: the daemon's own key
+  AGY_LLM_GATEWAY_WIRE_PROTOCOL  openai
+  AGY_LLM_GATEWAY_HEADERS        Direct only: {"Openai-Intent": ..., "Copilot-Integration-Id": ...}
+  AGY_LLM_GATEWAY_MODELS         the picker, comma-separated
+```
+
+- **The credential is always the value.** agy has no command slot (no helper, no `auth.command`), so the `static-key` scope does not name it: every rendering carries the GitHub credential on Direct and the daemon's key on the proxy, resolved once by the wiring pass.
+- **Read once.** agy reads the key at start and never reloads it: a credential that expires mid-session ends the turn with a 401 and exit 3. A credential change needs a rewire: `agent profile [<name>] sync --antigravity`.
+- **The settings key is shared.** agy takes `modelProvider` in the settings file alone (`agy --settings` refuses it), so named profiles differ by their environment, never by a file of their own.
+- **`agy install`** is the vendor's; copilot-env runs it through `agent shell clis` ([installing the CLIs](../install/clis.md)).
+
+## The fragment in the Direct URL
+
+agy string-appends `/v1/chat/completions` to `AGY_LLM_GATEWAY_URL`, and Copilot's host serves `/chat/completions` alone (`/v1/chat/completions` is a 404 there). With the base ending in `#`, the appended text lands in the URL fragment, which the client never sends, so the request reaches `<host>/chat/completions`.
+
+```text
+AGY_LLM_GATEWAY_URL=https://api.githubcopilot.com                      -> POST /v1/chat/completions  404
+AGY_LLM_GATEWAY_URL=https://api.githubcopilot.com/chat/completions#    -> POST /chat/completions      200
+```
+
+This is an undocumented concatenation quirk, verified on agy 1.5.25. An agy that parses the URL instead would POST `/v1/chat/completions` and 404; `agent health --scope antigravity --live` runs a real `agy -p` through the configured base and names that signature when it sees it.
+
+## The model picker
+
+With `AGY_LLM_GATEWAY_MODELS` set, agy makes no model request of its own. Unset, agy 1.5.25 GETs `<base>/v1/models`, which under the `#` form lands on `/chat/completions` (a 405) and ends the turn with "model not recognized". So the wiring renders the list:
+
+- **`auto` (the default):** Copilot's catalog under the profile's identity and agy's own User-Agent family, narrowed to the ids that serve `/chat/completions`, in catalog order. Copilot serves agy the editor catalog (no Fable), so the picker lists what agy's own requests may address.
+- **A comma list:** `agent config set antigravity.models claude-sonnet-5.5,gpt-4o-mini` replaces the whole picker at the next wiring pass.
+- **A failed catalog fetch** keeps the previous list and says so; with none to keep, the picker is rendered empty and said so (agy would discover and fail on it), so no agent's wiring waits on Copilot. `agent profile [<name>] sync --antigravity` fetches again; a plain start never does.
+- **An empty picker is decided once** (`pickerReadiness`) and consumed by every path that hands agy a rendering: `ag` / `agx` refuse, naming the sync and the key; the health `--live` probe refuses, naming the sync; `agent profile env` exports none of agy's variables and says so on stderr (the wrappers silence startup stderr); health is red.
+
+## Health
+
+`agent health --scope antigravity` reads both files three-way (the settings key, the rendering) and reports the mode, the URL, and the picker; `--live` adds the real `agy -p` through the rendering ([health checks](../use/health.md#--live)).

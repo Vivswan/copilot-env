@@ -11,6 +11,7 @@ import {
   bakedCodexToken,
   CODEX_ENV_KEY,
   type CodexOtherReason,
+  type CodexWiringStatus,
   inspectCodexWiring,
 } from "../../harness/codex/inspect.ts";
 import {
@@ -22,8 +23,10 @@ import { assertNever } from "../../lib/errors/assert.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { readTextOrNull } from "../../lib/fs/facade.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
+import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
 import { agentStartCommand, type Profile } from "../../store/profile.ts";
-import { authShapeOf, type CodexFacts, type CodexHostFacts, type HealthFacts } from "../facts.ts";
+import type { BakedCredentialFreshness, DirectAuthFacts } from "../facts.ts";
+import { authShapeOf, type CodexHostFacts, type HealthFacts } from "../facts.ts";
 import type { ProbeRun } from "../probe.ts";
 import {
   type CheckOutcome,
@@ -42,9 +45,39 @@ import {
   modeMismatch,
 } from "./shared.ts";
 
+/** Codex's wiring plus the store facts the check frames a credential miss with.
+ *    provider         -> omitted for a static wiring: the store is then consulted for
+ *                        `bakedCredential` alone, and only best-effort
+ *    expectedMode     -> the store slot's recorded mode, the source of truth the wiring derives
+ *                        from; a wiring whose managed mode disagrees is an interrupted rewire,
+ *                        never green
+ *    directNeedsNoGh  -> the wiring execs `agent auth --get` AND the store classifies the
+ *                        credential as a stored token, or the wiring is static (the value sits in
+ *                        the config, whatever the slot's provider); distinct from the wiring's own
+ *                        `directUsesToken`, a pure CONFIG fact */
+export type CodexFacts = CodexWiringStatus & {
+  /** The CODEX_HOME inspected, from the ProbeDeps seam (deps.agents.codex.home()). */
+  home: string;
+
+  /** directAuthFor's gh verdict for this wiring; a token or static shape gets the unprobed row. */
+  directAuth: DirectAuthFacts;
+
+  /** The slot's provider, framing a non-gh-cli credential miss; omitted for a static wiring. */
+  provider?: AuthProvider | null;
+
+  /** Named runs only: the store slot's recorded mode, which the managed mode must match. */
+  expectedMode?: ProfileMode | null;
+
+  /** Direct only: no `gh` login needed, per directAuthFor: a stored token, or a static wiring. */
+  directNeedsNoGh: boolean;
+
+  /** Present only for a static wiring. */
+  bakedCredential?: BakedCredentialFreshness;
+};
+
 async function gatherCodex(run: ProbeRun, facts: HealthFacts): Promise<void> {
   const profile = run.profile;
-  const home = run.deps.codexHome();
+  const home = run.deps.agents.codex.home();
   // config.toml is read three-way (readTextResult) so an unreadable file classifies
   // other/read-error instead of collapsing into the absent/none verdict a null would
   // produce; the .env read stays don't-care (absence and unreadability are alike).
@@ -342,6 +375,4 @@ export const codexHealth: AgentHealth = {
     if (run.profile === null && SETUP_SCOPES.includes(scope)) gatherCodexHost(facts);
   },
   checks: codexChecks,
-  live: (deps, profile) => deps.codexLive(deps.codexHome(), profile),
-  home: (deps) => deps.codexHome(),
 };

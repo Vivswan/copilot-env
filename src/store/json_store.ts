@@ -52,6 +52,86 @@ function dataOrDegrade(
 export const JSON_PARSE_DIAGNOSTIC =
   "SyntaxError; the parser's message is withheld, the file may hold keys";
 
+/**
+ * One read of a JSON object file. The kinds must not collapse: a writer lands back what this returns,
+ * and persisting a failed or half-seen read as `{}` would WIPE the file (the daemon's api key, the
+ * user's own settings keys).
+ *   doc          -> the read COMPLETED: parsed, or the file is proven absent/empty
+ *   unparseable  -> content WAS seen and is not JSON, a proven fact about the file
+ *   unreadable   -> the read FAILED: neither absence nor contents were established
+ *
+ * A parse failure reports JSON_PARSE_DIAGNOSTIC and NOTHING of V8's message: it quotes the source
+ * around the fault, unescaped, and these files hold the GitHub token and the daemon keys, so even
+ * a position lifted out of it could be a copy of the file's text.
+ */
+function readJsonDocument(path: string): StoreRead {
+  // Through the facade: a dry run's earlier landing on this file is the state its later readers
+  // judge (a profile committed, then wired from its slot).
+  let raw: string;
+  try {
+    raw = fs.readText(path);
+  } catch (e) {
+    // Absence is lstat's own (entryAbsent), never ENOENT alone: a DANGLING SYMLINK reads ENOENT
+    // but the entry exists, and writing "absent" back would replace the user's link with a file.
+    if (isEnoentOrNotdir(e) && fs.entryAbsent(path)) {
+      return { kind: "doc", data: {} };
+    }
+    if (isEnoentOrNotdir(e)) {
+      return { kind: "unreadable", error: danglingLinkReason(path) };
+    }
+    return { kind: "unreadable", error: String(e) };
+  }
+  if (!raw.trim()) return { kind: "doc", data: {} };
+  try {
+    const data: unknown = JSON.parse(raw);
+    // A scalar or array root is content the reader cannot interpret, so it takes the parse-failure
+    // path: a write-back would discard it.
+    if (isRecord(data)) return { kind: "doc", data };
+    return { kind: "unparseable", error: "JSON root not an object" };
+  } catch {
+    return { kind: "unparseable", error: JSON_PARSE_DIAGNOSTIC };
+  }
+}
+
+/** ENOENT on an entry that exists: a symlink whose target is gone, named with the repair. */
+function danglingLinkReason(path: string): string {
+  let target = "a missing target";
+  try {
+    target = fs.readlink(path);
+  } catch {
+    // The entry is there but is no link: the reason stays generic.
+  }
+  return `a symlink to ${target}, which does not exist; fix the link's target or remove the link`;
+}
+
+/** The read every writer that merges into a JSON file runs first (the stores here, the agents'
+ *  settings files in src/harness): a file that could not be read OR parsed is REFUSED, since
+ *  treating either as empty would wipe every key it holds (the same direction as codex/toml_io.ts's
+ *  "refusing to overwrite it"). Public so a caller about to destroy its SOURCE can clear these
+ *  refusals for the destination first. */
+export function loadJsonForUpdate(path: string): Record<string, unknown> {
+  const read = readJsonDocument(path);
+  if (read.kind === "unreadable") {
+    throw new Error(
+      `Could not read ${path} (${read.error}); refusing to overwrite it (writing now would discard everything it holds).`,
+    );
+  }
+  if (read.kind === "unparseable") {
+    // A corrupt-but-readable file is NOT a reset candidate: a hand-edited file holds salvageable
+    // content. The reset stays an explicit user act: fix or delete the file.
+    throw new ScannableError({
+      headline: `${paintFor(colorEnabled()).cyan(path)} is not valid JSON.`,
+      evidence: [read.error, "overwrite refused", "a rewrite discarding its remaining content"],
+      lead: "Pick one:",
+      actions: [
+        ["fix the file", "keeps what it still holds"],
+        ["delete the file", "resets the store"],
+      ],
+    });
+  }
+  return read.data;
+}
+
 // update()'s read-modify-write holds `<file>.lock` (lib/fs/file_lock.ts): the CLI, the daemon shims, and
 // several shells write the SAME store. A holder still there after BOUNDED_LOCK_POLICY's wait is an error
 // (LockBusyError), never an unlocked write.
@@ -87,31 +167,7 @@ export class JsonStore {
    * a position lifted out of it could be a copy of the file's text.
    */
   protected read(): StoreRead {
-    // Through the facade: a dry run's earlier landing on this store is the state its later readers
-    // judge (a profile committed, then wired from its slot). Every writer of these stores, the
-    // daemon's config.json included, lands whole bytes by rename, so one read is the file's state.
-    let raw: string;
-    try {
-      raw = fs.readText(this.path);
-    } catch (e) {
-      // Absence is proven by the facade's lstat-backed look, never by ENOENT alone: a DANGLING
-      // SYMLINK reads ENOENT but the entry exists, and writing "absent" back would replace the
-      // user's link with a plain file.
-      if (isEnoentOrNotdir(e) && fs.readTextResult(this.path).kind === "absent") {
-        return { kind: "doc", data: {} };
-      }
-      return { kind: "unreadable", error: String(e) };
-    }
-    if (!raw.trim()) return { kind: "doc", data: {} };
-    try {
-      const data: unknown = JSON.parse(raw);
-      // A scalar or array root is content the store cannot interpret, so it takes the parse-failure
-      // path: a write-back would discard it.
-      if (isRecord(data)) return { kind: "doc", data };
-      return { kind: "unparseable", error: "JSON root not an object" };
-    } catch {
-      return { kind: "unparseable", error: JSON_PARSE_DIAGNOSTIC };
-    }
+    return readJsonDocument(this.path);
   }
 
   /** The flatten cannot tell an unreadable store from an empty one, so only readers whose degraded
@@ -154,26 +210,7 @@ export class JsonStore {
    *  the file holds (the same direction as codex/toml_io.ts's "refusing to overwrite it"). Public so
    *  a caller about to destroy its SOURCE can clear these refusals for the destination first. */
   loadForUpdate(): Record<string, unknown> {
-    const read = this.read();
-    if (read.kind === "unreadable") {
-      throw new Error(
-        `Could not read ${this.path}; refusing to overwrite it (writing now would discard everything it holds).`,
-      );
-    }
-    if (read.kind === "unparseable") {
-      // A corrupt-but-readable file is NOT a reset candidate: a hand-edited store holds salvageable
-      // content. The reset stays an explicit user act: fix or delete the file.
-      throw new ScannableError({
-        headline: `${paintFor(colorEnabled()).cyan(this.path)} is not valid JSON.`,
-        evidence: [read.error, "overwrite refused", "a rewrite discarding its remaining content"],
-        lead: "Pick one:",
-        actions: [
-          ["fix the file", "keeps what it still holds"],
-          ["delete the file", "resets the store"],
-        ],
-      });
-    }
-    return read.data;
+    return loadJsonForUpdate(this.path);
   }
 
   /**

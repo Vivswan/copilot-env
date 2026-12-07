@@ -119,7 +119,7 @@ export function registerProfileCommand(program: Command, rawProfile: string | nu
     .summary("Manage one profile; its verbs are listed below")
     .description(
       "Manage one profile, `agent profile [<name>] <verb>`: one Copilot credential and one mode, " +
-        "wired into both Codex and Claude. No name is the default profile; bare `agent profile` " +
+        "wired into every agent. No name is the default profile; bare `agent profile` " +
         "lists them all.",
     )
     .allowExcessArguments()

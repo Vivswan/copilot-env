@@ -15,14 +15,15 @@ import {
   refreshCodexModelCatalogIfStale,
   resetCatalogProbeState,
 } from "../../../../src/harness/codex/catalog/file.ts";
-import { refreshCodexCatalogAndSync } from "../../../../src/harness/codex/catalog/reference.ts";
-import { codexConfigPath } from "../../../../src/harness/codex/paths.ts";
 import {
-  CI_NO_LIVE_LOOKUPS_ENV,
-  resetCodexVersionMemo,
-} from "../../../../src/harness/codex/version.ts";
+  CODEX_CATALOG_CLAIM,
+  refreshCodexCatalogAndSync,
+} from "../../../../src/harness/codex/catalog/reference.ts";
+import { codexConfigPath } from "../../../../src/harness/codex/paths.ts";
+import { resetCodexVersionMemo } from "../../../../src/harness/codex/version.ts";
 import { codexUserAgent } from "../../../../src/harness/wiring/direct_user_agent.ts";
 import { withDryRun } from "../../../../src/lib/fs/dry_run.ts";
+import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../../src/lib/os/live_lookups.ts";
 import { MILLISECONDS_PER_DAY } from "../../../../src/lib/time/time.ts";
 import { CopilotEnvConfig } from "../../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../../src/store/env_state.ts";
@@ -877,7 +878,7 @@ test("past the refresh deadline the catalog is still written, but neither the ac
   expect(existsSync(catalogFile)).toBe(true);
   expect(new CopilotEnvState().read().codexCatalogAccepted).toBeNull();
   expect(reference()).toBeUndefined();
-  expect(new OwnershipLedger().owns("codexCatalog", configPath)).toBe(false);
+  expect(new OwnershipLedger().owns(CODEX_CATALOG_CLAIM, configPath)).toBe(false);
   expect(said).toContain(
     [
       `codex model catalog reference not set in ${configPath}.`,
@@ -890,7 +891,7 @@ test("past the refresh deadline the catalog is still written, but neither the ac
   await withCopilot(GPT55_BODY, () => refreshCodexCatalogAndSync("direct"));
   expect(new CopilotEnvState().read().codexCatalogAccepted?.codexVersion).toBe("1.0.0");
   expect(reference()).toBe(catalogFile);
-  expect(new OwnershipLedger().owns("codexCatalog", configPath)).toBe(true);
+  expect(new OwnershipLedger().owns(CODEX_CATALOG_CLAIM, configPath)).toBe(true);
 });
 
 // --- inspectCatalogFile -----------------------------------

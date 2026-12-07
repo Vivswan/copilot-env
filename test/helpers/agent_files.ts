@@ -2,11 +2,13 @@
 // nothing. The agent files and run state a test stages by hand, and the offline GitHub login
 // lookup every token acquisition asks.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { GITHUB_GRAPHQL_URL, setGithubLoginFetch } from "../../src/copilot/auth/github_login.ts";
+import { type GatewayEnvInput, renderGatewayEnv } from "../../src/harness/antigravity/env.ts";
+import { antigravityEnvPath } from "../../src/harness/antigravity/paths.ts";
 import { stringifyToml } from "../../src/lib/text/toml.ts";
 import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
-import type { ProfileName } from "../../src/store/profile.ts";
+import type { Profile, ProfileName } from "../../src/store/profile.ts";
 
 /** Every token acquisition asks GitHub whose token it is; this answers offline from `logins`
  *  (token -> login), 401 for any other token. Reset with `setGithubLoginFetch(null)`. */
@@ -82,6 +84,25 @@ export function writeClaudeSettings(claudeHome: string, opts: ClaudeSettingsOpti
   const settingsPath = join(claudeHome, "settings.json");
   writeFileSync(settingsPath, claudeSettingsJson(opts));
   return settingsPath;
+}
+
+/** agy's shared settings file under `home` (antigravityHome): the gateway key, plus `extra`. */
+export function writeAntigravitySettings(
+  home: string,
+  extra: Record<string, unknown> = {},
+): string {
+  mkdirSync(home, { recursive: true });
+  const settingsPath = join(home, "settings.json");
+  writeFileSync(settingsPath, `${JSON.stringify({ modelProvider: "gateway", ...extra })}\n`);
+  return settingsPath;
+}
+
+/** The rendering copilot-env's writer stores for `profile`, as renderGatewayEnv shapes it. */
+export function writeAntigravityEnv(profile: Profile, input: GatewayEnvInput): string {
+  const envPath = antigravityEnvPath(profile);
+  mkdirSync(dirname(envPath), { recursive: true });
+  writeFileSync(envPath, `${JSON.stringify(renderGatewayEnv(input), null, 2)}\n`);
+  return envPath;
 }
 
 export function writeRunState(

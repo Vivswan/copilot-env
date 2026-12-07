@@ -6,12 +6,13 @@
 // A parser change that alters the output for the same bytes (a new field, a fixed bug in what
 // counts) bumps CONTRIBUTION_VERSION; a pure speedup never does.
 import { consola } from "consola";
-import type { HarnessId } from "../harness/harness.ts";
 import { caught } from "../lib/terminal/message.ts";
 import { sha256Hex } from "../lib/text/digest.ts";
+import type { TranscriptSourceId } from "./transcripts/sources.ts";
 
-/** Every harness is a source: the index keys its rows by the harness id. */
-export type UsageSource = HarnessId;
+/** The session-log sources `agent cost` reads, keyed by harness id in the index: Codex's own reader
+ *  (per `model_provider`) and every transcript source the registry fills (sources.ts). */
+export type UsageSource = "codex" | TranscriptSourceId;
 
 /** Every stored contribution with another version is parsed whole again. */
 export const CONTRIBUTION_VERSION = 3;

@@ -2,6 +2,7 @@
 // (../wiring/direct_user_agent.ts) and the key of the catalog acceptance record. A leaf: config.ts
 // and catalog/file.ts both need it, so it lives below both of them.
 import { spawnSync } from "node:child_process";
+import { liveLookupsDisabled } from "../../lib/os/live_lookups.ts";
 import { createStderrLogger, narrationMuted } from "../../lib/terminal/logger.ts";
 import { resolveAgentCli } from "../cli/clis.ts";
 
@@ -10,15 +11,6 @@ const logger = createStderrLogger();
 
 // Local-only runs (no network) that may still cold-start the CLI.
 export const CODEX_VERSION_TIMEOUT_MS = 1000;
-
-/** Any non-empty value turns the live lookups off (the installed codex's version, catalog/file.ts's probe). */
-export const CI_NO_LIVE_LOOKUPS_ENV = "COPILOT_ENV_CI_NO_LIVE_LOOKUPS";
-
-/** Off, the version reads as unavailable and the catalog probe as unverifiable. The test suite sets
- *  CI_NO_LIVE_LOOKUPS_ENV so no test depends on the machine's codex install. */
-export function liveLookupsDisabled(): boolean {
-  return Boolean(process.env[CI_NO_LIVE_LOOKUPS_ENV]);
-}
 
 function parseCodexVersion(output: string): string | null {
   return output.match(/\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b/)?.[0] ?? null;

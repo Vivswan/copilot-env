@@ -1,13 +1,18 @@
 // How one agent's config obtains the credential at request time: the `static-key` preference, read
 // once per write (resolveCredentialWiring), and the port a proxy write reserves right before it lands.
 import { Credential } from "../../copilot/auth/credential.ts";
-import { ScannableError } from "../../lib/terminal/message.ts";
+import { ScannableError, type ScannableParts } from "../../lib/terminal/message.ts";
 import { wiringPortFor } from "../../proxy/port.ts";
 import { ProxyConfig } from "../../proxy/proxy_config.ts";
 import { CopilotEnvConfig, configSetCommand } from "../../store/env_config.ts";
 import type { ProfileMode } from "../../store/env_state.ts";
 import { agentAuthCommand, type Profile, profileLabel } from "../../store/profile.ts";
-import type { DirectCapableAgentId, ProxyWrite } from "../adapter.ts";
+import type {
+  CredentialPolicy,
+  CredentialWiringFor,
+  DirectCapableAdapterOf,
+  ProxyWrite,
+} from "../adapter.ts";
 
 /**
  * How one agent obtains the credential at request time (the `static-key` scope names the agents
@@ -16,23 +21,30 @@ import type { DirectCapableAgentId, ProxyWrite } from "../adapter.ts";
  *   command -> the config names a copilot-env command that prints the credential (the default)
  *   static  -> the value itself is written into the config; the agent spawns nothing of ours
  */
-export type CredentialWiring = { kind: "command" } | { kind: "static"; token: string };
+export type StaticCredential = { kind: "static"; token: string };
+
+export type CredentialWiring = { kind: "command" } | StaticCredential;
 
 /**
- * The one place the `static-key` preference is read for a write, per agent. Proxy bakes the
- * daemon's own API key (minted here if absent, like wiringPortFor reserving the port); direct
- * bakes the GitHub credential, `directToken` when the caller already resolved it. A value that
- * cannot be resolved throws: an unresolvable static credential is a failed write, never a silent
- * command fallback.
+ * The one place the `static-key` preference is read for a write, per agent (its policy says
+ * whether the preference applies at all). Proxy bakes the daemon's own API key (minted here if
+ * absent, like wiringPortFor reserving the port); direct bakes the GitHub credential,
+ * `directToken` when the caller already resolved it. A value that cannot be resolved throws: an
+ * unresolvable static credential is a failed write, never a silent command fallback.
  */
-export function resolveCredentialWiring(
-  agent: DirectCapableAgentId,
+export function resolveCredentialWiring<P extends CredentialPolicy>(
+  policy: P,
   mode: ProfileMode,
   profile: Profile,
   directToken?: string | null,
-): CredentialWiring {
+): CredentialWiringFor<P> {
+  // The one place the policy's promise is made good: the command shape leaves only under the
+  // preference, so the conditional type's static arm holds for an always-static policy.
+  const command = { kind: "command" } as CredentialWiringFor<P>;
   const config = new CopilotEnvConfig();
-  if (!config.staticKeyFor(agent, profile)) return { kind: "command" };
+  if (policy.kind === "preference" && !config.staticKeyFor(policy.agent, profile)) {
+    return command;
+  }
   if (mode === "proxy") {
     return { kind: "static", token: ProxyConfig.forProfile(profile).ensureApiKey() };
   }
@@ -41,18 +53,56 @@ export function resolveCredentialWiring(
       ? { token: directToken, reason: null }
       : new Credential(undefined, profile).resolveWithReason();
   if (resolved.token === null) {
-    const authCommand = agentAuthCommand(profile);
-    throw new ScannableError({
-      headline: `static-key is ${config.staticKeyScope(profile)} but no credential resolves to bake.`,
-      evidence: [resolved.reason],
-      lead: "Pick one:",
-      actions: [
-        [authCommand, "store a credential to bake"],
-        [configSetCommand("static-key", "none", profile), "go back to the resolver command"],
-      ],
-    });
+    throw new ScannableError(nothingToBake(policy, profile, config, resolved.reason));
   }
   return { kind: "static", token: resolved.token };
+}
+
+/** The refusal when no credential resolves to bake. Under the preference the scope can go back to
+ *  the resolver command; an always-static agent has no command slot, so storing one is the repair. */
+function nothingToBake(
+  policy: CredentialPolicy,
+  profile: Profile,
+  config: CopilotEnvConfig,
+  reason: string,
+): ScannableParts {
+  const store: [string, string] = [agentAuthCommand(profile), "store a credential to bake"];
+  if (policy.kind === "always-static") {
+    return {
+      headline: "the agent carries the credential value itself, and none resolves to bake.",
+      evidence: [reason],
+      lead: "Fix:",
+      actions: [store],
+    };
+  }
+  return {
+    headline: `static-key is ${config.staticKeyScope(profile)} but no credential resolves to bake.`,
+    evidence: [reason],
+    lead: "Pick one:",
+    actions: [
+      store,
+      [configSetCommand("static-key", "none", profile), "go back to the resolver command"],
+    ],
+  };
+}
+
+/** The ONE constructor of a Direct-capable adapter: `planWrite` is derived here over the arm's
+ *  own `configureProfile`, so the credential the policy resolves and the write's credential type
+ *  are bound in one closure, and an always-static agent's writer never meets the command shape. */
+export function withPlannedWrite<P extends CredentialPolicy>(
+  arm: Omit<DirectCapableAdapterOf<P>, "planWrite">,
+): DirectCapableAdapterOf<P> {
+  return {
+    ...arm,
+    planWrite(profile, mode, directToken) {
+      const credential = resolveCredentialWiring(arm.credentialPolicy, mode, profile, directToken);
+      return {
+        credential,
+        run: (identity, options) =>
+          arm.configureProfile(profile, { ...identity, credential }, options),
+      };
+    },
+  };
 }
 
 /** The GitHub token a static DIRECT wiring already resolved, so the identity probe and Desktop's

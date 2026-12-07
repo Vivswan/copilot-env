@@ -5,7 +5,7 @@ import { scannable } from "../../lib/terminal/message.ts";
 import { isRecord } from "../../lib/text/json.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
 import type { ProfileMode } from "../../store/env_state.ts";
-import { OwnershipLedger } from "../../store/ownership.ts";
+import { type OwnedArtifact, OwnershipLedger } from "../../store/ownership.ts";
 import {
   claudeJsonPath,
   prepareClaudeMcpRemoval,
@@ -17,6 +17,9 @@ const logger = createStderrLogger();
 
 /** The builtin tool denied on Direct (Copilot's host 400s it; the MCP tool replaces it). */
 export const WEBSEARCH_DENY_RULE = "WebSearch";
+
+/** The settings.json files whose `permissions.deny` WE gave the WebSearch entry (the ledger's JSON key: never rename). */
+export const WEB_SEARCH_DENY_CLAIM: OwnedArtifact = { key: "webSearchDenyPaths" };
 
 /**
  * The web-search pair around the settings save: `before` runs once the home exists and before the
@@ -63,7 +66,7 @@ function applyManagedWebSearchDeny(
     // Post-save on purpose: a record without a saved deny would make a deny the USER adds later
     // ours to delete. The inverse (saved, record failed) merely orphans our one line: the
     // acceptable direction.
-    commit: () => new OwnershipLedger().record("webSearchDeny", settingsPath),
+    commit: () => new OwnershipLedger().record(WEB_SEARCH_DENY_CLAIM, settingsPath),
     after: NO_STEP,
   };
 }
@@ -73,7 +76,7 @@ export function stripManagedWebSearchDeny(
   settingsPath: string,
 ): WebSearchPair {
   const ledger = new OwnershipLedger();
-  if (!ledger.owns("webSearchDeny", settingsPath)) return NO_PAIR;
+  if (!ledger.owns(WEB_SEARCH_DENY_CLAIM, settingsPath)) return NO_PAIR;
   const permissions = isRecord(doc.permissions) ? doc.permissions : null;
   if (permissions !== null && Array.isArray(permissions.deny)) {
     const filtered = permissions.deny.filter((rule) => rule !== WEBSEARCH_DENY_RULE);
@@ -84,7 +87,7 @@ export function stripManagedWebSearchDeny(
   }
   return {
     before: NO_STEP,
-    commit: () => ledger.release("webSearchDeny", settingsPath),
+    commit: () => ledger.release(WEB_SEARCH_DENY_CLAIM, settingsPath),
     after: NO_STEP,
   };
 }

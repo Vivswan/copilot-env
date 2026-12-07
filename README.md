@@ -2,17 +2,17 @@
 
 [![CI](https://github.com/Vivswan/copilot-env/actions/workflows/ci.yml/badge.svg)](https://github.com/Vivswan/copilot-env/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE.md)
 
-Point the Codex and Claude CLIs at GitHub Copilot: through a local [`@jeffreycao/copilot-api`](https://www.npmjs.com/package/@jeffreycao/copilot-api) proxy that copilot-env manages, or straight to Copilot Direct.
+Point the Codex, Claude, and Antigravity CLIs at GitHub Copilot: through a local [`@jeffreycao/copilot-api`](https://www.npmjs.com/package/@jeffreycao/copilot-api) proxy that copilot-env manages, or straight to Copilot Direct.
 
 TypeScript port of the original Python `copilot-api` helper. Runs on Linux, macOS, and Windows.
 
 ## What it does
 
-- **Codex + Claude wiring**: both CLIs point at the proxy or at Copilot Direct, with `~/.codex` / `~/.claude` written for you.
+- **Codex + Claude + Antigravity wiring**: every CLI points at the proxy or at Copilot Direct, with `~/.codex` / `~/.claude` / agy's settings key and environment written for you.
 - **Lifecycle**: `start` / `stop` the proxy yourself, or let `daemon.auto-start` run it on demand and stop it when idle.
 - **Zero setup**: one self-contained binary, no runtime or package manager first. The proxy is fetched on first use, never installed globally.
 - **One credential per setup**: `agent profile auth` holds the GitHub Copilot token (device flow, `gh` CLI, or a stored PAT), plus one slot per profile.
-- **Named profiles**: `agent profile` bundles one credential and one mode into both agents, so several sessions run at once.
+- **Named profiles**: `agent profile` bundles one credential and one mode into every agent, so several sessions run at once.
 - **Typed preferences**: `agent config` gets and sets every knob under one precedence rule everywhere.
 - **Web search on Direct**: Claude Code's builtin WebSearch is replaced by copilot-env's MCP `web_search` tool.
 - **Cost reporting**: estimated spend from the proxy usage DBs plus the Codex and Claude session logs.
@@ -39,8 +39,8 @@ powershell -c "irm https://github.com/Vivswan/copilot-env/releases/latest/downlo
 Then, in a new shell:
 
 ```bash
-agent shell clis     # install the Claude, Codex, Copilot, and Antigravity CLIs (the add probes Direct through the Claude and Codex CLIs, or at the endpoint without them)
-agent profile add    # wire Codex + Claude to GitHub Copilot
+agent shell clis     # install the Claude, Codex, Copilot, and Antigravity CLIs (the add probes Direct through them, or at the endpoint without them)
+agent profile add    # wire Codex, Claude, and Antigravity to GitHub Copilot
 agent start          # run the local proxy (only if the add picked it)
 ```
 

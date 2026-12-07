@@ -6,9 +6,7 @@
 import { join } from "node:path";
 import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
 import { Credential } from "../copilot/auth/credential.ts";
-import type { ClaudeWiringStatus } from "../harness/claude/inspect.ts";
 import { AGENT_CLIS } from "../harness/cli/clis.ts";
-import type { CodexWiringStatus } from "../harness/codex/inspect.ts";
 import { HARNESS_IDS } from "../harness/harness.ts";
 import {
   defaultSetupNeedsProxy,
@@ -450,7 +448,7 @@ export class ProbeRun {
    *  (the command shape resolves at runtime, so there is no baked value to compare). `baked` is
    *  read for the static shape alone, so no other shape pays for the parse. */
   bakedCredentialFacts(
-    wiring: ClaudeWiringStatus | CodexWiringStatus,
+    wiring: { credential: WiringCredential | null; providerMode: string },
     baked: () => string | null,
   ): { bakedCredential?: BakedCredentialFreshness } {
     if (wiring.credential !== "static") return {};
@@ -645,7 +643,8 @@ function agentJobs(
     facts.live = liveFacts;
     jobs.push(
       (async () => {
-        liveFacts[id] = await agent.live(run.deps, run.profile);
+        const facts = await run.deps.agents[id].live(run.profile);
+        liveFacts[id] = agent.judgeLive?.(facts, run.profile) ?? facts;
       })(),
     );
   }

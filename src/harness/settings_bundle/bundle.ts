@@ -30,8 +30,9 @@ import {
   type Profile,
   profileKey,
 } from "../../store/profile.ts";
-import type { DirectCapableAgentId } from "../adapter.ts";
+import { HARNESS_IDS, type HarnessId } from "../harness.ts";
 import { AGENT_PROVIDER_MODES, type AgentProviderMode } from "../provider_mode.ts";
+import { managedAgents } from "../registry.ts";
 
 // Both are external contracts: a bundle one copilot-env wrote is read by another.
 
@@ -59,8 +60,8 @@ export interface SettingsBundle {
   /** Every named profile's store slot (tokens redacted the same way). */
   profiles: Record<string, ProfileSlotData>;
 
-  /** Both agents' DEFAULT wiring at export time; import re-derives it. */
-  modes: Record<DirectCapableAgentId, AgentProviderMode>;
+  /** Every Direct-capable agent's DEFAULT wiring at export time; import re-derives it. */
+  modes: Record<HarnessId, AgentProviderMode>;
 
   /** parseSettingsBundle's alone, never serialized: the `config` values this OS cannot apply. */
   skippedConfig?: readonly Message[];
@@ -107,9 +108,9 @@ export function buildExportBundle(options: { withCredentials?: boolean } = {}): 
       ghUser: state.ghUser,
     },
     profiles,
-    // The default slot's recorded mode, the truth for both agents (the agent files are outputs);
+    // The default slot's recorded mode, the truth for every agent (the agent files are outputs);
     // an unrecorded mode exports as "none", which imports as "leave alone".
-    modes: { codex: defaultMode, claude: defaultMode },
+    modes: modesRecord(() => defaultMode),
   };
 }
 
@@ -220,27 +221,34 @@ const PROFILE_SLOTS = v.pipe(
 /** One wording for both entries and their object: valibot blames a missing entry on the object. */
 const MODE_MESSAGE = `must be one of ${AGENT_PROVIDER_MODES.join("|")}`;
 
-/** The default's one mode for both agents: two managed modes are refused before any write. */
+/** One value per harness, keyed by its id: the bundle's `modes` keys ARE the harness ids. */
+function modesRecord<T>(value: (id: HarnessId) => T): Record<HarnessId, T> {
+  const out = {} as Record<HarnessId, T>;
+  for (const id of HARNESS_IDS) out[id] = value(id);
+  return out;
+}
+
+/** The default's one mode for every agent: two managed modes are refused before any write. */
 const MODES = v.pipe(
   jsonObject,
   v.strictObject(
-    {
-      codex: v.picklist(AGENT_PROVIDER_MODES, MODE_MESSAGE),
-      claude: v.picklist(AGENT_PROVIDER_MODES, MODE_MESSAGE),
-    },
+    modesRecord(() => v.picklist(AGENT_PROVIDER_MODES, MODE_MESSAGE)),
     MODE_MESSAGE,
   ),
   v.check(
-    ({ codex, claude }) => {
-      // The default is a profile: one mode for both agents. Two managed modes cannot land, so a
+    (modes) => {
+      // The default is a profile: one mode for every agent. Two managed modes cannot land, so a
       // bundle carrying them is refused before any store or file is written (the single-agent
       // writes would refuse the second anyway, after the first landed).
-      const managed = [codex, claude].filter((m) => m === "direct" || m === "proxy");
-      return managed.length < 2 || managed[0] === managed[1];
+      const managed = new Set(
+        Object.values(modes).filter((mode) => mode === "direct" || mode === "proxy"),
+      );
+      return managed.size < 2;
     },
     (issue) =>
-      `names ${issue.input.codex} for Codex and ${issue.input.claude} for Claude; the default ` +
-      "profile is one mode for both agents",
+      `names ${managedAgents()
+        .map((agent) => `${issue.input[agent.id]} for ${agent.label}`)
+        .join(", ")}; the default profile is one mode for every agent`,
   ),
 );
 
@@ -397,7 +405,7 @@ export function profileBundle(whole: SettingsBundle, profile: Profile): Settings
     config: { global: {}, profiles: section },
     credential: { githubToken: null, authProvider: null, ghUser: null },
     profiles: pickSection(whole.profiles, profile),
-    modes: { codex: "none", claude: "none" },
+    modes: modesRecord(() => "none"),
   };
 }
 
@@ -418,7 +426,7 @@ export function strayBundleParts(bundle: SettingsBundle, profile: Profile): stri
     if (githubToken !== null || authProvider !== null || ghUser !== null) {
       stray.push("the default credential");
     }
-    if (bundle.modes.codex !== "none" || bundle.modes.claude !== "none") {
+    if (Object.values(bundle.modes).some((mode) => mode !== "none")) {
       stray.push("the default wiring modes");
     }
   }

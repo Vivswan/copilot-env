@@ -111,6 +111,20 @@ What removes an entry:
 - **`agent profile <name> del`** removes its entry whatever the key says.
 - **`agent uninstall`** removes every owned entry.
 
+## Antigravity
+
+| File                                             | Written by                                 | Removed by                                                |
+| ------------------------------------------------ | ------------------------------------------ | --------------------------------------------------------- |
+| `~/.gemini/antigravity-cli/settings.json`        | every Antigravity wiring pass, below       | `agent uninstall` (the key it set; the file when emptied) |
+| `<copilot-env home>/antigravity/<name>.env.json` | the same passes, one rendering per profile | `agent profile <name> del`, `agent uninstall`             |
+
+What each holds:
+
+- **`settings.json`:** `modelProvider = "gateway"`, the one key agy reads from a file; the rest of the file is yours. A file already carrying the value is left alone and never claimed.
+- **`<name>.env.json`:** the rendering `agent profile env` exports and `ag` composes ([Antigravity](../agents/antigravity.md#how-agy-is-wired)): the gateway URL, the credential value, the wire, the headers, the picker.
+
+The writers: `agent profile [<name>] add` / `sync`, `agent sync`, `ag` / `ag --profile` (the proxy or unwired default, and every named profile), `agent settings import`, `agent profile [<name>] settings import`.
+
 ## Shell profiles
 
 ```text

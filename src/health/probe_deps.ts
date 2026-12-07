@@ -11,13 +11,10 @@ import {
   ghAuthTokenLookAsync,
   runGhSpecAsync,
 } from "../copilot/auth/gh_look.ts";
-import { claudeLiveLaunch } from "../harness/claude/launch.ts";
-import { resolveClaudeHome } from "../harness/claude/paths.ts";
 import { classifyAgentCli } from "../harness/cli/clis.ts";
-import { effectiveCodexHome } from "../harness/codex/home.ts";
-import { codexLiveLaunch } from "../harness/codex/launch.ts";
-import type { LiveLaunch } from "../harness/harness.ts";
+import { HARNESS_IDS, type Harness, type HarnessId, type LiveLaunch } from "../harness/harness.ts";
 import { jsonOutputReason, PROBE_TIMEOUT_MS, probeOutputLines } from "../harness/live_probe.ts";
+import { harnesses } from "../harness/registry.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { type CommandLook, childEnv, findCommand } from "../lib/os/command.ts";
 import { classifyOwnedDaemonPid } from "../proxy/process_scan.ts";
@@ -44,21 +41,52 @@ export interface ProbeDeps {
 
   shellTargets(): string[];
 
-  codexHome(): string;
-
-  claudeHome(): string;
+  /** One seam per harness (AgentProbeDeps), built from the registry; a test overrides a record. */
+  agents: Record<HarnessId, AgentProbeDeps>;
 
   /** One `gh auth token` probe, pinned to `ghUser`'s account (null = gh's active). */
   directAuth(ghUser: string | null): Promise<DirectAuthFacts>;
 
   /** The github.com login an auto gh-cli slot follows right now, or null. */
   ghActiveLogin(): Promise<string | null>;
+}
 
-  /** `--live` end-to-end prompts against the configured agent homes (agents.ts picks the seam);
-   *  `profile` selects a named profile's wiring. */
-  codexLive(home: string, profile: Profile): Promise<LiveProbeFacts>;
+/** What `agent health` asks of one harness: its configured home, and its `--live` prompt through it. */
+export interface AgentProbeDeps {
+  home(): string;
 
-  claudeLive(home: string, profile: Profile): Promise<LiveProbeFacts>;
+  /** `--live` as the harness's launcher would start it; `profile` selects a named profile's wiring. */
+  live(profile: Profile): Promise<LiveProbeFacts>;
+}
+
+/** A harness's seams off its registry entry: an absent CLI skips as not installed before any wiring is
+ *  read (every CLI row does); a start the harness refuses fails the row with its reason; else the spawn. */
+function agentProbeDeps(harness: Harness, find: (command: string) => CommandLook): AgentProbeDeps {
+  const home = (): string => harness.health.home();
+  return {
+    home,
+    live(profile) {
+      const found = find(harness.cli);
+      if (classifyAgentCli(harness.cli, found).kind === "absent") {
+        return Promise.resolve({ kind: "skipped", reason: "not-installed" });
+      }
+      const start = harness.health.liveStart(home(), profile);
+      if (start.kind === "refused") {
+        return Promise.resolve({ kind: "failed", cli: harness.cli, detail: start.detail });
+      }
+      return runLiveCli(start.launch, () => found);
+    },
+  };
+}
+
+/** Every harness's seams by id, over `find` (the test seam for the CLI look). */
+export function agentProbeDepsFor(
+  find: (command: string) => CommandLook = findCommand,
+): Record<HarnessId, AgentProbeDeps> {
+  const out = {} as Record<HarnessId, AgentProbeDeps>;
+  for (const harness of harnesses()) out[harness.id] = agentProbeDeps(harness, find);
+  for (const id of HARNESS_IDS) if (!(id in out)) throw new Error(`no harness registered as ${id}`);
+  return out;
 }
 
 /** Probe the URL: any HTTP response (even an error status) means "reachable". */
@@ -213,11 +241,8 @@ export function defaultProbeDeps(): ProbeDeps {
     now: () => Date.now(),
     commandLook: findCommand,
     shellTargets: shellTargetFiles,
-    codexHome: effectiveCodexHome,
-    claudeHome: () => resolveClaudeHome(),
+    agents: agentProbeDepsFor(),
     directAuth,
     ghActiveLogin: ghActiveLoginProbe,
-    codexLive: (home, profile) => runLiveCli(codexLiveLaunch(home, profile)),
-    claudeLive: (home, profile) => runLiveCli(claudeLiveLaunch(home, profile)),
   };
 }

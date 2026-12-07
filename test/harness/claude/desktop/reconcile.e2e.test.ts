@@ -22,6 +22,7 @@ import {
   setIntegrationProbeFetch,
 } from "../../../../src/copilot/integration_identity.ts";
 import {
+  CLAUDE_DESKTOP_CLAIM,
   type DesktopWireOptions,
   listClaudeDesktopOwnedArtifacts,
   removeAllClaudeDesktopWiring,
@@ -506,7 +507,7 @@ test("fresh upsert: config + meta entry + appliedId only when the library had no
   expect(models.find((m) => m.name === "claude-opus-4-8")?.isFamilyDefault).toBe(false);
   expect(models.find((m) => m.name === "claude-opus-5")?.isFamilyDefault).toBe(true);
   // Ownership recorded AFTER save.
-  expect(new OwnershipLedger().owns("claudeDesktop", configPath)).toBe(true);
+  expect(new OwnershipLedger().owns(CLAUDE_DESKTOP_CLAIM, configPath)).toBe(true);
 
   // Byte-idempotence: a second wire rewrites nothing.
   const configM = statSync(configPath).mtimeMs;
@@ -665,7 +666,7 @@ test("adopt-and-replace: same-gateway foreign entry is taken over in place, name
   expect(doc.userKey).toBe("keep"); // surgical merge
   expect(doc.inferenceCredentialHelper).not.toBe(handMadeHelper); // managed helper now
   expect(existsSync(handMadeHelper)).toBe(true); // the user's file is never touched
-  expect(new OwnershipLedger().owns("claudeDesktop", join(library, "hand-1.json"))).toBe(true);
+  expect(new OwnershipLedger().owns(CLAUDE_DESKTOP_CLAIM, join(library, "hand-1.json"))).toBe(true);
 });
 
 test("never-clobber: a foreign entry carrying our name, or a malformed _meta.json, stops the write", async () => {
@@ -692,7 +693,7 @@ test("never-clobber: a foreign entry carrying our name, or a malformed _meta.jso
   expect(readJson(join(library, "f-1.json")).inferenceGatewayBaseUrl).toBe(
     "https://elsewhere.example",
   );
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual([]);
 
   writeFileSync(join(library, "_meta.json"), "{ not json");
   await wireClaudeDesktopEntry(opts);
@@ -733,7 +734,7 @@ test.skipIf(process.platform === "win32")(
         // No entry config or ownership record was minted from an "empty" library.
         also: (library) => {
           expect(readdirSync(library)).toEqual(["_meta.json"]);
-          expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([]);
+          expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual([]);
         },
       },
       {
@@ -864,7 +865,7 @@ test("profile entries: named, removed owned-only, appliedId nulled when it was o
   expect(after.appliedId).toBeUndefined(); // ours was applied; reference dropped
   expect(existsSync(join(library, `${entry?.id}.json`))).toBe(false);
   expect(existsSync(join(library, "twin.json"))).toBe(true);
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual([]);
 });
 
 test("Desktop status judges a Direct entry against the slot's stored pair: what the reconcile renders, with no probe and no CLI file read", async () => {
@@ -1155,7 +1156,7 @@ test("sync, key off: removes a profile's entry and names it, keeps the default's
   expect((metaOf(library).entries as { name: string }[]).map((e) => e.name)).toEqual([
     "copilot-env",
   ]);
-  expect(new OwnershipLedger().owns("claudeDesktop", firstWork)).toBe(false);
+  expect(new OwnershipLedger().owns(CLAUDE_DESKTOP_CLAIM, firstWork)).toBe(false);
   // The meta and ledger rewrites are silent here: both files were announced when this
   // process created them (the seam names a path once).
   expect(removed).toContain(`deleted -> ${firstWork} (Claude Desktop entry)`);
@@ -1209,7 +1210,7 @@ test.skipIf(NO_CHMOD_FAULTS)(
       `created -> ${configPath} (Claude Desktop entry "copilot-env" (proxy) wired; restart Claude Desktop to pick it up)`,
     );
     expect(out).toContain("Could not wire Claude Desktop for default");
-    expect(new OwnershipLedger().owns("claudeDesktop", configPath)).toBe(false);
+    expect(new OwnershipLedger().owns(CLAUDE_DESKTOP_CLAIM, configPath)).toBe(false);
   },
 );
 
@@ -1560,7 +1561,7 @@ test("reconcile, key on: orphans go; a quiet sweep hands the applied slot to the
     expect(existsSync(path ?? "")).toBe(false);
   }
   expect(metaOf(library).entries).toEqual([]);
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual([]);
   expect(renderClaudeDesktopStatus(inspectClaudeDesktop()).fix).toBeNull();
 
   // An orphan holding the applied slot hands it to the default's entry during the QUIET
@@ -1616,7 +1617,7 @@ test("reconcile, key off: the profiles' entries go, the default's stays and is n
   expect((metaOf(library).entries as { name: string }[]).map((e) => e.name)).toEqual([
     "copilot-env",
   ]);
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([defaultPath]);
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual([defaultPath]);
   expect(await captureAllWrites(() => reconcileClaudeDesktopWiring({ quiet: true }))).toBe("");
   expect(renderClaudeDesktopStatus(inspectClaudeDesktop()).fix).toBeNull();
 
@@ -1661,7 +1662,7 @@ test("an interrupted removal's unlisted claim is reported, listed for the dry ru
   const out = await captureAllWrites(() => reconcileClaudeDesktopWiring());
   expect(out).toContain(`deleted -> ${configPath} (Claude Desktop entry)`);
   expect(existsSync(configPath)).toBe(false);
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([]);
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual([]);
   expect(inspected(inspectTargets([])).unlisted).toEqual([]);
 });
 
@@ -1684,14 +1685,14 @@ test("key off: an unlisted claim is attributed like a listed entry: the default'
   const kept = await captureAllWrites(() => reconcileClaudeDesktopWiring());
   expect(count(kept, `${configPath} (not listed in _meta.json) left in place, unmanaged`)).toBe(1);
   expect(existsSync(configPath)).toBe(true);
-  expect(new OwnershipLedger().owns("claudeDesktop", configPath)).toBe(true);
+  expect(new OwnershipLedger().owns(CLAUDE_DESKTOP_CLAIM, configPath)).toBe(true);
   // ... a profile's goes, claim and all ...
   await wireClaudeDesktopEntry(directWire(WORK));
   const workPath = entryPathNamed(library, "copilot-env: work");
   pruneMeta(library);
   const swept = await captureAllWrites(() => reconcileClaudeDesktopWiring());
   expect(swept).toContain(`deleted -> ${workPath} (Claude Desktop entry)`);
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([configPath]);
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual([configPath]);
   // ... one whose document names no wiring of ours is left alone too, claim and all, with
   // a warning (it may be the default's: fail closed), a profile's beside it still swept ...
   await wireClaudeDesktopEntry(directWire(WORK));
@@ -1719,7 +1720,7 @@ test("key off: an unlisted claim is attributed like a listed entry: the default'
   expect(unknownRendered.fix).toBe(
     "for the entries of unknown wiring: set claude.desktop true and re-run `agent profile sync --claude` (it removes them as orphans), or `agent uninstall`",
   );
-  expect(new OwnershipLedger().ownedPaths("claudeDesktop").sort()).toEqual(
+  expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM).sort()).toEqual(
     [configPath, blankPath].sort(),
   );
 });
@@ -1743,7 +1744,7 @@ test.skipIf(NO_CHMOD_FAULTS)(
     } finally {
       chmodSync(configPath, 0o600);
     }
-    expect(new OwnershipLedger().ownedPaths("claudeDesktop")).toEqual([configPath]);
+    expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM)).toEqual([configPath]);
   },
 );
 
@@ -1756,7 +1757,7 @@ test("duplicate owned entries serving one wiring are drift a rewire cannot repai
   const meta = metaOf(library);
   (meta.entries as unknown[]).push({ id: "dup", name: "copilot-env" });
   writeFileSync(join(library, "_meta.json"), `${JSON.stringify(meta)}\n`);
-  new OwnershipLedger().record("claudeDesktop", dupPath);
+  new OwnershipLedger().record(CLAUDE_DESKTOP_CLAIM, dupPath);
   const status = inspected(inspectTargets([{ profile: null, mode: "direct" }]));
   const verdict = status.entries[0]?.verdict;
   expect(verdict?.kind).toBe("stale");

@@ -55,9 +55,9 @@ const GROUPS = [...new Set(CONFIG_REGISTRY.map((def) => def.key.split(".")[0]))]
   CONFIG_REGISTRY.some((def) => def.key.startsWith(`${group}.`)),
 );
 
-/** A dotted token under a known group: the shape a key cited bare in a string takes. */
+/** A dotted token under a known group, as a key cited bare in a string; one right after a `/` is a URL's host, not a key. */
 const DOTTED_KEY_SHAPE = new RegExp(
-  `\\b(?:${GROUPS.join("|")})\\.[a-z][a-z-]*(?:\\.[a-z][a-z-]*)*\\b`,
+  `(?<![/.])\\b(?:${GROUPS.join("|")})\\.[a-z][a-z-]*(?:\\.[a-z][a-z-]*)*\\b`,
   "g",
 );
 
@@ -128,6 +128,7 @@ test("no source string spells an `agent config` hint by hand or names a dotted k
     "daemon.auto-stop",
   ]);
   expect(KEYS.has("daemon.auto-stop")).toBe(false);
+  expect('"https://antigravity.google/cli/install.sh"'.match(DOTTED_KEY_SHAPE)).toBeNull();
   expect('"pinned via `agent config integration-id`"'.match(HAND_SPELLED_HINT)).toEqual([
     "agent config integration-id",
   ]);

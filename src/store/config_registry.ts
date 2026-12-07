@@ -34,6 +34,7 @@ const DESKTOP_EFFORT_DEFAULT: DesktopEffortLevel = "high";
  *  meaning is its registry entry's `describe`; an absent or ill-typed stored field reads back as
  *  `undefined`, which the resolution treats as "apply the next layer". */
 export interface ConfigValueTypes {
+  "antigravity.models": string;
   "claude.desktop": boolean;
   "claude.desktop-effort": DesktopEffortLevel;
   "claude.wire-mcp": boolean;
@@ -98,6 +99,7 @@ export const CONFIG_GROUPS = [
   "proxy",
   "codex",
   "claude",
+  "antigravity",
   "probe",
   "shell",
   "update",
@@ -377,6 +379,32 @@ function nonEmptyDomain(type: string): ConfigDomain<string> {
 /** Any non-empty id: the catalog, not the registry, judges a model. */
 const MODEL_ID_DOMAIN = nonEmptyDomain("model id");
 
+/** The ids a comma-separated model list names, trimmed and emptied of blanks. */
+export function modelListIds(value: string): string[] {
+  return value
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id !== "");
+}
+
+/** The `antigravity.models` value that leaves the list to the catalog. */
+const MODEL_LIST_AUTO = "auto";
+
+/** `auto`, or a comma list holding at least one id, normalized on the schema so a bundle import is held to it. */
+const MODEL_LIST_DOMAIN: ConfigDomain<string> = domain(
+  v.pipe(
+    v.string(),
+    v.trim(),
+    v.check(
+      (value) => value === MODEL_LIST_AUTO || modelListIds(value).length > 0,
+      "expected auto or a comma-separated list of model ids",
+    ),
+    v.transform((value) => (value === MODEL_LIST_AUTO ? value : modelListIds(value).join(","))),
+  ),
+  (raw) => raw,
+  "auto|model ids",
+);
+
 /** A version or a dist-tag, resolved by the proxy float; nothing is judged here. */
 const PROXY_VERSION_DOMAIN = nonEmptyDomain("version|tag");
 
@@ -534,6 +562,14 @@ const DESKTOP_HINT =
 
 /** ALPHABETICAL by key: `--help`'s order within a group, pinned by a test, so a new key goes in place. */
 const CONFIG_REGISTRY_LITERAL = [
+  {
+    key: "antigravity.models",
+    scope: "profile-default",
+    describe: "agy's model list; auto=catalog",
+    ...MODEL_LIST_DOMAIN,
+    defaultValue: MODEL_LIST_AUTO,
+    applyHint: WIRING_HINT,
+  },
   {
     key: "claude.desktop",
     scope: "global",
@@ -886,6 +922,23 @@ export type ProfileMapKey = ProfileKey | ProfileDefaultKey;
 
 export type GlobalConfigData = { [K in GlobalMapKey]?: ConfigValueTypes[K] };
 export type ProfileConfigData = { [K in ProfileMapKey]?: ConfigValueTypes[K] };
+
+/** The groups that hold a profile-default key, as the registry's scopes say. */
+export type ProfileDefaultGroup = GroupOf<ProfileDefaultKey>;
+
+/** What reads a profile-default group's value for a profile (the config table's PROFILE heading note); total over the groups holding such a key, so a new one names its reader or does not compile. */
+export const PROFILE_DEFAULT_CONSUMERS: Record<ProfileDefaultGroup, string> = {
+  antigravity: "this profile's Antigravity rendering",
+  probe: "this profile's Direct probe",
+  proxy: "this profile's daemon",
+};
+
+/** The profile-default groups in CONFIG_GROUPS order, the config table's iteration. */
+export function profileDefaultGroups(): ProfileDefaultGroup[] {
+  return CONFIG_GROUPS.filter(
+    (group): group is ProfileDefaultGroup => group in PROFILE_DEFAULT_CONSUMERS,
+  );
+}
 
 // --- registry lookups --------------------------------------------------------------------
 

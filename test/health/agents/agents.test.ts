@@ -1,18 +1,15 @@
 // The environment/runtime checks and the fact gatherer are pinned in health.e2e.test.ts,
 // named-profile behaviour in health_profiles.e2e.test.ts.
+
 import { join } from "node:path";
 import type { ClaudeDesktopStatus } from "../../../src/harness/claude/desktop/status.ts";
 import { type CodexHostDrift, codexHostDriftLine } from "../../../src/harness/codex/host_farm.ts";
+import type { ClaudeFacts } from "../../../src/health/agents/claude.ts";
 import { checkClaude, checkClaudeDesktop } from "../../../src/health/agents/claude.ts";
+import type { CodexFacts } from "../../../src/health/agents/codex.ts";
 import { checkCodex, checkCodexHost } from "../../../src/health/agents/codex.ts";
 import { checkAgentLive } from "../../../src/health/agents/shared.ts";
-import type {
-  ClaudeFacts,
-  CodexFacts,
-  CodexHostFacts,
-  DirectAuthFacts,
-  LiveProbeFacts,
-} from "../../../src/health/facts.ts";
+import type { CodexHostFacts, DirectAuthFacts, LiveProbeFacts } from "../../../src/health/facts.ts";
 import { renderReport } from "../../../src/health/report.ts";
 import type { CheckStatus } from "../../../src/health/types.ts";
 import { parseProfileName } from "../../../src/store/profile.ts";

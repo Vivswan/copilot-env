@@ -155,12 +155,41 @@ function modeLabel(mode: AgentProviderMode): string {
   return assertNever(mode);
 }
 
-/** The agents' CLIs as a backticked "and" list: "`claude` and `codex`". */
-function cliList(): string {
-  const clis = harnesses().map((harness) => `\`${harness.cli}\``);
-  return clis.length < 2
-    ? (clis[0] ?? "")
-    : `${clis.slice(0, -1).join(", ")} and ${clis[clis.length - 1]}`;
+function cliList(agents: readonly Harness[]): string {
+  const list = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
+  return list.format(agents.map((harness) => `\`${harness.cli}\``));
+}
+
+/** An always-static agent (the adapter's policy) has no file of its own to read: its whole wiring,
+ *  credential included, is the environment the launchers compose for it. */
+function wiredByEnv(harness: Harness): boolean {
+  return harness.adapter.directCapable && harness.adapter.credentialPolicy.kind === "always-static";
+}
+
+/** How an env-wired agent is started: its launchers, or its own CLI inside the shell integration. */
+function envStartLine(harness: Harness): string {
+  const { plain, relaxed } = harness.launch.letters;
+  return `run \`${plain}\` / \`${relaxed}\`, or \`${harness.cli}\` in a shell with the integration`;
+}
+
+/** One line per env-wired agent among `agents`: a bare start of its CLI would miss the wiring. */
+function envLines(agents: readonly Harness[]): string[] {
+  return agents
+    .filter(wiredByEnv)
+    .map(
+      (harness) =>
+        `\`${harness.cli}\` - reads its wiring from the environment: ${envStartLine(harness)}`,
+    );
+}
+
+/** The "run them" lines for `agents`: the file readers in one line, each env-wired one in its own. */
+function runLines(agents: readonly Harness[], tail: string): string[] {
+  const byFile = agents.filter((harness) => !wiredByEnv(harness));
+  const lines =
+    byFile.length === 0
+      ? []
+      : [`${cliList(byFile)} - read their own files; run them directly${tail}`];
+  return [...lines, ...envLines(agents)];
 }
 
 function printGuidance(
@@ -169,8 +198,11 @@ function printGuidance(
   failedAgents: readonly HarnessId[] = [],
 ): void {
   const all = harnesses();
-  const allDirect = all.every((harness) => modes[harness.id] === "direct");
-  const anyProxy = all.some((harness) => modes[harness.id] === "proxy");
+  // The verdict on the setup, and every "run them" line, is over the harnesses this run wrote:
+  // a default write lands all of them.
+  const judged = all;
+  const allDirect = judged.every((harness) => modes[harness.id] === "direct");
+  const anyProxy = judged.some((harness) => modes[harness.id] === "proxy");
 
   // A write that failed left that agent's files as they were: "unchanged", never "not configured".
   const label = (harness: Harness): string =>
@@ -191,19 +223,21 @@ function printGuidance(
 
   if (anyProxy) {
     lines.push("", "At least one agent uses the local proxy.");
+    const wired = judged.filter((harness) => ["direct", "proxy"].includes(modes[harness.id]));
     section("Start the proxy", [
       "`agent start` - launch the daemon",
       `\`${configSetCommand(
         "shell.launchers",
         "true",
       )}\` - ${launcherList()} then auto-start it for you`,
+      ...envLines(wired),
       "`agent cost` - report proxy usage",
     ]);
   } else if (allDirect) {
     const tail = usedToken ? " (using your GitHub token - no `gh` CLI needed)." : ".";
     lines.push("", `Every agent uses GitHub Copilot Direct - no local proxy needed${tail}`);
     section("Run the agents", [
-      `Just use ${cliList()} - no \`agent start\` / \`agent stop\``,
+      ...runLines(judged, ", no `agent start` / `agent stop`"),
       `\`${configSetCommand("shell.launchers", "true")}\` - optional ${launcherList("", true)} shortcuts`,
     ]);
     section("Good to know", [
@@ -212,9 +246,8 @@ function printGuidance(
     ]);
   } else {
     lines.push("", "Mixed setup - the agents aren't configured the same way.");
-    const steps: string[] = all
-      .filter((harness) => modes[harness.id] === "direct")
-      .map((harness) => `\`${harness.cli}\` - the Direct agent needs no proxy; run it directly`);
+    const direct = judged.filter((harness) => modes[harness.id] === "direct");
+    const steps: string[] = runLines(direct, " (a Direct agent needs no proxy)");
     steps.push("Anything unconfigured? Re-run `agent init` or check `agent health`");
     section("Next steps", steps);
   }

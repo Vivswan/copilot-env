@@ -8,7 +8,7 @@ TypeScript port of the original Python `copilot-api` helper. Runs on Linux, macO
 
 ## What it does
 
-- **Codex + Claude + Antigravity wiring**: every CLI points at the proxy or at Copilot Direct, with `~/.codex` / `~/.claude` / agy's settings key and environment written for you.
+- **Codex + Claude + Antigravity wiring**: every CLI points at the proxy or at Copilot Direct, with `~/.codex` / `~/.claude` and agy's environment written for you.
 - **Lifecycle**: `start` / `stop` the proxy yourself, or let `daemon.auto-start` run it on demand and stop it when idle.
 - **Zero setup**: one self-contained binary, no runtime or package manager first. The proxy is fetched on first use, never installed globally.
 - **One credential per setup**: `agent profile auth` holds the GitHub Copilot token (device flow, `gh` CLI, or a stored PAT), plus one slot per profile.

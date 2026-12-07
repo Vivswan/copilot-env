@@ -6,7 +6,6 @@ import { consola } from "consola";
 import * as fs from "../../lib/fs/facade.ts";
 import { printKeyValue } from "../../lib/terminal/message.ts";
 import { copilotApiResolvePort } from "../../proxy/port.ts";
-import { OwnershipLedger } from "../../store/ownership.ts";
 import type { Profile, ProfileName } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, DirectCapableAdapterOf } from "../adapter.ts";
 import type {
@@ -21,9 +20,12 @@ import { providerModeDetail, providerModeExitCode } from "../provider_mode.ts";
 import { withPlannedWrite } from "../wiring/credential.ts";
 import { directWiringFor } from "../wiring/direct.ts";
 import {
-  ANTIGRAVITY_GATEWAY_CLAIM,
+  ANTIGRAVITY_SETTINGS_CLAIM,
   antigravityProfileArtifacts,
+  antigravitySettingsClaim,
   configureAntigravityConfig,
+  MANAGED_SETTINGS,
+  readAntigravitySettings,
   removeAntigravityDefaultWiring,
   removeAntigravityProfile,
 } from "./config.ts";
@@ -39,7 +41,8 @@ import { type AntigravityWiringStatus, inspectAntigravityWiring } from "./inspec
 import { antigravityLaunch, antigravityLiveLaunch } from "./launch.ts";
 import { antigravityEnvPath, antigravityHome, antigravitySettingsPath } from "./paths.ts";
 
-/** The two files a profile's wiring is read from, three-way each. */
+/** The two files a profile's wiring is read from, three-way each; the settings file only when a
+ *  pass has business there (readAntigravitySettings). */
 function inspectProfile(
   home: string,
   profile: Profile,
@@ -48,20 +51,19 @@ function inspectProfile(
   const settingsPath = antigravitySettingsPath(home);
   const envPath = antigravityEnvPath(profile);
   const status = inspectAntigravityWiring(
-    fs.readTextResult(settingsPath),
+    readAntigravitySettings(settingsPath),
     fs.readTextResult(envPath),
     expectedPort,
   );
   return { settingsPath, envPath, status };
 }
 
-/** The default's rendering and its claim on the gateway key, resolved with the rest of the plan. */
+/** The default's rendering and the keys we set in the settings file, resolved with the plan. */
 function antigravityUninstall(): UninstallPlan {
   const settingsPath = antigravitySettingsPath();
-  const owned = new OwnershipLedger().owns(ANTIGRAVITY_GATEWAY_CLAIM, settingsPath);
   const artifacts = antigravityProfileArtifacts(null);
   return {
-    targets: { settingsPath, owned, artifacts },
+    targets: { settingsPath, artifacts },
     apply(): UninstallNarration {
       removeAntigravityDefaultWiring(settingsPath);
       return () => consola.info("Removed the copilot-env Antigravity wiring.");
@@ -69,9 +71,9 @@ function antigravityUninstall(): UninstallPlan {
   };
 }
 
-/** `--live` runs only through a WIRED profile (the gateway key in agy's settings AND the profile's
- *  rendering) with a READY picker; anything less is refused by name instead of letting agy answer
- *  through its own sign-in and pass for Copilot, or fail a prompt the `ag` start would refuse. */
+/** `--live` runs only through a WIRED profile (its rendering, and the settings file at the table)
+ *  with a READY picker; anything less is refused by name instead of letting agy answer through
+ *  its own sign-in and pass for Copilot, or fail a prompt the `ag` start would refuse. */
 function antigravityLiveStart(home: string, profile: Profile): LiveStart {
   const { status } = inspectProfile(home, profile, Number(copilotApiResolvePort(profile)));
   if (!status.wired) {
@@ -97,7 +99,8 @@ function antigravityDefaultRoute({ home, expectedPort }: DefaultRouteOptions): D
   return { kind: "other" };
 }
 
-/** The key-value report `--check` prints for either target; the exit code is the provider-mode contract. */
+/** The key-value report `--check` prints for either target; the exit code is the provider-mode
+ *  contract. The settings file is named only while the table manages a key in it. */
 function printAntigravityCheck(profile: Profile): void {
   const { settingsPath, envPath, status } = inspectProfile(
     antigravityHome(),
@@ -105,7 +108,7 @@ function printAntigravityCheck(profile: Profile): void {
     Number(copilotApiResolvePort(profile)),
   );
   printKeyValue("Antigravity provider mode", providerModeDetail(status.providerMode));
-  printKeyValue("settings.json", settingsPath);
+  if (status.settings.kind !== "unmanaged") printKeyValue("settings.json", settingsPath);
   printKeyValue("env file", envPath);
   if (status.wired) {
     printKeyValue(GATEWAY_URL_ENV, status.baseUrl);
@@ -129,7 +132,7 @@ function antigravityAdapter(): DirectCapableAdapterOf<AlwaysStaticPolicy> {
     // The skeleton passes the token it already resolved so gh-cli is not spawned twice.
     resolveDirectWiring: (ghToken) => directWiringFor(null, ghToken, "probe"),
     configureProfile: (profile, write, options) =>
-      configureAntigravityConfig(antigravitySettingsPath(), { ...write, profile }, options),
+      configureAntigravityConfig({ ...write, profile }, options),
     removeProfile: (name) => removeAntigravityProfile(name),
     planProfileRemoval(name) {
       const artifacts = antigravityProfileArtifacts(name);
@@ -149,13 +152,16 @@ export function antigravityHarness(): Harness {
     adapter: antigravityAdapter(),
     launch: antigravityLaunch,
     flags: {
-      sync: "Re-render Antigravity (agy) alone: its settings key and the environment it reads.",
-      check: "Antigravity's settings key and rendered env: 0 Direct, 2 proxy or none, 1 other.",
+      sync: "Re-render Antigravity (agy) alone: the environment it reads, and its settings keys.",
+      check: "Antigravity's rendered env and settings keys: 0 Direct, 2 proxy or none, 1 other.",
     },
     // agy's own family and Google's SDK families, any of which could steer the probe off the
     // throwaway home's rendering.
     providerEnvPrefixes: ["AGY_", "GEMINI_", "GOOGLE_"],
-    claims: [ANTIGRAVITY_GATEWAY_CLAIM],
+    claims: [
+      ANTIGRAVITY_SETTINGS_CLAIM,
+      ...Object.keys(MANAGED_SETTINGS).map(antigravitySettingsClaim),
+    ],
     health: { home: () => antigravityHome(), liveStart: antigravityLiveStart },
     uninstall: antigravityUninstall,
     env: managedAntigravityEnv,

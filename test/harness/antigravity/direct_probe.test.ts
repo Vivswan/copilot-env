@@ -1,8 +1,6 @@
 // agy's arm of the Direct probe: the start it runs under a throwaway home carries the Direct
-// rendering in its environment (no file holds it), the picker pinned to the one model under test,
-// and the settings key agy reads from its file alone. Pinned here against the engine's seams.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+// rendering in its environment (no file holds it), the picker pinned to the one model under test.
+// Pinned here against the engine's seams.
 import { DEFAULT_COPILOT_API_BASE } from "../../../src/copilot/integration_identity.ts";
 import {
   ANTIGRAVITY_ENDPOINT_SMOKE,
@@ -44,7 +42,7 @@ test("the endpoint smoke picks the cheapest chat-completions model, never a resp
   ).toBeNull();
 });
 
-test("detectAntigravityDirect runs agy inside a throwaway home holding the gateway key, with the rendering laid over the child; the named profile's baked token wins over the default's", async () => {
+test("detectAntigravityDirect runs agy inside an empty throwaway home with the rendering laid over the child; the named profile's baked token wins over the default's", async () => {
   const runs: { args: string[]; env: Record<string, string>; cwd: string }[] = [];
   const fetchImpl = (): Promise<Response> => Promise.resolve(Response.json(CATALOG));
   const found = (c: string): CommandLook => ({ kind: "found", path: `/bin/${c}` });
@@ -57,9 +55,6 @@ test("detectAntigravityDirect runs agy inside a throwaway home holding the gatew
       fetchImpl,
       runProbe: (_cli, args, env, cwd) => {
         runs.push({ args, env, cwd });
-        const settings = join(cwd, ".gemini", "antigravity-cli", "settings.json");
-        expect(existsSync(settings)).toBe(true);
-        expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({ modelProvider: "gateway" });
         return { ok: true };
       },
     },

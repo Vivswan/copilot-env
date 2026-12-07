@@ -1,6 +1,9 @@
-// Antigravity's health: the wiring facts gathered from agy's shared settings file and the
-// profile's rendered env, and the rows those facts earn. Registered in registry.ts; the Direct-auth
-// vocabulary it shares with the other agents is shared.ts's.
+// Antigravity's health: the wiring facts gathered from agy's shared settings file (judged against
+// the managed-keys table, empty today) and the profile's rendered env, and the rows those facts
+// earn. Registered in registry.ts; the Direct-auth vocabulary it shares with the other agents is
+// shared.ts's.
+
+import { readAntigravitySettings } from "../../harness/antigravity/config.ts";
 import {
   DIRECT_URL_SUFFIX,
   directGatewayOrigin,
@@ -11,7 +14,6 @@ import {
   readGatewayEnv,
 } from "../../harness/antigravity/env.ts";
 import {
-  type AntigravityOtherReason,
   type AntigravityWiringStatus,
   bakedAntigravityToken,
   inspectAntigravityWiring,
@@ -68,9 +70,10 @@ async function gatherAntigravity(run: ProbeRun, facts: HealthFacts): Promise<voi
   const profile = run.profile;
   const settingsPath = antigravitySettingsPath(run.deps.agents.antigravity.home());
   const envPath = antigravityEnvPath(profile);
-  // Both files three-way (readTextResult), so an unreadable one classifies other, never none.
+  // Both files three-way (readTextResult), so an unreadable one classifies other, never none; the
+  // settings file only when a pass has business there (readAntigravitySettings).
   const wiring = inspectAntigravityWiring(
-    fs.readTextResult(settingsPath),
+    readAntigravitySettings(settingsPath),
     fs.readTextResult(envPath),
     run.wiringPort(),
   );
@@ -87,13 +90,14 @@ async function gatherAntigravity(run: ProbeRun, facts: HealthFacts): Promise<voi
 }
 
 /** Keyed off the reason the classifier minted, never re-derived from the files here. */
-function antigravityOtherLine(
-  reason: AntigravityOtherReason,
-  settingsProvider: string | null,
-): string {
-  switch (reason) {
-    case "custom":
-      return `modelProvider is ${settingsProvider ?? "not a string"}, not gateway`;
+function antigravityOtherLine(f: AntigravityFacts & { providerMode: "other" }): string {
+  switch (f.otherReason) {
+    case "custom": {
+      const { settings } = f;
+      const key =
+        settings.kind === "other" && settings.otherReason === "custom" ? settings.key : "";
+      return `settings.json holds another value for ${key}; not ours`;
+    }
     case "malformed":
       return "settings.json is present but not valid JSON";
     case "read-error":
@@ -103,7 +107,7 @@ function antigravityOtherLine(
     case "env-read-error":
       return "the env file exists but could not be read";
     default:
-      return assertNever(reason);
+      return assertNever(f.otherReason);
   }
 }
 
@@ -126,6 +130,12 @@ function antigravityRepair(
   }
 }
 
+/** The settings file is named only while the table manages a key in it: with none, the user's
+ *  file is no business of the row. */
+function settingsLine(f: AntigravityFacts): string[] {
+  return f.settings.kind === "unmanaged" ? [] : [`settings.json: ${f.settingsPath}`];
+}
+
 /** Direct: the URL's host must be a Copilot base in the `#` form, the baked token fresh. */
 function antigravityDirectOutcome(
   f: AntigravityFacts & { wired: true },
@@ -139,7 +149,8 @@ function antigravityDirectOutcome(
   const baked = bakedCredentialClause(f.bakedCredential, directFix);
   const detail = [
     "provider: direct",
-    `settings.json: ${f.settingsPath}`,
+    ...settingsLine(f),
+    `env: ${f.envPath}`,
     `${GATEWAY_URL_ENV} -> ${f.baseUrl}${baseOk ? "" : ` (not <https Copilot host>${DIRECT_URL_SUFFIX})`}`,
     modelsLine(picker),
     `auth: GitHub token in the rendering (agy has no command slot${baked.clause})`,
@@ -165,7 +176,8 @@ function antigravityProxyOutcome(
   const portNote = f.baseUrlMatches ? "" : " (does not match the resolved proxy port)";
   const detail = [
     "provider: proxy",
-    `settings.json: ${f.settingsPath}`,
+    ...settingsLine(f),
+    `env: ${f.envPath}`,
     `${GATEWAY_URL_ENV} -> ${f.baseUrl}${portNote}`,
     modelsLine(picker),
     `credential -> the daemon's key in the env (the daemon must be running: \`${agentStartCommand(
@@ -192,8 +204,8 @@ function modelsLine(picker: PickerReadiness): string {
   return `models: ${models}`;
 }
 
-/** Foreign wiring in the shared settings file is the user's own business for the default, drift
- *  for a named profile; a file the writers refuse warns either way, with the repair. */
+/** A managed key the user set otherwise is their own business for the default, drift for a named
+ *  profile; a file the readers refuse warns either way, with the repair. */
 function antigravityOtherOutcome(
   f: AntigravityFacts & { providerMode: "other" },
   profile: Profile,
@@ -201,8 +213,9 @@ function antigravityOtherOutcome(
   const rewire = profile === null ? antigravitySyncCommand(null) : profileAddFix(profile);
   const detail = [
     "provider: other",
-    `settings.json: ${f.settingsPath}`,
-    antigravityOtherLine(f.otherReason, f.settingsProvider),
+    ...settingsLine(f),
+    `env: ${f.envPath}`,
+    antigravityOtherLine(f),
   ].join("\n");
   if (profile === null && f.otherReason === "custom") {
     return { status: "ok", detail: `${detail}; not managed` };
@@ -213,11 +226,11 @@ function antigravityOtherOutcome(
 /** none: fine for the default (`ag` refuses with the re-render until one lands); a NAMED profile
  *  promises every agent's wiring, so its absence is an interrupted `agent profile <name> add`. */
 function antigravityUnconfiguredOutcome(f: AntigravityFacts, profile: Profile): CheckOutcome {
-  const gateway = f.providerMode === "none" && f.gateway;
-  const gap = gateway
-    ? "no rendering stored for this profile"
-    : "modelProvider is not set to gateway";
-  const detail = ["provider: none", `settings.json: ${f.settingsPath}`, gap].join("\n");
+  const gap =
+    f.settings.kind === "none"
+      ? `settings.json lacks ${f.settings.missing.join(", ")}`
+      : "no rendering stored for this profile";
+  const detail = ["provider: none", ...settingsLine(f), `env: ${f.envPath}`, gap].join("\n");
   if (profile === null) {
     return {
       status: "ok",
@@ -233,8 +246,8 @@ export function checkAntigravity(f: AntigravityFacts, profile: Profile): CheckRe
     profile,
     value: {
       settingsFile: f.settingsPath,
+      settings: f.settings.kind,
       envFile: f.envPath,
-      settingsExists: f.settingsExists,
       providerMode: f.providerMode,
       otherReason: f.otherReason,
       baseUrl: f.baseUrl,
@@ -253,7 +266,8 @@ export function checkAntigravity(f: AntigravityFacts, profile: Profile): CheckRe
       status: picker?.kind === "empty" ? "fail" : "warn",
       detail: [
         `provider: ${f.providerMode}`,
-        `settings.json: ${f.settingsPath}`,
+        ...settingsLine(f),
+        `env: ${f.envPath}`,
         mismatch.line,
         ...(picker === null ? [] : [modelsLine(picker)]),
       ].join("\n"),

@@ -172,8 +172,7 @@ test("a wiring verb's dry run names the files its scope would touch and no other
   const rendering = join(scratch.home, "antigravity", "default.env.json");
   const workRendering = join(scratch.home, "antigravity", "work.env.json");
   // A named profile's codex wiring is its own toml AND its selection into config.toml; its
-  // Claude wiring is its own settings file alone; its Antigravity wiring is its own rendering
-  // (the shared settings key was set by the seed and is not rewritten).
+  // Claude wiring is its own settings file alone; its Antigravity wiring is its own rendering.
   const rows: [string[], string[]][] = [
     [
       ["profile", "sync", "--dry-run"],

@@ -1,5 +1,13 @@
 import { afterEach } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, sep } from "node:path";
 import { consola, type LogObject } from "consola";
 import { parse, stringify, TomlDate } from "smol-toml";
@@ -24,6 +32,7 @@ import {
   proxyTokenCommand,
 } from "../../src/harness/launcher.ts";
 import { must } from "../../src/lib/errors/assert.ts";
+import { errMessage } from "../../src/lib/errors/error.ts";
 import { renderDryRun } from "../../src/lib/fs/dry_run_report.ts";
 import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
 import { deferWriteReports, flushWriteReports } from "../../src/lib/fs/report_write.ts";
@@ -70,6 +79,7 @@ import {
   removeDesktopHelperScripts,
   removeRetiredSmallModelKey,
 } from "../../src/migrations/5.0.2.ts";
+import { removeAntigravityGatewayKey } from "../../src/migrations/5.0.5.ts";
 import { dueMigrations, type Migration, runMigrations } from "../../src/migrations/index.ts";
 import {
   foreignHolderWarning,
@@ -1990,6 +2000,66 @@ test("5.0.2 drops the retired smallModel key from every daemon config.json and n
   expect(said).toHaveLength(1);
   expect(said[0]).toContain(withKey);
   expect(warningsDuring(() => removeRetiredSmallModelKey(homes), "info")).toEqual([]);
+});
+
+// agy 1.5.25 refuses its interactive start over a settings.json carrying modelProvider "gateway"
+// (the key the previous wiring set), so an upgraded user keeps a broken agy until the key goes.
+test("5.0.5 gateway key: the key goes out of every claimed settings.json (the file when emptied), the claim with it; an unclaimed file and a changed key stay; a broken file is named and keeps its claim", () => {
+  const home = isolateProxyHome("copilot-migrate-agy-key-");
+  dir = home;
+  const claim = { key: "antigravityGatewayPaths" };
+  const shared = join(home, "shared", "settings.json");
+  const alone = join(home, "alone", "settings.json");
+  const changed = join(home, "changed", "settings.json");
+  const broken = join(home, "broken", "settings.json");
+  const sealed = join(home, "sealed", "settings.json");
+  const gone = join(home, "gone", "settings.json");
+  const theirs = join(home, "theirs", "settings.json");
+  for (const path of [shared, alone, changed, broken, sealed, theirs]) mkdirSync(join(path, ".."));
+  writeFileSync(shared, JSON.stringify({ theme: "dark", modelProvider: "gateway" }));
+  writeFileSync(alone, JSON.stringify({ modelProvider: "gateway" }));
+  writeFileSync(changed, JSON.stringify({ modelProvider: "custom" }));
+  writeFileSync(broken, "{broken");
+  writeFileSync(sealed, JSON.stringify({ theme: "sealed", modelProvider: "gateway" }));
+  writeFileSync(theirs, JSON.stringify({ modelProvider: "gateway" }));
+  // A file that reads but refuses the rewrite (chmod is a no-op on Windows, so it migrates there):
+  // claimed BEFORE a healthy file, so the healthy one proves the loop went on past the failure.
+  const sealedFails = process.platform !== "win32";
+  if (sealedFails) chmodSync(sealed, 0o444);
+  const ledger = new OwnershipLedger();
+  for (const path of [broken, sealed, shared, alone, changed, gone]) ledger.record(claim, path);
+
+  // The files that cannot be migrated fail the step AFTER every other path was handled, so the
+  // runner says the migration did not complete instead of "complete" over a key still in place.
+  const stuck = sealedFails ? [broken, sealed] : [broken];
+  const failing = (): void => {
+    let message = "";
+    try {
+      removeAntigravityGatewayKey(ledger);
+    } catch (e) {
+      message = errMessage(e);
+    }
+    for (const path of stuck) expect(message).toContain(path);
+  };
+  const said = warningsDuring(failing, "info");
+  const warned = warningsDuring(failing);
+
+  expect(readStore(shared)).toEqual({ theme: "dark" });
+  expect(existsSync(alone)).toBe(false);
+  expect(readStore(changed)).toEqual({ modelProvider: "custom" });
+  expect(readFileSync(broken, "utf8")).toBe("{broken");
+  expect(readStore(theirs)).toEqual({ modelProvider: "gateway" });
+  expect(readStore(sealed)).toEqual(
+    sealedFails ? { theme: "sealed", modelProvider: "gateway" } : { theme: "sealed" },
+  );
+  expect(said.filter((line) => line.includes("removed modelProvider"))).toHaveLength(
+    sealedFails ? 2 : 3,
+  );
+  expect(said.some((line) => line.includes(`left ${changed}`))).toBe(true);
+  // The second run meets the stuck files alone: their claims are what let a re-run reach them.
+  expect(warned.map((line) => stuck.find((path) => line.includes(path)))).toEqual(stuck);
+  expect(ledger.ownedPaths(claim)).toEqual(stuck);
+  if (sealedFails) chmodSync(sealed, 0o644);
 });
 
 test("5.0.1 deno leftovers: the sidecar dir, the float's deno files, and OUR .npmrc go; the user's .npmrc and the record stay", () => {

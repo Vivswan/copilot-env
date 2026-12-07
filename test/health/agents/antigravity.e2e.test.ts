@@ -1,6 +1,6 @@
 // Antigravity's live row: the decision to start agy at all (the registry's health seam), and the
-// one failure the Direct `#` form can produce. The incident behind the first: a rendering left behind without the gateway
-// key in agy's settings let a live prompt answer through agy's own sign-in and pass for Copilot.
+// one failure the Direct `#` form can produce. The incident behind the first: a live prompt with no
+// rendering answered through agy's own sign-in and passed for Copilot.
 import { DEFAULT_COPILOT_API_BASE } from "../../../src/copilot/integration_identity.ts";
 import { GATEWAY_URL_ENV, renderGatewayEnv } from "../../../src/harness/antigravity/env.ts";
 import { antigravityHarness } from "../../../src/harness/antigravity/harness.ts";
@@ -13,7 +13,7 @@ import {
 import type { LiveProbeFacts } from "../../../src/health/facts.ts";
 import { agentProbeDepsFor } from "../../../src/health/probe_deps.ts";
 import { parseProfileName } from "../../../src/store/profile.ts";
-import { writeAntigravityEnv, writeAntigravitySettings } from "../../helpers/agent_files.ts";
+import { writeAntigravityEnv } from "../../helpers/agent_files.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
 import { expect, removeDir, test } from "../../helpers/testing.ts";
 
@@ -21,7 +21,7 @@ const DIRECT_URL = `${DEFAULT_COPILOT_API_BASE}/chat/completions#`;
 
 const WORK = parseProfileName("work");
 
-test("the live start is a launch only through a wired profile: a rendering alone, or the gateway key alone, is refused by name and nothing is spawned", () => {
+test("the live start is a launch only through a wired profile: no rendering is refused by name and nothing is spawned", () => {
   const restoreEnv = envSnapshot();
   const homes = isolateAgentHomes("copilot-agy-live-");
   try {
@@ -29,24 +29,24 @@ test("the live start is a launch only through a wired profile: a rendering alone
     const home = antigravityHome(homes.dir);
     expect(seam.home()).toBe(home);
 
-    writeAntigravityEnv(null, {
-      route: { mode: "direct", baseUrl: DEFAULT_COPILOT_API_BASE, integrationId: null },
-      token: "gho_x",
-      models: ["claude-haiku-5.5"],
-    });
-    const renderingOnly = seam.liveStart(home, null);
-    expect(renderingOnly).toEqual({
+    const unwired = seam.liveStart(home, null);
+    expect(unwired).toEqual({
       kind: "refused",
       detail:
         "agy is not wired for this profile (none): the prompt would answer through agy's own provider",
     });
 
-    writeAntigravitySettings(home);
-    const both = seam.liveStart(home, null);
-    expect(both.kind).toBe("launch");
-    if (both.kind === "launch") expect(both.launch.env[GATEWAY_URL_ENV]).toBe(DIRECT_URL);
+    // The rendering alone wires: nothing in agy's own home is read or needed.
+    writeAntigravityEnv(null, {
+      route: { mode: "direct", baseUrl: DEFAULT_COPILOT_API_BASE, integrationId: null },
+      token: "gho_x",
+      models: ["claude-haiku-5.5"],
+    });
+    const wired = seam.liveStart(home, null);
+    expect(wired.kind).toBe("launch");
+    if (wired.kind === "launch") expect(wired.launch.env[GATEWAY_URL_ENV]).toBe(DIRECT_URL);
 
-    // The shared key alone: a named profile with no rendering of its own is refused too.
+    // A named profile with no rendering of its own is refused too.
     expect(seam.liveStart(home, WORK).kind).toBe("refused");
 
     // A wired profile whose picker is empty is refused by the same rule the `ag` start applies:
@@ -84,7 +84,7 @@ test("the wiring row fails, never warns, on an empty picker, naming the profile'
   });
   const facts = {
     providerMode: "direct",
-    settingsExists: true,
+    settings: { kind: "unmanaged" },
     wired: true,
     otherReason: null,
     credential: "static",

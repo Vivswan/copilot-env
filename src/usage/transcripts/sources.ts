@@ -4,8 +4,9 @@
 // for every table, footer line, and JSON key, and the participating ids derive from the table, so
 // no site lists a harness by name.
 import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
-import type { Reconcile } from "../contribution.ts";
+import type { Reconcile, UsageSource } from "../contribution.ts";
 import type { OnCounted, UsageReport } from "../usage.ts";
+import { discoverAntigravitySessionRoots, readAntigravitySessions } from "./antigravity.ts";
 import { discoverClaudeSessionRoots, readClaudeSessions } from "./claude.ts";
 
 /** The cost report's words and reads for one transcript source; its id (the record key) is the
@@ -27,27 +28,36 @@ export interface TranscriptSource {
   discoverRoots(): string[];
 
   /** One report over `roots`, as the reader's module exposes it; `onCounted` feeds the proxy
-   *  overlap pass. */
+   *  overlap pass; `timeZone` cuts the days (a test's pin; the command leaves it to the process). */
   read(
     roots: string[],
     sinceMs: number | undefined,
     reconcile: Reconcile,
     onCounted: OnCounted | undefined,
+    timeZone?: string,
   ): Promise<UsageReport>;
 }
 
 /** Every harness's entry: its reader, or null (Codex keeps its per-provider path in cost.ts; a harness not read yet). */
 const SOURCE_TABLE = {
   codex: null,
-  antigravity: null,
   claude: {
     label: "Claude",
     sourceLine: "Claude transcripts: Claude's full traffic, Direct included",
     missing: "no Claude transcripts",
     rootNoun: "claude projects root",
     discoverRoots: () => discoverClaudeSessionRoots(),
-    read: (roots, sinceMs, reconcile, onCounted) =>
-      readClaudeSessions(roots, sinceMs, undefined, reconcile, onCounted),
+    read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
+      readClaudeSessions(roots, sinceMs, timeZone, reconcile, onCounted),
+  },
+  antigravity: {
+    label: "Antigravity",
+    sourceLine: "Antigravity transcripts: agy's full traffic, Direct included",
+    missing: "no Antigravity transcripts",
+    rootNoun: "antigravity brain root",
+    discoverRoots: () => discoverAntigravitySessionRoots(),
+    read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
+      readAntigravitySessions(roots, sinceMs, timeZone, reconcile, onCounted),
   },
 } satisfies Record<HarnessId, TranscriptSource | null>;
 
@@ -60,6 +70,9 @@ export type TranscriptSourceId = {
 export const TRANSCRIPT_SOURCE_IDS: readonly TranscriptSourceId[] = HARNESS_IDS.filter(
   (id): id is TranscriptSourceId => SOURCE_TABLE[id] !== null,
 );
+
+/** Every reader's source in narration order: codex, then each filled entry (here, not in contribution.ts, which every reader reaches: a value import of the table there would cycle). */
+export const USAGE_SOURCES: readonly UsageSource[] = ["codex", ...TRANSCRIPT_SOURCE_IDS];
 
 /** The filled entries by id. */
 export const TRANSCRIPT_SOURCES: Record<TranscriptSourceId, TranscriptSource> = Object.fromEntries(

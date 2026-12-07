@@ -6,14 +6,21 @@ order: 5
 
 # Cost reporting
 
-`agent cost` prices the proxy's usage DBs plus the Codex and Claude session logs, at two public price sources and nothing else: no price is built in.
+`agent cost` prices the proxy's usage DBs plus the Codex, Claude, and Antigravity session logs, at two public price sources and nothing else: no price is built in.
+
+```text
+~/.codex/sessions/                                                   Codex rollouts
+~/.claude/projects/                                                  Claude transcripts
+~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript.jsonl   agy's steps (the IDE's brain under ~/.gemini/antigravity/ too)
+```
 
 ```text
 OpenRouter's model list        cost.pricing-url          the base rate for every model
 GitHub's Copilot rate card     cost.github-pricing-url   wins for every model it names
 ```
 
-- **The rate card** is the data file behind the docs' models-and-pricing page. A Codex request on a model whose card has a long-context tier (the OpenAI and xAI rows) with a prompt over 272K tokens is priced at that tier.
+- **The rate card** is the data file behind the docs' models-and-pricing page. A Codex or Antigravity request on a model whose card has a long-context tier (the OpenAI and xAI rows) with a prompt over 272K tokens is priced at that tier.
+- **An Antigravity step** is one `PLANNER_RESPONSE` line of the conversation's `transcript.jsonl`, counted once by conversation and step index; the `transcript_full.jsonl` and `chunks/` copies beside it are never read.
 - **The footer** names the models whose price the card changed, the day it was read, and what priced the run.
 - **Each source is read on its own;** a card that does not parse whole counts as a failed fetch. The keys are the [`cost.*` group](../reference/configuration.md#cost).
 - **A fetched copy** is served for 24 hours, then fetched again; when that fetch fails, the copy prices the run whatever its age.

@@ -4,8 +4,10 @@
 import * as v from "valibot";
 import { must } from "../../../src/lib/errors/assert.ts";
 import { isRecord } from "../../../src/lib/text/json.ts";
-
-export type UsageSource = "codex" | "claude";
+import {
+  perTranscriptSource,
+  type TranscriptSourceId,
+} from "../../../src/usage/transcripts/sources.ts";
 
 /** Milliseconds a gap must reach before a session counts as resumed. */
 export const RESUME_GAP_MS = 60 * 60 * 1000;
@@ -87,6 +89,15 @@ const CLAUDE_LINE_TYPES: ReadonlySet<string> = new Set([
   "worktree-state",
 ]);
 
+/** The step types agy writes to transcript.jsonl, a CLOSED set (agy 1.5.25): the user's turn and the model's response, which carries the counts. */
+const ANTIGRAVITY_LINE_TYPES: ReadonlySet<string> = new Set(["USER_INPUT", "PLANNER_RESPONSE"]);
+
+/** Each transcript source's closed line-type set, by id: the registry's entry is a compile error here until it has one. */
+const TRANSCRIPT_LINE_TYPES: Record<TranscriptSourceId, ReadonlySet<string>> = {
+  claude: CLAUDE_LINE_TYPES,
+  antigravity: ANTIGRAVITY_LINE_TYPES,
+};
+
 /** Where a model id outside the vendor-id pattern (MODEL_ID) folds. */
 const OTHER_MODEL = "other";
 
@@ -157,14 +168,8 @@ function sourceProfileSchema(lineTypes: ReadonlySet<string>) {
     lineTypeShare: v.record(lineTypeKey, share),
     /** Fraction of lines the readers price (token_count, assistant with usage). */
     usageLineShare: share,
-    /** At least one model with a positive share: a generator draws usage from this table. */
-    models: v.pipe(
-      v.record(ModelKeySchema, ModelProfileSchema),
-      v.check(
-        (models) => Object.values(models).some((m) => m.share > 0),
-        "models must name at least one model with a positive share",
-      ),
-    ),
+    /** The models usage was measured on; empty for a source with no usage, which a generator skips (sampleableSource). */
+    models: v.record(ModelKeySchema, ModelProfileSchema),
     /** Sessions started per calendar day, over the days that had any. */
     sessionsPerDay: QuantilesSchema,
     /** Milliseconds between consecutive timestamped lines of one file. */
@@ -195,9 +200,15 @@ export type SourceProfile = v.InferOutput<typeof SourceProfileSchema>;
 const ProfileSchema = v.strictObject({
   version: v.literal(1),
   codex: SourceProfileSchema,
-  claude: sourceProfileSchema(CLAUDE_LINE_TYPES),
+  ...perTranscriptSource((id) => sourceProfileSchema(TRANSCRIPT_LINE_TYPES[id])),
 });
 export type Profile = v.InferOutput<typeof ProfileSchema>;
+
+/** Whether a generator can draw usage from a source's profile: a source with no model measured
+ *  (an empty brain, say) is representable and generates nothing. */
+export function sampleableSource(profile: SourceProfile): boolean {
+  return Object.values(profile.models).some((m) => m.share > 0);
+}
 
 /** The schema's own field names, the only path segments an error message may spell. */
 const PROFILE_FIELDS: ReadonlySet<string> = new Set([
@@ -265,7 +276,7 @@ export function codexLineType(line: Record<string, unknown>): string {
   return CODEX_LINE_TYPES.has(label) ? label : OTHER_LINE_TYPE;
 }
 
-export function claudeLineType(line: Record<string, unknown>): string {
+function claudeLineType(line: Record<string, unknown>): string {
   const type = typeof line.type === "string" ? line.type : "";
   let label = type;
   if (type === "system") {
@@ -280,6 +291,21 @@ export function claudeLineType(line: Record<string, unknown>): string {
   }
   return CLAUDE_LINE_TYPES.has(label) ? label : OTHER_LINE_TYPE;
 }
+
+/** The profile label of an agy step: its `type` word; one outside ANTIGRAVITY_LINE_TYPES folds to OTHER_LINE_TYPE. */
+function antigravityLineType(line: Record<string, unknown>): string {
+  const type = typeof line.type === "string" ? line.type : "";
+  return ANTIGRAVITY_LINE_TYPES.has(type) ? type : OTHER_LINE_TYPE;
+}
+
+/** Each transcript source's line classifier, by id (the profiler reads lines through it). */
+export const TRANSCRIPT_LINE_TYPE: Record<
+  TranscriptSourceId,
+  (line: Record<string, unknown>) => string
+> = {
+  claude: claudeLineType,
+  antigravity: antigravityLineType,
+};
 
 export function modelLabel(model: unknown): string {
   return typeof model === "string" && MODEL_ID.test(model) ? model : OTHER_MODEL;

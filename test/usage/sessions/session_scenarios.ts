@@ -7,13 +7,16 @@ import { localDayKey } from "../../../src/usage/day_key.ts";
 import type { UsageReport } from "../../../src/usage/usage.ts";
 import { expect } from "../../helpers/testing.ts";
 import {
+  antigravityUsage,
   assistantLine,
   claudeUsage,
   codexUsage,
+  plannerLine,
   rolloutLine,
   sessionMeta,
   tokenCount,
   turnContext,
+  writeBrainTranscript,
   writeRollout,
   writeTranscript,
 } from "./session_lines.ts";
@@ -997,6 +1000,161 @@ export const CLAUDE_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
         ...NO_CACHE_CREATION,
         events: 2,
       });
+    },
+  },
+];
+
+// ---------- Antigravity ----------
+
+function haikuRow(report: UsageReport) {
+  return report.byModel.get("claude-haiku-5.5");
+}
+
+export const ANTIGRAVITY_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
+  {
+    name: "maps the three usage counts, no cache writes, and buckets by local day",
+    build(dir) {
+      const brain = join(dir, "brain");
+      writeBrainTranscript(brain, "conv-a", [
+        '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-06-01T10:00:00Z","content":"hi"}',
+        // Through the gateway agy logs Copilot's id; its own modes log Google's.
+        plannerLine("2026-06-01T10:00:01Z", "claude-haiku-5.5", 1, antigravityUsage(10, 20, 300)),
+        plannerLine("2026-06-02T10:00:01Z", "gemini-4-carbon", 3, antigravityUsage(5, 6)),
+      ]);
+      return { roots: [brain] };
+    },
+    check(report) {
+      expect(haikuRow(report)).toEqual({
+        input: 10,
+        output: 20,
+        cacheRead: 300,
+        ...NO_CACHE_CREATION,
+        events: 1,
+      });
+      expect(report.byModel.get("gemini-4-carbon")?.events).toBe(1);
+      expect([...report.perDay.keys()].sort()).toEqual([
+        localDayKey(Date.parse("2026-06-01T10:00:01Z")),
+        localDayKey(Date.parse("2026-06-02T10:00:01Z")),
+      ]);
+    },
+  },
+  ...[
+    { zone: "America/New_York", day: "2026-06-01" },
+    { zone: "UTC", day: "2026-06-02" },
+  ].map(
+    ({ zone, day }): ReaderScenario<UsageReport> => ({
+      name: `buckets by the user's local day in ${zone}, not the UTC day`,
+      build(dir) {
+        const brain = join(dir, "brain");
+        writeBrainTranscript(brain, "conv-a", [
+          plannerLine("2026-06-02T01:00:00Z", "claude-haiku-5.5", 1, antigravityUsage(1, 2)),
+        ]);
+        return { roots: [brain], timeZone: zone };
+      },
+      check(report) {
+        expect([...report.perDay.keys()]).toEqual([day]);
+      },
+    }),
+  ),
+  {
+    name: "counts a step once across the brains, and a step with no index not at all",
+    build(dir) {
+      const cli = join(dir, "antigravity-cli", "brain");
+      const ide = join(dir, "antigravity", "brain");
+      const copied = plannerLine(
+        "2026-06-01T10:00:01Z",
+        "claude-haiku-5.5",
+        1,
+        antigravityUsage(10, 20),
+      );
+      writeBrainTranscript(cli, "conv-a", [
+        copied,
+        plannerLine(
+          "2026-06-01T10:00:02Z",
+          "claude-haiku-5.5",
+          undefined,
+          antigravityUsage(99, 99),
+        ),
+      ]);
+      // The same conversation carried into the other brain repeats the step under its own id.
+      writeBrainTranscript(ide, "conv-a", [
+        copied,
+        plannerLine("2026-06-01T10:00:03Z", "claude-haiku-5.5", 4, antigravityUsage(1, 2)),
+      ]);
+      return { roots: [cli, ide] };
+    },
+    check(report) {
+      expect(haikuRow(report)).toEqual({
+        input: 11,
+        output: 22,
+        cacheRead: 0,
+        ...NO_CACHE_CREATION,
+        events: 2,
+      });
+    },
+  },
+  {
+    name: "skips torn lines and other step types that carry the needle",
+    build(dir) {
+      const brain = join(dir, "brain");
+      writeBrainTranscript(brain, "conv-a", [
+        // A user step whose attachment carries the exact needle bytes: scanned, then dropped by type.
+        '{"step_index":0,"type":"USER_INPUT","created_at":"2026-06-01T10:00:00Z","content":"hi","attachments":[{"type":"PLANNER_RESPONSE"}],"model":"x","input_tokens":500,"output_tokens":500}',
+        '{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-06-01T10:00:01Z","model":"claude-haiku-5.5"',
+        plannerLine("2026-06-01T10:00:02Z", "claude-haiku-5.5", 2, antigravityUsage(10, 20)),
+      ]);
+      return { roots: [brain] };
+    },
+    check(report) {
+      expect(haikuRow(report)).toEqual({
+        input: 10,
+        output: 20,
+        cacheRead: 0,
+        ...NO_CACHE_CREATION,
+        events: 1,
+      });
+      expect(report.byModel.has("x")).toBe(false);
+    },
+  },
+  {
+    name: "applies the sinceMs cutoff per step and skips stale files by mtime",
+    build(dir) {
+      const brain = join(dir, "brain");
+      const stale = writeBrainTranscript(brain, "conv-old", [
+        plannerLine("2026-06-03T09:00:00Z", "claude-haiku-5.5", 1, antigravityUsage(500, 500)),
+      ]);
+      ageFile(stale, "2026-01-01T00:00:00Z");
+      writeBrainTranscript(brain, "conv-a", [
+        plannerLine("2026-06-01T10:00:00Z", "claude-haiku-5.5", 1, antigravityUsage(100, 100)),
+        plannerLine("2026-06-03T10:00:00Z", "claude-haiku-5.5", 3, antigravityUsage(10, 20)),
+      ]);
+      return { roots: [brain], sinceMs: JUNE_2 };
+    },
+    check(report) {
+      expect(haikuRow(report)).toEqual({
+        input: 10,
+        output: 20,
+        cacheRead: 0,
+        ...NO_CACHE_CREATION,
+        events: 1,
+      });
+    },
+  },
+  {
+    name: "does not count an unterminated final line",
+    build(dir) {
+      const brain = join(dir, "brain");
+      const file = writeBrainTranscript(brain, "conv-a", [
+        plannerLine("2026-06-01T10:00:00Z", "claude-haiku-5.5", 1, antigravityUsage(10, 20)),
+      ]);
+      appendFileSync(
+        file,
+        plannerLine("2026-06-01T10:00:05Z", "claude-haiku-5.5", 3, antigravityUsage(1, 2)),
+      );
+      return { roots: [brain], files: [file] };
+    },
+    check(report) {
+      expect(haikuRow(report)?.events).toBe(1);
     },
   },
 ];

@@ -437,6 +437,7 @@ graph TD
   autoupdate --> install
   autoupdate --> store
   autoupdate --> lib
+  usage --> antigravity
   usage --> claude
   usage --> codex
   usage --> copilot

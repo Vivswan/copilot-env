@@ -1,60 +1,42 @@
 // The generator's one smoke: one seed writes the pinned bytes on every OS, and the readers
 // return exactly what an adversarial tree's ledger planted (per provider, canonical model,
 // UTC day); a raised snapshot, an extra count, and a moved timestamp each break that match.
-import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { relative } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import { must } from "../../../src/lib/errors/assert.ts";
-import { byCodeUnit } from "../../../src/lib/text/order.ts";
 import { MILLISECONDS_PER_DAY } from "../../../src/lib/time/time.ts";
 import { parseEveryCandidate } from "../../../src/usage/contribution.ts";
-import { canonicalModelName } from "../../../src/usage/pricing.ts";
-import {
-  discoverClaudeSessionRoots,
-  readClaudeSessions,
-} from "../../../src/usage/transcripts/claude.ts";
 import {
   discoverCodexSessionRoots,
   readCodexSessions,
 } from "../../../src/usage/transcripts/codex.ts";
-import type { ModelUsage, ReadonlyUsageTotals } from "../../../src/usage/usage.ts";
+import {
+  TRANSCRIPT_SOURCE_IDS,
+  TRANSCRIPT_SOURCES,
+  type TranscriptSourceId,
+} from "../../../src/usage/transcripts/sources.ts";
+import type { ReadonlyUsageTotals } from "../../../src/usage/usage.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
-import { type ExpectedReport, type GeneratedTree, generateUsageTree } from "./generator.ts";
+import { canonicalLedger, type GeneratedTree, generateUsageTree, treeSha256 } from "./generator.ts";
 
-const PINNED_CORPUS_DIGEST = "5e66f4e3ef8450b06883a725b14e90d335321bf7f6891908f0f9fb1230540fbc";
+const PINNED_CORPUS_DIGEST = "36cec0be5430b07ac711c4229d840f45e5b84fbe855a7ad53552a254103b3048";
 
-/** The ledger with its raw model ids folded onto the readers' canonical spelling. */
-function canonical(report: ExpectedReport): ExpectedReport {
-  const fold = (row: Map<string, ModelUsage>): Map<string, ModelUsage> => {
-    const out = new Map<string, ModelUsage>();
-    for (const [model, u] of row) {
-      const key = canonicalModelName(model);
-      const prev = out.get(key);
-      out.set(
-        key,
-        prev === undefined
-          ? { ...u }
-          : {
-              input: prev.input + u.input,
-              output: prev.output + u.output,
-              cacheRead: prev.cacheRead + u.cacheRead,
-              cacheCreation: prev.cacheCreation + u.cacheCreation,
-              events: prev.events + u.events,
-            },
-      );
-    }
-    return out;
-  };
-  return {
-    byModel: fold(report.byModel),
-    perDay: new Map([...report.perDay].map(([day, row]) => [day, fold(row)])),
-  };
-}
-
-async function readBack(
-  tree: GeneratedTree,
-): Promise<{ codex: Map<string, ReadonlyUsageTotals>; claude: ReadonlyUsageTotals }> {
+/** The readers' reports over the tree: Codex's by provider, each transcript source's through the
+ *  registry's own reader over the roots the tree wrote (both agy brains: the IDE copy counts once). */
+async function readBack(tree: GeneratedTree): Promise<{
+  codex: Map<string, ReadonlyUsageTotals>;
+  transcripts: Record<TranscriptSourceId, ReadonlyUsageTotals>;
+}> {
+  const transcripts = {} as Record<TranscriptSourceId, ReadonlyUsageTotals>;
+  for (const id of TRANSCRIPT_SOURCE_IDS) {
+    transcripts[id] = await TRANSCRIPT_SOURCES[id].read(
+      tree.readerRoots[id],
+      undefined,
+      parseEveryCandidate,
+      undefined,
+      "UTC",
+    );
+  }
   return {
     codex: await readCodexSessions(
       discoverCodexSessionRoots([tree.codexRoot]),
@@ -62,12 +44,7 @@ async function readBack(
       "UTC",
       parseEveryCandidate,
     ),
-    claude: await readClaudeSessions(
-      discoverClaudeSessionRoots([tree.claudeRoot]),
-      undefined,
-      "UTC",
-      parseEveryCandidate,
-    ),
+    transcripts,
   };
 }
 
@@ -96,11 +73,13 @@ function expectLedgerMatch(tree: GeneratedTree, got: Awaited<ReturnType<typeof r
   expect([...got.codex.keys()].sort()).toEqual([...tree.expected.codex.keys()].sort());
   for (const [provider, expected] of tree.expected.codex) {
     const report = must(got.codex.get(provider), "readBack reports every ledger provider");
-    expect(byModel(report)).toEqual(byModel(canonical(expected)));
-    expect(perDay(report)).toEqual(perDay(canonical(expected)));
+    expect(byModel(report)).toEqual(byModel(canonicalLedger(expected)));
+    expect(perDay(report)).toEqual(perDay(canonicalLedger(expected)));
   }
-  expect(byModel(got.claude)).toEqual(byModel(canonical(tree.expected.claude)));
-  expect(perDay(got.claude)).toEqual(perDay(canonical(tree.expected.claude)));
+  for (const id of TRANSCRIPT_SOURCE_IDS) {
+    expect(byModel(got.transcripts[id]), id).toEqual(byModel(canonicalLedger(tree.expected[id])));
+    expect(perDay(got.transcripts[id]), id).toEqual(perDay(canonicalLedger(tree.expected[id])));
+  }
 }
 
 /** The JSONL lines of the first file of `source` whose text carries `needle`. */
@@ -117,24 +96,11 @@ function linesOf(tree: GeneratedTree, source: "codex" | "claude", needle: string
 }
 
 test("generateUsageTree writes the pinned bytes, and the readers return exactly its ledger", async () => {
-  // The cross-OS pin: one seed, one digest over every file's relative path and bytes. A `.zst`
-  // member is hashed decompressed: every zstd encoder (deno's, bun's, the next runtime's) emits
-  // its own bytes for the same input, and the readers see only the inflated content.
+  // The cross-OS pin: one seed, one digest over every file's relative path and bytes (treeSha256,
+  // the goldens' own recipe).
   const pinnedRoot = tempDir("usage-fixtures-");
   const pinned = await generateUsageTree({ root: pinnedRoot, mb: 1, seed: 7, days: 5 });
-  const hash = createHash("sha256");
-  const entries = pinned.files
-    .map((f) => ({ rel: relative(pinnedRoot, f.path).replaceAll("\\", "/"), path: f.path }))
-    .sort((a, b) => byCodeUnit(a.rel, b.rel));
-  for (const entry of entries) {
-    hash.update(`${entry.rel}\n`);
-    hash.update(
-      entry.rel.endsWith(".zst")
-        ? zstdDecompressSync(readFileSync(entry.path))
-        : readFileSync(entry.path),
-    );
-  }
-  expect(hash.digest("hex")).toBe(PINNED_CORPUS_DIGEST);
+  expect(treeSha256(pinned)).toBe(PINNED_CORPUS_DIGEST);
 
   // The drift canary: an adversarial tree (forks, an archived duplicate, repeated counts,
   // resumes, a torn tail, pasted needles) reads back as exactly what the ledger booked,
@@ -148,7 +114,7 @@ test("generateUsageTree writes the pinned bytes, and the readers return exactly 
   const got = await readBack(tree);
   expectLedgerMatch(tree, got);
   expect([...got.codex.values()].some((r) => r.perDay.size > 1)).toBe(true);
-  expect(got.claude.perDay.size).toBeGreaterThan(1);
+  expect(got.transcripts.claude.perDay.size).toBeGreaterThan(1);
 
   // The oracle bites, three ways, on a plain tree: a raised Claude snapshot and an extra
   // Codex count move the roll-ups; a message moved a day later leaves the roll-up alone
@@ -173,12 +139,14 @@ test("generateUsageTree writes the pinned bytes, and the readers return exactly 
   extra.payload.info.total_token_usage.total_tokens += 1;
   writeFileSync(codex.file.path, `${[...codex.lines, JSON.stringify(extra)].join("\n")}\n`);
   const tampered = await readBack(plain);
-  expect(byModel(tampered.claude)).not.toEqual(byModel(canonical(plain.expected.claude)));
+  expect(byModel(tampered.transcripts.claude)).not.toEqual(
+    byModel(canonicalLedger(plain.expected.claude)),
+  );
   expect(
     [...plain.expected.codex].some(
       ([provider, expected]) =>
         JSON.stringify(byModel(must(tampered.codex.get(provider), "a ledger provider"))) !==
-        JSON.stringify(byModel(canonical(expected))),
+        JSON.stringify(byModel(canonicalLedger(expected))),
     ),
   ).toBe(true);
 
@@ -194,6 +162,10 @@ test("generateUsageTree writes the pinned bytes, and the readers return exactly 
   target.lines[target.at] = JSON.stringify(moved);
   writeFileSync(target.file.path, `${target.lines.join("\n")}\n`);
   const day = await readBack(shifted);
-  expect(byModel(day.claude)).toEqual(byModel(canonical(shifted.expected.claude)));
-  expect(perDay(day.claude)).not.toEqual(perDay(canonical(shifted.expected.claude)));
+  expect(byModel(day.transcripts.claude)).toEqual(
+    byModel(canonicalLedger(shifted.expected.claude)),
+  );
+  expect(perDay(day.transcripts.claude)).not.toEqual(
+    perDay(canonicalLedger(shifted.expected.claude)),
+  );
 }, 120_000);

@@ -7,8 +7,11 @@
 // simple ladders, invented for the generator, and never regenerated from real logs. The profiler
 // (scripts/usage/profile.ts) writes the same schema from a machine's logs; its output is personal
 // data, so run it only with `--out` pointing outside the repository.
+
 import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -18,12 +21,27 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { zstdCompressSync } from "node:zlib";
+import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import * as v from "valibot";
 import { must } from "../../../src/lib/errors/assert.ts";
+import { sha256Hex } from "../../../src/lib/text/digest.ts";
 import { isRecord } from "../../../src/lib/text/json.ts";
+import { byCodeUnit } from "../../../src/lib/text/order.ts";
 import { MILLISECONDS_PER_DAY } from "../../../src/lib/time/time.ts";
-import type { ModelUsage, ReadonlyUsageTotals } from "../../../src/usage/usage.ts";
+import type { UsageSource } from "../../../src/usage/contribution.ts";
+import { canonicalModelName } from "../../../src/usage/pricing.ts";
+import {
+  perTranscriptSource,
+  TRANSCRIPT_SOURCE_IDS,
+  type TranscriptSourceId,
+  USAGE_SOURCES,
+} from "../../../src/usage/transcripts/sources.ts";
+import {
+  type ModelUsage,
+  type ReadonlyUsageReport,
+  type ReadonlyUsageTotals,
+  usageReport,
+} from "../../../src/usage/usage.ts";
 import {
   type ModelProfile,
   type Profile,
@@ -31,7 +49,7 @@ import {
   type Quantiles,
   RESUME_GAP_MS,
   type SourceProfile,
-  type UsageSource,
+  sampleableSource,
 } from "./profile_contract.ts";
 
 /** test/usage/fixtures/: the committed profile, the templates, and the goldens with their sidecars. */
@@ -61,8 +79,8 @@ export const MAX_MB = 1024 * 1024;
 /** The ceiling of `days`, a hundred years; the sidecar schema enforces it too. */
 export const MAX_DAYS = 36_500;
 
-/** Both readers' sources, in the order the templates load and the tree is generated. */
-const USAGE_SOURCES: readonly UsageSource[] = ["codex", "claude"];
+/** The transcript sources the goldens were recorded over: they draw from the shared stream, so their bytes stay what the recording saw; a later source draws its own (sourceRng). */
+export const RECORDED_TRANSCRIPTS: readonly TranscriptSourceId[] = ["claude"];
 
 /** JSON text parsed with a fixed error: the runtime's own message quotes the input. */
 function parseJsonQuietly(text: string, what: string): unknown {
@@ -381,7 +399,7 @@ function utcParts(ms: number): { date: string; time: string; y: string; m: strin
 // ---------- the generator ----------
 
 interface GenerateOptions {
-  /** Where the tree lands: `.codex` and `.claude` under it. */
+  /** Where the tree lands: `.codex`, `.claude`, and `.gemini` under it. */
   root: string;
 
   /** The tree's byte budget in MEGABYTE units, MIN_MB to MAX_MB. */
@@ -418,10 +436,10 @@ export interface ExpectedReport {
   perDay: Map<string, Map<string, ModelUsage>>;
 }
 
-interface ExpectedUsage {
-  codex: Map<string, ExpectedReport>;
-  claude: ExpectedReport;
-}
+type ExpectedUsage = { codex: Map<string, ExpectedReport> } & Record<
+  TranscriptSourceId,
+  ExpectedReport
+>;
 
 /** A structural check that the ledger's shape is a reader report's read-only roll-up. */
 const _ledgerIsReport: (r: ExpectedReport) => ReadonlyUsageTotals = (r) => r;
@@ -447,7 +465,7 @@ function addBuckets(into: Map<string, ModelUsage>, model: string, u: ModelUsage)
 }
 
 /** Book one increment into the roll-up and the day's row, the way the readers' fold does. */
-function book(report: ExpectedReport, day: string, model: string, u: ModelUsage): void {
+export function book(report: ExpectedReport, day: string, model: string, u: ModelUsage): void {
   addBuckets(report.byModel, model, u);
   let row = report.perDay.get(day);
   if (row === undefined) {
@@ -455,6 +473,19 @@ function book(report: ExpectedReport, day: string, model: string, u: ModelUsage)
     report.perDay.set(day, row);
   }
   addBuckets(row, model, u);
+}
+
+/** The ledger with its raw model ids folded onto the readers' canonical spelling. */
+export function canonicalLedger(report: ExpectedReport): ReadonlyUsageReport {
+  const fold = (row: Map<string, ModelUsage>): Map<string, ModelUsage> => {
+    const out = new Map<string, ModelUsage>();
+    for (const [model, u] of row) addBuckets(out, canonicalModelName(model), u);
+    return out;
+  };
+  const out = usageReport();
+  out.byModel = fold(report.byModel);
+  out.perDay = new Map([...report.perDay].map(([day, row]) => [day, fold(row)]));
+  return out;
 }
 
 function copyReport(report: ExpectedReport): ExpectedReport {
@@ -475,6 +506,9 @@ export interface GeneratedTree {
 
   /** `<root>/.claude`, the CLAUDE_CONFIG_DIR the transcripts sit under. */
   claudeRoot: string;
+
+  /** Each transcript source's reader roots that exist under the tree (TRANSCRIPT_SOURCES[id].read takes them). */
+  readerRoots: Record<TranscriptSourceId, string[]>;
 
   /** Every file written, with its on-disk byte count. */
   files: GeneratedFile[];
@@ -1938,6 +1972,189 @@ function generateClaude(g: Generator, claudeHome: string, budget: number): void 
   }
 }
 
+// ----- Antigravity -----
+
+/** agy's brain under a HOME. */
+const ANTIGRAVITY_BRAIN = [".gemini", "antigravity-cli", "brain"] as const;
+
+/** The Antigravity IDE's brain, which the reader walks too. */
+const ANTIGRAVITY_IDE_BRAIN = [".gemini", "antigravity", "brain"] as const;
+
+/** The transcript's place inside a conversation directory (src/usage/transcripts/antigravity.ts). */
+const ANTIGRAVITY_TRANSCRIPT = [".system_generated", "logs", "transcript.jsonl"] as const;
+
+/** One conversation being written: its brain directory name, the steps so far, and its clock. */
+interface AgyConversation {
+  id: string;
+  buffer: LineBuffer;
+  step: number;
+  nowMs: number;
+  model: string;
+}
+
+/** One step line: the template for `type` rendered over the conversation's state, sized from the
+ *  profile's ladder for its type, the clock advanced by a sampled gap first. */
+function agyLine(
+  g: Generator,
+  rng: Rng,
+  conv: AgyConversation,
+  type: string,
+  extra: Record<string, Json> = {},
+): void {
+  const template = templates.antigravity.lines[type];
+  if (template === undefined) throw new Error(`no antigravity template for ${type}`);
+  const profile = g.profile.antigravity;
+  conv.nowMs += Math.min(MAX_LINE_GAP_MS, sampleQuantile(rng, profile.gapMs));
+  const ctx: Record<string, Json> = {
+    ...KEEP_FILL,
+    ts: isoTimestamp(conv.nowMs),
+    step: conv.step,
+    model: conv.model,
+    ...extra,
+  };
+  const rendered = render(template, ctx);
+  const target = sampleQuantile(rng, profile.bytesPerLine[type] ?? profile.fileBytes);
+  conv.buffer.push(serializeSized(rng, rendered, target, "prose", ""), lineStamps(template, ctx));
+  conv.step++;
+}
+
+/** The user's turn, then the model's response with its counts, booked once by step; agy logs no
+ *  cache writes and its input excludes the cache reads, so the ledger copies the counts as they are. */
+function agyTurn(g: Generator, rng: Rng, conv: AgyConversation): void {
+  const profile = g.profile.antigravity;
+  agyLine(g, rng, conv, "USER_INPUT", { fill: nextMarker(g) });
+  if (chance(rng, 0.1)) conv.model = weightedKey(rng, modelShares(profile.models));
+  const responses = sampleCount(rng, profile.usageEventsPerTurn, 1);
+  for (let i = 0; i < responses; i++) {
+    const u = sampleUsage(rng, modelOf(profile, conv.model));
+    agyLine(g, rng, conv, "PLANNER_RESPONSE", {
+      input: u.input,
+      output: u.output,
+      cacheRead: u.cacheRead,
+    });
+    book(g.expected.antigravity, utcDay(conv.nowMs), conv.model, {
+      input: u.input,
+      output: u.output,
+      cacheRead: u.cacheRead,
+      cacheCreation: 0,
+      events: 1,
+    });
+  }
+}
+
+/** A planner line the reader drops (no step index) and never books: planted adversarially. */
+function agyStepWithoutIndex(g: Generator, rng: Rng, conv: AgyConversation): void {
+  const template = templates.antigravity.lines.PLANNER_RESPONSE;
+  if (template === undefined) throw new Error("no antigravity template for PLANNER_RESPONSE");
+  const u = sampleUsage(rng, modelOf(g.profile.antigravity, conv.model));
+  const ctx: Record<string, Json> = {
+    ...KEEP_FILL,
+    ts: isoTimestamp(conv.nowMs),
+    step: 0,
+    model: conv.model,
+    input: u.input,
+    output: u.output,
+    cacheRead: u.cacheRead,
+  };
+  const rendered = render(template, ctx);
+  if (!isJsonObject(rendered)) throw new Error("the planner template renders an object");
+  const { step_index: _step, ...withoutIndex } = rendered;
+  conv.buffer.push(serializeSized(rng, withoutIndex, 400, "prose", ""), lineStamps(template, ctx));
+}
+
+function agyConversation(
+  g: Generator,
+  rng: Rng,
+  targetBytes: number,
+  startMs: number,
+): AgyConversation {
+  const profile = g.profile.antigravity;
+  const conv: AgyConversation = {
+    id: uuid(rng),
+    buffer: new LineBuffer(),
+    step: 0,
+    nowMs: startMs,
+    model: weightedKey(rng, modelShares(profile.models)),
+  };
+  const turns = sampleCount(rng, profile.turnsPerSession, 1);
+  for (let turn = 0; turn < turns && conv.buffer.bytes < targetBytes; turn++) {
+    agyTurn(g, rng, conv);
+  }
+  return conv;
+}
+
+/** The transcript at its fixed place under `brain`. Only that file: every generated file is one a
+ *  reader walks (the index tests count them), and agy's `transcript_full.jsonl` twin is a file the
+ *  reader never lists, pinned by the reader's own test instead. */
+function writeAgyConversation(g: Generator, brain: string, conv: AgyConversation): void {
+  conv.buffer.noteSpan(g);
+  writeText(
+    g,
+    "antigravity",
+    path.join(brain, conv.id, ...ANTIGRAVITY_TRANSCRIPT),
+    conv.buffer.body(),
+  );
+}
+
+/** Conversations under the CLI's brain until `budget`; adversarially the first also lands as a
+ *  copy under the IDE's brain (one step set, two files: counted once) with a planner line that
+ *  has no step index (never counted). */
+function generateAntigravity(g: Generator, root: string, budget: number, rng: Rng): void {
+  const brain = path.join(root, ...ANTIGRAVITY_BRAIN);
+  const profile = g.profile.antigravity;
+  let first = true;
+  while (g.written < budget - MIN_FILE_BYTES) {
+    const remaining = budget - g.written;
+    const bytes = Math.max(
+      MIN_FILE_BYTES,
+      Math.min(MAX_FILE_BYTES, sampleQuantile(rng, profile.fileBytes), remaining),
+    );
+    const day = Number(weightedKey(rng, g.dayWeights.antigravity));
+    const start = g.startMs + day * MILLISECONDS_PER_DAY + rng() * MILLISECONDS_PER_DAY;
+    const conv = agyConversation(g, rng, bytes, start);
+    if (g.adversarial && first) agyStepWithoutIndex(g, rng, conv);
+    writeAgyConversation(g, brain, conv);
+    if (g.adversarial && first) {
+      writeAgyConversation(g, path.join(root, ...ANTIGRAVITY_IDE_BRAIN), conv);
+    }
+    first = false;
+  }
+}
+
+/** SHA-256 over a tree: sorted root-relative paths with forward slashes, each followed by the
+ *  file's bytes, a `.zst` member's decompressed (zstd encoders differ per runtime; the readers see
+ *  only the inflated content). The recipe the generator smoke pins its corpus with and the goldens' recordings carry. */
+export function treeSha256(tree: GeneratedTree): string {
+  const entries = tree.files
+    .map((f) => ({ rel: path.relative(tree.root, f.path).replaceAll("\\", "/"), path: f.path }))
+    .sort((a, b) => byCodeUnit(a.rel, b.rel));
+  const hash = createHash("sha256");
+  for (const entry of entries) {
+    hash.update(`${entry.rel}\n`);
+    hash.update(
+      entry.rel.endsWith(".zst")
+        ? zstdDecompressSync(readFileSync(entry.path))
+        : readFileSync(entry.path),
+    );
+  }
+  return hash.digest("hex");
+}
+
+/** The recorded transcript sources fill the tree to `total` as the goldens saw it; a later source
+ *  lands on top, its share of `total`, and a source with no usage measured generates nothing. */
+function generateTranscripts(
+  g: Generator,
+  root: string,
+  total: number,
+  rngs: Record<UsageSource, Rng>,
+): void {
+  let budget = total;
+  for (const id of TRANSCRIPT_SOURCE_IDS) {
+    if (!RECORDED_TRANSCRIPTS.includes(id)) budget += total * g.profile[id].bytesShare;
+    if (sampleableSource(g.profile[id])) TRANSCRIPT_GENERATORS[id](g, root, budget, rngs[id]);
+  }
+}
+
 // ----- entry -----
 
 /** RFC 3339 with an explicit zone; a zone-less instant would parse in the host's zone. */
@@ -1958,25 +2175,64 @@ function requireAbsentOrEmpty(root: string): void {
   if (!empty) throw new Error("root must be an absent or empty directory");
 }
 
-/** Per source, the weight each day draws sessions with. */
-function dayWeights(
-  rng: Rng,
-  profile: Profile,
-  days: number,
-): Record<UsageSource, Record<string, number>> {
-  const weights: Record<UsageSource, Record<string, number>> = { codex: {}, claude: {} };
-  for (const source of USAGE_SOURCES) {
-    for (let day = 0; day < days; day++) {
-      weights[source][String(day)] = sampleCount(rng, profile[source].sessionsPerDay) + 0.01;
-    }
+/** One source's weight per day, drawn from `rng`. */
+function sourceDayWeights(rng: Rng, profile: SourceProfile, days: number): Record<string, number> {
+  const weights: Record<string, number> = {};
+  for (let day = 0; day < days; day++) {
+    weights[String(day)] = sampleCount(rng, profile.sessionsPerDay) + 0.01;
   }
   return weights;
 }
 
+/** Per source, the weight each day draws sessions with, from that source's PRNG (sourceRngs). */
+function dayWeights(
+  rngs: Record<UsageSource, Rng>,
+  profile: Profile,
+  days: number,
+): Record<UsageSource, Record<string, number>> {
+  const weights = {} as Record<UsageSource, Record<string, number>>;
+  for (const source of USAGE_SOURCES) {
+    weights[source] = sourceDayWeights(rngs[source], profile[source], days);
+  }
+  return weights;
+}
+
+/** Each source's PRNG: the recorded ones share `rng` (their bytes are the goldens'); a source that
+ *  joined after the recording draws its own, seeded by its id, so the shared stream draws exactly
+ *  what it drew before the source existed. */
+function sourceRngs(seed: number, rng: Rng): Record<UsageSource, Rng> {
+  const rngs = { codex: rng } as Record<UsageSource, Rng>;
+  for (const id of TRANSCRIPT_SOURCE_IDS) {
+    rngs[id] = RECORDED_TRANSCRIPTS.includes(id)
+      ? rng
+      : mulberry32(seed ^ Number.parseInt(sha256Hex(id).slice(0, 8), 16));
+  }
+  return rngs;
+}
+
+/** Each transcript source's generator, by id: its files under `root` up to the cumulative `budget`, drawing from `rng` (a recorded source's is `g.rng`). */
+const TRANSCRIPT_GENERATORS: Record<
+  TranscriptSourceId,
+  (g: Generator, root: string, budget: number, rng: Rng) => void
+> = {
+  claude: (g, root, budget) => generateClaude(g, path.join(root, ".claude"), budget),
+  antigravity: generateAntigravity,
+};
+
+/** Each transcript source's reader roots under a tree, whether or not generated. */
+const TRANSCRIPT_ROOTS: Record<TranscriptSourceId, (root: string) => string[]> = {
+  claude: (root) => [path.join(root, ".claude", "projects")],
+  antigravity: (root) => [
+    path.join(root, ...ANTIGRAVITY_BRAIN),
+    path.join(root, ...ANTIGRAVITY_IDE_BRAIN),
+  ],
+};
+
 /**
  * Generate `.codex/sessions` + `.claude/projects` under `root` (absent or an empty directory),
- * about `mb` MiB split by the profile's byte shares. Point the readers at it with HOME=<root>
- * CODEX_HOME=<root>/.codex CLAUDE_CONFIG_DIR=<root>/.claude COPILOT_API_HOME=<root>/.copilot-env.
+ * about `mb` MiB split by the profile's codex and claude byte shares, then the Antigravity brain
+ * (`.gemini/antigravity-cli/brain`) on top, its share of `mb`. Point the readers at it with
+ * HOME=<root> CODEX_HOME=<root>/.codex CLAUDE_CONFIG_DIR=<root>/.claude COPILOT_API_HOME=<root>/.copilot-env.
  */
 export async function generateUsageTree(opts: GenerateOptions): Promise<GeneratedTree> {
   const profile = opts.profile ?? loadProfile();
@@ -1999,6 +2255,7 @@ export async function generateUsageTree(opts: GenerateOptions): Promise<Generate
   const root = path.resolve(opts.root);
   requireAbsentOrEmpty(root);
   const rng = mulberry32(opts.seed);
+  const rngs = sourceRngs(opts.seed, rng);
   const g: Generator = {
     rng,
     profile,
@@ -2012,8 +2269,8 @@ export async function generateUsageTree(opts: GenerateOptions): Promise<Generate
     files: [],
     written: 0,
     startMs: endMs - days * MILLISECONDS_PER_DAY,
-    dayWeights: dayWeights(rng, profile, days),
-    expected: { codex: new Map(), claude: emptyReport() },
+    dayWeights: dayWeights(rngs, profile, days),
+    expected: { codex: new Map(), ...perTranscriptSource(() => emptyReport()) },
     firstEventMs: Number.POSITIVE_INFINITY,
     lastEventMs: Number.NEGATIVE_INFINITY,
   };
@@ -2022,13 +2279,16 @@ export async function generateUsageTree(opts: GenerateOptions): Promise<Generate
   const codexBudget = shareSum > 0 ? total * (profile.codex.bytesShare / shareSum) : total / 2;
   const codexRoot = path.join(root, ".codex");
   const claudeRoot = path.join(root, ".claude");
-  generateCodex(g, codexRoot, codexBudget);
-  generateClaude(g, claudeRoot, total);
+  if (sampleableSource(profile.codex)) generateCodex(g, codexRoot, codexBudget);
+  generateTranscripts(g, root, total, rngs);
   mkdirSync(path.join(root, ".copilot-env"), { recursive: true });
   return await Promise.resolve({
     root,
     codexRoot,
     claudeRoot,
+    readerRoots: perTranscriptSource((id) =>
+      TRANSCRIPT_ROOTS[id](root).filter((dir) => existsSync(dir)),
+    ),
     files: g.files,
     markers: g.markers,
     expected: g.expected,

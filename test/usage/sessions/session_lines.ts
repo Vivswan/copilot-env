@@ -5,6 +5,9 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RUN_DIR_NAME, SQLITE_DB_FILENAME } from "../../../src/store/paths.ts";
+import type { UsageSource } from "../../../src/usage/contribution.ts";
+import type { SessionRootDiscovery } from "../../../src/usage/cost.ts";
+import { USAGE_SOURCES } from "../../../src/usage/transcripts/sources.ts";
 
 // ---------- Codex ----------
 
@@ -102,6 +105,45 @@ export function writeTranscript(dir: string, name: string, lines: string[]): str
   return path;
 }
 
+// ---------- Antigravity ----------
+
+/** One planner-response step of agy's transcript.jsonl; input EXCLUDES the cache reads. `step`
+ *  undefined leaves the step index out (a shape agy does not write). */
+export function plannerLine(
+  createdAt: string,
+  model: string,
+  step: number | undefined,
+  usage: Record<string, unknown>,
+): string {
+  return JSON.stringify({
+    ...(step === undefined ? {} : { step_index: step }),
+    source: "MODEL",
+    type: "PLANNER_RESPONSE",
+    status: "DONE",
+    created_at: createdAt,
+    model,
+    ...usage,
+    content: "ok",
+  });
+}
+
+export function antigravityUsage(
+  input: number,
+  output: number,
+  cacheRead = 0,
+): Record<string, unknown> {
+  return { input_tokens: input, cache_read_tokens: cacheRead, output_tokens: output };
+}
+
+/** The conversation's transcript where agy writes it, under `brain/<conversation>`. */
+export function writeBrainTranscript(brain: string, conversation: string, lines: string[]): string {
+  return writeTranscript(
+    join(brain, conversation, ".system_generated", "logs"),
+    "transcript.jsonl",
+    lines,
+  );
+}
+
 // ---------- Proxy ----------
 
 /** One `token_usage_events` row as the daemon writes it: `at` is the moment it recorded the
@@ -147,4 +189,14 @@ export function writeProxyDb(home: string, host: string, rows: ProxyRow[]): stri
     db.close(true);
   }
   return path;
+}
+
+/** Every source's discovery, answering the roots a test wrote and none for the rest, so a run
+ *  sweeps no real home and a source the test did not name is empty, whatever the registry holds. */
+export function sessionRootsOf(
+  roots: Partial<Record<UsageSource, string[]>>,
+): SessionRootDiscovery {
+  const out = {} as SessionRootDiscovery;
+  for (const id of USAGE_SOURCES) out[id] = () => roots[id] ?? [];
+  return out;
 }

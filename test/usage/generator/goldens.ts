@@ -7,30 +7,29 @@
 // carries no `--days`: a window puts `sinceMs`, a function of the clock, into the payload, while
 // the default all-time window holds every generated day with a constant `null`. On the four
 // 20 MiB trees of GOLDEN_MATRIX the old and the current implementation must agree; the split
-// case is the one known deviation, pinned as a quantified delta.
-import { createHash } from "node:crypto";
+// case is the one known deviation, pinned as a quantified delta. A transcript source the recording
+// predates (every one outside RECORDED_TRANSCRIPTS: the old cli never read agy) has its block
+// GENERATED from the tree's ledger by withUnrecordedLedgers (buildSourceJson over estimateCost),
+// never recorded: its files lie over the recorded codex and claude bytes on their own stream, and
+// the compare holds the current cli's output for it to that ledger.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { zstdDecompressSync } from "node:zlib";
 import { diffArrays } from "diff";
 import * as v from "valibot";
 import { must } from "../../../src/lib/errors/assert.ts";
 import { stableStringify } from "../../../src/lib/text/json.ts";
-import { byCodeUnit } from "../../../src/lib/text/order.ts";
 import { SHA256_HEX_SCHEMA } from "../../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
-import { type CostRuntime, runCost } from "../../../src/usage/cost.ts";
+import { buildSourceJson, type CostRuntime, runCost } from "../../../src/usage/cost.ts";
 import { parseDaysWindow } from "../../../src/usage/day_metrics.ts";
-import { canonicalModelName } from "../../../src/usage/pricing.ts";
+import { canonicalModelName, estimateCost, type PricingTier } from "../../../src/usage/pricing.ts";
+import { sessionsKey, TRANSCRIPT_SOURCE_IDS } from "../../../src/usage/transcripts/sources.ts";
+import type { ModelUsage } from "../../../src/usage/usage.ts";
 import {
-  type ModelUsage,
-  type ReadonlyUsageReport,
-  usageReport,
-} from "../../../src/usage/usage.ts";
-import {
+  book,
+  canonicalLedger,
   DEFAULT_DAYS,
   DEFAULT_END,
-  type ExpectedReport,
   FIXTURES_DIR,
   type GeneratedTree,
   generateUsageTree,
@@ -39,6 +38,7 @@ import {
   MAX_DAYS,
   MAX_MB,
   MIN_MB,
+  RECORDED_TRANSCRIPTS,
   render,
   templates,
 } from "./generator.ts";
@@ -48,6 +48,9 @@ export const PRE_INDEX_COMMIT = "48384eaa9352b90c5d9f80894add828937d042e2";
 
 /** Port 1 is on the fetch spec's bad-port list, so the request fails in the runtime before any socket opens. */
 const UNREACHABLE_PRICING_URL = "https://127.0.0.1:1/unreachable";
+
+/** No pricing: the unreachable URL leaves both implementations with an empty price list. */
+const NO_PRICING = new Map<string, PricingTier>();
 
 /** The zone the goldens' per-day buckets are cut in: the generator's synthetic user's own. */
 export const GOLDEN_TIME_ZONE = "UTC";
@@ -159,25 +162,6 @@ export async function generateGoldenTree(entry: GoldenCase, root: string): Promi
   return { tree, delta: entry.split ? plantSplitLines(tree) : null };
 }
 
-/** SHA-256 over a tree: sorted root-relative paths with forward slashes, each followed by the
- *  file's bytes, a `.zst` member's decompressed (zstd encoders differ per runtime; the readers see
- *  only the inflated content). The recipe test/usage/generator/generator.test.ts pins its corpus with. */
-export function treeSha256(tree: GeneratedTree): string {
-  const entries = tree.files
-    .map((f) => ({ rel: path.relative(tree.root, f.path).replaceAll("\\", "/"), path: f.path }))
-    .sort((a, b) => byCodeUnit(a.rel, b.rel));
-  const hash = createHash("sha256");
-  for (const entry of entries) {
-    hash.update(`${entry.rel}\n`);
-    hash.update(
-      entry.rel.endsWith(".zst")
-        ? zstdDecompressSync(readFileSync(entry.path))
-        : readFileSync(entry.path),
-    );
-  }
-  return hash.digest("hex");
-}
-
 // ---------- the planted line-splitting lines ----------
 
 /** The code points the OLD reader lost a line to: node:readline broke at U+2028 and U+2029, never at U+0085 (NEL). */
@@ -264,7 +248,7 @@ function plantSplitLines(tree: GeneratedTree): PlantedDelta {
       ),
     );
     const booked: ModelUsage = { ...u, events: 1 };
-    bookLedger(claude, day, rawModel, booked);
+    book(claude, day, rawModel, booked);
     if (OLD_READER_SPLITS.has(cp)) {
       for (const key of Object.keys(total) as (keyof ModelUsage)[]) total[key] += booked[key];
     }
@@ -275,46 +259,6 @@ function plantSplitLines(tree: GeneratedTree): PlantedDelta {
   writeFileSync(file, body);
   tree.files.push({ path: file, source: "claude", bytes: Buffer.byteLength(body) });
   return { model: canonicalModelName(rawModel), day, usage: total };
-}
-
-function bookLedger(report: ExpectedReport, day: string, model: string, u: ModelUsage): void {
-  addUsage(report.byModel, model, u);
-  let row = report.perDay.get(day);
-  if (row === undefined) {
-    row = new Map();
-    report.perDay.set(day, row);
-  }
-  addUsage(row, model, u);
-}
-
-function addUsage(into: Map<string, ModelUsage>, model: string, u: ModelUsage): void {
-  const prev = into.get(model) ?? {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheCreation: 0,
-    events: 0,
-  };
-  into.set(model, {
-    input: prev.input + u.input,
-    output: prev.output + u.output,
-    cacheRead: prev.cacheRead + u.cacheRead,
-    cacheCreation: prev.cacheCreation + u.cacheCreation,
-    events: prev.events + u.events,
-  });
-}
-
-/** The ledger with its raw model ids folded onto the readers' canonical spelling. */
-export function canonicalLedger(report: ExpectedReport): ReadonlyUsageReport {
-  const fold = (row: Map<string, ModelUsage>): Map<string, ModelUsage> => {
-    const out = new Map<string, ModelUsage>();
-    for (const [model, u] of row) addUsage(out, canonicalModelName(model), u);
-    return out;
-  };
-  const out = usageReport();
-  out.byModel = fold(report.byModel);
-  out.perDay = new Map([...report.perDay].map(([day, row]) => [day, fold(row)]));
-  return out;
 }
 
 /**
@@ -356,6 +300,27 @@ function withPlantedDelta(
   row.cacheRead += u.cacheRead;
   row.cacheCreation += u.cacheCreation;
   row.total += u.input + u.output + u.cacheRead + u.cacheCreation;
+  return out;
+}
+
+/** `payload` (the OLD cli's) with the block of every transcript source the recording predates
+ *  (RECORDED_TRANSCRIPTS names the ones it read), generated from the tree's ledger the way runCost
+ *  composes a source (buildSourceJson over estimateCost, no pricing): the recorder lands them in
+ *  every golden, so the compare holds those sources' output to the ledger. */
+export function withUnrecordedLedgers(
+  payload: Record<string, unknown>,
+  tree: GeneratedTree,
+): Record<string, unknown> {
+  const out = { ...payload };
+  for (const id of TRANSCRIPT_SOURCE_IDS) {
+    if (RECORDED_TRANSCRIPTS.includes(id)) continue;
+    const report = canonicalLedger(tree.expected[id]);
+    const block = {
+      roots: tree.readerRoots[id].length,
+      ...buildSourceJson(report, estimateCost(report, NO_PRICING), NO_PRICING, { perDay: true }),
+    };
+    out[sessionsKey(id)] = JSON.parse(JSON.stringify(block));
+  }
   return out;
 }
 
@@ -413,15 +378,15 @@ export function parseCostPayload(stdout: string, what: string): Record<string, u
   return payload;
 }
 
-/** Per-source event totals of a payload (`codex:<provider>` and `claude`): every source must
- *  have read something, or the golden pins nothing about it. */
+/** Per-source event totals of a payload (`codex:<provider>` and each transcript source by id):
+ *  every source must have read something, or the golden pins nothing about it. */
 export function sourceEventCounts(payload: Record<string, unknown>): Record<string, number> {
   const out: Record<string, number> = {};
   const providers = asRecord(asRecord(payload.codexSessions).providers);
   for (const [provider, block] of Object.entries(providers)) {
     out[`codex:${provider}`] = eventsOf(asRecord(block));
   }
-  out.claude = eventsOf(asRecord(payload.claudeSessions));
+  for (const id of TRANSCRIPT_SOURCE_IDS) out[id] = eventsOf(asRecord(payload[sessionsKey(id)]));
   return out;
 }
 

@@ -7,12 +7,11 @@
 // dedup, a token_count inside FORK_PREFIX_WINDOW_MS of the session_meta timestamp is read as
 // copied.
 
-import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { type Dirent, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import { consola } from "consola";
 import { knownCodexHomes } from "../../harness/codex/home.ts";
-import { isDir } from "../../lib/fs/facade.ts";
 import { caught } from "../../lib/terminal/message.ts";
 import { isRecord, parseJsonRecord } from "../../lib/text/json.ts";
 import { byCodeUnit } from "../../lib/text/order.ts";
@@ -41,6 +40,7 @@ import {
   type UsageReport,
   usageReport,
 } from "../usage.ts";
+import { existingDistinctDirs } from "./roots.ts";
 
 /** Live rollouts sit in the dated tree under the first; archived ones lie flat under the second. */
 const SESSION_SUBDIRS = ["sessions", "archived_sessions"];
@@ -71,24 +71,11 @@ const FORK_PREFIX_WINDOW_MS = 2_000;
 /** LOCAL filename dates vs a UTC cutoff: the file skip keeps slack, the per-event cut is exact. */
 const FILENAME_CUTOFF_SLACK_MS = 1.5 * MILLISECONDS_PER_DAY;
 
-/** Farm homes symlink these directories back into the shared ~/.codex, hence the realpath dedup. */
+/** Farm homes symlink these directories back into the shared ~/.codex, hence existingDistinctDirs. */
 export function discoverCodexSessionRoots(homes: string[] = knownCodexHomes().homes): string[] {
-  const byRealpath = new Map<string, string>();
-  for (const home of homes) {
-    for (const sub of SESSION_SUBDIRS) {
-      const dir = path.join(home, sub);
-      let real: string;
-      try {
-        real = realpathSync(dir);
-      } catch {
-        continue; // directory does not exist
-      }
-      if (isDir(real) && !byRealpath.has(real)) {
-        byRealpath.set(real, dir);
-      }
-    }
-  }
-  return [...byRealpath.values()];
+  return existingDistinctDirs(
+    homes.flatMap((home) => SESSION_SUBDIRS.map((sub) => path.join(home, sub))),
+  );
 }
 
 /** One report per `model_provider`. `timeZone` exists so the per-day slicing is assertable without

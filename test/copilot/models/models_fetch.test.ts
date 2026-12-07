@@ -60,9 +60,9 @@ test("the survey's model count is the listing's parse: one owner, one number", a
     [directIdentity("codex_exec/1", COPILOT_CLI_INTEGRATION_ID)],
     { fetchImpl: recordingFetch([]) },
   );
-  const listed = parseModelList(SEAM_BODY).length;
-  expect(listed).toBe(1);
-  expect(survey.hosts[0]?.verdicts[0]?.verdict).toEqual({ kind: "accepted", models: listed });
+  const listed = parseModelList(SEAM_BODY).map((model) => model.id);
+  expect(listed).toHaveLength(1);
+  expect(survey.hosts[0]?.verdicts[0]?.verdict).toEqual({ kind: "accepted", ids: listed });
 });
 
 test("every consumer's GET /models carries its own identity pair and the bearer, on one URL", async () => {
@@ -113,8 +113,7 @@ test("every consumer's GET /models carries its own identity pair and the bearer,
       directSmoke(
         { wire: "messages", pickModel: () => "a" },
         "gho_x",
-        ua,
-        COPILOT_CLI_INTEGRATION_ID,
+        directClientHeaders(ua, COPILOT_CLI_INTEGRATION_ID),
         DEFAULT_COPILOT_API_BASE,
         { fetchImpl },
       ).pickModel(),

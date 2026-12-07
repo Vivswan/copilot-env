@@ -11,8 +11,11 @@ import type {
   CredentialPolicy,
   CredentialWiringFor,
   DirectCapableAdapterOf,
+  ManagedMode,
   ProxyWrite,
 } from "../adapter.ts";
+import type { HarnessId } from "../harness.ts";
+import { harnessDirectWiring } from "./direct.ts";
 
 /**
  * How one agent obtains the credential at request time (the `static-key` scope names the agents
@@ -86,9 +89,18 @@ function nothingToBake(
   };
 }
 
+/** A write's mode as `harness` takes it: a Direct write under the harness's own identity
+ *  (harnessDirectWiring); a proxy write, or a Direct one with no pair, as it came. */
+function harnessManagedMode(mode: ManagedMode, harness: HarnessId): ManagedMode {
+  if (mode.mode !== "direct" || mode.direct === null) return mode;
+  return { mode: "direct", direct: harnessDirectWiring(mode.direct, harness) };
+}
+
 /** The ONE constructor of a Direct-capable adapter: `planWrite` is derived here over the arm's
  *  own `configureProfile`, so the credential the policy resolves and the write's credential type
- *  are bound in one closure, and an always-static agent's writer never meets the command shape. */
+ *  are bound in one closure, and an always-static agent's writer never meets the command shape.
+ *  The identity the writer bakes is the harness's own (harnessManagedMode), bound here too, so no
+ *  harness's writer reads the per-harness pins itself. */
 export function withPlannedWrite<P extends CredentialPolicy>(
   arm: Omit<DirectCapableAdapterOf<P>, "planWrite">,
 ): DirectCapableAdapterOf<P> {
@@ -99,7 +111,11 @@ export function withPlannedWrite<P extends CredentialPolicy>(
       return {
         credential,
         run: (identity, options) =>
-          arm.configureProfile(profile, { ...identity, credential }, options),
+          arm.configureProfile(
+            profile,
+            { ...harnessManagedMode(identity, arm.id), credential },
+            options,
+          ),
       };
     },
   };

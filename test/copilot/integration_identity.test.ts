@@ -19,7 +19,7 @@ import { codexUserAgent } from "../../src/harness/wiring/direct_user_agent.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { withNarrationMuted } from "../../src/lib/terminal/logger.ts";
 import { CODEX_IDENTITY_NAME } from "../../src/store/config_registry.ts";
-import { fetchStub, requestUrl } from "../helpers/fetch_input.ts";
+import { catalogIds, catalogResponse, fetchStub, requestUrl } from "../helpers/fetch_input.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, test } from "../helpers/testing.ts";
 
@@ -90,13 +90,6 @@ const CONFIGURED_API_BASE = "https://copilot.example";
 
 test("surveyIntegrationIdentities: every candidate on every host that matters, no early stop, the exact headers", async () => {
   const seen: { host: string; headers: Record<string, string> }[] = [];
-  const catalog = (size: number): Response =>
-    new Response(
-      JSON.stringify({ data: Array.from({ length: size }, (_, i) => ({ id: `m${i}` })) }),
-      {
-        status: 200,
-      },
-    );
   const fetchImpl: Fetch = (input, init) => {
     const url = requestUrl(input);
     if (url.includes("/copilot_internal/user")) {
@@ -107,13 +100,13 @@ test("surveyIntegrationIdentities: every candidate on every host that matters, n
     const host = new URL(url).host;
     const headers = sentIdentityHeaders(init);
     seen.push({ host, headers });
-    if (host === new URL(CONFIGURED_API_BASE).host) return Promise.resolve(catalog(9));
+    if (host === new URL(CONFIGURED_API_BASE).host) return Promise.resolve(catalogResponse(9));
     const enterprise = host === new URL(ENTERPRISE_API_BASE).host;
     switch (headers[INTEGRATION_ID_HEADER.toLowerCase()]) {
       case undefined:
-        return Promise.resolve(catalog(3));
+        return Promise.resolve(catalogResponse(3));
       case COPILOT_CLI_INTEGRATION_ID:
-        return Promise.resolve(catalog(enterprise ? 37 : 5));
+        return Promise.resolve(catalogResponse(enterprise ? 37 : 5));
       case VSCODE_CHAT_INTEGRATION_ID:
       case FOREIGN_ID:
         return Promise.resolve(
@@ -133,15 +126,15 @@ test("surveyIntegrationIdentities: every candidate on every host that matters, n
     kind: "rejected",
     detail: "400 Personal Access Tokens are not supported",
   };
-  const accepted9: IdentityVerdict = { kind: "accepted", models: 9 };
+  const accepted9: IdentityVerdict = { kind: "accepted", ids: catalogIds(9) };
   const expected: IdentitySurvey = {
     hosts: [
       {
         apiBase: DEFAULT_COPILOT_API_BASE,
         role: "generic",
         verdicts: [
-          { name: CODEX_IDENTITY_NAME, verdict: { kind: "accepted", models: 3 } },
-          { name: COPILOT_CLI_INTEGRATION_ID, verdict: { kind: "accepted", models: 5 } },
+          { name: CODEX_IDENTITY_NAME, verdict: { kind: "accepted", ids: catalogIds(3) } },
+          { name: COPILOT_CLI_INTEGRATION_ID, verdict: { kind: "accepted", ids: catalogIds(5) } },
           {
             name: COPILOT_SANDBOX_INTEGRATION_ID,
             verdict: { kind: "inconclusive", detail: "503 upstream", status: 503 },
@@ -154,8 +147,8 @@ test("surveyIntegrationIdentities: every candidate on every host that matters, n
         apiBase: ENTERPRISE_API_BASE,
         role: "designated",
         verdicts: [
-          { name: CODEX_IDENTITY_NAME, verdict: { kind: "accepted", models: 3 } },
-          { name: COPILOT_CLI_INTEGRATION_ID, verdict: { kind: "accepted", models: 37 } },
+          { name: CODEX_IDENTITY_NAME, verdict: { kind: "accepted", ids: catalogIds(3) } },
+          { name: COPILOT_CLI_INTEGRATION_ID, verdict: { kind: "accepted", ids: catalogIds(37) } },
           {
             name: COPILOT_SANDBOX_INTEGRATION_ID,
             verdict: { kind: "inconclusive", detail: "network error: offline", status: null },

@@ -7,6 +7,7 @@ import { type Command, Option } from "commander";
 import { accountSourceLabel, Credential } from "../../copilot/auth/credential.ts";
 import { ghTokenEnvVarsLabel } from "../../copilot/auth/gh_cli.ts";
 import { directCapable } from "../../harness/adapter.ts";
+import type { HarnessId } from "../../harness/harness.ts";
 import { managedAgents, profileLaunchers } from "../../harness/registry.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
@@ -37,7 +38,7 @@ import { runDryRun } from "../dry_run.ts";
 import { HELP_GROUPS, type Opts, valueList } from "../registration.ts";
 import { runConfig } from "../settings/config.ts";
 import type { ConfigView } from "../settings/config_table.ts";
-import type { ProfileVerbContext } from "../wire/profile.ts";
+import { agentFlag, type ProfileVerbContext, withAgentOptions } from "../wire/profile.ts";
 import {
   chooseIdentity,
   type IdentityChoice,
@@ -242,7 +243,7 @@ export type AuthAction =
   | { kind: "del"; profile: Profile; dryRun: boolean }
   | { kind: "check"; profile: Profile }
   | { kind: "identities"; profile: Profile }
-  | { kind: "identity"; profile: Profile; choice: IdentityRequest }
+  | { kind: "identity"; profile: Profile; choice: IdentityRequest; harness: HarnessId | null }
   | {
       kind: "authenticate";
       profile: Profile;
@@ -263,7 +264,7 @@ export function authAction(args: AuthArgs): AuthAction {
     // Validated here, like --provider, so a bad id fails before any probe or prompt.
     const choice: IdentityRequest =
       args.identity === true ? { kind: "choose" } : parseIdentityChoice(String(args.identity));
-    return { kind: "identity", profile, choice };
+    return { kind: "identity", profile, choice, harness: null };
   }
   return {
     kind: "authenticate",
@@ -295,7 +296,7 @@ export async function runAuth(action: AuthAction): Promise<void> {
     }
     case "identity": {
       if (action.choice.kind !== "choose") {
-        await runIdentity(action.profile, action.choice);
+        await runIdentity(action.profile, action.choice, action.harness);
         return;
       }
       if (!process.stdin.isTTY) {
@@ -311,7 +312,7 @@ export async function runAuth(action: AuthAction): Promise<void> {
       }
       const token = resolveOrReport(action.profile);
       if (token !== null) {
-        await runIdentity(action.profile, await chooseIdentity(action.profile, token));
+        await runIdentity(action.profile, await chooseIdentity(action.profile, token), null);
       }
       return;
     }
@@ -542,40 +543,63 @@ export function registerAuthCommand(program: Command): void {
 
 // --- the identity verb: the credential command's pin arm ------------------------------------------
 
-/** `set identity <id|auto>` and its `identity --set` alias: the credential command's pin arm
- *  (`auto` stores without a probe). A named profile must exist, as for every other key; a dry run
- *  plans the store write (the probe is a read and may run) and prints the plan. */
+/** `set identity <id|auto> [--<harness>]`, `unset identity`, and the `identity --set` and `--del`
+ *  aliases: the credential command's pin arm (`auto` stores without a probe), for every harness
+ *  or the one named. A named profile must exist, as for every other key; a dry run plans the
+ *  store write and the re-render (the probe is a read and may run) and prints the plan. */
 export function setIdentity(
   rawProfile: string | null,
   value: string,
   dryRun: boolean,
+  harness: HarnessId | null,
 ): Promise<void> {
   const profile = parseProfileFlag(rawProfile ?? undefined);
   if (profile !== null) assertKnownProfile(profile);
-  const pin = () => runAuth({ kind: "identity", profile, choice: parseIdentityChoice(value) });
+  const pin = () =>
+    runAuth({ kind: "identity", profile, choice: parseIdentityChoice(value), harness });
   return dryRun ? runDryRun(pin) : pin();
 }
 
+/** The `--<harness>` flags ride with `--set` alone: the survey, `--get`, and `--del` are the
+ *  profile's. */
+function refuseHarnessFlagOffSet(harness: HarnessId | null, flag: string): void {
+  if (harness !== null) {
+    throw new Error(`--${harness} goes with --set <id|auto>; ${flag} is the profile's`);
+  }
+}
+
 function addIdentityOptions(cmd: Command): Command {
-  return cmd
-    .addOption(
-      new Option(
-        "--set <id|auto>",
-        "Pin the identity (probed first); `auto` restores probing.",
-      ).conflicts(["get", "del"]),
-    )
-    .addOption(new Option("--get", "Print the pin (`auto` when probing).").conflicts(["del"]))
-    .option("--del", "Drop the pin (back to auto).");
+  return withAgentOptions(
+    cmd
+      .addOption(
+        new Option(
+          "--set <id|auto>",
+          "Pin the identity (probed first); `auto` restores probing. With --<harness>, that harness's own.",
+        ).conflicts(["get", "del"]),
+      )
+      .addOption(new Option("--get", "Print the pin (`auto` when probing).").conflicts(["del"]))
+      .option("--del", "Drop the pin (back to auto), every harness."),
+    (harness) =>
+      `With --set: ${harness.label}'s own identity, apart from the profile's (Direct only).`,
+  );
 }
 
 function identityAction(opts: Opts, rawProfile: string | null): void | Promise<void> {
-  if (opts.set !== undefined) return setIdentity(rawProfile, String(opts.set), false);
+  const harness = agentFlag(opts);
+  if (opts.set !== undefined) return setIdentity(rawProfile, String(opts.set), false, harness);
   const view: ConfigView = {
     kind: "profile",
     profile: rawProfile === null ? null : parseProfileName(rawProfile),
   };
-  if (opts.get) return runConfig({ kind: "get", key: "identity", view });
-  if (opts.del) return runConfig({ kind: "unset", key: "identity", view, dryRun: false });
+  if (opts.get) {
+    refuseHarnessFlagOffSet(harness, "--get");
+    return runConfig({ kind: "get", key: "identity", view });
+  }
+  if (opts.del) {
+    refuseHarnessFlagOffSet(harness, "--del");
+    return setIdentity(rawProfile, "auto", false, null);
+  }
+  refuseHarnessFlagOffSet(harness, "the survey");
   return runAuth({ kind: "identities", profile: view.profile });
 }
 

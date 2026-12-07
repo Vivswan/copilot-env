@@ -2,6 +2,7 @@
 // gathered by probe.ts, so each check is independently unit-testable.
 
 import { HARNESS_IDS } from "../harness/harness.ts";
+import { harnessFor } from "../harness/registry.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { byCodeUnit } from "../lib/text/order.ts";
 import { formatDuration, SECONDS_PER_DAY } from "../lib/time/time.ts";
@@ -16,6 +17,7 @@ import {
 } from "../store/env_state.ts";
 import {
   agentAuthCommand,
+  agentProfileVerbCommand,
   agentStartCommand,
   agentStopCommand,
   type Profile,
@@ -674,6 +676,17 @@ function defaultAuthTail(f: DefaultAuthFacts): string[] {
   return tail;
 }
 
+/** Each harness pinned apart from the profile, in registry order, so the lines read like the
+ *  harness rows of `agent profile identity`; the default's and a named profile's alike. */
+function harnessPinTail(f: AuthFacts): string[] {
+  const survey = agentProfileVerbCommand(f.profile, "identity");
+  return HARNESS_IDS.flatMap((id) => {
+    const own = f.harnessIntegrationIds[id];
+    if (own === undefined) return [];
+    return [`${harnessFor(id).label}'s Copilot integration id pinned to '${own}' (\`${survey}\`)`];
+  });
+}
+
 /** No provider chosen (or, for a named profile, no slot at all): a warn, never OK. */
 function noProviderAuthOutcome(
   name: Profile,
@@ -702,6 +715,7 @@ function noProviderAuthOutcome(
     detail: [
       `no credential recorded for profile '${name}'`,
       "named profiles never fall back to the default credential",
+      ...tail,
     ].join("\n"),
     fix,
   };
@@ -797,7 +811,7 @@ export function checkAuth(f: AuthFacts): CheckResult {
     ghAuthenticated: f.ghAuthenticated,
     ...(f.ghAuthUnproven ? { ghAuthUnproven: true } : {}),
   };
-  const tail = f.profile === null ? defaultAuthTail(f) : [];
+  const tail = [...(f.profile === null ? defaultAuthTail(f) : []), ...harnessPinTail(f)];
   const base = {
     ...meta("setup.auth"),
     profile: name,
@@ -808,6 +822,7 @@ export function checkAuth(f: AuthFacts): CheckResult {
             provider: f.provider,
             profiles: f.profiles,
             pinnedIntegrationId: f.pinnedIntegrationId,
+            harnessIntegrationIds: f.harnessIntegrationIds,
           }
         : { provider: slot?.provider ?? null, mode: slot?.mode ?? null, ...resolution },
   };

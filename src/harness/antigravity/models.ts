@@ -5,7 +5,7 @@
 // Copilot keys its catalog on the User-Agent: agy's family gets the editor catalog with or without
 // its version and suffix (verified live 2026-12-06: 40 models under either spelling, 55 under
 // codex_exec), so the version-free family lists exactly what agy's own requests may address.
-import { directClientHeaders, type IdentityAndHost } from "../../copilot/integration_identity.ts";
+import type { IdentityAndHost } from "../../copilot/integration_identity.ts";
 import { parseModelList } from "../../copilot/models/model_list.ts";
 import { parseAvailableModels } from "../../copilot/models/models.ts";
 import { fetchModelCatalog } from "../../copilot/models/models_fetch.ts";
@@ -13,12 +13,10 @@ import type { Fetch } from "../../lib/net/fetch.ts";
 import { modelListIds } from "../../store/config_registry.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
 import type { Profile } from "../../store/profile.ts";
+import { harnessClientHeaders } from "../wiring/direct_user_agent.ts";
 
 /** The route agy's OpenAI wire posts to; an id serving `/responses` alone 400s on it. */
 export const CHAT_COMPLETIONS_ENDPOINT = "/chat/completions";
-
-/** agy's own User-Agent family (`antigravity/cli/<version> (...)`), not overridable; the header says why it is sent. */
-export const ANTIGRAVITY_USER_AGENT = "antigravity/cli";
 
 /** The `antigravity.models` value that leaves the list to the catalog. */
 const MODELS_AUTO = "auto";
@@ -39,8 +37,8 @@ export function configuredAntigravityModels(profile: Profile): string[] | null {
   return modelListIds(value);
 }
 
-/** Copilot's catalog under agy's identity (the slot's integration id, agy's User-Agent family),
- *  narrowed to the chat-completions ids. Throws on any failure, a catalog with no such id included
+/** Copilot's catalog under agy's own header set (harnessClientHeaders: its User-Agent family, the
+ *  integration id it bakes), narrowed to the chat-completions ids. Throws on any failure, a catalog with no such id included
  *  (no picker is in it); the write owner decides whether a stored list stands in. */
 export async function fetchAntigravityModels(
   token: string,
@@ -50,7 +48,7 @@ export async function fetchAntigravityModels(
   const got = await fetchModelCatalog({
     host: pair.apiBase,
     token,
-    headers: directClientHeaders(ANTIGRAVITY_USER_AGENT, pair.integrationId),
+    headers: harnessClientHeaders("antigravity", pair.integrationId),
     fetchImpl,
   });
   switch (got.kind) {

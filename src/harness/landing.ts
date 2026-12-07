@@ -30,6 +30,7 @@ import {
   type DirectWiring,
   directNeedsCredentialError,
   directPairIncomplete,
+  harnessDirectWiring,
   renderDirectWiring,
 } from "./wiring/direct.ts";
 
@@ -144,11 +145,17 @@ export async function resolveDefaultMode(
   }
   // "auto" always probes: a stored credential is not evidence of Direct access (not every account
   // or token can use it), so the probe judges the credential the command boundary just ensured.
+  // The probe runs under the harness's own identity, as its write bakes it; `chosen` keeps the
+  // profile's pair, which is what a landing stores.
   switch (mode) {
     case "direct":
       return { mode: "direct", direct };
     case "auto":
-      return (await adapter.detectDirect(direct, ghToken, subject.credential))
+      return (await adapter.detectDirect(
+        harnessDirectWiring(direct, adapter.id),
+        ghToken,
+        subject.credential,
+      ))
         ? { mode: "direct", direct }
         : { mode: "proxy" };
     default:

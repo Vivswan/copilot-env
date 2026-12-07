@@ -4,9 +4,15 @@
 // in <id>.ts; registry.ts registers them. No I/O, like checks.ts.
 import type { HarnessId } from "../../harness/harness.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
+import { CODEX_IDENTITY_NAME } from "../../store/config_registry.ts";
 import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
-import { agentAuthCommand, type Profile } from "../../store/profile.ts";
-import type { BakedCredentialFreshness, DirectAuthFacts, LiveProbeFacts } from "../facts.ts";
+import { agentAuthCommand, agentProfileVerbCommand, type Profile } from "../../store/profile.ts";
+import type {
+  BakedCredentialFreshness,
+  BakedIdentity,
+  DirectAuthFacts,
+  LiveProbeFacts,
+} from "../facts.ts";
 import { type CheckResult, meta, profileAddFix } from "../types.ts";
 
 /** The one could-not-check line for every gh-cli verdict (the default, a named profile, both
@@ -142,6 +148,24 @@ export function bakedCredentialClause(
     default:
       return assertNever(freshness);
   }
+}
+
+/** The identity row of a Direct outcome, and the rewire when the file is a stale rendering (a
+ *  pin that did not land); null while unjudged. */
+export function bakedIdentityLine(
+  identity: BakedIdentity,
+  harness: HarnessId,
+  profile: Profile,
+): { line: string; fix: string | null } | null {
+  if (identity.kind === "unjudged") return null;
+  const name = (id: string | null): string => id ?? CODEX_IDENTITY_NAME;
+  if (identity.baked === identity.expected) {
+    return { line: `identity: ${name(identity.baked)}`, fix: null };
+  }
+  return {
+    line: `identity: ${name(identity.baked)}, the slot says ${name(identity.expected)} (stale rendering)`,
+    fix: `${agentProfileVerbCommand(profile, "sync")} --${harness}`,
+  };
 }
 
 /** The identical decision (static value -> stored token -> gh-cli -> nothing resolves) for

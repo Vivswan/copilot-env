@@ -47,6 +47,13 @@ export function forgetDiscoveryAnswers(): void {
   probed.clear();
 }
 
+/** The User-Agent segment of an answer's key: the family before the version (`codex_exec`,
+ *  `antigravity`). Copilot keys its answers on the family, so a harness listing under its own
+ *  User-Agent never inherits another's; a codex version bump must not re-bill every ping. */
+function userAgentFamily(userAgent: string): string {
+  return userAgent.split("/")[0] ?? userAgent;
+}
+
 /** The identity segment of an answer's key: the header's value, or for the set that sends none its
  *  own name, which the registry refuses as a pin, so no pinned identity can share a key with it. */
 function identityKey(integrationId: string | null): string {
@@ -154,7 +161,7 @@ export async function discoverServableClaudeModels(
       // `agent profile models` and the Desktop wiring share the persisted verdicts, so a DEFINITIVE one costs its
       // billed ping once per model+identity+credential per day for sequential runs; overlapping runs each
       // probe. An inconclusive probe caches nothing (probeExtra), so it pings again on the next invocation.
-      const key = `${wire.credential}|${identityKey(integrationId)}|${id}`;
+      const key = `${wire.credential}|${userAgentFamily(wire.userAgent)}|${identityKey(integrationId)}|${id}`;
       let verdict = state.readModelVerdict(key);
       if (verdict === null || isDue(verdict.atMs, now)) {
         const probed = await probeExtra(wire, id, key, now);
@@ -190,7 +197,7 @@ async function credentialDigest(hostAndToken: string): Promise<string> {
  *  status (a 2xx that is not the catalog envelope, or a network error, throws its own) and is not
  *  remembered. */
 async function catalogUnder(wire: DiscoveryWire, integrationId: string | null): Promise<unknown> {
-  const key = `${wire.credential}|${identityKey(integrationId)}`;
+  const key = `${wire.credential}|${userAgentFamily(wire.userAgent)}|${identityKey(integrationId)}`;
   if (catalogs.has(key)) return catalogs.get(key);
   const got = await fetchModelCatalog({
     host: wire.apiBase,
@@ -219,7 +226,7 @@ async function oracleAnswerFor(
   wire: DiscoveryWire,
   candidate: string,
 ): Promise<string[] | "servable" | null | "failed"> {
-  const key = `${wire.credential}|${wire.identity}|${candidate}`;
+  const key = `${wire.credential}|${userAgentFamily(wire.userAgent)}|${wire.identity}|${candidate}`;
   const known = oracled.get(key);
   if (known !== undefined) return known;
 

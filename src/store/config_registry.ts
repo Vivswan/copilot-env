@@ -731,9 +731,9 @@ const CONFIG_REGISTRY_LITERAL = [
     ...INTEGRATION_ID_DOMAIN,
     defaultValue: "auto",
     applyHint:
-      "Applies to Direct at the next `agent init`/`agent profile <name> add` (rewires the " +
-      "agent configs) and to the profile's proxy at its next daemon launch (a running daemon " +
-      "keeps its identity until restarted).",
+      "Applies to Direct at the next re-render (`agent profile [<name>] sync`, `agent init`, " +
+      "`agent profile <name> add`) and to the profile's proxy at its next daemon launch (a " +
+      "running daemon keeps its identity until restarted).",
   },
   {
     key: "passthrough",

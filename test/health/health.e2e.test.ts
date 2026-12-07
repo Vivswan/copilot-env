@@ -146,6 +146,7 @@ const CODEX_UNCONFIGURED: CodexFacts = {
   tokenAvailable: false,
   directAuth: { kind: "absent", command: null },
   directUsesToken: false,
+  identity: { kind: "unjudged" },
   directNeedsNoGh: false,
   otherReason: null,
 };
@@ -1158,6 +1159,7 @@ test("checkAuth: the default credential facts decide status, detail, and fix", (
     ghAuthenticated: false,
     profiles: {},
     pinnedIntegrationId: null,
+    harnessIntegrationIds: {},
   };
   const rows: {
     name: string;
@@ -1220,6 +1222,7 @@ test("checkAuth: a token provider whose stored token is gone states the gap as a
     provider: "gh-token",
     profiles: {},
     pinnedIntegrationId: null,
+    harnessIntegrationIds: {},
   });
   expect([gone.status, gone.detail, gone.fix]).toEqual([
     "warn",
@@ -1243,10 +1246,12 @@ test("renderReport prints a credential miss as bullets and one fix row at 80 col
     provider: "gh-cli",
     profiles: {},
     pinnedIntegrationId: null,
+    harnessIntegrationIds: {},
   });
   const gone = checkAuth({
     profile: parseProfileName("p"),
     slot: { provider: "gh-token", mode: "proxy" },
+    harnessIntegrationIds: {},
     storedToken: false,
     ghAuthenticated: false,
   });
@@ -1289,6 +1294,7 @@ function ghCliAuth(look: GhLook): CheckResult {
     provider: "gh-cli",
     profiles: {},
     pinnedIntegrationId: null,
+    harnessIntegrationIds: {},
     ...look,
   });
 }
@@ -1479,6 +1485,7 @@ test("evaluateAll: each scope yields its own check ids", () => {
       otherReason: null,
       directAuth: { kind: "absent", command: null },
       directUsesToken: false,
+      identity: { kind: "unjudged" },
     },
     claudeDesktop: { kind: "no-library", enabled: true, installed: false },
     autoupdate: { enabled: false, cooldownDays: 7, lastCheckMs: 0, lastResult: "" },

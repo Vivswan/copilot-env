@@ -1,5 +1,6 @@
 // The Direct half of a wiring: the branded pair every writer bakes, the one probe that selects it
-// (directWiringFor), and the slot's rendering of it for a re-render.
+// (directWiringFor), the slot's rendering of it for a re-render, and the one harness's view of it
+// (harnessDirectWiring): each harness bakes its own identity pin over the profile's.
 import { Credential } from "../../copilot/auth/credential.ts";
 import {
   type DirectOverlay,
@@ -7,21 +8,35 @@ import {
   landDirectPair,
   renderDirectPair,
 } from "../../copilot/direct_pair.ts";
-import { selectDirectIdentityAndHost } from "../../copilot/integration_identity.ts";
+import {
+  directClientHeaders,
+  selectDirectIdentityAndHost,
+} from "../../copilot/integration_identity.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
+import { CopilotEnvState, type HarnessIdentities } from "../../store/env_state.ts";
 import { agentAuthCommand, type Profile, profileLabel } from "../../store/profile.ts";
-import { codexUserAgent } from "./direct_user_agent.ts";
+import { HARNESS_IDS, type HarnessId } from "../harness.ts";
+import { codexUserAgent, harnessClientHeaders, harnessUserAgent } from "./direct_user_agent.ts";
 
-/** The two Direct facts a wiring bakes, resolved ONCE above the writers and handed down, so no
+/** The Direct facts a wiring bakes, resolved ONCE above the writers and handed down, so no
  *  writer probes. Producible only through directWiring(): a probe's answer (directWiringFor) or
  *  the slot's rendered pair (renderDirectWiring), both below; a hand-built literal cannot carry
  *  the brand, so no writer can bake a pair of its own making. */
 export interface DirectWiring {
-  /** The probed `Copilot-Integration-Id` to bake, or null to send none. */
+  /** This view's `Copilot-Integration-Id` (the profile's: the pin, else the probed one); null sends none. */
   readonly directIntegrationId: string | null;
 
   /** The Copilot host to bake as the base URL (selectDirectIdentityAndHost). */
   readonly directBaseUrl: string;
+
+  /** The User-Agent this view sends: the codex one, or the harness's own under harnessDirectWiring. */
+  readonly directUserAgent: string;
+
+  /** THE client header set this view sends: directUserAgent and directIntegrationId through the one builder. */
+  readonly directHeaders: Readonly<Record<string, string>>;
+
+  /** The id each harness bakes (its own pin over the profile's); read through harnessDirectWiring, never here. */
+  readonly directIdentities: Readonly<Record<HarnessId, string | null>>;
 
   /** The brand: DIRECT_WIRING is unexported, so only this module's directWiring() can mint one. */
   readonly [DIRECT_WIRING]: true;
@@ -43,9 +58,52 @@ export function directNeedsCredentialError(profile: Profile): Error {
   });
 }
 
-/** The one constructor; the module boundary is the funnel (see DirectWiring). */
-export function directWiring(integrationId: string | null, baseUrl: string): DirectWiring {
-  return { directIntegrationId: integrationId, directBaseUrl: baseUrl, [DIRECT_WIRING]: true };
+/** The one constructor; the module boundary is the funnel (see DirectWiring). `pins` is the
+ *  slot's per-harness map; a test wiring passes none. The profile's view sends the codex
+ *  User-Agent, what the profile-wide probe and survey send. */
+export function directWiring(
+  integrationId: string | null,
+  baseUrl: string,
+  pins: HarnessIdentities = {},
+): DirectWiring {
+  const directIdentities = Object.fromEntries(
+    HARNESS_IDS.map((id) => [id, pins[id] ?? integrationId]),
+  ) as Record<HarnessId, string | null>;
+  const directUserAgent = codexUserAgent();
+  return {
+    directIntegrationId: integrationId,
+    directBaseUrl: baseUrl,
+    directUserAgent,
+    directHeaders: directClientHeaders(directUserAgent, integrationId),
+    directIdentities,
+    [DIRECT_WIRING]: true,
+  };
+}
+
+/** THE accessor of what a harness sends: `wiring` as `harness` bakes and probes it, its pin as
+ *  the integration id, its own User-Agent, the header set built on both, the host unchanged.
+ *  Every writer takes it through planWrite (src/harness/wiring/credential.ts), every Direct
+ *  probe through resolveDefaultMode, the listing, the picker fetch, and health through here, so
+ *  a harness's own code never picks an identity. */
+export function harnessDirectWiring(wiring: DirectWiring, harness: HarnessId): DirectWiring {
+  const directIntegrationId = wiring.directIdentities[harness];
+  return {
+    ...wiring,
+    directIntegrationId,
+    directUserAgent: harnessUserAgent(harness),
+    directHeaders: harnessClientHeaders(harness, directIntegrationId),
+  };
+}
+
+/** The identity NAME each harness is under, for a listing's legend and the health lines:
+ *  CODEX_IDENTITY_NAME stands for the header-less set. */
+export function harnessIdentityNames(
+  wiring: DirectWiring,
+  nameOf: (id: string | null) => string,
+): Record<HarnessId, string> {
+  return Object.fromEntries(
+    HARNESS_IDS.map((id) => [id, nameOf(wiring.directIdentities[id])]),
+  ) as Record<HarnessId, string>;
 }
 
 /** `probe` stores nothing, so a listing such as `agent profile models --direct` can never overwrite
@@ -75,7 +133,7 @@ export async function directWiringFor(
           pinned: overlay.pinned,
           fixedHost: overlay.literal,
         });
-  return directWiring(integrationId, apiBase);
+  return directWiring(integrationId, apiBase, new CopilotEnvState().readHarnessIdentities(profile));
 }
 
 /** How a Direct wiring gets its identity and host. `probe`: select afresh on the host in use and
@@ -110,7 +168,12 @@ export function directPairIncomplete(
  */
 export function renderDirectWiring(profile: Profile): DirectWiring | null {
   const rendered = renderDirectPair(profile);
-  return rendered === null ? null : directWiring(rendered.integrationId, rendered.apiBase);
+  if (rendered === null) return null;
+  return directWiring(
+    rendered.integrationId,
+    rendered.apiBase,
+    new CopilotEnvState().readHarnessIdentities(profile),
+  );
 }
 
 /** A named profile's re-render: the stored pair rendered under the overlays, or, when the stored

@@ -423,6 +423,9 @@ export type AuthFacts = {
 
       /** The `identity` config pin (integration_identity.ts), or null when probing. */
       pinnedIntegrationId: string | null;
+
+      /** The per-harness pins (`set identity <id> --<harness>`), by harness id; empty when none. */
+      harnessIntegrationIds: Record<string, string>;
     }
   | {
       /** A named profile's own slot alone; it never falls back to the default credential. */
@@ -430,8 +433,18 @@ export type AuthFacts = {
 
       /** The store slot, never tokens; null for a half-created, home-only profile with no slot. */
       slot: ProfileAuthFacts | null;
+
+      /** The profile's per-harness pins, by harness id; empty when none. */
+      harnessIntegrationIds: Record<string, string>;
     }
 );
+
+/** One harness's Direct file against the slot: the `Copilot-Integration-Id` it bakes (null sends
+ *  none) and the one the accessor says it bakes (harnessDirectWiring). Unjudged off Direct, or
+ *  while the slot holds no rendered pair (that gap has its own row). */
+export type BakedIdentity =
+  | { kind: "unjudged" }
+  | { kind: "judged"; baked: string | null; expected: string | null };
 
 /** The credential shape a wiring carries, as the agent inspectors classify it. */
 export type WiringCredential = "command" | "static" | "none";

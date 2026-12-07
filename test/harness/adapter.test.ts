@@ -21,7 +21,7 @@ import {
 import { errMessage } from "../../src/lib/errors/error.ts";
 import type { StaticKeyAgent } from "../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
-import { CopilotEnvState } from "../../src/store/env_state.ts";
+import { CopilotEnvState, type HarnessIdentities } from "../../src/store/env_state.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 
@@ -56,7 +56,13 @@ test("a ManagedWrite carries a Direct pair only as the branded DirectWiring, nev
   const unbranded: ManagedWrite = {
     mode: "direct",
     // @ts-expect-error -- the DirectWiring brand is missing
-    direct: { directIntegrationId: "x", directBaseUrl: HOST },
+    direct: {
+      directIntegrationId: "x",
+      directBaseUrl: HOST,
+      directUserAgent: "codex_exec/0",
+      directHeaders: { "User-Agent": "codex_exec/0" },
+      directIdentities: { claude: "x", codex: "x", antigravity: "x" },
+    },
     credential: COMMAND,
   };
   void unbranded;
@@ -92,6 +98,7 @@ function fakeAdapter(
   identity: () => Promise<string | null>,
   probeVerdict: boolean,
   id: StaticKeyAgent = "claude",
+  pins: HarnessIdentities = {},
 ): { adapter: AgentAdapter; recorded: Recorded } {
   const recorded: Recorded = { identityCalls: 0, probeIds: [], probeTokens: [], writes: [] };
   const adapter: AgentAdapter = withPlannedWrite<PreferencePolicy>({
@@ -107,7 +114,7 @@ function fakeAdapter(
     },
     resolveDirectWiring() {
       recorded.identityCalls++;
-      return identity().then((id) => directWiring(id, HOST));
+      return identity().then((id) => directWiring(id, HOST, pins));
     },
     configureProfile(_profile, write) {
       recorded.writes.push(write);
@@ -272,6 +279,38 @@ test("a Direct re-render bakes the slot's stored pair into the file: zero probes
     ],
   });
   expect(state.readProfileDirectPair(null)).toEqual(stored);
+});
+
+// What would drift silently: a harness's writer or probe taking the profile's identity under a pin
+// of its own (agy's env file would carry the profile's id, so no Gemini model), or a landing
+// storing the pinned harness's id as the profile's pair, which every harness then replays.
+test("a harness pin reaches that harness's write and probe alone: the write bakes its own id, the probe runs under it, the landing keeps the profile's pair", async () => {
+  const state = new CopilotEnvState();
+  const OWN = "vscode-chat";
+  const pins = { codex: OWN };
+  // The landing: the fake selection carries the slot's pins, as directWiringFor does.
+  const codex = fakeAdapter(() => Promise.resolve(PAT_ID), true, "codex", pins);
+  const landing = await resolveDefaultMode(codex.adapter, "auto", "ghp_x");
+  expect(landing).toMatchObject({ mode: "direct", direct: { directIntegrationId: PAT_ID } });
+  expect(codex.recorded.probeIds).toEqual([OWN]);
+  await writeDefaultAgent(codex.adapter, landing, "ghp_x");
+  expect(codex.recorded.writes).toMatchObject([
+    { mode: "direct", direct: { directIntegrationId: OWN, directIdentities: { codex: OWN } } },
+  ]);
+
+  // The re-render: the pin in the slot, read by the render; Claude keeps the profile's.
+  state.recordDefaultMode("direct");
+  state.setProfileDirectPair(null, { integrationId: PAT_ID, host: HOST });
+  state.setHarnessIdentity(null, "codex", OWN);
+  const claude = fakeAdapter(() => Promise.resolve(null), true, "claude");
+  const rendered = fakeAdapter(() => Promise.resolve(null), true, "codex");
+  await runAgentConfig(claude.adapter, { kind: "configure", mode: "auto" }, { ghToken: "ghp_x" });
+  await runAgentConfig(rendered.adapter, { kind: "configure", mode: "auto" }, { ghToken: "ghp_x" });
+  expect(claude.recorded.writes.map((w) => w.direct?.directIntegrationId)).toEqual([PAT_ID]);
+  expect(rendered.recorded.writes.map((w) => w.direct?.directIntegrationId)).toEqual([OWN]);
+  expect(state.readProfileDirectPair(null)).toEqual({ integrationId: PAT_ID, host: HOST });
+  // The file's tests share one store: the pin goes with this test.
+  state.clearHarnessIdentities(null);
 });
 
 // Profiles are atomic units, the default included: the FIRST landing wires both agents whatever

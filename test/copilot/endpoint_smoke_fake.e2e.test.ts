@@ -8,6 +8,7 @@
 
 import { afterEach, beforeEach } from "bun:test";
 import { directSmoke } from "../../src/copilot/endpoint_smoke.ts";
+import { directClientHeaders } from "../../src/copilot/integration_identity.ts";
 import { CLAUDE_ENDPOINT_SMOKE } from "../../src/harness/claude/direct_probe.ts";
 import { CODEX_ENDPOINT_SMOKE } from "../../src/harness/codex/direct_probe.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
@@ -45,8 +46,7 @@ async function smoke(
   const s = directSmoke(
     which === "claude" ? CLAUDE_ENDPOINT_SMOKE : CODEX_ENDPOINT_SMOKE,
     "tok",
-    "codex_exec/1.0.0",
-    "vscode-chat",
+    directClientHeaders("codex_exec/1.0.0", "vscode-chat"),
     fake.baseUrl,
     { fetchImpl: scenarioFetch(scenario) },
   );

@@ -18,12 +18,14 @@ import {
   directModels,
   type IdentityColumn,
 } from "../../harness/direct_models.ts";
+import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
 import {
   parseModeFlags,
   type RequestedMode,
   type ResolvedSource,
   resolveSource,
 } from "../../harness/provider_mode.ts";
+import { harnessFor } from "../../harness/registry.ts";
 import { colorEnabled, palette } from "../../lib/terminal/ansi.ts";
 import { rethrown } from "../../lib/terminal/message.ts";
 import { formatTable, type TableRow } from "../../lib/terminal/table.ts";
@@ -38,7 +40,7 @@ import {
   type Profile,
 } from "../../store/profile.ts";
 import { HELP_GROUPS, type Opts } from "../registration.ts";
-import type { ProfileVerbContext } from "../wire/profile.ts";
+import { agentFlag, type ProfileVerbContext, withAgentOptions } from "../wire/profile.ts";
 
 /** The slot letter of each known identity; a pinned identity outside the table shows PINNED_LETTER. */
 const IDENTITY_LETTERS = new Map([
@@ -58,8 +60,16 @@ const ABSENT_SLOT = ".";
 const UNANSWERED_SLOT = "?";
 
 interface ModelsArgs {
+  /** `--proxy`, `--direct`, or neither (a running proxy first). */
   mode: RequestedMode;
+
+  /** `--<harness>`: Direct as that harness's own header set sees it; null, the profile's. */
+  harness: HarnessId | null;
+
+  /** `--json`. */
   json?: boolean;
+
+  /** The profile's raw word; undefined is the default profile. */
   profile?: string;
 }
 
@@ -103,6 +113,13 @@ function identityMarker(entry: DirectModelRow, column: IdentityColumn): string {
     .join("");
 }
 
+/** Whose identity the star marks: the profile's, or the `--<harness>` one's. */
+function inForceLabel(column: IdentityColumn): string {
+  return column.viewpoint === null
+    ? "in force"
+    : `in force for ${harnessFor(column.viewpoint).label}`;
+}
+
 /** The line above the table: each slot's letter and identity, the one in force starred. */
 export function identityLegend(column: IdentityColumn): string {
   const slots = column.slots.map((slot) => {
@@ -110,7 +127,14 @@ export function identityLegend(column: IdentityColumn): string {
     const note = slot.answered ? "" : ` (${UNANSWERED_SLOT} no catalog answer)`;
     return `${identityLetter(slot.identity)} ${slot.identity}${star}${note}`;
   });
-  return `identities: ${slots.join("  ")}  (* in force)`;
+  return `identities: ${slots.join("  ")}  (* ${inForceLabel(column)})`;
+}
+
+/** The line under the legend: the identity each harness bakes, so a harness pinned apart from
+ *  the profile is seen beside the table it is not the star of. */
+function harnessLegend(column: IdentityColumn): string {
+  const rows = HARNESS_IDS.map((id) => `${harnessFor(id).label} ${column.harnesses[id]}`);
+  return `harnesses: ${rows.join(", ")}`;
 }
 
 /** A row the identity in force cannot serve: Copilot refuses the id under it. */
@@ -196,8 +220,12 @@ function sourceLabel(resolved: ResolvedSource, profile: Profile): string {
     : `profile '${profile}' local proxy (port ${resolved.port})`;
 }
 
-async function listModels(resolved: ResolvedSource, profile: Profile): Promise<Listing> {
-  if (resolved.source === "direct") return directModels(profile);
+async function listModels(
+  resolved: ResolvedSource,
+  profile: Profile,
+  harness: HarnessId | null,
+): Promise<Listing> {
+  if (resolved.source === "direct") return directModels(profile, harness);
   const body = await fetchRawModels("proxy", { profile, port: resolved.port });
   return { kind: "proxy", models: parseModelList(body) };
 }
@@ -214,10 +242,11 @@ function narrateRefused(models: DirectModelRow[], column: IdentityColumn, profil
   const refused = models.filter((m) => refusedInForce(m, column)).length;
   if (refused === 0) return;
   const identityCommand = agentProfileVerbCommand(profile, "identity");
+  const flag = column.viewpoint === null ? "" : ` --${column.viewpoint}`;
   consola.info(
-    `${refused} rows without ${identityLetter(column.inForce)} are refused under the identity in ` +
-      `force (${column.inForce}); \`${identityCommand}\` shows the identities and ` +
-      "`set identity <id>` switches.",
+    `${refused} rows without ${identityLetter(column.inForce)} are refused under the identity ` +
+      `${inForceLabel(column)} (${column.inForce}); \`${identityCommand}\` shows the identities ` +
+      `and \`set identity <id>${flag}\` switches.`,
   );
 }
 
@@ -225,12 +254,13 @@ export async function runModels(args: ModelsArgs): Promise<void> {
   // Before any probe or fetch: an unknown profile must error naming the known ones, never answer
   // from the default wiring.
   const profile: Profile = knownProfile(args.profile);
-  const resolved = await resolveSource(args.mode, profile);
+  // A harness flag names a Direct identity: the proxy sends one identity for every harness.
+  const resolved = await resolveSource(args.harness === null ? args.mode : "direct", profile);
   const { source } = resolved;
   const label = sourceLabel(resolved, profile);
   let listing: Listing;
   try {
-    listing = await listModels(resolved, profile);
+    listing = await listModels(resolved, profile, args.harness);
   } catch (e) {
     const hint = listingFailureHint(resolved, profile);
     throw rethrown(e, (message) => `could not list models via ${label}: ${message}; ${hint}`);
@@ -240,7 +270,12 @@ export async function runModels(args: ModelsArgs): Promise<void> {
     // A Direct listing names the identity in force and the slots, so `identities` can be read.
     const slots =
       listing.kind === "direct"
-        ? { identity: listing.column.inForce, identities: listing.column.slots }
+        ? {
+            identity: listing.column.inForce,
+            identities: listing.column.slots,
+            harness: listing.column.viewpoint,
+            harnesses: listing.column.harnesses,
+          }
         : {};
     console.log(JSON.stringify({ source, ...slots, models }, null, 2));
     return;
@@ -251,7 +286,10 @@ export async function runModels(args: ModelsArgs): Promise<void> {
   }
 
   // One message, so consola stamps one prefix instead of one per row.
-  const legend = listing.kind === "proxy" ? "" : `\n  ${identityLegend(listing.column)}`;
+  const legend =
+    listing.kind === "proxy"
+      ? ""
+      : `\n  ${identityLegend(listing.column)}\n  ${harnessLegend(listing.column)}`;
   consola.info(`${models.length} models via ${label}:${legend}\n${renderModelTable(listing)}`);
   if (listing.kind === "direct") narrateRefused(listing.models, listing.column, profile);
   if (source === "proxy") {
@@ -268,14 +306,24 @@ export async function runModels(args: ModelsArgs): Promise<void> {
 // --- the flags the alias and the verb share, in one wording ---------------------------------------
 
 function addModelsOptions(cmd: Command): Command {
-  return cmd
-    .option("--proxy", "Read the running proxy's catalog.")
-    .option("--direct", "Fetch from GitHub Copilot Direct.")
-    .option("--json", "Print JSON instead of the table.");
+  // A harness flag is a Direct identity: Commander refuses it beside --proxy; agentFlag refuses two.
+  return withAgentOptions(
+    cmd
+      .option("--proxy", "Read the running proxy's catalog.")
+      .option("--direct", "Fetch from GitHub Copilot Direct.")
+      .option("--json", "Print JSON instead of the table."),
+    (harness) => `Direct, as ${harness.label}'s own identity sees it.`,
+    ["proxy"],
+  );
 }
 
 function modelsAction(opts: Opts, profile: string | undefined): Promise<void> {
-  return runModels({ mode: parseModeFlags(opts), json: Boolean(opts.json), profile });
+  return runModels({
+    mode: parseModeFlags(opts),
+    harness: agentFlag(opts),
+    json: Boolean(opts.json),
+    profile,
+  });
 }
 
 export function registerModelsVerb({

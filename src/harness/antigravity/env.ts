@@ -76,7 +76,7 @@ export function directGatewayOrigin(url: string): string | null {
 }
 
 /** The Direct client headers as agy takes them: THE header builder every Direct writer uses, minus
- *  the User-Agent, which agy sends as its own (ANTIGRAVITY_USER_AGENT in models.ts). */
+ *  the User-Agent, which agy sends as its own (ANTIGRAVITY_USER_AGENT, wiring/direct_user_agent.ts). */
 function directGatewayHeaders(integrationId: string | null): string {
   const headers: Record<string, string> = directClientHeaders(CODEX_EXEC_USER_AGENT, integrationId);
   delete headers["User-Agent"];

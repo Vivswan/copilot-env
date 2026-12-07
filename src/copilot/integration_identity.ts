@@ -113,14 +113,13 @@ export function directClientHeaders(
 
 /**
  * THE candidate list, one for every mode, in probe order: the codex identity (no id header) first,
- * since it is the set the widest catalog was verified under, then the CLI and sandbox ids that
- * accept credentials the codex set refuses (a fine-grained PAT), and copilot-api's former default
- * last (its own upstream default before the daemon's client-headers preload replaced it), for a
- * credential the three others reject; discovery consults that one's catalog for unadvertised
- * models. The order is fixed: a later candidate is reached only once every earlier one has
- * answered without a 2xx. `userAgent` rides in as a parameter because this module must not import
- * the codex layer: callers pass either the detected codexUserAgent() or the version-free
- * CODEX_EXEC_USER_AGENT (web_search.ts).
+ * the set the widest catalog was verified under; then the CLI and sandbox ids that accept
+ * credentials the codex set refuses (a fine-grained PAT); then copilot-api's former default (its
+ * upstream default before the daemon's client-headers preload), for a credential the others
+ * reject, whose catalog discovery consults for unadvertised models. The order is fixed: a later
+ * candidate is reached only once every earlier one answered without a 2xx. `userAgent` is a
+ * parameter because this module must not import the codex layer: callers pass the detected
+ * codexUserAgent() or the version-free CODEX_EXEC_USER_AGENT (web_search.ts).
  */
 export function identityCandidates(
   userAgent: string,
@@ -241,10 +240,10 @@ function isDefinitiveRejection(status: number): boolean {
 }
 
 export type IdentityVerdict =
-  /** `models` is the /models catalog size under this identity, counted by the same parse `agent
-   *  models` lists (parseModelList: id-less entries dropped, duplicate ids merged), null when the
-   *  2xx body was not the catalog shape. */
-  | { kind: "accepted"; models: number | null }
+  /** `ids` is the /models catalog under this identity, by the same parse `agent models` lists
+   *  (parseModelList: id-less entries dropped, duplicate ids merged, id order), null when the
+   *  2xx body was not the catalog shape; the survey counts it and the harness rows diff it. */
+  | { kind: "accepted"; ids: string[] | null }
   /** A definitive 400/401, as `<status> <body snippet>`. */
   | { kind: "rejected"; detail: string }
   /** A network error (`status` null) or a non-definitive status: the identity may still work. The
@@ -331,9 +330,9 @@ function probeCandidate(
     });
     switch (got.kind) {
       case "ok":
-        return { kind: "accepted", models: got.models === null ? null : got.models.length };
+        return { kind: "accepted", ids: got.models?.map((model) => model.id) ?? null };
       case "unparsable":
-        return { kind: "accepted", models: null };
+        return { kind: "accepted", ids: null };
       case "http":
         return isDefinitiveRejection(got.status)
           ? { kind: "rejected", detail: failureDetail(got) }

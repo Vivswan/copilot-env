@@ -380,3 +380,50 @@ test("profileNames skips a hand-edited invalid profile key so it can never reach
   });
   expect(new CopilotEnvState().profileNames()).toEqual([WORK]);
 });
+
+// What would drift silently: the three writers of `mode` are one rule by convention alone (a
+// harness would read a pin a proxy slot kept, where no reader checks the mode), the hand-edited
+// store is a trust boundary (one mangled entry must not take the valid ones with it), and the
+// slot's deletion lists its state keys by name.
+test("harnessIdentities: a hand-mangled entry reads as absent alone, every writer of `mode` drops the map on a proxy write, and the profile's deletion takes it", () => {
+  tmpHome();
+  const state = new CopilotEnvState();
+  const credential = { kind: "stored", provider: "gh-token", token: "ghp_work" } as const;
+  state.commitProfile(WORK, { credential, mode: "direct" });
+  const slot = (): Record<string, unknown> =>
+    (rawState() as { profiles: Record<string, Record<string, unknown>> }).profiles.work ?? {};
+
+  // Entry by entry: a value no header could carry, a key no harness spells, each reads as absent.
+  seedRawState({
+    profiles: {
+      work: {
+        ...slot(),
+        harnessIdentities: { antigravity: "copilot-developer-cli", claude: "bad id", 9: "x" },
+      },
+    },
+  });
+  expect(state.readHarnessIdentities(WORK)).toEqual({ antigravity: "copilot-developer-cli" });
+
+  // The map is Direct's: each writer of `mode` drops it on a proxy write, and keeps it on Direct.
+  state.recordProfileMode(WORK, "direct");
+  expect(state.readHarnessIdentities(WORK)).toEqual({ antigravity: "copilot-developer-cli" });
+  state.recordProfileMode(WORK, "proxy");
+  expect(state.readHarnessIdentities(WORK)).toEqual({});
+  state.commitProfile(WORK, { credential, mode: "direct" });
+  state.setHarnessIdentity(WORK, "antigravity", "copilot-developer-cli");
+  state.commitProfile(WORK, { credential, mode: "proxy" });
+  expect(state.readHarnessIdentities(WORK)).toEqual({});
+  state.setCredential(null, credential);
+  state.recordDefaultMode("direct");
+  state.setHarnessIdentity(null, "antigravity", "copilot-developer-cli");
+  expect(state.readHarnessIdentities(null)).toEqual({ antigravity: "copilot-developer-cli" });
+  state.recordDefaultMode("proxy");
+  expect(state.readHarnessIdentities(null)).toEqual({});
+
+  // The deletion takes the slot's state keys, the map among them.
+  state.commitProfile(WORK, { credential, mode: "direct" });
+  state.setHarnessIdentity(WORK, "antigravity", "copilot-developer-cli");
+  state.deleteProfile(WORK);
+  expect(state.readHarnessIdentities(WORK)).toEqual({});
+  expect(state.profileSlotStatus(WORK).exists).toBe(false);
+});

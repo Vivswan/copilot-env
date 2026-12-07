@@ -3,7 +3,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { join } from "node:path";
 import { parse } from "smol-toml";
 import { runDryRun } from "../../../../src/commands/dry_run.ts";
-import { directClientHeaders } from "../../../../src/copilot/integration_identity.ts";
+import {
+  COPILOT_CLI_INTEGRATION_ID,
+  DEFAULT_COPILOT_API_BASE,
+  directClientHeaders,
+} from "../../../../src/copilot/integration_identity.ts";
 import {
   CATALOG_PATCH_VERSION,
   type CopilotCatalogModel,
@@ -21,6 +25,7 @@ import {
 } from "../../../../src/harness/codex/catalog/reference.ts";
 import { codexConfigPath } from "../../../../src/harness/codex/paths.ts";
 import { resetCodexVersionMemo } from "../../../../src/harness/codex/version.ts";
+import { harnessDirectWiring, renderDirectWiring } from "../../../../src/harness/wiring/direct.ts";
 import { codexUserAgent } from "../../../../src/harness/wiring/direct_user_agent.ts";
 import { withDryRun } from "../../../../src/lib/fs/dry_run.ts";
 import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../../src/lib/os/live_lookups.ts";
@@ -31,6 +36,7 @@ import { OwnershipLedger } from "../../../../src/store/ownership.ts";
 import { CopilotApiPaths } from "../../../../src/store/paths.ts";
 import { linesNaming } from "../../../helpers/dry_run.ts";
 import { envSnapshot, isolateProxyHome } from "../../../helpers/env.ts";
+import { fetchStub } from "../../../helpers/fetch_input.ts";
 import { captureChannels } from "../../../helpers/output.ts";
 import { expect, test } from "../../../helpers/testing.ts";
 import {
@@ -708,6 +714,88 @@ test("the Copilot seed asks the direct catalog with the exact header set Codex b
   );
   const asCodex = { ...directClientHeaders(codexUserAgent()), Authorization: `Bearer ${TOKEN}` };
   expect(sent).toEqual([asCodex, asCodex, asCodex]);
+});
+
+// What would drift silently: Codex's picker and limits generated under the profile's identity
+// while Codex's own requests carry its pin (`set identity <id> --codex`), so the catalog describes
+// a list Codex is not served.
+test("a Codex identity pin reaches the catalog fetch, launch refresh and wiring write alike: its header set, and the file it generates", async () => {
+  catalogFixture();
+  const state = new CopilotEnvState();
+  storeCredential();
+  state.recordDefaultMode("direct");
+  state.setProfileDirectPair(null, { integrationId: null, host: DEFAULT_COPILOT_API_BASE });
+  state.setHarnessIdentity(null, "codex", COPILOT_CLI_INTEGRATION_ID);
+  // Copilot keys the catalog on the identity: the pinned one lists a wider window.
+  const pinnedBody = {
+    data: [
+      {
+        ...GPT55_BODY.data[0],
+        capabilities: {
+          type: "chat",
+          limits: { max_context_window_tokens: 2_100_000, max_prompt_tokens: 1_844_000 },
+        },
+      },
+    ],
+  };
+  const sent: Record<string, string>[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((_input: string | URL | Request, init?: RequestInit) => {
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    sent.push(headers);
+    const body =
+      headers["copilot-integration-id"] === COPILOT_CLI_INTEGRATION_ID ? pinnedBody : GPT55_BODY;
+    return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+  }) as unknown as typeof fetch;
+  try {
+    // The launch refresh: no wiring handed over, the slot's pair as Codex bakes it.
+    expect(await generateCodexModelCatalog("direct", TOKEN)).toBe(true);
+    // The wiring write: the write's own view of the pair.
+    const rendered = renderDirectWiring(null);
+    if (rendered === null) throw new Error("the slot's pair did not render");
+    expect(
+      await generateCodexModelCatalog("direct", TOKEN, harnessDirectWiring(rendered, "codex")),
+    ).toBe(true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  // A rendered pair selects nothing: each run is the one GET, under Codex's own header set.
+  const asPinnedCodex = {
+    ...Object.fromEntries(
+      Object.entries(directClientHeaders(codexUserAgent(), COPILOT_CLI_INTEGRATION_ID)).map(
+        ([name, value]) => [name.toLowerCase(), value],
+      ),
+    ),
+    authorization: `Bearer ${TOKEN}`,
+  };
+  expect(sent).toEqual([asPinnedCodex, asPinnedCodex]);
+  const file = new CopilotApiPaths().codexModelCatalogFile;
+  const written = JSON.parse(readFileSync(file, "utf8"));
+  expect(written.models[0].context_window).toBe(2_100_000);
+
+  // A new credential takes the stored pair with it; the pin stays. The launch refresh would now
+  // select the profile's catalog while Codex sends its pin, so it keeps the file and says what
+  // lands the pair; the wiring write that lands it seeds the catalog with its own view.
+  const bytes = readFileSync(file, "utf8");
+  state.setCredential(null, { kind: "stored", provider: "gh-token", token: "gho_y" });
+  const stub = fetchStub(() => {
+    throw new Error("no fetch while deferred");
+  });
+  globalThis.fetch = stub.fetch;
+  let deferred = true;
+  let narrated = "";
+  try {
+    narrated = await stderrOf(async () => {
+      deferred = await generateCodexModelCatalog("direct", "gho_y");
+    });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  expect(deferred).toBe(false);
+  expect(stub.calls).toBe(0);
+  expect(narrated).toContain("codex model catalog kept");
+  expect(narrated).toContain("`agent profile sync --codex` lands it and regenerates");
+  expect(readFileSync(file, "utf8")).toBe(bytes);
 });
 
 test("generateCodexModelCatalog writes the patched catalog file", async () => {

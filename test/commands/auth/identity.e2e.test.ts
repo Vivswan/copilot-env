@@ -1,4 +1,5 @@
 import { afterEach } from "bun:test";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stringify } from "smol-toml";
@@ -7,7 +8,9 @@ import {
   type IdentityTableInput,
   identityTableLines,
 } from "../../../src/commands/auth/identity.ts";
+import { runModels } from "../../../src/commands/look/models.ts";
 import { runPrintProxyToken } from "../../../src/commands/run/proxy_token.ts";
+import { resyncProfile } from "../../../src/commands/wire/sync.ts";
 import { setGithubLoginFetch } from "../../../src/copilot/auth/github_login.ts";
 import {
   COPILOT_CLI_INTEGRATION_ID,
@@ -17,19 +20,38 @@ import {
   setIntegrationProbeFetch,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../../src/copilot/integration_identity.ts";
+import { GATEWAY_HEADERS_ENV, readGatewayEnv } from "../../../src/harness/antigravity/env.ts";
+import {
+  bakedAntigravityIntegrationId,
+  inspectAntigravityWiring,
+} from "../../../src/harness/antigravity/inspect.ts";
+import {
+  antigravityEnvPath,
+  antigravitySettingsPath,
+} from "../../../src/harness/antigravity/paths.ts";
 import { configureClaudeConfig } from "../../../src/harness/claude/config.ts";
+import { bakedClaudeIntegrationId } from "../../../src/harness/claude/inspect.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
+import { ANTIGRAVITY_USER_AGENT } from "../../../src/harness/wiring/direct_user_agent.ts";
+import { evaluateAll } from "../../../src/health/checks.ts";
+import { gatherFacts } from "../../../src/health/probe.ts";
+import type { CheckResult } from "../../../src/health/types.ts";
+import { withDryRun } from "../../../src/lib/fs/dry_run.ts";
+import { readTextResult } from "../../../src/lib/fs/facade.ts";
 import type { Fetch } from "../../../src/lib/net/fetch.ts";
 import { CODEX_IDENTITY_NAME } from "../../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { CopilotApiPaths } from "../../../src/store/paths.ts";
-import { stubGithubLogins, writeRunState } from "../../helpers/agent_files.ts";
+import { type Profile, parseProfileName } from "../../../src/store/profile.ts";
+import { stubGithubLogins, writeAntigravityEnv, writeRunState } from "../../helpers/agent_files.ts";
 import { withColumns } from "../../helpers/columns.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../../helpers/env.ts";
-import { requestUrl } from "../../helpers/fetch_input.ts";
+import { offlineProbeDeps } from "../../helpers/fakes/probe_deps.ts";
+import { catalogIds, catalogResponse, requestUrl } from "../../helpers/fetch_input.ts";
+import { captureChannels } from "../../helpers/output.ts";
 import { expect, test } from "../../helpers/testing.ts";
-import { captureStderr, captureStdout, OCTOCAT_LOGINS } from "./auth_fixtures.ts";
+import { captureStderr, captureStdout, OCTOCAT_LOGINS, WORK, words } from "./auth_fixtures.ts";
 
 const restoreEnv = envSnapshot();
 let dir = "";
@@ -58,6 +80,12 @@ const CONFIGURED_HOST = "https://copilot.example";
 /** An id no candidate list carries: only a pin or a stored pair puts it in the table. */
 const FOREIGN_ID = "my-custom-id";
 
+/** A model the stub serves agy's User-Agent alone, under the sandbox identity. */
+const AGY_ONLY_MODEL = "gemini-agy-only";
+
+/** An identity the stub accepts under agy's User-Agent alone: a pin for agy, a refusal for the profile. */
+const AGY_ONLY_ID = "antigravity-only-id";
+
 /** FOREIGN_ID's survey row: rejected on both hosts, the in-use mark after the first cell. */
 const FOREIGN_MARKED_ROW = new RegExp(
   `^${FOREIGN_ID}\\s+rejected \\(400\\) \\*\\s+rejected \\(400\\)`,
@@ -66,6 +94,19 @@ const FOREIGN_MARKED_ROW = new RegExp(
 
 /** The stub the identities tests install (stubIdentitySurvey), kept so a test can wrap it. */
 let stubbedSurveyFetch: Fetch = () => Promise.reject(new Error("no survey stub installed"));
+
+/** The catalog the stub serves `id` on a host (`enterprise`: the account's) under a User-Agent
+ *  (`agy`: agy's family), or null for the PAT rejection. Copilot keys the catalog on the
+ *  User-Agent too: agy's family sees one model of its own under the sandbox identity, and one
+ *  identity is accepted under agy's family alone. */
+function stubbedCatalog(id: string | null, enterprise: boolean, agy: boolean): Response | null {
+  if (id === COPILOT_CLI_INTEGRATION_ID) return catalogResponse(enterprise ? 37 : 5);
+  if (id === COPILOT_SANDBOX_INTEGRATION_ID && !enterprise) {
+    return agy ? catalogResponse(2, [AGY_ONLY_MODEL]) : catalogResponse(2);
+  }
+  if (id === AGY_ONLY_ID && agy) return catalogResponse(1);
+  return null;
+}
 
 /** The probe answers for a PAT: the CLI identity is accepted on both hosts (a 5-model generic
  *  catalog, 37 on the account host), the sandbox on the generic host only (2 models), and the
@@ -79,20 +120,18 @@ function stubIdentitySurvey(designated = "https://api.enterprise.githubcopilot.c
         new Response(JSON.stringify({ endpoints: { api: designated } }), { status: 200 }),
       );
     }
-    const catalog = (size: number): Response =>
-      new Response(
-        JSON.stringify({ data: Array.from({ length: size }, (_, i) => ({ id: `m${i}` })) }),
-        {
-          status: 200,
-        },
-      );
-    if (new URL(url).origin === CONFIGURED_HOST) return Promise.resolve(catalog(9));
-    const enterprise = url.startsWith("https://api.enterprise.");
-    const id = new Headers(init?.headers).get(INTEGRATION_ID_HEADER);
-    if (id === COPILOT_CLI_INTEGRATION_ID) return Promise.resolve(catalog(enterprise ? 37 : 5));
-    if (id === COPILOT_SANDBOX_INTEGRATION_ID && !enterprise) return Promise.resolve(catalog(2));
+    if (new URL(url).origin === CONFIGURED_HOST) return Promise.resolve(catalogResponse(9));
+    const headers = new Headers(init?.headers);
+    const catalog = stubbedCatalog(
+      headers.get(INTEGRATION_ID_HEADER),
+      url.startsWith("https://api.enterprise."),
+      headers.get("User-Agent")?.startsWith(ANTIGRAVITY_USER_AGENT) === true,
+    );
     return Promise.resolve(
-      new Response("Personal Access Tokens are not supported for this endpoint", { status: 400 }),
+      catalog ??
+        new Response("Personal Access Tokens are not supported for this endpoint", {
+          status: 400,
+        }),
     );
   };
   setIntegrationProbeFetch(stubbedSurveyFetch);
@@ -302,7 +341,7 @@ const SURVEY_TABLE: IdentityTableInput = {
         role: "generic",
         verdicts: [
           { name: CODEX_IDENTITY_NAME, verdict: { kind: "rejected", detail: PAT_REJECTION } },
-          { name: COPILOT_CLI_INTEGRATION_ID, verdict: { kind: "accepted", models: 5 } },
+          { name: COPILOT_CLI_INTEGRATION_ID, verdict: { kind: "accepted", ids: catalogIds(5) } },
           {
             name: VSCODE_CHAT_INTEGRATION_ID,
             verdict: { kind: "inconclusive", detail: "503 upstream unavailable", status: 503 },
@@ -314,7 +353,7 @@ const SURVEY_TABLE: IdentityTableInput = {
         role: "designated",
         verdicts: [
           { name: CODEX_IDENTITY_NAME, verdict: { kind: "rejected", detail: PAT_REJECTION } },
-          { name: COPILOT_CLI_INTEGRATION_ID, verdict: { kind: "accepted", models: 37 } },
+          { name: COPILOT_CLI_INTEGRATION_ID, verdict: { kind: "accepted", ids: catalogIds(37) } },
         ],
       },
     ],
@@ -323,6 +362,7 @@ const SURVEY_TABLE: IdentityTableInput = {
   pinned: null,
   configuredHost: null,
   stored: {},
+  pins: {},
   hostInUse: GENERIC_HOST,
   slot: { kind: "empty", wouldPick: COPILOT_CLI_INTEGRATION_ID },
   daemonRunning: false,
@@ -355,7 +395,9 @@ test("identityTableLines: with color on, the palette paints the survey like agen
       line?.startsWith(`${indent}\x1b[2m`) === true &&
       line.endsWith("\x1b[22m") &&
       line.split(ESC).length === 3;
-    expect(dimWhole(colored.find((line) => line.includes("* = in use")))).toBe(true);
+    expect(dimWhole(colored.find((line) => line.includes("* = the profile's identity")))).toBe(
+      true,
+    );
     expect(dimWhole(colored.find((line) => line.includes("Nothing stored yet")))).toBe(true);
     const reason = colored.find((line) => line.includes("codex on api.enterprise."));
     expect(reason).toContain("(account)");
@@ -606,3 +648,310 @@ test("auth --get and the proxy-token resolver return the credential without a ca
   // Not even the refresh's own bookkeeping ran: the attempt stamp is what a refresh writes first.
   expect(new CopilotEnvState().read().codexCatalogLastAttemptMs).toBe(0);
 });
+
+// --- one identity per harness ---------------------------------------------------------------------
+
+/** The default wired Direct in the scratch homes: a stored PAT, the recorded mode, the probed pair
+ *  (the CLI identity on the generic host, which the survey stub accepts), the picker by key (a
+ *  catalog fetch under agy's own User-Agent reaches no stub), and the agent files rendered. */
+async function wireDirectDefault(): Promise<void> {
+  const state = new CopilotEnvState();
+  state.setCredential(null, { kind: "stored", provider: "gh-token", token: "github_pat_x" });
+  state.recordDefaultMode("direct");
+  state.setProfileDirectPair(null, {
+    integrationId: COPILOT_CLI_INTEGRATION_ID,
+    host: GENERIC_HOST,
+  });
+  new CopilotEnvConfig().set({ "antigravity.models": "claude-haiku-5.5" });
+  await captureStderr(() => resyncProfile(null, []));
+}
+
+/** The `Copilot-Integration-Id` agy's rendering carries, or null for none. */
+function antigravityHeaderId(): string | null {
+  const read = readGatewayEnv(null);
+  if (read.kind !== "env") throw new Error(`agy's rendering is ${read.kind}`);
+  const headers = read.env[GATEWAY_HEADERS_ENV];
+  if (headers === undefined) return null;
+  return (JSON.parse(headers) as Record<string, string>)[INTEGRATION_ID_HEADER] ?? null;
+}
+
+function digests(paths: readonly string[]): string[] {
+  return paths.map((path) => createHash("sha256").update(readFileSync(path)).digest("hex"));
+}
+
+/** The pin for one harness: agy on an id-bearing identity while Claude and Codex keep the
+ *  profile's. */
+async function expectHarnessPinRendersThatHarnessAlone(agyEnvPath: string): Promise<void> {
+  const others = [join(dir, ".claude", "settings.json"), join(dir, ".codex", "config.toml")];
+  const before = digests(others);
+  expect(antigravityHeaderId()).toBe(COPILOT_CLI_INTEGRATION_ID);
+
+  // The dry run plans the store and agy's rendering, nothing of Claude's or Codex's.
+  const plan = await withDryRun(() =>
+    runAuth({
+      kind: "identity",
+      profile: null,
+      choice: { kind: "pin", id: COPILOT_SANDBOX_INTEGRATION_ID },
+      harness: "antigravity",
+    }),
+  );
+  expect(plan.status).toBe("done");
+  expect(plan.changes.map((change) => change.path).sort()).toEqual(
+    [new CopilotApiPaths().stateStoreFile, agyEnvPath].sort(),
+  );
+  expect(digests(others)).toEqual(before);
+  expect(antigravityHeaderId()).toBe(COPILOT_CLI_INTEGRATION_ID);
+
+  const said = await captureStderr(() =>
+    runAuth({
+      kind: "identity",
+      profile: null,
+      choice: { kind: "pin", id: COPILOT_SANDBOX_INTEGRATION_ID },
+      harness: "antigravity",
+    }),
+  );
+  expect(said).toContain(
+    `identity = ${COPILOT_SANDBOX_INTEGRATION_ID} for Antigravity (pinned; ` +
+      "`agent profile set identity auto --antigravity` returns it to the profile's).",
+  );
+  expect(said).toContain("Re-rendered the Direct files of Antigravity.");
+  expect(new CopilotEnvState().readHarnessIdentities(null)).toEqual({
+    antigravity: COPILOT_SANDBOX_INTEGRATION_ID,
+  });
+  expect(antigravityHeaderId()).toBe(COPILOT_SANDBOX_INTEGRATION_ID);
+  expect(digests(others)).toEqual(before);
+  // Health's readers see the same files: Claude's headers still carry the profile's id, agy's
+  // rendering its own (what the drift compare judges against the accessor).
+  expect(bakedClaudeIntegrationId(readTextResult(others[0] ?? ""))).toBe(
+    COPILOT_CLI_INTEGRATION_ID,
+  );
+  expect(
+    bakedAntigravityIntegrationId(
+      inspectAntigravityWiring(
+        readTextResult(antigravitySettingsPath()),
+        readTextResult(agyEnvPath),
+        4141,
+      ),
+    ),
+  ).toBe(COPILOT_SANDBOX_INTEGRATION_ID);
+  // The profile's pin and pair stand: the harness pin is an overlay of agy's alone.
+  expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBeNull();
+  expect(new CopilotEnvState().readProfileDirectPair(null)).toEqual({
+    integrationId: COPILOT_CLI_INTEGRATION_ID,
+    host: GENERIC_HOST,
+  });
+}
+
+/** The survey's harness rows: each harness's identity, and the pinned one's catalog against the
+ *  profile's on the host in use (the sandbox lists m0 and m1 of the CLI identity's five). */
+async function expectHarnessRowsUnderTheSurvey(): Promise<void> {
+  const survey = await captureStdout(() => runAuth(authAction({ identities: true })));
+  expect(survey).toMatch(
+    /^harness\s+identity\s+origin\s+models vs the profile's \(host in use\)$/m,
+  );
+  expect(survey).toMatch(/^Claude\s+copilot-developer-cli\s+the profile's$/m);
+  expect(survey).toMatch(/^Codex\s+copilot-developer-cli\s+the profile's$/m);
+  expect(survey).toMatch(/^Antigravity\s+copilot-developer-sandbox\s+its own pin\s+-m2 -m3 -m4$/m);
+}
+
+/** `agent models --antigravity` lists under agy's own header set: its identity starred, its
+ *  User-Agent's catalog (the model the stub serves agy's family alone), its refused rows. The
+ *  listing reads the catalogs through the default fetch, so the survey stub stands in for it; a
+ *  discovery ping (a POST) is refused, so no catalog-less row is verified servable. */
+async function expectModelsUnderTheHarnessIdentity(): Promise<void> {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) =>
+    init?.method === "POST"
+      ? Promise.resolve(new Response("not found", { status: 404 }))
+      : stubbedSurveyFetch(requestUrl(input), init)) as typeof fetch;
+  try {
+    const listing = words(
+      (await captureChannels(() => runModels({ mode: "auto", harness: "antigravity" }))).all,
+    );
+    expect(listing).toContain("via GitHub Copilot Direct");
+    expect(listing).toMatch(/d copilot-developer-cli\s+s copilot-developer-sandbox\*/);
+    expect(listing).toContain("(* in force for Antigravity)");
+    expect(listing).toContain(
+      "harnesses: Claude copilot-developer-cli, Codex copilot-developer-cli, Antigravity copilot-developer-sandbox",
+    );
+    // m2..m4 are the CLI identity's alone: refused under agy's, and `set identity <id> --antigravity` switches.
+    expect(listing).toContain(
+      "3 rows without s are refused under the identity in force for Antigravity",
+    );
+    expect(listing).toContain("`set identity <id> --antigravity` switches");
+    expect(listing).toContain(AGY_ONLY_MODEL);
+    const profileView = words(
+      (await captureChannels(() => runModels({ mode: "auto", harness: null }))).all,
+    );
+    expect(profileView).toMatch(/d copilot-developer-cli\*\s+s copilot-developer-sandbox\s/);
+    expect(profileView).toContain("(* in force)");
+    expect(profileView).not.toContain(AGY_ONLY_MODEL);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+/** The profile-wide forms take the harness pins with them: every harness bakes the profile's. */
+async function expectProfileWideFormClearsHarnessPins(): Promise<void> {
+  const said = await captureStderr(() => runAuth(authAction({ identity: "auto" })));
+  expect(said).toContain("identity = auto for every harness");
+  expect(said).toContain("Re-rendered the Direct files of Claude, Codex, Antigravity.");
+  expect(new CopilotEnvState().readHarnessIdentities(null)).toEqual({});
+  expect(antigravityHeaderId()).toBe(COPILOT_CLI_INTEGRATION_ID);
+}
+
+/** A harness pin is validated under the harness's own header set: an identity Copilot accepts
+ *  under agy's User-Agent alone pins for agy and is refused for the profile (every host rejects
+ *  it under the codex User-Agent). */
+async function expectHarnessPinValidatedUnderItsOwnHeaders(): Promise<void> {
+  await expect(runAuth(authAction({ identity: AGY_ONLY_ID }))).rejects.toThrow(
+    `every host rejects this credential under \`${AGY_ONLY_ID}\`; not pinned:`,
+  );
+  expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBeNull();
+  await captureStderr(() =>
+    runAuth({
+      kind: "identity",
+      profile: null,
+      choice: { kind: "pin", id: AGY_ONLY_ID },
+      harness: "antigravity",
+    }),
+  );
+  expect(new CopilotEnvState().readHarnessIdentities(null)).toEqual({ antigravity: AGY_ONLY_ID });
+  expect(antigravityHeaderId()).toBe(AGY_ONLY_ID);
+  await captureStderr(() => runAuth(authAction({ identity: "auto" })));
+  expect(new CopilotEnvState().readHarnessIdentities(null)).toEqual({});
+}
+
+/** The per-harness form off Direct is refused at the write, naming the route: one profile per identity. */
+async function expectHarnessPinRefusedOffDirect(): Promise<void> {
+  const state = new CopilotEnvState();
+  state.commitProfile(WORK, {
+    credential: { kind: "stored", provider: "gh-token", token: "github_pat_work" },
+    mode: "proxy",
+  });
+  await expect(
+    runAuth({
+      kind: "identity",
+      profile: WORK,
+      choice: { kind: "pin", id: COPILOT_CLI_INTEGRATION_ID },
+      harness: "antigravity",
+    }),
+  ).rejects.toThrow(
+    [
+      "Antigravity's identity cannot differ from the profile's: profile 'work' is wired to the " +
+        "proxy, which sends one identity for every client.",
+      "  `copilot-developer-cli` for Antigravity alone is Direct's: each Direct harness sends its own headers",
+      "Fix:",
+      "  agent profile <name> add --direct                          one profile per identity: a Direct one for Antigravity",
+      "  agent profile <name> identity --set copilot-developer-cli  its identity, every harness of that profile",
+    ].join("\n"),
+  );
+  expect(state.readHarnessIdentities(WORK)).toEqual({});
+  // `auto --<harness>` is the same Direct-only form.
+  await expect(
+    runAuth({ kind: "identity", profile: WORK, choice: { kind: "auto" }, harness: "antigravity" }),
+  ).rejects.toThrow("`auto` for Antigravity alone is Direct's");
+  // The profile-wide pin still lands on a proxy profile: the daemon applies it at its next start.
+  const said = await captureStderr(() =>
+    runAuth({
+      kind: "identity",
+      profile: WORK,
+      choice: { kind: "pin", id: COPILOT_CLI_INTEGRATION_ID },
+      harness: null,
+    }),
+  );
+  expect(said).toContain(`identity = ${COPILOT_CLI_INTEGRATION_ID} for every harness (pinned;`);
+  expect(said).not.toContain("Re-rendered");
+  expect(said).toContain("next daemon launch");
+}
+
+/** The real report's row `id` for `scope` on `profile`, gathered from the files and the store. */
+async function healthRow(
+  scope: "antigravity" | "claude" | "auth",
+  profile: Profile,
+  id: string,
+): Promise<CheckResult | undefined> {
+  const facts = await gatherFacts(scope, { profile }, offlineProbeDeps());
+  return evaluateAll(scope, facts).find((row) => row.id === id);
+}
+
+/** Health reads each Direct file against the slot through the accessor: agy's row names its own
+ *  pin and Claude's the profile's, both green; Claude's headers edited to another id warn with
+ *  Claude's sync; a proxy rendering carries no identity row; a named profile's pin is narrated on
+ *  its auth row. Runs after the proxy profile `work` exists. */
+async function expectHealthReadsTheFilesAgainstTheSlot(): Promise<void> {
+  const state = new CopilotEnvState();
+  const credential = { kind: "stored", provider: "gh-token", token: "github_pat_x" } as const;
+  state.setHarnessIdentity(null, "antigravity", COPILOT_SANDBOX_INTEGRATION_ID);
+  await captureStderr(() => resyncProfile(null, ["antigravity"]));
+  const agy = await healthRow("antigravity", null, "setup.antigravity");
+  expect([agy?.status, agy?.fix]).toEqual(["ok", undefined]);
+  expect(agy?.detail).toContain(`identity: ${COPILOT_SANDBOX_INTEGRATION_ID}`);
+  const claude = await healthRow("claude", null, "setup.claude");
+  expect([claude?.status, claude?.fix]).toEqual(["ok", undefined]);
+  expect(claude?.detail).toContain(`identity: ${COPILOT_CLI_INTEGRATION_ID}`);
+
+  // The stale rendering: Claude's headers no longer say what the slot says.
+  const settingsPath = join(dir, ".claude", "settings.json");
+  const original = readFileSync(settingsPath, "utf8");
+  writeFileSync(
+    settingsPath,
+    original.replaceAll(COPILOT_CLI_INTEGRATION_ID, VSCODE_CHAT_INTEGRATION_ID),
+  );
+  const stale = await healthRow("claude", null, "setup.claude");
+  expect([stale?.status, stale?.fix]).toEqual(["warn", "agent profile sync --claude"]);
+  expect(stale?.detail).toContain(
+    `identity: ${VSCODE_CHAT_INTEGRATION_ID}, the slot says ${COPILOT_CLI_INTEGRATION_ID} (stale rendering)`,
+  );
+  writeFileSync(settingsPath, original);
+
+  // A proxy rendering has no identity to judge: the daemon sends one for every client.
+  writeAntigravityEnv(WORK, {
+    route: { mode: "proxy", port: "4141" },
+    token: "daemon-key",
+    models: ["claude-haiku-5.5"],
+  });
+  const proxy = await healthRow("antigravity", WORK, "setup.antigravity");
+  expect(proxy?.detail).toContain("provider: proxy");
+  expect(proxy?.detail).not.toContain("identity:");
+
+  // A named profile's pin travels to its auth row.
+  const pinned = parseProfileName("pinned");
+  state.commitProfile(pinned, { credential, mode: "direct" });
+  state.setHarnessIdentity(pinned, "antigravity", COPILOT_CLI_INTEGRATION_ID);
+  const auth = await healthRow("auth", pinned, "setup.auth");
+  expect(auth?.detail).toContain(
+    `Antigravity's Copilot integration id pinned to '${COPILOT_CLI_INTEGRATION_ID}' ` +
+      "(`agent profile pinned identity`)",
+  );
+}
+
+// What would drift silently: agy's rendering carrying the profile's identity under a pin of its own
+// (no Gemini model for it), Claude's or Codex's files moving under a pin that names agy alone, a
+// proxy profile accepting a per-harness pin the daemon cannot send, or the profile-wide form
+// leaving a harness pinned apart.
+test(
+  "set identity <id> --antigravity rewrites agy's rendering alone (the dry run plans exactly it), " +
+    "the survey and `agent models --antigravity` show agy under its own header set, `set identity " +
+    "auto` takes the harness pins with it, a proxy profile refuses the per-harness form, and " +
+    "health reads each Direct file against the slot",
+  async () => {
+    isolate();
+    stubIdentitySurvey();
+    const agyEnvPath = antigravityEnvPath(null);
+    try {
+      await withColumns(200, async () => {
+        await wireDirectDefault();
+        await expectHarnessPinRendersThatHarnessAlone(agyEnvPath);
+        await expectHarnessRowsUnderTheSurvey();
+        await expectModelsUnderTheHarnessIdentity();
+        await expectProfileWideFormClearsHarnessPins();
+        await expectHarnessPinValidatedUnderItsOwnHeaders();
+        await expectHarnessPinRefusedOffDirect();
+        await expectHealthReadsTheFilesAgainstTheSlot();
+      });
+    } finally {
+      setIntegrationProbeFetch(null);
+    }
+  },
+);

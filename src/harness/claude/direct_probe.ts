@@ -7,7 +7,6 @@ import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "../live_probe.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
 import type { DirectWiring } from "../wiring/direct.ts";
-import { codexUserAgent } from "../wiring/direct_user_agent.ts";
 import { configureClaudeConfig } from "./config.ts";
 import { settingsPathFor } from "./paths.ts";
 
@@ -70,18 +69,11 @@ export function detectClaudeDirect(
     },
     ghToken === null
       ? null
-      : directSmoke(
-          CLAUDE_ENDPOINT_SMOKE,
-          ghToken,
-          codexUserAgent(),
-          direct.directIntegrationId,
-          direct.directBaseUrl,
-          {
-            fetchImpl: deps?.fetchImpl,
-            pinnedModel:
-              new CopilotEnvConfig().resolve("probe.claude-model", { profile: null }).value ?? null,
-          },
-        ),
+      : directSmoke(CLAUDE_ENDPOINT_SMOKE, ghToken, direct.directHeaders, direct.directBaseUrl, {
+          fetchImpl: deps?.fetchImpl,
+          pinnedModel:
+            new CopilotEnvConfig().resolve("probe.claude-model", { profile: null }).value ?? null,
+        }),
     deps,
   );
 }

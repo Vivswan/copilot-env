@@ -9,6 +9,7 @@ import {
   renderClaudeDesktopStatus,
 } from "../../harness/claude/desktop/status.ts";
 import {
+  bakedClaudeIntegrationId,
   bakedClaudeToken,
   type ClaudeWiringStatus,
   inspectClaudeWiring,
@@ -18,13 +19,14 @@ import { assertNever } from "../../lib/errors/assert.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
 import { agentStartCommand, type Profile } from "../../store/profile.ts";
-import type { BakedCredentialFreshness, DirectAuthFacts } from "../facts.ts";
+import type { BakedCredentialFreshness, BakedIdentity, DirectAuthFacts } from "../facts.ts";
 import { authShapeOf, type HealthFacts } from "../facts.ts";
 import type { ProbeRun } from "../probe.ts";
 import { type CheckOutcome, type CheckResult, meta, profileAddFix } from "../types.ts";
 import type { AgentHealth } from "./registry.ts";
 import {
   bakedCredentialClause,
+  bakedIdentityLine,
   checkAgentLive,
   directAuthJson,
   directAuthVerdict,
@@ -55,6 +57,9 @@ export type ClaudeFacts = ClaudeWiringStatus & {
 
   /** Present only for a static wiring. */
   bakedCredential?: BakedCredentialFreshness;
+
+  /** The file's baked integration id against the slot's (judgeBakedIdentity); unjudged off Direct. */
+  identity: BakedIdentity;
 };
 
 async function gatherClaude(run: ProbeRun, facts: HealthFacts): Promise<void> {
@@ -76,6 +81,7 @@ async function gatherClaude(run: ProbeRun, facts: HealthFacts): Promise<void> {
     ...wiring,
     ...run.storeFacts(wiring.credential),
     ...run.bakedCredentialFacts(wiring, () => bakedClaudeToken(settingsRead)),
+    ...run.bakedIdentityFacts("claude", wiring, () => bakedClaudeIntegrationId(settingsRead)),
   };
   // The Desktop library spans the default AND every profile, so it is judged once, on the
   // whole-environment run only.
@@ -102,13 +108,17 @@ function claudeDirectOutcome(f: ClaudeFacts, profile: Profile): CheckOutcome {
   const directFix = profile === null ? "agent init --direct" : profileAddFix(profile);
   const baseOk = f.baseUrl !== null && isDirectBaseUrl(f.baseUrl);
   const verdict = directAuthVerdict(f, baseOk, directFix, profile);
+  const identity = bakedIdentityLine(f.identity, "claude", profile);
   const baseUrlNote = baseOk ? "" : " (not an https Copilot host)";
   const detail = [
     "provider: direct",
     `settings.json: ${f.settingsPath}`,
     `ANTHROPIC_BASE_URL → ${f.baseUrl ?? "(missing)"}${baseUrlNote}`,
+    ...(identity === null ? [] : [identity.line]),
     verdict.authLine,
   ].join("\n");
+  // A stale rendering outranks a clean credential: the file sends what the slot no longer says.
+  if (identity?.fix) return { status: "warn", detail, fix: identity.fix };
   if (verdict.status === "ok") return { status: "ok", detail };
   return { status: "warn", detail, fix: verdict.fix };
 }

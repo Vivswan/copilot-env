@@ -4,7 +4,7 @@
 // profile (src/store/profile.ts), so `agent profile <word>` routes by the word alone. This module
 // splits the name off, validates the stray words, and hands each verb its context; the verbs write.
 import { type Command, Option } from "commander";
-import type { HarnessId } from "../../harness/harness.ts";
+import type { Harness, HarnessId } from "../../harness/harness.ts";
 import { harnesses } from "../../harness/registry.ts";
 import {
   isReservedProfileWord,
@@ -67,12 +67,38 @@ export function agentFlags(opts: Opts): HarnessId[] {
     .map((harness) => harness.id);
 }
 
-/** One `--<id>` option per harness, any number of them on every verb: `sync` and `check` in the
- *  harness's own words, `add` rendering that harness alone under the profile's one mode. */
-export function withAgentOptions(command: Command, verb: "sync" | "check" | "add"): Command {
+/** The one `--<id>` flag a verb that names a single harness takes (`set identity`, `models`);
+ *  null with none, and two or more refused by name. */
+export function agentFlag(opts: Opts): HarnessId | null {
+  const [first = null, ...rest] = agentFlags(opts);
+  if (rest.length > 0) {
+    throw new Error(`one harness at a time here: --${first} and --${rest.join(", --")} together`);
+  }
+  return first;
+}
+
+/** A harness flag's help on `verb`: `sync` and `check` in the harness's own words, `add` wiring
+ *  that harness alone, a verb outside the harness record in the words it gives. */
+function agentOptionHelp(
+  harness: Harness,
+  verb: "sync" | "check" | "add" | ((harness: Harness) => string),
+): string {
+  if (typeof verb === "function") return verb(harness);
+  if (verb === "add") return `Wire ${harness.label} alone.`;
+  return harness.flags[verb];
+}
+
+/** One `--<id>` option per harness, any number of them on every verb (agentOptionHelp names
+ *  each); `conflictsWith` names the verb's own flags a harness flag cannot ride with, declared to
+ *  Commander. */
+export function withAgentOptions(
+  command: Command,
+  verb: "sync" | "check" | "add" | ((harness: Harness) => string),
+  conflictsWith: readonly string[] = [],
+): Command {
   for (const harness of harnesses()) {
-    const help = verb === "add" ? `Wire ${harness.label} alone.` : harness.flags[verb];
-    command.addOption(new Option(`--${harness.id}`, help));
+    const help = agentOptionHelp(harness, verb);
+    command.addOption(new Option(`--${harness.id}`, help).conflicts([...conflictsWith]));
   }
   return command;
 }

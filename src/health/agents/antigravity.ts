@@ -15,6 +15,7 @@ import {
 } from "../../harness/antigravity/env.ts";
 import {
   type AntigravityWiringStatus,
+  bakedAntigravityIntegrationId,
   bakedAntigravityToken,
   inspectAntigravityWiring,
 } from "../../harness/antigravity/inspect.ts";
@@ -27,13 +28,14 @@ import { assertNever } from "../../lib/errors/assert.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
 import { agentStartCommand, type Profile } from "../../store/profile.ts";
-import type { BakedCredentialFreshness, DirectAuthFacts } from "../facts.ts";
+import type { BakedCredentialFreshness, BakedIdentity, DirectAuthFacts } from "../facts.ts";
 import { authShapeOf, type HealthFacts, type LiveProbeFacts } from "../facts.ts";
 import type { ProbeRun } from "../probe.ts";
 import { type CheckOutcome, type CheckResult, meta, profileAddFix } from "../types.ts";
 import type { AgentHealth } from "./registry.ts";
 import {
   bakedCredentialClause,
+  bakedIdentityLine,
   checkAgentLive,
   directAuthJson,
   directAuthVerdict,
@@ -64,6 +66,9 @@ export type AntigravityFacts = AntigravityWiringStatus & {
 
   /** Whether the baked value still equals what a rewire would bake now. */
   bakedCredential?: BakedCredentialFreshness;
+
+  /** The file's baked integration id against the slot's (judgeBakedIdentity); unjudged off Direct. */
+  identity: BakedIdentity;
 };
 
 async function gatherAntigravity(run: ProbeRun, facts: HealthFacts): Promise<void> {
@@ -86,6 +91,7 @@ async function gatherAntigravity(run: ProbeRun, facts: HealthFacts): Promise<voi
     ...wiring,
     ...run.storeFacts(wiring.credential),
     ...run.bakedCredentialFacts(wiring, () => bakedAntigravityToken(wiring)),
+    ...run.bakedIdentityFacts("antigravity", wiring, () => bakedAntigravityIntegrationId(wiring)),
   };
 }
 
@@ -147,15 +153,19 @@ function antigravityDirectOutcome(
   const verdict = directAuthVerdict(f, baseOk, directFix, profile);
   // The shared verdict's line credits the `static-key` preference; agy's value is always baked.
   const baked = bakedCredentialClause(f.bakedCredential, directFix);
+  const identity = bakedIdentityLine(f.identity, "antigravity", profile);
   const detail = [
     "provider: direct",
     ...settingsLine(f),
     `env: ${f.envPath}`,
     `${GATEWAY_URL_ENV} -> ${f.baseUrl}${baseOk ? "" : ` (not <https Copilot host>${DIRECT_URL_SUFFIX})`}`,
+    ...(identity === null ? [] : [identity.line]),
     modelsLine(picker),
     `auth: GitHub token in the rendering (agy has no command slot${baked.clause})`,
   ].join("\n");
   if (picker.kind === "empty") return emptyPicker(detail, picker);
+  // A stale rendering outranks a clean credential: the file sends what the slot no longer says.
+  if (identity?.fix) return { status: "warn", detail, fix: identity.fix };
   if (verdict.status === "ok") return { status: "ok", detail };
   return { status: "warn", detail, fix: verdict.fix };
 }

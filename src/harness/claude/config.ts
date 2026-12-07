@@ -31,6 +31,7 @@ import type { ManagedWrite, PreferencePolicy } from "../adapter.ts";
 import { staticKeyDetail } from "../credential_detail.ts";
 import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../launcher.ts";
 import { type CredentialWiring, reservePlannedPort } from "../wiring/credential.ts";
+import { type DirectWiring, harnessDirectWiring, renderDirectWiring } from "../wiring/direct.ts";
 import { codexUserAgent } from "../wiring/direct_user_agent.ts";
 import {
   AUTH_TOKEN_ENV,
@@ -51,6 +52,14 @@ import {
 
 /** Claude has a command slot (apiKeyHelper), so the `static-key` scope decides its shape. */
 export const CLAUDE_CREDENTIAL_POLICY: PreferencePolicy = { kind: "preference", agent: "claude" };
+
+/** What a re-render bakes for Claude on `profile`: the slot's rendered pair under Claude's own
+ *  identity pin, as planWrite hands the settings writer; the Desktop entry (a derived surface
+ *  outside planWrite) takes the same. Null while the pair is unrendered. */
+export function claudeDirectWiring(profile: Profile): DirectWiring | null {
+  const rendered = renderDirectWiring(profile);
+  return rendered === null ? null : harnessDirectWiring(rendered, "claude");
+}
 
 /** Claude runs apiKeyHelper through sh on POSIX and cmd on Windows, hence the two quoters. */
 function helperCommandLine({ command, args }: { command: string; args: string[] }): string {

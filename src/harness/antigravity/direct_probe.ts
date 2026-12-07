@@ -9,7 +9,7 @@ import type { CredentialWiring } from "../wiring/credential.ts";
 import type { DirectWiring } from "../wiring/direct.ts";
 import { MANAGED_SETTINGS } from "./config.ts";
 import { renderGatewayEnv } from "./env.ts";
-import { ANTIGRAVITY_USER_AGENT, CHAT_COMPLETIONS_ENDPOINT } from "./models.ts";
+import { CHAT_COMPLETIONS_ENDPOINT } from "./models.ts";
 import { antigravityHome, antigravitySettingsPath } from "./paths.ts";
 
 /** The knob agy reads its home from: Go's os.UserHomeDir, HOME on POSIX and USERPROFILE on Windows. */
@@ -81,14 +81,9 @@ export function detectAntigravityDirect(
   return probeDirectWorks(
     antigravityProbe(direct, token),
     writeAntigravityProbeConfig,
-    directSmoke(
-      ANTIGRAVITY_ENDPOINT_SMOKE,
-      token,
-      ANTIGRAVITY_USER_AGENT,
-      direct.directIntegrationId,
-      direct.directBaseUrl,
-      { fetchImpl: deps?.fetchImpl },
-    ),
+    directSmoke(ANTIGRAVITY_ENDPOINT_SMOKE, token, direct.directHeaders, direct.directBaseUrl, {
+      fetchImpl: deps?.fetchImpl,
+    }),
     deps,
   );
 }

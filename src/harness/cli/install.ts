@@ -25,6 +25,7 @@ import {
   currentHost,
   hostSearchPath,
   installedBinaryPath,
+  npmUninstallLine,
   type VersionProof,
 } from "./clis.ts";
 import {
@@ -40,6 +41,9 @@ export const WINGET_UPDATE_NOT_APPLICABLE = -1978335189;
 
 /** A bare `--cooldown`; distinct from the autoupdate release cooldown, which happens to share the number. */
 export const DEFAULT_CLI_COOLDOWN_DAYS = 7;
+
+/** What `--cooldown` resolves for a vendor it cannot or need not pin. */
+const LATEST: Pin = { kind: "pin", value: null, label: "latest" };
 
 /** A union so the representation cannot carry the --no-sudo/--no-prereqs conflict the parser
  *  rejects. */
@@ -290,7 +294,7 @@ function proveBinary(
  *  PATH edit lands in new shells, not this process. */
 function proveOnPath(cli: AgentCli, deps: CliInstallDeps, searchPath: string): Proof {
   const look = classifyAgentCli(cli.command, deps.look(cli.command, searchPath));
-  if (look.kind === "npm-shim") return { kind: "broken", path: look.path, detail: look.note };
+  if (look.kind === "command-script") return { kind: "broken", path: look.path, detail: look.note };
   if (look.kind === "found") return proveBinary(cli, deps, look.path, searchPath, ".");
 
   const candidate = installedBinaryPath(cli, currentHost());
@@ -308,12 +312,17 @@ function proveInstalled(cli: AgentCli, deps: CliInstallDeps, searchPath: string)
   const tail = target.onPath === "none" ? notOnPathTail(target.path) : ".";
   const proof = proveBinary(cli, deps, target.path, searchPath, tail);
   if (proof.kind === "found" && typeof target.onPath === "object") {
+    const uninstall = npmUninstallLine(cli.command);
+    const olderCopy: [string, string] =
+      uninstall === null
+        ? [`remove ${target.onPath.shadow}`, "take the older copy out"]
+        : [uninstall, "remove an npm copy"];
     consola.warn(
       scannable({
         headline: `${cli.name} on PATH is ${target.onPath.shadow}, which shadows the new install at ${target.path}.`,
         lead: "Pick one:",
         actions: [
-          [`npm uninstall -g ${VENDORS[cli.command].npmPackage}`, "remove an npm copy"],
+          olderCopy,
           [pathOf(currentHost()).dirname(target.path), "put this directory ahead on PATH"],
         ],
       }),
@@ -335,19 +344,25 @@ export function judgePin(line: string, pin: string): PinJudgement {
   return same ? { kind: "pinned" } : { kind: "other", proved };
 }
 
-/** Claude's `stable` channel runs about a week behind `latest`. */
+/** A cooldown of 0 still means a GitHub vendor's newest stable release (prereleases skipped), and
+ *  the vendor's plain latest for the other two kinds. */
 async function resolvePin(
   cli: AgentCli,
   cooldown: number | null,
   deps: CliInstallDeps,
 ): Promise<Pin> {
   const { releases } = VENDORS[cli.command];
-  if (releases === null) {
+  if (releases.kind === "channel") {
     return cooldown !== null && cooldown > 0
-      ? { kind: "pin", value: "stable", label: "the stable channel, about a week behind latest" }
-      : { kind: "pin", value: null, label: "latest" };
+      ? { kind: "pin", value: releases.pin, label: releases.label }
+      : LATEST;
   }
-  if (cooldown === null) return { kind: "pin", value: null, label: "latest" };
+  if (releases.kind === "none") {
+    return cooldown !== null && cooldown > 0
+      ? { kind: "pin", value: null, label: releases.label }
+      : LATEST;
+  }
+  if (cooldown === null) return LATEST;
 
   const aged = await resolveAged(releases.repo, cooldown, { fetchImpl: deps.fetch });
   switch (aged.kind) {
@@ -416,7 +431,7 @@ function discloseWrites(cli: AgentCli, command: InstallerCommand): void {
 function judgeInstalled(cli: AgentCli, pin: string | null, proof: Proof): void {
   switch (proof.kind) {
     case "found": {
-      if (pin === null || VENDORS[cli.command].releases === null) return;
+      if (pin === null || VENDORS[cli.command].releases.kind !== "github") return;
       const judged = judgePin(proof.version, pin);
       if (judged.kind === "other") {
         consola.warn(`${cli.name} proved ${judged.proved}, not the pinned ${pin}.`);
@@ -441,19 +456,34 @@ function judgeInstalled(cli: AgentCli, pin: string | null, proof: Proof): void {
   }
 }
 
-async function installCli(cli: AgentCli, setup: CliInstall, deps: CliInstallDeps): Promise<void> {
+/** Under a dry run the planners after an earlier plan see the files it may create (InstallHost.planned),
+ *  so agy's edit of the .bashrc Codex's installer makes first is disclosed as conditional instead of
+ *  hidden; a real run plans each install after the previous one ran, so the disk answers there. */
+function hostAfterPlans(host: InstallHost, planned: ReadonlySet<string>): InstallHost {
+  return fs.dryRunActive() ? { ...host, planned } : host;
+}
+
+async function installCli(
+  cli: AgentCli,
+  setup: CliInstall,
+  deps: CliInstallDeps,
+  planned: Set<string>,
+): Promise<void> {
   const pin = await resolvePin(cli, setup.cooldown, deps);
   if (pin.kind !== "pin") {
     consola.warn(unpinnedMessage(cli, pin));
     return;
   }
 
-  const plan = planCliInstall(cli, pin.value, currentHost(), setup.noSudo);
+  const plan = planCliInstall(cli, pin.value, hostAfterPlans(currentHost(), planned), setup.noSudo);
   if (plan.kind === "refused") {
     consola.warn(plan.message);
     return;
   }
   const { command } = plan;
+  for (const write of command.writes) {
+    if (write.kind !== "value") planned.add(write.path);
+  }
   const searchPath = hostSearchPath();
   if (command.kind === "winget") assertWingetAvailable(deps, searchPath);
 
@@ -501,9 +531,10 @@ export async function installAgentClis(
       return;
     }
     case "install": {
+      const planned = new Set<string>();
       for (const cli of AGENT_CLIS) {
         try {
-          await installCli(cli, setup, deps);
+          await installCli(cli, setup, deps, planned);
         } catch (e) {
           consola.warn(
             caught(e, (message) => `Could not install ${cli.name} (${message}); continuing.`),

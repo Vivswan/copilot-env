@@ -16,12 +16,12 @@ on:
         required: true
         type: string
       expect-clis:
-        description: true asserts the agent CLIs (claude/copilot/codex) are installed after optional setup; false asserts they are absent.
+        description: true asserts the agent CLIs (claude/copilot/codex/agy) are installed after optional setup; false asserts they are absent.
         type: boolean
         default: false
       setup-clis:
         description: >-
-          true runs `agent shell clis` after install: the three vendors'
+          true runs `agent shell clis` after install: the four vendors'
           own installers, at their latest (no --cooldown, so no anonymous
           GitHub API read that a shared runner IP could exhaust).
         type: boolean

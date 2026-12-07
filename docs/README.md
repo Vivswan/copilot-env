@@ -38,7 +38,7 @@ docs/
 | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Install on macOS, Linux, or Windows                                           | [Install](install/install.md)                                                            |
 | Install a specific version, or change the install directory                   | [Install: install flags](install/install.md#install-flags)                               |
-| Install or update the Claude, Copilot, and Codex CLIs                         | [Installing the CLIs](install/clis.md)                                                   |
+| Install or update the Claude, Copilot, Codex, and Antigravity CLIs            | [Installing the CLIs](install/clis.md)                                                   |
 | Understand Direct vs the proxy, and which one `agent profile add` picks       | [First wiring](wire/first-wiring.md)                                                     |
 | Update, or check what `agent update` verifies                                 | [Updating](install/update.md)                                                            |
 | Verify a downloaded binary against the release attestation                    | [Updating: verifying a download](install/update.md#verifying-a-download-by-hand)         |

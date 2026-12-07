@@ -4,6 +4,7 @@ import type { Command } from "commander";
 import { consola } from "consola";
 import { Credential } from "../../copilot/auth/credential.ts";
 import type { ProfileRemovalPlan } from "../../harness/adapter.ts";
+import { AGENT_CLIS } from "../../harness/cli/clis.ts";
 import type {
   Harness,
   HarnessId,
@@ -281,7 +282,7 @@ export async function runUninstall(
     scannable({
       headline: "Not removed: these are yours, not copilot-env's.",
       evidence: [
-        "the agent CLIs themselves (claude / copilot / codex, installed by their vendors' installers)",
+        `the agent CLIs themselves (${AGENT_CLIS.map((cli) => cli.command).join(" / ")}, installed by their vendors' installers)`,
         "the PowerShell execution policy",
         "Codex's sandbox_workspace_write.network_access key",
         "other hosts' ~/.codex/hosts/* dirs on a shared home",

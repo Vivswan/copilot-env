@@ -133,4 +133,4 @@ Windows, under <Documents>/
 
 ## The agent CLIs
 
-What `agent shell clis` writes through each vendor's installer, per OS, is on the [installing the CLIs page](../install/clis.md#what-each-installer-writes). Nothing removes them: `agent uninstall` leaves the CLIs alone.
+What `agent shell clis` writes through each vendor's installer, per OS (the `claude` / `copilot` / `codex` / `agy` CLIs), is on the [installing the CLIs page](../install/clis.md#what-each-installer-writes). Nothing removes them: `agent uninstall` leaves the CLIs alone.

@@ -1,5 +1,19 @@
 # Changelog
 
+## [5.0.6](https://github.com/Vivswan/copilot-env/compare/v5.0.5...v5.0.6) (2026-12-07)
+
+
+### Features
+
+* **init:** wire one agent at a time with --claude, --codex, --antigravity ([#607](https://github.com/Vivswan/copilot-env/issues/607)) ([5bfbd9b](https://github.com/Vivswan/copilot-env/commit/5bfbd9b36cd2b705464f96c0eb9fdb3771126863))
+* **profile:** a Copilot identity per agent on Direct ([#609](https://github.com/Vivswan/copilot-env/issues/609)) ([65eb0a2](https://github.com/Vivswan/copilot-env/commit/65eb0a2c6a6ea9d1a052e1c7d91e605a107939bb))
+
+
+### Bug Fixes
+
+* **antigravity:** wire agy by its environment alone, and say so ([#608](https://github.com/Vivswan/copilot-env/issues/608)) ([41241b0](https://github.com/Vivswan/copilot-env/commit/41241b016924f3f92c42acead56c16520db38d61))
+* **os:** settle a child wait when bun drops the exit on macOS ([#610](https://github.com/Vivswan/copilot-env/issues/610)) ([e7889f3](https://github.com/Vivswan/copilot-env/commit/e7889f3e207ccf6f86d10230de61152cdec64755))
+
 ## [5.0.5](https://github.com/Vivswan/copilot-env/compare/v5.0.4...v5.0.5) (2026-12-07)
 
 

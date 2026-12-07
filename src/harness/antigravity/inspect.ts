@@ -1,11 +1,13 @@
 // The Antigravity wiring inspector: the inverse of config.ts's write contract, so `agent health`,
-// `agent profile check --antigravity`, and the route decision share one classification. Two files
-// make the wiring: agy's shared settings.json (the gateway key) and the profile's rendered env
-// (env.ts), which alone says where agy is sent.
+// `agent profile check --antigravity`, the route decision, and the live start share one
+// classification. Two files make the wiring: agy's shared settings.json, judged against the
+// managed-keys table (empty today, so the file is unmanaged and never decides), and the profile's
+// rendered env (env.ts), which says where agy is sent.
 import type { TextReadResult } from "../../lib/fs/facade.ts";
-import { parseJsonRecord } from "../../lib/text/json.ts";
+import { parseJsonRecord, stableStringify } from "../../lib/text/json.ts";
 import { matchesProxyOrigin, parseLoopbackProxyUrl } from "../../proxy/port.ts";
 import { modelListIds } from "../../store/config_registry.ts";
+import { MANAGED_SETTINGS } from "./config.ts";
 import {
   directGatewayOrigin,
   GATEWAY_API_KEY_ENV,
@@ -16,48 +18,44 @@ import {
   parseGatewayEnv,
 } from "./env.ts";
 
-/** agy's settings key that selects its backend. */
-export const MODEL_PROVIDER_KEY = "modelProvider";
-
-/** The MODEL_PROVIDER_KEY value of agy's gateway mode, the one that reads the env (external contract). */
-export const GATEWAY_PROVIDER = "gateway";
-
 /** Minted with providerMode by inspectAntigravityWiring so consumers switch on it instead of
  *  re-deriving.
- *    "custom"          -> modelProvider names another backend (settingsProvider), agy's own API-key mode included
+ *    "custom"          -> a managed key holds another value (the user's, named on the settings arm)
  *    "malformed"       -> settings.json is present but not a JSON object
  *    "read-error"      -> settings.json exists but could not be read
  *    "env-malformed"   -> the rendered env file is not a rendering of ours
  *    "env-read-error"  -> the rendered env file exists but could not be read */
-export type AntigravityOtherReason =
+type AntigravityOtherReason =
   | "custom"
   | "malformed"
   | "read-error"
   | "env-malformed"
   | "env-read-error";
 
-/** The settings file half: the gateway key set, absent, or something else. */
-type SettingsHalf =
-  | { kind: "gateway" }
-  | { kind: "none"; settingsExists: boolean }
-  | {
-      kind: "other";
-      otherReason: "custom" | "malformed" | "read-error";
-      settingsProvider: string | null;
-    };
+/** The settings file against the table.
+ *    "unmanaged" -> the table names no key: the file is the user's and never judged
+ *    "ours"      -> every managed key holds its value
+ *    "none"      -> a managed key is absent (`missing`), nothing foreign
+ *    "other"     -> a managed key holds another value (`key`), or the file refuses the read */
+export type AntigravitySettingsStatus =
+  | { kind: "unmanaged" }
+  | { kind: "ours" }
+  | { kind: "none"; missing: string[] }
+  | { kind: "other"; otherReason: "custom"; key: string }
+  | { kind: "other"; otherReason: "malformed" | "read-error" };
 
 /**
  * Discriminated on providerMode, like Claude's. `wired` is computed here, in the owner. The
  * credential is always static: agy carries the value in its environment under every mode.
+ *   settings        -> the settings file against the table (every arm)
  *   baseUrl         -> the gateway URL the rendering carries
  *   baseUrlMatches  -> proxy: the URL names the resolved daemon port; direct: the Copilot host shape
  *   models          -> the picker the rendering carries; empty is a broken agy (it would discover)
- *   gateway         -> on the "none" arm: the settings key is set (the rendering is what is missing)
  */
 export type AntigravityWiringStatus =
   | {
       providerMode: "direct" | "proxy";
-      settingsExists: true;
+      settings: AntigravitySettingsStatus;
       wired: true;
       otherReason: null;
       credential: "static";
@@ -68,74 +66,77 @@ export type AntigravityWiringStatus =
     }
   | {
       providerMode: "none";
-      settingsExists: boolean;
+      settings: AntigravitySettingsStatus;
       wired: false;
       otherReason: null;
       credential: null;
       baseUrl: null;
       baseUrlMatches: false;
       models: [];
-      gateway: boolean;
     }
   | {
       providerMode: "other";
-      settingsExists: true;
+      settings: AntigravitySettingsStatus;
       wired: false;
       otherReason: AntigravityOtherReason;
       credential: null;
       baseUrl: string | null;
       baseUrlMatches: false;
       models: [];
-      settingsProvider: string | null;
     };
 
-function settingsHalf(read: TextReadResult): SettingsHalf {
-  if (read.kind === "unreadable")
-    return { kind: "other", otherReason: "read-error", settingsProvider: null };
-  if (read.kind === "absent" || read.text.trim() === "") {
-    return { kind: "none", settingsExists: read.kind !== "absent" };
+/** The settings half, three-way: a file that exists but cannot be read is "other", never "none".
+ *  `read` is null when the pass had no business in the file (readAntigravitySettings), which is
+ *  unmanaged like an empty table. `managed` is the test seam; the callers pass the table. */
+export function inspectAntigravitySettings(
+  read: TextReadResult | null,
+  managed: Readonly<Record<string, unknown>> = MANAGED_SETTINGS,
+): AntigravitySettingsStatus {
+  const keys = Object.keys(managed);
+  if (read === null || keys.length === 0) return { kind: "unmanaged" };
+  if (read.kind === "unreadable") return { kind: "other", otherReason: "read-error" };
+  const doc = read.kind === "absent" || read.text.trim() === "" ? {} : parseJsonRecord(read.text);
+  if (doc === null) return { kind: "other", otherReason: "malformed" };
+  const missing: string[] = [];
+  for (const key of keys) {
+    if (!(key in doc)) {
+      missing.push(key);
+      continue;
+    }
+    if (stableStringify(doc[key]) !== stableStringify(managed[key])) {
+      return { kind: "other", otherReason: "custom", key };
+    }
   }
-  const doc = parseJsonRecord(read.text);
-  if (doc === null) return { kind: "other", otherReason: "malformed", settingsProvider: null };
-  const provider = doc[MODEL_PROVIDER_KEY];
-  if (provider === GATEWAY_PROVIDER) return { kind: "gateway" };
-  if (provider === undefined || provider === "") return { kind: "none", settingsExists: true };
-  return {
-    kind: "other",
-    otherReason: "custom",
-    settingsProvider: typeof provider === "string" ? provider : null,
-  };
+  return missing.length === 0 ? { kind: "ours" } : { kind: "none", missing };
 }
 
 function otherStatus(
+  settings: AntigravitySettingsStatus,
   otherReason: AntigravityOtherReason,
-  settingsProvider: string | null = null,
   baseUrl: string | null = null,
 ): AntigravityWiringStatus {
   return {
     providerMode: "other",
-    settingsExists: true,
+    settings,
     wired: false,
     otherReason,
     credential: null,
     baseUrl,
     baseUrlMatches: false,
     models: [],
-    settingsProvider,
   };
 }
 
-function noneStatus(settingsExists: boolean, gateway: boolean): AntigravityWiringStatus {
+function noneStatus(settings: AntigravitySettingsStatus): AntigravityWiringStatus {
   return {
     providerMode: "none",
-    settingsExists,
+    settings,
     wired: false,
     otherReason: null,
     credential: null,
     baseUrl: null,
     baseUrlMatches: false,
     models: [],
-    gateway,
   };
 }
 
@@ -152,29 +153,29 @@ function renderedMode(
 }
 
 /**
- * The verdict authorizes `--check`, the uninstall strip, and the route, so a file that exists but
- * cannot be read is "other", never "none". The settings half decides first (a foreign provider is
- * the user's whatever we rendered); the rendered env then names the mode, and a gateway key with
- * no rendering, or a rendering with no gateway key, is "none" with the gap on the arm.
+ * The verdict authorizes `--check`, the live start, and the route, so a file that exists but
+ * cannot be read is "other", never "none". The settings half decides first (a managed key the
+ * user set otherwise is theirs whatever we rendered, a missing one is an unfinished wiring); the
+ * rendered env then names the mode. With the table empty the rendering alone decides.
  */
 export function inspectAntigravityWiring(
-  settings: TextReadResult,
+  settings: TextReadResult | null,
   env: TextReadResult,
   expectedPort: number,
+  managed: Readonly<Record<string, unknown>> = MANAGED_SETTINGS,
 ): AntigravityWiringStatus {
-  const half = settingsHalf(settings);
-  if (half.kind === "other") return otherStatus(half.otherReason, half.settingsProvider);
+  const half = inspectAntigravitySettings(settings, managed);
+  if (half.kind === "other") return otherStatus(half, half.otherReason);
   const rendering: GatewayEnvRead = parseGatewayEnv(env);
-  if (rendering.kind === "unreadable") return otherStatus("env-read-error");
-  if (rendering.kind === "malformed") return otherStatus("env-malformed");
-  if (half.kind === "none") return noneStatus(half.settingsExists, false);
-  if (rendering.kind === "absent") return noneStatus(true, true);
+  if (rendering.kind === "unreadable") return otherStatus(half, "env-read-error");
+  if (rendering.kind === "malformed") return otherStatus(half, "env-malformed");
+  if (rendering.kind === "absent" || half.kind === "none") return noneStatus(half);
   const url = rendering.env[GATEWAY_URL_ENV];
   const mode = renderedMode(url, expectedPort);
-  if (mode === null) return otherStatus("env-malformed", null, url);
+  if (mode === null) return otherStatus(half, "env-malformed", url);
   return {
     providerMode: mode.mode,
-    settingsExists: true,
+    settings: half,
     wired: true,
     otherReason: null,
     credential: "static",

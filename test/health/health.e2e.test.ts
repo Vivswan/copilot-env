@@ -52,7 +52,6 @@ import {
   type ClaudeSettingsOptions,
   type CodexConfigTomlOptions,
   writeAntigravityEnv,
-  writeAntigravitySettings,
   writeClaudeSettings,
   writeCodexConfigToml,
   writeRunState,
@@ -802,9 +801,8 @@ const DIRECT_HOST = "https://api.githubcopilot.com";
 /** `proxyAnswers` is what the identity probe answers when it fires: ours (true) or a foreign
  *  service (false). `whenDown` is the same wiring with the daemon down: the port and pid verdicts
  *  (auto-start defaults off). */
-/** agy's settings key in `home` and the default's Direct rendering (the generic host, no id). */
-function writeAntigravityDirect(home: string): void {
-  writeAntigravitySettings(home);
+/** The default's Direct rendering (the generic host, no id); agy's own home holds nothing. */
+function writeAntigravityDirect(): void {
   writeAntigravityEnv(null, {
     route: { mode: "direct", baseUrl: DIRECT_HOST, integrationId: null },
     token: "x",
@@ -916,7 +914,7 @@ async function assertIdentityRow(row: IdentityRow): Promise<void> {
     const claudeHome = join(root, "claude-home");
     if (row.claude) writeClaudeSettings(claudeHome, row.claude);
     const agyHome = join(root, "agy-home");
-    if (row.antigravityDirect) writeAntigravityDirect(agyHome);
+    if (row.antigravityDirect) writeAntigravityDirect();
     const homes = {
       ...agentDeps({ codex: codexHome, claude: claudeHome, antigravity: agyHome }),
     };
@@ -1061,7 +1059,7 @@ test("gatherFacts derives proxy.floatSkips from the float's own predicate", asyn
     });
 
     const agyHome = join(root, "agy-home");
-    writeAntigravityDirect(agyHome);
+    writeAntigravityDirect();
 
     const overrides = {
       reach: async () => false,
@@ -1541,7 +1539,7 @@ describe("proxyFloatSkips", () => {
     delete process.env.COPILOT_API_VERSION; // an inherited pin would force the float
     process.env.COPILOT_API_HOME = join(dir, "api-home"); // the Antigravity rendering lands here
     const agyHome = join(dir, "agy-home");
-    writeAntigravityDirect(agyHome);
+    writeAntigravityDirect();
     try {
       const codexHome = join(dir, "codex-home");
       mkdirSync(codexHome, { recursive: true });

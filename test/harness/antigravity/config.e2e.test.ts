@@ -1,13 +1,26 @@
-// The writer is the one place agy's wiring is rendered: the shared settings key merged in and
-// claimed only when we set it, the rendering stored with the credential value and the picker, the
-// proxy port reserved before the rendering lands. Each fact here is one a reader (env, launch,
-// health) relies on and the source does not state twice.
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+// The writer is the one place agy's wiring is rendered: the rendering stored with the credential
+// value and the picker, the proxy port reserved before the rendering lands, and the file named on
+// every asked-for write (it sits inside copilot-env's home, where the write ledger is quiet: the
+// incident was an init whose Antigravity section named no file). Each fact here is one a reader
+// (env, launch, health) relies on and the source does not state twice.
+import { spyOn } from "bun:test";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { DEFAULT_COPILOT_API_BASE } from "../../../src/copilot/integration_identity.ts";
 import {
-  ANTIGRAVITY_GATEWAY_CLAIM,
+  ANTIGRAVITY_SETTINGS_CLAIM,
   antigravityProfileArtifacts,
+  antigravitySettingsClaim,
   configureAntigravityConfig,
+  readAntigravitySettings,
+  reconcileAntigravitySettings,
   removeAntigravityDefaultWiring,
   removeAntigravityProfile,
 } from "../../../src/harness/antigravity/config.ts";
@@ -24,7 +37,7 @@ import {
   antigravitySettingsPath,
 } from "../../../src/harness/antigravity/paths.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
-import { errMessage } from "../../../src/lib/errors/error.ts";
+import * as fsFacade from "../../../src/lib/fs/facade.ts";
 import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
 import { copilotApiResolvePort } from "../../../src/proxy/port.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
@@ -45,10 +58,6 @@ const STATIC = { kind: "static", token: "gho_baked" } as const;
 
 /** A loud write (the sync's): the picker is fetched, under the suite's seam the stored one stands. */
 const QUIET = { quiet: false };
-
-function settings(): Record<string, unknown> {
-  return JSON.parse(readFileSync(antigravitySettingsPath(), "utf8")) as Record<string, unknown>;
-}
 
 function rendering(profile: ReturnType<typeof parseProfileName> | null): Record<string, string> {
   const read = readGatewayEnv(profile);
@@ -87,19 +96,11 @@ function cleanup(): void {
   dir = removeDir(dir);
 }
 
-test("a proxy write merges the gateway key into agy's settings (the user's keys kept), claims it, and renders the daemon's key on the resolved port; the rendering is owner-only", async () => {
+test("a proxy write renders the daemon's key on the resolved port into an owner-only rendering and names the file it rendered", async () => {
   isolate();
   try {
-    mkdirSync(antigravityHome(), { recursive: true });
-    writeFileSync(antigravitySettingsPath(), JSON.stringify({ theme: "dark" }));
-    await configureAntigravityConfig(
-      antigravitySettingsPath(),
-      { mode: "proxy", credential: STATIC },
-      QUIET,
-    );
-    expect(settings()).toEqual({ theme: "dark", modelProvider: "gateway" });
-    expect(new OwnershipLedger().owns(ANTIGRAVITY_GATEWAY_CLAIM, antigravitySettingsPath())).toBe(
-      true,
+    const first = await captureChannels(() =>
+      configureAntigravityConfig({ mode: "proxy", credential: STATIC }, QUIET),
     );
     const env = rendering(null);
     expect(env[GATEWAY_URL_ENV]).toBe(`http://127.0.0.1:${copilotApiResolvePort()}`);
@@ -111,6 +112,30 @@ test("a proxy write merges the gateway key into agy's settings (the user's keys 
       expect(statSync(antigravityEnvPath(null)).mode & 0o777).toBe(0o600);
     }
     expect(antigravityProfileArtifacts(null)).toEqual([antigravityEnvPath(null)]);
+    expect(first.all).toContain(
+      `created -> ${antigravityEnvPath(null)} (Antigravity env, proxy mode)`,
+    );
+
+    // The same write again: said as unchanged, never silently.
+    const again = await captureChannels(() =>
+      configureAntigravityConfig({ mode: "proxy", credential: STATIC }, QUIET),
+    );
+    expect(again.all).toContain(
+      `unchanged -> ${antigravityEnvPath(null)} (Antigravity env, proxy mode)`,
+    );
+
+    // A move to Direct rewrites it, and says so; the launcher's quiet reuse says nothing.
+    const direct = directWiring(null, DEFAULT_COPILOT_API_BASE);
+    const moved = await captureChannels(() =>
+      configureAntigravityConfig({ mode: "direct", direct, credential: STATIC }, QUIET),
+    );
+    expect(moved.all).toContain(
+      `rewritten -> ${antigravityEnvPath(null)} (Antigravity env, direct mode)`,
+    );
+    const reused = await captureChannels(() =>
+      configureAntigravityConfig({ mode: "direct", direct, credential: STATIC }, { quiet: true }),
+    );
+    expect(reused.all).not.toContain(antigravityEnvPath(null));
   } finally {
     cleanup();
   }
@@ -120,7 +145,6 @@ test("a Direct write renders the slot's host under the `#` form with the identit
   isolate();
   try {
     await configureAntigravityConfig(
-      antigravitySettingsPath(),
       {
         mode: "direct",
         direct: directWiring("vscode-chat", DEFAULT_COPILOT_API_BASE),
@@ -141,48 +165,13 @@ test("a Direct write renders the slot's host under the `#` form with the identit
   }
 });
 
-test("a settings file already in gateway mode is the user's: nothing is written and no claim is made; a malformed one refuses the write", async () => {
-  isolate();
-  try {
-    mkdirSync(antigravityHome(), { recursive: true });
-    writeFileSync(antigravitySettingsPath(), '{"modelProvider": "gateway"}');
-    const before = statSync(antigravitySettingsPath()).mtimeMs;
-    await configureAntigravityConfig(
-      antigravitySettingsPath(),
-      { mode: "proxy", credential: STATIC },
-      QUIET,
-    );
-    expect(readFileSync(antigravitySettingsPath(), "utf8")).toBe('{"modelProvider": "gateway"}');
-    expect(statSync(antigravitySettingsPath()).mtimeMs).toBe(before);
-    expect(new OwnershipLedger().owns(ANTIGRAVITY_GATEWAY_CLAIM, antigravitySettingsPath())).toBe(
-      false,
-    );
-
-    writeFileSync(antigravitySettingsPath(), "{broken");
-    let message = "";
-    try {
-      await configureAntigravityConfig(
-        antigravitySettingsPath(),
-        { mode: "proxy", credential: STATIC },
-        QUIET,
-      );
-    } catch (e) {
-      message = errMessage(e);
-    }
-    expect(message).toContain("is not valid JSON.");
-    expect(message).toContain("overwrite refused");
-  } finally {
-    cleanup();
-  }
-});
-
 test("the picker: the `antigravity.models` key outright; else the catalog under agy's identity, the previous list standing in (said) when the fetch fails, and reused on the quiet hot path", async () => {
   isolate();
   try {
     const direct = directWiring(null, DEFAULT_COPILOT_API_BASE);
     const write = { mode: "direct", direct, credential: STATIC } as const;
     new CopilotEnvConfig().set({ "antigravity.models": "gpt-6-luna, claude-haiku-5.5" });
-    await configureAntigravityConfig(antigravitySettingsPath(), write, QUIET);
+    await configureAntigravityConfig(write, QUIET);
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("gpt-6-luna,claude-haiku-5.5");
 
     // Live lookups on: the catalog is fetched under agy's own User-Agent family.
@@ -193,20 +182,14 @@ test("the picker: the `antigravity.models` key outright; else the catalog under 
       agents.push(new Headers(init?.headers).get("user-agent") ?? "");
       return Promise.resolve(Response.json(CATALOG));
     };
-    await configureAntigravityConfig(antigravitySettingsPath(), write, {
-      quiet: false,
-      fetchImpl: served,
-    });
+    await configureAntigravityConfig(write, { quiet: false, fetchImpl: served });
     expect(agents).toEqual(["antigravity/cli"]);
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
 
     // A catalog answer with no chat-completions id is no picker: the stored list stands, said.
     const bare = (): Promise<Response> => Promise.resolve(Response.json({ data: [] }));
     const emptied = await captureChannels(() =>
-      configureAntigravityConfig(antigravitySettingsPath(), write, {
-        quiet: false,
-        fetchImpl: bare,
-      }),
+      configureAntigravityConfig(write, { quiet: false, fetchImpl: bare }),
     );
     expect(emptied.all).toContain("lists no chat-completions model");
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
@@ -214,10 +197,7 @@ test("the picker: the `antigravity.models` key outright; else the catalog under 
     // A failed fetch keeps the stored list and says so on stderr.
     const failing = (): Promise<Response> => Promise.resolve(new Response("", { status: 503 }));
     const { all } = await captureChannels(() =>
-      configureAntigravityConfig(antigravitySettingsPath(), write, {
-        quiet: false,
-        fetchImpl: failing,
-      }),
+      configureAntigravityConfig(write, { quiet: false, fetchImpl: failing }),
     );
     expect(all).toContain("Could not refresh agy's picker from Copilot's catalog");
     expect(all).toContain("agent profile sync --antigravity");
@@ -229,10 +209,7 @@ test("the picker: the `antigravity.models` key outright; else the catalog under 
       fetches++;
       return Promise.resolve(Response.json(CATALOG));
     };
-    await configureAntigravityConfig(antigravitySettingsPath(), write, {
-      quiet: true,
-      fetchImpl: counting,
-    });
+    await configureAntigravityConfig(write, { quiet: true, fetchImpl: counting });
     expect(fetches).toBe(0);
 
     // With nothing stored and nothing fetched, the picker is rendered empty and said so by the one
@@ -240,10 +217,7 @@ test("the picker: the `antigravity.models` key outright; else the catalog under 
     // smoke wires against an unreachable host).
     removeAntigravityProfile(null);
     const blank = await captureChannels(() =>
-      configureAntigravityConfig(antigravitySettingsPath(), write, {
-        quiet: false,
-        fetchImpl: failing,
-      }),
+      configureAntigravityConfig(write, { quiet: false, fetchImpl: failing }),
     );
     expect(blank.all).toContain("Could not refresh agy's picker from Copilot's catalog");
     expect(blank.all).toContain("the Antigravity picker is empty");
@@ -251,18 +225,11 @@ test("the picker: the `antigravity.models` key outright; else the catalog under 
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
     // A start reuses even the empty picker: the quiet path is never a refresh.
     fetches = 0;
-    await configureAntigravityConfig(antigravitySettingsPath(), write, {
-      quiet: true,
-      fetchImpl: counting,
-    });
+    await configureAntigravityConfig(write, { quiet: true, fetchImpl: counting });
     expect(fetches).toBe(0);
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
     // `agent sync`'s named sweep is quiet (no Desktop discovery) yet a refresh: it fetches.
-    await configureAntigravityConfig(antigravitySettingsPath(), write, {
-      quiet: true,
-      refresh: true,
-      fetchImpl: counting,
-    });
+    await configureAntigravityConfig(write, { quiet: true, refresh: true, fetchImpl: counting });
     expect(fetches).toBe(1);
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
   } finally {
@@ -287,10 +254,7 @@ test("under the live-lookup seam a refreshing write with nothing stored says the
       return Promise.resolve(Response.json(CATALOG));
     };
     const seamed = await captureChannels(() =>
-      configureAntigravityConfig(antigravitySettingsPath(), write, {
-        quiet: false,
-        fetchImpl: counting,
-      }),
+      configureAntigravityConfig(write, { quiet: false, fetchImpl: counting }),
     );
     expect(fetches).toBe(0);
     expect(seamed.all).toContain("the Antigravity picker is empty");
@@ -301,79 +265,152 @@ test("under the live-lookup seam a refreshing write with nothing stored says the
   }
 });
 
-test("the uninstall strip takes the gateway key out of a file WE claimed (the file when nothing else is in it), never one we did not, and the default's rendering with it", async () => {
+test("a profile's removal takes its rendering alone: the default's for the uninstall strip, a named one's for its delete", async () => {
   isolate();
   try {
-    mkdirSync(antigravityHome(), { recursive: true });
-    writeFileSync(antigravitySettingsPath(), JSON.stringify({ theme: "dark" }));
-    await configureAntigravityConfig(
-      antigravitySettingsPath(),
-      { mode: "proxy", credential: STATIC },
-      QUIET,
-    );
-    removeAntigravityDefaultWiring(antigravitySettingsPath());
-    expect(settings()).toEqual({ theme: "dark" });
-    expect(existsSync(antigravityEnvPath(null))).toBe(false);
-    expect(new OwnershipLedger().owns(ANTIGRAVITY_GATEWAY_CLAIM, antigravitySettingsPath())).toBe(
-      false,
-    );
-
-    // Claimed, and emptied by the strip: the file goes.
-    writeFileSync(antigravitySettingsPath(), "{}");
-    await configureAntigravityConfig(
-      antigravitySettingsPath(),
-      { mode: "proxy", credential: STATIC },
-      QUIET,
-    );
-    removeAntigravityDefaultWiring(antigravitySettingsPath());
-    expect(existsSync(antigravitySettingsPath())).toBe(false);
-
-    // The user's own gateway mode was never claimed and stays.
-    writeFileSync(antigravitySettingsPath(), '{"modelProvider": "gateway"}');
-    removeAntigravityDefaultWiring(antigravitySettingsPath());
-    expect(readFileSync(antigravitySettingsPath(), "utf8")).toBe('{"modelProvider": "gateway"}');
-
-    // A claimed file that can no longer be read stops the strip with the claim intact.
-    writeFileSync(antigravitySettingsPath(), "{}");
-    await configureAntigravityConfig(
-      antigravitySettingsPath(),
-      { mode: "proxy", credential: STATIC },
-      QUIET,
-    );
-    writeFileSync(antigravitySettingsPath(), "{broken");
-    let message = "";
-    try {
-      removeAntigravityDefaultWiring(antigravitySettingsPath());
-    } catch (e) {
-      message = errMessage(e);
-    }
-    expect(message).toContain("is not valid JSON");
-    expect(new OwnershipLedger().owns(ANTIGRAVITY_GATEWAY_CLAIM, antigravitySettingsPath())).toBe(
-      true,
-    );
-    writeFileSync(antigravitySettingsPath(), "{}");
-    if (process.platform !== "win32") {
-      // An unreadable one the same way (chmod is a no-op on Windows).
-      chmodSync(antigravitySettingsPath(), 0o000);
-      try {
-        removeAntigravityDefaultWiring(antigravitySettingsPath());
-        expect("the strip").toBe("refused");
-      } catch (e) {
-        expect(errMessage(e)).toContain("refusing to overwrite it");
-      } finally {
-        chmodSync(antigravitySettingsPath(), 0o644);
-      }
-    }
-    // A named profile's removal takes its rendering alone; the shared key stays.
-    await configureAntigravityConfig(
-      antigravitySettingsPath(),
-      { mode: "proxy", credential: STATIC, profile: WORK },
-      QUIET,
-    );
+    await configureAntigravityConfig({ mode: "proxy", credential: STATIC }, QUIET);
+    await configureAntigravityConfig({ mode: "proxy", credential: STATIC, profile: WORK }, QUIET);
     expect(antigravityProfileArtifacts(WORK)).toEqual([antigravityEnvPath(WORK)]);
+
     removeAntigravityProfile(WORK);
     expect(existsSync(antigravityEnvPath(WORK))).toBe(false);
-    expect(settings().modelProvider).toBe("gateway");
+    expect(existsSync(antigravityEnvPath(null))).toBe(true);
+
+    removeAntigravityProfile(null);
+    expect(existsSync(antigravityEnvPath(null))).toBe(false);
+  } finally {
+    cleanup();
+  }
+});
+
+/** A test-only managed key: the shipped table is empty, and the seam takes this one instead. */
+const PROBE_TABLE = { probeKey: { on: true } };
+
+// The settings file is written from ONE table (empty today). What would drift silently: a write
+// landing a file agy refuses to start over, a user's key taken as ours, or a key we set staying
+// behind once the table drops it (the retired gateway key is this change's own incident).
+test("the settings reconcile: an empty table with no claim never opens the file, a key the table names is merged in and claimed, a foreign key stays byte for byte, and a key we set that the table dropped goes (the file with it when emptied)", async () => {
+  isolate();
+  try {
+    const settingsPath = antigravitySettingsPath();
+    const ledger = new OwnershipLedger();
+
+    // Empty table, no file: the wiring pass leaves agy's home alone.
+    await configureAntigravityConfig({ mode: "proxy", credential: STATIC }, QUIET);
+    expect(existsSync(antigravityHome())).toBe(false);
+
+    // Empty table and no claim: the user's file is not even opened, whatever it holds (absent, a
+    // key agy would refuse, not JSON, unreadable); the inspectors get null, not a read.
+    const reads = spyOn(fsFacade, "readTextResult");
+    try {
+      mkdirSync(antigravityHome(), { recursive: true });
+      reconcileAntigravitySettings(settingsPath);
+      expect(readAntigravitySettings(settingsPath)).toBeNull();
+      writeFileSync(settingsPath, '{"modelProvider": "custom",\n "theme": "dark"}');
+      const before = statSync(settingsPath).mtimeMs;
+      reconcileAntigravitySettings(settingsPath);
+      expect(readAntigravitySettings(settingsPath)).toBeNull();
+      expect(readFileSync(settingsPath, "utf8")).toBe(
+        '{"modelProvider": "custom",\n "theme": "dark"}',
+      );
+      expect(statSync(settingsPath).mtimeMs).toBe(before);
+      writeFileSync(settingsPath, "{broken");
+      reconcileAntigravitySettings(settingsPath);
+      if (process.platform !== "win32") {
+        chmodSync(settingsPath, 0o000);
+        reconcileAntigravitySettings(settingsPath);
+        expect(readAntigravitySettings(settingsPath)).toBeNull();
+        chmodSync(settingsPath, 0o644);
+      }
+      expect(reads).toHaveBeenCalledTimes(0);
+    } finally {
+      reads.mockRestore();
+    }
+    writeFileSync(settingsPath, '{"modelProvider": "custom",\n "theme": "dark"}');
+
+    // A managed key: merged beside the user's keys and claimed after the write, the file claimed
+    // with it; a second pass writes nothing (unchanged content, no new claim).
+    const stamped = await captureChannels(
+      () => reconcileAntigravitySettings(settingsPath, PROBE_TABLE),
+      { writeReports: true },
+    );
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+      modelProvider: "custom",
+      theme: "dark",
+      probeKey: { on: true },
+    });
+    expect(ledger.owns(antigravitySettingsClaim("probeKey"), settingsPath)).toBe(true);
+    expect(ledger.owns(ANTIGRAVITY_SETTINGS_CLAIM, settingsPath)).toBe(true);
+    expect(stamped.stderr).toContain("set probeKey");
+    const written = statSync(settingsPath).mtimeMs;
+    reconcileAntigravitySettings(settingsPath, PROBE_TABLE);
+    expect(statSync(settingsPath).mtimeMs).toBe(written);
+
+    // The table drops the key (the shipped empty table): the file claim is what lets the pass
+    // open the file, once; the key we set goes, the user's stay, both claims are released, and
+    // the removal is named.
+    const takeback = spyOn(fsFacade, "readTextResult");
+    let dropped: Awaited<ReturnType<typeof captureChannels>>;
+    try {
+      dropped = await captureChannels(() => reconcileAntigravitySettings(settingsPath), {
+        writeReports: true,
+      });
+      expect(takeback).toHaveBeenCalledTimes(1);
+    } finally {
+      takeback.mockRestore();
+    }
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+      modelProvider: "custom",
+      theme: "dark",
+    });
+    expect(ledger.owns(antigravitySettingsClaim("probeKey"), settingsPath)).toBe(false);
+    expect(ledger.owns(ANTIGRAVITY_SETTINGS_CLAIM, settingsPath)).toBe(false);
+    expect(dropped.all).toContain("removed probeKey from");
+
+    // The user took our key out themselves, or the file itself: the file claim goes with the
+    // take-back pass that finds nothing of ours, so the file is not opened again after it.
+    reconcileAntigravitySettings(settingsPath, PROBE_TABLE);
+    writeFileSync(settingsPath, JSON.stringify({ theme: "dark" }));
+    reconcileAntigravitySettings(settingsPath);
+    expect(ledger.owns(ANTIGRAVITY_SETTINGS_CLAIM, settingsPath)).toBe(false);
+    expect(readAntigravitySettings(settingsPath)).toBeNull();
+    reconcileAntigravitySettings(settingsPath, PROBE_TABLE);
+    rmSync(settingsPath);
+    reconcileAntigravitySettings(settingsPath);
+    expect(ledger.owns(ANTIGRAVITY_SETTINGS_CLAIM, settingsPath)).toBe(false);
+    // A claimed file that stopped being JSON keeps the claim for the next pass, and says so.
+    reconcileAntigravitySettings(settingsPath, PROBE_TABLE);
+    writeFileSync(settingsPath, "{broken");
+    const kept = await captureChannels(() => reconcileAntigravitySettings(settingsPath));
+    expect(kept.all).toContain("stays until the file is repaired");
+    expect(ledger.owns(ANTIGRAVITY_SETTINGS_CLAIM, settingsPath)).toBe(true);
+    writeFileSync(settingsPath, '{"modelProvider": "custom",\n "theme": "dark"}');
+    reconcileAntigravitySettings(settingsPath);
+    expect(ledger.owns(ANTIGRAVITY_SETTINGS_CLAIM, settingsPath)).toBe(false);
+
+    // A file holding only the key we set goes with the key; the uninstall strip is the same pass.
+    writeFileSync(settingsPath, "{}");
+    reconcileAntigravitySettings(settingsPath, PROBE_TABLE);
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({ probeKey: { on: true } });
+    removeAntigravityDefaultWiring(settingsPath);
+    expect(existsSync(settingsPath)).toBe(false);
+    expect(ledger.owns(antigravitySettingsClaim("probeKey"), settingsPath)).toBe(false);
+
+    // A file already holding our value is the user's: neither written nor claimed, so the strip
+    // leaves it.
+    writeFileSync(settingsPath, JSON.stringify({ probeKey: { on: true } }));
+    reconcileAntigravitySettings(settingsPath, PROBE_TABLE);
+    expect(ledger.owns(antigravitySettingsClaim("probeKey"), settingsPath)).toBe(false);
+    removeAntigravityDefaultWiring(settingsPath);
+    expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({ probeKey: { on: true } });
+
+    // A managed key over a file that is not JSON refuses the write; an empty table leaves it be.
+    writeFileSync(settingsPath, "{broken");
+    expect(() => reconcileAntigravitySettings(settingsPath, PROBE_TABLE)).toThrow(
+      "is not valid JSON",
+    );
+    reconcileAntigravitySettings(settingsPath);
+    expect(readFileSync(settingsPath, "utf8")).toBe("{broken");
   } finally {
     cleanup();
   }

@@ -86,17 +86,6 @@ export function writeClaudeSettings(claudeHome: string, opts: ClaudeSettingsOpti
   return settingsPath;
 }
 
-/** agy's shared settings file under `home` (antigravityHome): the gateway key, plus `extra`. */
-export function writeAntigravitySettings(
-  home: string,
-  extra: Record<string, unknown> = {},
-): string {
-  mkdirSync(home, { recursive: true });
-  const settingsPath = join(home, "settings.json");
-  writeFileSync(settingsPath, `${JSON.stringify({ modelProvider: "gateway", ...extra })}\n`);
-  return settingsPath;
-}
-
 /** The rendering copilot-env's writer stores for `profile`, as renderGatewayEnv shapes it. */
 export function writeAntigravityEnv(profile: Profile, input: GatewayEnvInput): string {
   const envPath = antigravityEnvPath(profile);

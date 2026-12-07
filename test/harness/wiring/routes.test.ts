@@ -27,7 +27,6 @@ import { copilotApiResolvePort } from "../../../src/proxy/port.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import {
   writeAntigravityEnv,
-  writeAntigravitySettings,
   writeClaudeSettings,
   writeCodexConfigToml,
 } from "../../helpers/agent_files.ts";
@@ -100,13 +99,12 @@ function makeClaudeHome(mode: WiredMode): string {
   return home;
 }
 
-/** agy's shared settings file in a home of its own, and the default's rendering where the writer
- *  stores it (the isolated copilot-api home); `none` leaves both out. */
+/** agy's own home, empty (nothing of the wiring lives there), and the default's rendering where
+ *  the writer stores it (the isolated copilot-api home); `none` leaves the rendering out. */
 function makeAntigravityHome(mode: WiredMode): string {
   const home = join(dir, "agy-home");
   mkdirSync(home, { recursive: true });
   if (mode === "none") return home;
-  writeAntigravitySettings(home);
   writeAntigravityEnv(null, {
     route:
       mode === "direct"
@@ -340,8 +338,9 @@ describe("default home resolution", () => {
         baseUrl: DIRECT_BASE,
       });
       process.env.CLAUDE_CONFIG_DIR = claudeHome;
-      // agy follows HOME alone (the suite's scratch one): its settings there, its rendering ours.
-      writeAntigravitySettings(antigravityHome());
+      // agy's wiring is its rendering in copilot-env's home alone; its own home (under the suite's
+      // scratch HOME) stays empty.
+      mkdirSync(antigravityHome(), { recursive: true });
       writeAntigravityEnv(null, {
         route: { mode: "direct", baseUrl: DIRECT_BASE, integrationId: null },
         token: "x",

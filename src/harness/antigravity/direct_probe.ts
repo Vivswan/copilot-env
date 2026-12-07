@@ -7,8 +7,8 @@ import * as fs from "../../lib/fs/facade.ts";
 import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "../live_probe.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
 import type { DirectWiring } from "../wiring/direct.ts";
+import { MANAGED_SETTINGS } from "./config.ts";
 import { renderGatewayEnv } from "./env.ts";
-import { GATEWAY_PROVIDER, MODEL_PROVIDER_KEY } from "./inspect.ts";
 import { ANTIGRAVITY_USER_AGENT, CHAT_COMPLETIONS_ENDPOINT } from "./models.ts";
 import { antigravityHome, antigravitySettingsPath } from "./paths.ts";
 
@@ -54,11 +54,14 @@ export const ANTIGRAVITY_ENDPOINT_SMOKE: EndpointSmoke = {
     ),
 };
 
-/** The throwaway home's one file: the gateway key agy reads from its settings alone. */
+/** The throwaway home's settings file: the managed keys as the wiring would set them, so the
+ *  probe starts the agy a real wiring would; an empty table plants nothing, and the home stays
+ *  empty (agy takes the whole wiring from the environment laid over the child). */
 function writeAntigravityProbeConfig(tmpHome: string): void {
+  if (Object.keys(MANAGED_SETTINGS).length === 0) return;
   const settingsPath = antigravitySettingsPath(antigravityHome(tmpHome));
   fs.mkdir(antigravityHome(tmpHome));
-  fs.writeText(settingsPath, `${JSON.stringify({ [MODEL_PROVIDER_KEY]: GATEWAY_PROVIDER })}\n`, {
+  fs.writeText(settingsPath, `${JSON.stringify(MANAGED_SETTINGS)}\n`, {
     detail: "Antigravity probe config",
   });
 }

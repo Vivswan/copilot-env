@@ -25,6 +25,7 @@ import {
 } from "./4.0.9.ts";
 import { v501DenoLeftovers, v501OsLockSidecars } from "./5.0.1.ts";
 import { v502DesktopHelperScripts, v502SmallModelKey } from "./5.0.2.ts";
+import { v505AntigravityGatewayKey } from "./5.0.5.ts";
 
 /**
  * One step, named for the release it migrates AWAY FROM (authored against the current release, with
@@ -72,6 +73,7 @@ const MIGRATIONS: Migration[] = [
   v501DenoLeftovers,
   v502SmallModelKey,
   v502DesktopHelperScripts,
+  v505AntigravityGatewayKey,
 ];
 
 // versionLessThan tolerates unparseable input by answering "not less-than", so a

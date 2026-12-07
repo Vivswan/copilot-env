@@ -4,6 +4,7 @@
 
 import { Credential } from "../../../copilot/auth/credential.ts";
 import { errMessage } from "../../../lib/errors/error.ts";
+import { bold } from "../../../lib/terminal/ansi.ts";
 import { createStderrLogger, narrationMuted } from "../../../lib/terminal/logger.ts";
 import { caught, printKeyValue, printWrapped, scannable } from "../../../lib/terminal/message.ts";
 import { configDefaultBoolean } from "../../../store/config_registry.ts";
@@ -189,6 +190,10 @@ async function reportClaudeDesktopReady(resolution: DesktopTargetResolution): Pr
     status.app.kind === "read" &&
     status.app.deploymentMode === "3p";
   if (!ready) return;
+  // Under its own heading: the reconcile runs after every harness's section, so without one the
+  // line would read as the last agent's.
+  logger.log("");
+  logger.log(bold("▸ Claude Desktop"));
   if ((await claudeDesktopRunning()) === "present") {
     logger.warn(
       "  Claude Desktop is running; quit it fully and reopen it to pick up the new files.",

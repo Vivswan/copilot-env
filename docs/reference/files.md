@@ -113,17 +113,17 @@ What removes an entry:
 
 ## Antigravity
 
-| File                                             | Written by                                 | Removed by                                                |
-| ------------------------------------------------ | ------------------------------------------ | --------------------------------------------------------- |
-| `~/.gemini/antigravity-cli/settings.json`        | every Antigravity wiring pass, below       | `agent uninstall` (the key it set; the file when emptied) |
-| `<copilot-env home>/antigravity/<name>.env.json` | the same passes, one rendering per profile | `agent profile <name> del`, `agent uninstall`             |
+| File                                             | Written by                                                             | Removed by                                                 |
+| ------------------------------------------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `~/.gemini/antigravity-cli/settings.json`        | an Antigravity wiring pass, only while copilot-env manages a key there | `agent uninstall` (the keys it set; the file when emptied) |
+| `<copilot-env home>/antigravity/<name>.env.json` | every Antigravity wiring pass, one rendering per profile               | `agent profile <name> del`, `agent uninstall`              |
 
 What each holds:
 
-- **`settings.json`:** `modelProvider = "gateway"`, the one key agy reads from a file; the rest of the file is yours. A file already carrying the value is left alone and never claimed.
+- **`settings.json`:** the keys copilot-env manages in agy's settings, each claimed when set; none today (agy 1.5.25 takes the whole wiring from its environment), so no pass creates, reads, or touches the file. A key the table drops goes at the next pass, the file with it when emptied.
 - **`<name>.env.json`:** the rendering `agent profile env` exports and `ag` composes ([Antigravity](../agents/antigravity.md#how-agy-is-wired)): the gateway URL, the credential value, the wire, the headers, the picker.
 
-The writers: `agent profile [<name>] add` / `sync`, `agent sync`, `ag` / `ag --profile` (the proxy or unwired default, and every named profile), `agent settings import`, `agent profile [<name>] settings import`.
+The writers: `agent profile [<name>] add` / `sync`, `agent sync`, `ag` / `ag --profile` (the proxy or unwired default, and every named profile), `agent settings import`, `agent profile [<name>] settings import`. The explicit passes name the rendering they wrote, created or rewritten or unchanged; the launchers' reuse of a stored rendering is quiet.
 
 ## Shell profiles
 

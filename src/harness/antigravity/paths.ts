@@ -1,7 +1,7 @@
 // Where Antigravity (`agy`) keeps its settings and its conversations, and where copilot-env keeps
-// the environment it renders for it. One settings file serves every profile: agy takes `modelProvider` in the
-// settings FILE alone (`--settings` refuses it), so a named profile differs from the default by its
-// environment, never by a file of its own.
+// the environment it renders for it. One settings file serves every profile (config.ts manages
+// keys in it from one table, empty today), so a named profile differs from the default by its
+// rendering, never by a file of its own.
 import { join } from "node:path";
 import { userHomeDir } from "../../lib/os/home.ts";
 import { resolveRootHome } from "../../store/paths.ts";

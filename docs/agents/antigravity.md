@@ -6,14 +6,13 @@ order: 3
 
 # Antigravity
 
-What Antigravity (`agy`) gets beyond the wiring every harness shares: one key in its settings file, and an environment that carries the whole wiring, credential included. The key is the [`antigravity.*` group](../reference/configuration.md#antigravity); the files are on the [files page](../reference/files.md#antigravity).
+What Antigravity (`agy`) gets beyond the wiring every harness shares: an environment that carries the whole wiring, credential included, and a settings file copilot-env writes only while it manages a key there (none today). The key is the [`antigravity.*` group](../reference/configuration.md#antigravity); the files are on the [files page](../reference/files.md#antigravity).
 
 ## How agy is wired
 
-agy's gateway mode reads a settings key and five environment variables. copilot-env sets the key once and renders the variables per profile; `agent profile env` exports the default's, and `ag` / `ag --profile <name>` compose a profile's for the start.
+agy's gateway mode reads five environment variables and no settings key (agy 1.5.25). copilot-env renders them per profile; `agent profile env` exports the default's, and `ag` / `ag --profile <name>` compose a profile's for the start. A bare `agy` outside that environment answers through agy's own sign-in.
 
 ```text
-~/.gemini/antigravity-cli/settings.json       modelProvider = "gateway"        the one managed key, shared by every profile
 <copilot-env home>/antigravity/<name>.env.json            the rendering (`default` for the default):
   AGY_LLM_GATEWAY_URL            Direct:  https://<copilot host>/chat/completions#
                                  proxy:   http://127.0.0.1:<port>
@@ -25,7 +24,7 @@ agy's gateway mode reads a settings key and five environment variables. copilot-
 
 - **The credential is always the value.** agy has no command slot (no helper, no `auth.command`), so the `static-key` scope does not name it: every rendering carries the GitHub credential on Direct and the daemon's key on the proxy, resolved once by the wiring pass.
 - **Read once.** agy reads the key at start and never reloads it: a credential that expires mid-session ends the turn with a 401 and exit 3. A credential change needs a rewire: `agent profile [<name>] sync --antigravity`.
-- **The settings key is shared.** agy takes `modelProvider` in the settings file alone (`agy --settings` refuses it), so named profiles differ by their environment, never by a file of their own.
+- **The settings file is written only when copilot-env manages a key there; none today.** A gateway provider key in it is not read and stops agy's interactive start (`Settings Error ... unrecognized value`), so the managed-keys table is empty and no pass creates the file. Named profiles differ by their environment alone.
 - **`agy install`** is the vendor's; copilot-env runs it through `agent shell clis` ([installing the CLIs](../install/clis.md)).
 
 ## The fragment in the Direct URL
@@ -50,4 +49,4 @@ With `AGY_LLM_GATEWAY_MODELS` set, agy makes no model request of its own. Unset,
 
 ## Health
 
-`agent health --scope antigravity` reads both files three-way (the settings key, the rendering) and reports the mode, the URL, and the picker; `--live` adds the real `agy -p` through the rendering ([health checks](../use/health.md#--live)).
+`agent health --scope antigravity` reads the rendering three-way (and the settings file, while a key is managed there) and reports the mode, the URL, and the picker; `--live` adds the real `agy -p` through the rendering ([health checks](../use/health.md#--live)).

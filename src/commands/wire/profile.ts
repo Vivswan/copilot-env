@@ -60,21 +60,19 @@ function refuseStrayWords(cmd: Command, verb: ProfileVerb, rawProfile: string | 
   throw new Error(`\`agent profile ${rawProfile} ${verb}\` takes no '${word}' argument`);
 }
 
-/** The `--<id>` flag given, one per harness; the CLI admits at most one (withAgentOptions). */
-export function agentFlag(opts: Opts): HarnessId | null {
-  return harnesses().find((harness) => opts[harness.id])?.id ?? null;
+/** The harnesses whose `--<id>` flags were given, in registry order; empty with none. */
+export function agentFlags(opts: Opts): HarnessId[] {
+  return harnesses()
+    .filter((harness) => opts[harness.id])
+    .map((harness) => harness.id);
 }
 
-/** One `--<id>` option per harness, its help the harness's own words for `verb`, each declaring
- *  its conflict with the others to Commander. */
-export function withAgentOptions(command: Command, help: "sync" | "check"): Command {
-  const ids = harnesses().map((harness) => harness.id);
+/** One `--<id>` option per harness, any number of them on every verb: `sync` and `check` in the
+ *  harness's own words, `add` rendering that harness alone under the profile's one mode. */
+export function withAgentOptions(command: Command, verb: "sync" | "check" | "add"): Command {
   for (const harness of harnesses()) {
-    command.addOption(
-      new Option(`--${harness.id}`, harness.flags[help]).conflicts(
-        ids.filter((id) => id !== harness.id),
-      ),
-    );
+    const help = verb === "add" ? `Wire ${harness.label} alone.` : harness.flags[verb];
+    command.addOption(new Option(`--${harness.id}`, help));
   }
   return command;
 }

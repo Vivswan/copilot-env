@@ -1,5 +1,5 @@
 // `agent profile [<name>] sync` and `agent sync`: the agent files re-rendered from the recorded
-// mode, one agent or every one; a mode is set by `add` alone.
+// mode, the named agents or every one; a mode is set by `add` alone.
 import type { Command } from "commander";
 import type { AgentAdapter } from "../../harness/adapter.ts";
 import type { HarnessId } from "../../harness/harness.ts";
@@ -13,7 +13,7 @@ import { type Profile, type ProfileName, profileLabel } from "../../store/profil
 import { ensureAuthenticated } from "../auth/sign_in.ts";
 import { type Narration, runDryRun } from "../dry_run.ts";
 import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
-import { agentFlag, type ProfileVerbContext, withAgentOptions } from "./profile.ts";
+import { agentFlags, type ProfileVerbContext, withAgentOptions } from "./profile.ts";
 
 // Narration to stderr, so a verb whose stdout is a payload keeps it clean.
 const logger = createStderrLogger();
@@ -22,11 +22,15 @@ const logger = createStderrLogger();
  *  recorded mode, never a move. The after-sync hooks run once every write landed (Claude's Desktop
  *  reconcile: the default's entry rode on the write itself, the reconcile covers the named
  *  profiles), so a write that throws stops before any hook. */
-async function syncDefault(agent: HarnessId | null): Promise<void> {
+async function syncDefault(agents: readonly HarnessId[]): Promise<void> {
   const configure = { kind: "configure", mode: "auto" } as const;
   await ensureAuthenticated();
-  const named = harnessesNamed(agent);
-  for (const harness of named) await runAgentConfig(harness.adapter, configure);
+  const named = harnessesNamed(agents);
+  // A missing record or Direct pair makes the first write a landing (runAgentConfig): it takes
+  // these adapters alone, as `agent init --<id>` would, and the loop's later members then
+  // re-render on what it recorded.
+  const adapters = named.map((harness) => harness.adapter);
+  for (const harness of named) await runAgentConfig(harness.adapter, configure, {}, adapters);
   for (const harness of named) await harness.afterDefaultSync?.();
 }
 
@@ -38,27 +42,28 @@ async function syncNamed(name: ProfileName, agents: readonly AgentAdapter[]): Pr
   await wireProfileAgents(name, slot.mode, true, "stored", agents, { refresh: true });
 }
 
-/** `agent profile [<name>] sync [--<agent>]`: the agent files from the recorded mode, one agent
- *  or every one; a mode is set by `add` alone. */
-async function syncProfile(
+/** `agent profile [<name>] sync [--<agent> ...]`: the agent files from the recorded mode, the
+ *  named agents or every one; a mode is set by `add` alone. */
+export async function syncProfile(
   profile: Profile,
-  agent: HarnessId | null,
+  agents: readonly HarnessId[],
   dryRun: boolean,
 ): Promise<void> {
   if (profile === null) {
-    const land = () => syncDefault(agent);
+    const land = () => syncDefault(agents);
     if (dryRun) await runDryRun(land);
     else await land();
     return;
   }
-  const agents = harnessesNamed(agent).map((harness) => harness.adapter);
-  const land = () => syncNamed(profile, agents);
+  const adapters = harnessesNamed(agents).map((harness) => harness.adapter);
+  const land = () => syncNamed(profile, adapters);
   if (dryRun) {
     await runDryRun(land);
     return;
   }
   await land();
-  const only = agent === null ? "" : ` (${agents.map((adapter) => adapter.label).join(", ")} only)`;
+  const only =
+    agents.length === 0 ? "" : ` (${adapters.map((adapter) => adapter.label).join(", ")} only)`;
   logger.log(`  ✓ Synced ${profileLabel(profile)}${only}.`);
 }
 
@@ -75,7 +80,7 @@ async function syncEveryProfile(dryRun: boolean): Promise<void> {
     let defaultSynced = 0;
     if (withDefault) {
       try {
-        await syncDefault(null);
+        await syncDefault([]);
         defaultSynced = 1;
       } catch (e) {
         logger.warn(caught(e, (message) => `could not sync the default profile: ${message}`));
@@ -102,7 +107,7 @@ export function registerSyncVerb({ minted, verb, refuseStrayWords }: ProfileVerb
       HELP_GROUPS.wire,
       "sync",
       "Rewrite its agent files",
-      "Rewrite this profile's agent files from its recorded mode, every agent or one. " +
+      "Rewrite this profile's agent files from its recorded mode, every agent or the named ones. " +
         "Every profile: `agent sync`.",
     ),
     "sync",
@@ -111,7 +116,7 @@ export function registerSyncVerb({ minted, verb, refuseStrayWords }: ProfileVerb
     .action((opts: Opts, cmd: Command) => {
       refuseStrayWords(cmd, "sync");
       const profile = minted();
-      return syncProfile(profile, agentFlag(opts), Boolean(opts.dryRun));
+      return syncProfile(profile, agentFlags(opts), Boolean(opts.dryRun));
     });
 }
 

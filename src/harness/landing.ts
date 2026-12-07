@@ -156,15 +156,24 @@ export async function resolveDefaultMode(
   }
 }
 
-function initCommand(mode: RequestedMode): string {
-  return mode === "auto" ? "agent init" : `agent init --${mode}`;
+/** The `--<id>` flags that name `adapters` on `agent init`: none when every harness is among them. */
+function selectionFlags(adapters: readonly AgentAdapter[]): string[] {
+  const ids = adapters.map((adapter) => adapter.id);
+  return HARNESS_IDS.every((id) => ids.includes(id)) ? [] : ids.map((id) => `--${id}`);
+}
+
+/** The `agent init` spelling of a landing over `adapters`: `agent init --claude --direct`; the
+ *  landing's narration and the closing box's repair line spell it through here alone. */
+export function initCommand(mode: RequestedMode, adapters: readonly AgentAdapter[]): string {
+  const flags = [...selectionFlags(adapters), ...(mode === "auto" ? [] : [`--${mode}`])];
+  return ["agent init", ...flags].join(" ");
 }
 
 /**
  * One agent's re-render behind `agent profile sync --codex|--claude` and the launchers' proxy
  * re-sync. It never writes the record or the pair: one agent's write cannot set what every agent
- * share, so the two states with nothing to re-render land BOTH agents, as `agent init` would.
- * `adapters` is that landing's pair (the test seam).
+ * share, so the two states with nothing to re-render land every adapter in `adapters` (the
+ * registry's, or a `sync --<id>` selection's), as `agent init` with the same flags would.
  */
 export async function runAgentConfig(
   adapter: AgentAdapter,
@@ -177,8 +186,9 @@ export async function runAgentConfig(
     return null;
   }
   const recorded = new CopilotEnvState().readProfileSlot(null).mode;
-  const landBoth = async (mode: RequestedMode, why: string): Promise<ProfileMode | null> => {
-    logger.log(`  ${why}: wiring every agent, as \`${initCommand(mode)}\` would.`);
+  const landAdapters = async (mode: RequestedMode, why: string): Promise<ProfileMode | null> => {
+    const scope = selectionFlags(adapters).length === 0 ? "every agent" : "the selected agents";
+    logger.log(`  ${why}: wiring ${scope}, as \`${initCommand(mode, adapters)}\` would.`);
     const outcome = await configureDefaultAgents(
       { ...everyAgent(mode), ghToken: opts.ghToken, quiet: opts.quiet },
       adapters,
@@ -193,7 +203,7 @@ export async function runAgentConfig(
     return landed === "direct" || landed === "proxy" ? landed : null;
   };
   if (recorded === null) {
-    return await landBoth(
+    return await landAdapters(
       action.mode,
       "The default profile has no recorded mode yet, and one agent's write cannot set the mode " +
         "every agent shares",
@@ -210,10 +220,10 @@ export async function runAgentConfig(
   }
   if (recorded === "direct") {
     if (directPairIncomplete(null)) {
-      return await landBoth(
+      return await landAdapters(
         "direct",
         "The default profile's Direct pair is not stored (a credential landed since the last " +
-          "wiring), and the pair is committed together with every agent's files",
+          "wiring), and the pair is committed together with the files of the agents it lands",
       );
     }
     // The stored pair is complete, so the render cannot come back null; the overlays render over it.

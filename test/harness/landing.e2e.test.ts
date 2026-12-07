@@ -4,7 +4,7 @@ import { afterEach, beforeEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import { type AddArgs, addProfile } from "../../src/commands/wire/add.ts";
+import { type AddArgs, addProfile, selectionOf } from "../../src/commands/wire/add.ts";
 import { setIntegrationProbeFetch } from "../../src/copilot/integration_identity.ts";
 import type {
   AgentAdapter,
@@ -487,6 +487,74 @@ test("`agent init` probes every run: an agreeing verdict re-wires, a differing o
   } finally {
     process.stdin.isTTY = hadTty;
   }
+});
+
+// What would drift silently: a selection that still probes or writes an unselected harness, or
+// one that moves the record the unselected harnesses share (a probe verdict under --yes, a flag).
+test("`agent init --<id>` probes and writes the selected harness alone; under a selection a verdict or a flag that differs from the record moves nothing, --yes included", async () => {
+  const homes = isolateAgentHomes("copilot-init-only-", { mkdirs: true });
+  dir = homes.dir;
+  storeCredential();
+  const hadTty = process.stdin.isTTY;
+  process.stdin.isTTY = false;
+  try {
+    // A fresh default under a selection: the selected probe decides, and the record is the profile's.
+    const fresh = await initOn({ mode: "unflagged", selection: selectionOf(["codex"]) }, true);
+    expect([fresh.trace, fresh.recorded]).toEqual([
+      ["probe:codex:command", "write:codex:direct"],
+      "direct",
+    ]);
+    // Recorded direct, Codex's probe says proxy: the record stands with the hint, --yes or not.
+    const kept = await initOn(
+      { mode: "unflagged", selection: selectionOf(["codex"]), yes: true },
+      false,
+    );
+    expect([kept.trace, kept.recorded]).toEqual([
+      ["probe:codex:command", "write:codex:direct"],
+      "direct",
+    ]);
+    expect(kept.said).toContain("The probe says proxy; the default profile records direct.");
+    expect(kept.said).toContain("agent init --proxy");
+    // A flag that differs from the record is refused before any probe or write.
+    const trace: string[] = [];
+    await expect(
+      addProfile(
+        null,
+        { mode: "proxy", selection: selectionOf(["codex"]) },
+        probePair(false, trace),
+      ),
+    ).rejects.toThrow("agent init --proxy");
+    expect([trace, new CopilotEnvState().readProfileSlot(null).mode]).toEqual([[], "direct"]);
+  } finally {
+    process.stdin.isTTY = hadTty;
+  }
+});
+
+// What would drift silently: a selected write that fails printing the all-agent "Mixed setup"
+// verdict over agents this run never judged.
+test("a selected write that fails names the harness, the failure, and the repair, claiming nothing about the profile's mix; the selected control claims the selection alone", async () => {
+  const homes = isolateAgentHomes("copilot-init-only-fail-", { mkdirs: true });
+  dir = homes.dir;
+  storeCredential();
+  new CopilotEnvState().recordDefaultMode("direct");
+  const failing = [
+    probeAdapter("claude", true, []),
+    probeAdapter("codex", true, [], () => {
+      throw new Error("disk full");
+    }),
+  ];
+  const said = await captureAllWrites(() =>
+    addProfile(null, { mode: "direct", selection: selectionOf(["codex"]) }, failing),
+  );
+  expect(said).not.toContain("Mixed setup");
+  expect(said).toContain("Codex did not move: this run's write failed.");
+  expect(said).toContain("disk full");
+  expect(said).toContain("agent init --codex --direct");
+  const fine = await captureAllWrites(() =>
+    addProfile(null, { mode: "direct", selection: selectionOf(["codex"]) }, probePair(true, [])),
+  );
+  expect(fine).toContain("Every selected agent uses GitHub Copilot Direct");
+  expect(fine).not.toContain("Mixed setup");
 });
 
 test("`agent profile <name> add --auto` probes under the profile's own credential and asks the same way; with no flag a named profile never probes, and with no credential there is nothing to probe with", async () => {

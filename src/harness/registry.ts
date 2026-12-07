@@ -42,9 +42,9 @@ export function managedAgents(): AgentAdapter[] {
   return harnesses().map((harness) => harness.adapter);
 }
 
-/** Every harness, or the one `--<id>` flag named. */
-export function harnessesNamed(agent: HarnessId | null): Harness[] {
-  return harnesses().filter((harness) => agent === null || harness.id === agent);
+/** The harnesses the `--<id>` flags named, in registry order; none named is every harness. */
+export function harnessesNamed(agents: readonly HarnessId[]): Harness[] {
+  return harnesses().filter((harness) => agents.length === 0 || agents.includes(harness.id));
 }
 
 // The Copilot CLI launches but is no harness (no wiring, no profile): its letters and its launch

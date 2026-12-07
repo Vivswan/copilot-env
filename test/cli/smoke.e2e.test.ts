@@ -326,10 +326,6 @@ const BOUNDARY_REFUSALS: { argv: string[]; needle: string }[] = [
     argv: ["update", "--auto-status", "--dry-run"],
     needle: "cannot be used with option '--dry-run'",
   },
-  {
-    argv: ["profile", "sync", "--claude", "--codex"],
-    needle: "option '--claude' cannot be used with option '--codex'",
-  },
   // The profile verb's children refuse a second operand as the top-level subcommands do.
   {
     argv: ["profile", "work", "settings", "import", "first.json", "second.json", "--force"],

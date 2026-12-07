@@ -22,15 +22,12 @@
 //                                             .claude/settings.json or codex trust never colours it
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import type { Readable } from "node:stream";
-import { deadline } from "@std/async/deadline";
 import type { DirectSmoke } from "../copilot/endpoint_smoke.ts";
-import { errMessage } from "../lib/errors/error.ts";
 import { removeScratchDir, type ScratchDir, scratchDir } from "../lib/fs/facade.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
+import { childEndReason, waitForChild } from "../lib/os/child_wait.ts";
 import { type CommandLook, childEnv, findCommand } from "../lib/os/command.ts";
 import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { caught } from "../lib/terminal/message.ts";
@@ -225,45 +222,23 @@ function truncateReason(line: string): string {
   return flat.length > MAX ? `${flat.slice(0, MAX)}...` : flat;
 }
 
+/** The smoke child's verdict: exit 0 is Direct working, anything else carries the one-line reason.
+ *  Only a child's OWN exit has output worth reading for a model hop or a too-old reply: a lost
+ *  exit, a spawn error, or the bound is the proxy outright, whatever the child printed before.
+ *  The spawn timeout's kill is read off `child.killed`, never off the signal: a CLI can die by the
+ *  same signal for reasons of its own. */
 export async function probeChildOutcome(child: ChildProcess): Promise<ProbeOutcome> {
-  let stdout = "";
-  let stderr = "";
-  const drained = (stream: Readable | null, append: (chunk: string) => void): Promise<unknown> =>
-    stream === null
-      ? Promise.resolve()
-      : once(
-          stream.setEncoding("utf8").on("data", (chunk) => append(String(chunk))),
-          "end",
-        );
-  // `exit` plus both stream ends, never `close`: bun on macOS can drop the child's close
-  // notification (oven-sh/bun#41024), and a wait on close alone then holds the probe until the
-  // spawn timeout kills a child that is already gone. The outer deadline is the same bound for
-  // the arm where the exit itself is lost.
-  const settled = Promise.all([
-    once(child, "exit") as Promise<[number | null, NodeJS.Signals | null]>,
-    drained(child.stdout, (chunk) => {
-      stdout += chunk;
-    }),
-    drained(child.stderr, (chunk) => {
-      stderr += chunk;
-    }),
-  ]).then(
-    ([[code, signal]]): ProbeOutcome => {
-      if (code === 0) return { ok: true };
-      const timedOut = code === null && child.killed ? "timed out" : undefined;
-      return { ok: false, detail: summarizeProbeFailure(code, signal, timedOut, stdout, stderr) };
-    },
-    (e: unknown): ProbeOutcome => ({
-      ok: false,
-      detail: summarizeProbeFailure(null, null, errMessage(e), stdout, stderr),
-    }),
-  );
-  try {
-    return await deadline(settled, PROBE_TIMEOUT_MS);
-  } catch {
-    child.unref();
-    return { ok: false, detail: summarizeProbeFailure(null, null, "timed out", stdout, stderr) };
+  const { end, stdout, stderr } = await waitForChild(child, { timeoutMs: PROBE_TIMEOUT_MS });
+  if (end.kind === "timeout") {
+    return { ok: false, detail: summarizeProbeFailure(null, null, "timed out", "", "") };
   }
+  if (end.kind !== "exited") return { ok: false, detail: childEndReason(end) };
+  if (end.code === 0) return { ok: true };
+  const timedOut = end.code === null && child.killed ? "timed out" : undefined;
+  return {
+    ok: false,
+    detail: summarizeProbeFailure(end.code, end.signal, timedOut, stdout, stderr),
+  };
 }
 
 function defaultRunProbe(

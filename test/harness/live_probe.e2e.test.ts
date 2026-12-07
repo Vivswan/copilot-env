@@ -490,6 +490,32 @@ test("probeChildOutcome settles on the child's exit and stream ends when its clo
   }
 });
 
+// A child whose exit the runtime lost may have printed anything before it died; reading that for a
+// model hop or a too-old reply would change the Direct verdict (a second hop, or CliTooOldError)
+// where the deadline arm it replaces always chose the proxy.
+test("probeChildOutcome: a lost exit is the proxy with the lost reason, never a verdict read from the output left behind", async () => {
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const child = Object.assign(new EventEmitter(), {
+    stdout,
+    stderr,
+    exitCode: null,
+    signalCode: null,
+    killed: false,
+    unref() {},
+  });
+  step("probeChildOutcome: both pipes end on a too-old reply, no exit ever comes");
+  const settled = probeChildOutcome(child as unknown as Parameters<typeof probeChildOutcome>[0]);
+  stderr.end(
+    "API Error: 400 Claude Code 2.1.181 does not support this model; version 2.1.251 or newer is required.\n",
+  );
+  stdout.end();
+  expect(await settled).toEqual({
+    ok: false,
+    detail: "the child is gone and the runtime reported no exit for it",
+  });
+});
+
 // --- probeDirectWorks: the child's working directory ------------------------
 
 test("probeDirectWorks spawns the CLI from inside the throwaway home, never the caller's cwd", async () => {

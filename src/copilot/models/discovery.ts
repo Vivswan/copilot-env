@@ -12,11 +12,14 @@
 import { defaultFetch, type Fetch } from "../../lib/net/fetch.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { caught } from "../../lib/terminal/message.ts";
+import { sha256Hex } from "../../lib/text/digest.ts";
 import { isDue } from "../../lib/time/time.ts";
 import { CODEX_IDENTITY_NAME } from "../../store/config_registry.ts";
 import { CopilotEnvState, type ModelVerdict } from "../../store/env_state.ts";
 import { PING_TIMEOUT_MS, RESPONSES_MIN_OUTPUT_TOKENS } from "../endpoint_smoke.ts";
 import {
+  type CatalogAnswers,
+  catalogRequestKey,
   directClientHeaders,
   INTEGRATION_ID_HEADER,
   identityCandidates,
@@ -66,12 +69,18 @@ const ONE_M_PROBE_TOKENS = 230_000;
 /** How many gated candidates the oracle is asked before discovery gives up on an allowlist. */
 const ORACLE_ATTEMPTS = 3;
 
+/** The hex digits a verdict-cache key keeps of the host-and-token digest: six bytes, never the token. */
+const CREDENTIAL_DIGEST_HEX = 12;
+
 interface DiscoveryOptions {
   /** Test seam for EVERY request this module makes. */
   fetchImpl?: Fetch;
 
   /** Clock seam for the verdict-cache TTL. */
   nowMs?: () => number;
+
+  /** The /models answers a survey of this run already holds: a request among them is not sent again. */
+  surveyed?: CatalogAnswers;
 }
 
 interface DiscoveredClaudeModels {
@@ -114,8 +123,11 @@ interface DiscoveryWire {
   /** The wiring's exact bytes plus the credential, for the POSTs (the GETs go through fetchModelCatalog, which adds the bearer). */
   headers: Record<string, string>;
 
-  /** The verdict-cache key segment for the host and token (credentialDigest). */
+  /** The verdict-cache key segment for the host and token: a short digest of both. */
   credential: string;
+
+  /** DiscoveryOptions.surveyed: the survey's answers, when the caller holds a survey. */
+  surveyed?: CatalogAnswers;
 }
 
 /**
@@ -139,7 +151,8 @@ export async function discoverServableClaudeModels(
     integrationId,
     identity: identityKey(integrationId),
     headers: { ...directClientHeaders(userAgent, integrationId), Authorization: `Bearer ${token}` },
-    credential: await credentialDigest(`${apiBase}|${token}`),
+    credential: sha256Hex(`${apiBase}|${token}`).slice(0, CREDENTIAL_DIGEST_HEX),
+    surveyed: opts.surveyed,
   };
 
   const catalogBody = await catalogUnder(wire, integrationId);
@@ -184,27 +197,22 @@ export async function discoverServableClaudeModels(
   return { identity: wire.identity, catalogBody, catalogs, models, unlisted };
 }
 
-/** A short non-reversible digest of the host and token for the verdict-cache key (never the token). */
-async function credentialDigest(hostAndToken: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(hostAndToken));
-  return Array.from(new Uint8Array(digest).slice(0, 6), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
-}
-
 /** The raw /models body under `integrationId` (the wiring's own, or another identity's for the
  *  trigger), fetched once per credential and identity in this process; a failure throws with the
  *  status (a 2xx that is not the catalog envelope, or a network error, throws its own) and is not
- *  remembered. */
+ *  remembered. A survey's answer to the identical request is read as the fetch's own. */
 async function catalogUnder(wire: DiscoveryWire, integrationId: string | null): Promise<unknown> {
   const key = `${wire.credential}|${userAgentFamily(wire.userAgent)}|${identityKey(integrationId)}`;
   if (catalogs.has(key)) return catalogs.get(key);
-  const got = await fetchModelCatalog({
-    host: wire.apiBase,
-    token: wire.token,
-    headers: directClientHeaders(wire.userAgent, integrationId),
-    fetchImpl: wire.fetchImpl,
-  });
+  const headers = directClientHeaders(wire.userAgent, integrationId);
+  const got =
+    wire.surveyed?.get(catalogRequestKey(wire.token, wire.apiBase, headers)) ??
+    (await fetchModelCatalog({
+      host: wire.apiBase,
+      token: wire.token,
+      headers,
+      fetchImpl: wire.fetchImpl,
+    }));
   switch (got.kind) {
     case "ok":
       if (got.models === null) {

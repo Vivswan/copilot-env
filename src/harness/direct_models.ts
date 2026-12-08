@@ -2,6 +2,7 @@
 // identity lists, and the rows verified servable that no catalog lists, as the profile sends
 // them or as one harness does (`agent profile [<name>] models --<harness>`).
 import { Credential } from "../copilot/auth/credential.ts";
+import type { CatalogAnswers } from "../copilot/integration_identity.ts";
 import { discoverServableClaudeModels } from "../copilot/models/discovery.ts";
 import {
   type DirectModelRow,
@@ -23,10 +24,12 @@ export interface DirectModelListing {
 
 /** The same discovery the Claude Desktop wiring runs, so a discovery fix reaches both; the
  *  listings still differ, because Desktop keeps only the Claude rows. `harness` reads the catalog
- *  under that harness's own identity (what its files bake); null, under the profile's. */
+ *  under that harness's own identity (what its files bake); null, under the profile's. `surveyed`
+ *  is what a survey of the same run already holds: a request among them is not sent again. */
 export async function directModels(
   profile: Profile,
   harness: HarnessId | null,
+  surveyed?: CatalogAnswers,
 ): Promise<DirectModelListing> {
   const resolved = new Credential(undefined, profile).resolveWithReason();
   if (resolved.token === null) throw new Error(resolved.reason);
@@ -41,7 +44,7 @@ export async function directModels(
     direct.directUserAgent,
     direct.directIntegrationId,
     direct.directBaseUrl,
-    {},
+    { surveyed },
   );
   return {
     models: mergeDiscoveredModels(parseModelList(discovered.catalogBody), discovered),

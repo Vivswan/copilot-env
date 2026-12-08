@@ -27,6 +27,7 @@ import {
   setIntegrationProbeFetch,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../../src/copilot/integration_identity.ts";
+import { forgetDiscoveryAnswers } from "../../../src/copilot/models/discovery.ts";
 import type { ModelListEntry } from "../../../src/copilot/models/model_list.ts";
 import { GATEWAY_HEADERS_ENV, readGatewayEnv } from "../../../src/harness/antigravity/env.ts";
 import {
@@ -481,6 +482,36 @@ async function expectUnlistedModelReachesTheView(): Promise<void> {
   }
 }
 
+/** What would drift silently: the unlisted check asking Copilot again for a catalog the survey
+ *  of the same run read. Counted where both fetch seams land, with the survey's and discovery's
+ *  in-process memos cleared, while `run`'s view verifies an unlisted model. */
+async function expectEachCatalogAskedOnce(run: () => Promise<void>): Promise<void> {
+  const answer = stubbedSurveyFetch;
+  const asked = mock(answer);
+  stubbedSurveyFetch = asked;
+  forgetDiscoveryAnswers();
+  setIntegrationProbeFetch(asked);
+  try {
+    await run();
+  } finally {
+    stubbedSurveyFetch = answer;
+    setIntegrationProbeFetch(answer);
+  }
+  const requests = asked.mock.calls
+    .filter(([url]) => url.endsWith("/models"))
+    .map(([url, init]) => `${url} ${new Headers(init?.headers).get(INTEGRATION_ID_HEADER) ?? "-"}`);
+  const identities = [
+    "-",
+    COPILOT_CLI_INTEGRATION_ID,
+    COPILOT_SANDBOX_INTEGRATION_ID,
+    VSCODE_CHAT_INTEGRATION_ID,
+  ];
+  const catalogs = [GENERIC_HOST, ENTERPRISE_HOST].flatMap((host) =>
+    identities.map((identity) => `${host}/models ${identity}`),
+  );
+  expect(requests.sort()).toEqual(catalogs.sort());
+}
+
 /** A pin that is not a built-in candidate is still probed and gets a row and a slot letter of
  *  its own, never a bare `-`; and a stored identity no candidate list names (set here directly: a
  *  landing never stores a pin) stays in use once the pin clears, so its row stays. */
@@ -566,7 +597,7 @@ test("identity view: one key row per identity with a cell per harness and a verd
       const stored = await expectStoredPairInUse();
       await expectAgentFileIgnored(claudeHome, stored);
       await expectPinOverlaysStored();
-      await expectUnlistedModelReachesTheView();
+      await expectEachCatalogAskedOnce(expectUnlistedModelReachesTheView);
       await expectForeignIdentityRows();
       await expectExchangedCredentialClearsSlot();
       await expectRunningDaemonNoted();

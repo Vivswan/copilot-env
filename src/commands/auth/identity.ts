@@ -9,6 +9,7 @@
 import { consola } from "consola";
 import { Credential } from "../../copilot/auth/credential.ts";
 import {
+  type CatalogAnswers,
   DEFAULT_COPILOT_API_BASE,
   directIdentity,
   type IdentityHostSurvey,
@@ -20,6 +21,7 @@ import {
   type SlotReading,
   sameOrigin,
   selectDirectIdentityAndHost,
+  surveyIdentityCatalogs,
   surveyIntegrationIdentities,
   verdictOf,
   withExtraCandidates,
@@ -119,17 +121,19 @@ function sentIdentities(
 
 /** The rows discovery verified servable under the profile's identity that its catalog does not
  *  list. Null while that identity is not in use or gave no catalog on the host in use (nothing to
- *  verify there), and when discovery fails: the catalogs alone are still the view. */
+ *  verify there), and when discovery fails: the catalogs alone are still the view. Discovery
+ *  reads the survey's answers (`surveyed`), so the view asks Copilot for each catalog once. */
 async function unlistedModels(
   profile: Profile,
   slot: SlotReading,
   inUseColumn: IdentityHostSurvey | undefined,
+  surveyed: CatalogAnswers,
 ): Promise<UnlistedModels | null> {
   if (slot.kind !== "in-use" || inUseColumn === undefined) return null;
   const verdict = verdictOf(inUseColumn, slot.identity);
   if (verdict?.kind !== "accepted" || verdict.models === null) return null;
   try {
-    const listing = await directModels(profile, null);
+    const listing = await directModels(profile, null, surveyed);
     return {
       identity: listing.identity,
       rows: listing.models.filter((row) => row.unlisted === true),
@@ -173,7 +177,9 @@ async function identityViewPage(
     ],
     (id) => directIdentity(userAgent, id),
   );
-  const survey = await surveyIntegrationIdentities(token, rows, { configuredHost: hostInUse });
+  const { survey, answers } = await surveyIdentityCatalogs(token, rows, {
+    configuredHost: hostInUse,
+  });
   const wouldPick = nextLandingPick(survey, hostInUse, identityCandidates(userAgent));
   const slot = readSlot(pinned, stored, configuredHost, wouldPick);
   const inUseColumn = survey.hosts.find((h) => sameOrigin(h.apiBase, hostInUse));
@@ -182,7 +188,7 @@ async function identityViewPage(
     hostInUse,
     sent: sentIdentities(slot, pins, hostInUse),
     pinned: new Set(HARNESS_IDS.filter((id) => pins[id] !== undefined)),
-    unlisted: await unlistedModels(profile, slot, inUseColumn),
+    unlisted: await unlistedModels(profile, slot, inUseColumn, answers),
   });
   return {
     view,

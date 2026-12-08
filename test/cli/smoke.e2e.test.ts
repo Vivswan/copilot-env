@@ -358,6 +358,29 @@ test("each command's --help exits 0 and surfaces its flags", () => {
   }
 });
 
+/** One option's entry in a help screen's list, its wrapped lines joined: from the flag's row to
+ *  the next option's. Empty when the list has no such row. */
+function optionEntry(help: string, flag: string): string {
+  const lines = help.split("\n");
+  const at = lines.findIndex((line) => line.startsWith(`  ${flag} `));
+  if (at === -1) return "";
+
+  const next = lines.findIndex((line, i) => i > at && line.startsWith("  --"));
+  const entry = lines.slice(at, next === -1 ? lines.length : next);
+  return entry.join(" ").replace(/\s+/g, " ").trim();
+}
+
+// What would drift silently: `--set` going back to a required value, or its entry no longer saying
+// what leaving the value out does, while the command's own description still names both.
+test("the identity verb's --set entry shows its value as optional and names the menu, as `agent identity` and as `agent profile identity`", () => {
+  for (const cmd of ["identity", "profile identity"]) {
+    const help = helpScreen(...cmd.split(" "), "--help");
+    expect(help.exitCode, cmd).toBe(0);
+    expect(help.output, cmd).toContain(`Usage: agent ${cmd}`);
+    expect(optionEntry(help.output, "--set"), cmd).toMatch(/^--set \[id\|auto\] .*\bmenu\b/);
+  }
+});
+
 test("codex exposes and runs check mode", () => {
   const root = tempDir("copilot-codex-check-");
   const codexHome = join(root, ".codex");

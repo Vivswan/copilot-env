@@ -1,7 +1,12 @@
 import { afterEach } from "bun:test";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { type AuthArgs, authAction, runAuth } from "../../../src/commands/auth/auth.ts";
+import {
+  type AuthArgs,
+  authAction,
+  identityAction,
+  runAuth,
+} from "../../../src/commands/auth/auth.ts";
 import {
   acquireCredential,
   chooseGhAccount,
@@ -84,14 +89,24 @@ test("auth: every malformed flag value is refused at the parse, before any probe
     },
     // The name is parsed first: an invalid one reports itself whatever rides along.
     { args: { get: true, profile: "NOT valid" }, error: /invalid profile name/ },
-    // The id is validated at the flag like --provider.
-    { args: { identity: CODEX_IDENTITY_NAME }, error: /cannot be pinned/ },
-    { args: { identity: "evil\nX: 1" }, error: /header-safe/ },
   ];
+
+  // The identity verb's `--set` value is validated at the flag like --provider.
+  const ids: { set: string; error: RegExp }[] = [
+    { set: CODEX_IDENTITY_NAME, error: /cannot be pinned/ },
+    { set: "evil\nX: 1", error: /header-safe/ },
+  ];
+
   try {
     for (const row of rows) {
       expect(() => authAction(row.args), JSON.stringify(row.args)).toThrow(row.error);
       expect(probes, JSON.stringify(row.args)).toBe(0);
+    }
+    // With a credential stored a pin would be probed, so zero probes means the id was refused first.
+    storeDefaultToken();
+    for (const { set, error } of ids) {
+      expect(() => identityAction({ set }, null), JSON.stringify(set)).toThrow(error);
+      expect(probes, JSON.stringify(set)).toBe(0);
     }
   } finally {
     setIntegrationProbeFetch(null);
@@ -322,7 +337,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     name: "a bare identity choice without a terminal",
     run: () => {
       storeDefaultToken();
-      return thrownMessage(() => runAuth(authAction({ identity: true })));
+      return thrownMessage(async () => identityAction({ set: true }, null));
     },
     lines: [
       "no terminal to choose the identity in.",

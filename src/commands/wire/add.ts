@@ -73,7 +73,7 @@ import {
   agentFlags,
   type ProfileVerbContext,
   reservedWordError,
-  withAgentOptions,
+  withCombinableAgentOptions,
 } from "./profile.ts";
 
 // Narration to stderr, so a verb whose stdout is a payload keeps it clean.
@@ -832,7 +832,7 @@ function addArgs(opts: Opts, selection: Selection): AddArgs {
 /** The flags after the mode flags, in one order on `add` and `init`: the agents, the switch, the
  *  sign-in. */
 function withAddTail(command: Command): Command {
-  return withAgentOptions(command, "add")
+  return withCombinableAgentOptions(command, "add")
     .option("--yes", "Switch a recorded mode without asking.")
     .option("--no-auth", "Skip the sign-in; with no credential pass --direct or --proxy.")
     .option("--gh-user <login|auto>", GH_USER_HELP)

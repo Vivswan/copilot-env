@@ -38,7 +38,7 @@ import {
 import { runDryRun } from "../dry_run.ts";
 import { HELP_GROUPS, type Opts, valueList } from "../registration.ts";
 import { runConfig } from "../settings/config.ts";
-import { agentFlag, type ProfileVerbContext, withAgentOptions } from "../wire/profile.ts";
+import { agentFlag, type ProfileVerbContext, withExclusiveAgentOptions } from "../wire/profile.ts";
 import {
   chooseIdentity,
   type IdentityRequest,
@@ -586,7 +586,7 @@ export function addListingOptions(
   cmd: Command,
   harnessHelp: (harness: Harness) => string,
 ): Command {
-  return withAgentOptions(
+  return withExclusiveAgentOptions(
     cmd
       .option("--proxy", "List the running proxy's own catalog instead.")
       .option("--json", "Print JSON instead of the tables."),

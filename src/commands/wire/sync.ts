@@ -13,7 +13,7 @@ import { type Profile, type ProfileName, profileLabel } from "../../store/profil
 import { ensureAuthenticated } from "../auth/sign_in.ts";
 import { type Narration, runDryRun } from "../dry_run.ts";
 import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
-import { agentFlags, type ProfileVerbContext, withAgentOptions } from "./profile.ts";
+import { agentFlags, type ProfileVerbContext, withCombinableAgentOptions } from "./profile.ts";
 
 // Narration to stderr, so a verb whose stdout is a payload keeps it clean.
 const logger = createStderrLogger();
@@ -110,7 +110,7 @@ async function syncEveryProfile(dryRun: boolean): Promise<void> {
 }
 
 export function registerSyncVerb({ minted, verb, refuseStrayWords }: ProfileVerbContext): void {
-  withAgentOptions(
+  withCombinableAgentOptions(
     verb(
       HELP_GROUPS.wire,
       "sync",

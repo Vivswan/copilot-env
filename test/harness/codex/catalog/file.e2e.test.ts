@@ -295,6 +295,14 @@ test("parseCopilotModels merges a [1m] twin into its base: larger window, every 
   );
 });
 
+test("parseCopilotModels skips a limit of Infinity (JSON 1e999), which a number schema alone would take", () => {
+  const body = JSON.parse(`{"data":[
+    {"id":"window","capabilities":{"limits":{"max_context_window_tokens":1e999,"max_prompt_tokens":1}}},
+    {"id":"prompt","capabilities":{"limits":{"max_context_window_tokens":1,"max_prompt_tokens":1e999}}}
+  ]}`);
+  expect(parseCopilotModels(body).size).toBe(0);
+});
+
 // --- patchModelCatalog: the bundled entries --------------------------------------
 
 test("patchModelCatalog overlays matching slugs and keeps every other field verbatim", () => {

@@ -21,21 +21,21 @@ Claude-3p/, Claude/
 
 ## Codex
 
-| File                                          | Written by                                         | Removed by                                                             |
-| --------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------- |
-| `~/.codex/config.toml`                        | the Codex wiring passes, below                     | below                                                                  |
-| `~/.codex/<name>.config.toml`                 | the named-profile wiring passes, below             | below                                                                  |
-| `~/.codex/config.toml.copilot-env-mobile.bak` | `agent codex mobile`                               | the same command, on a clean finish                                    |
-| `~/.codex/.env`, in every known Codex home    | the 4.0.0 migration, through `agent update`        | never                                                                  |
-| `~/.codex/hosts/<hostname>/`                  | every default Codex wiring pass under `codex.host` | the next default pass after `codex.host` is `false`; `agent uninstall` |
-| the shared `~/.codex` root                    | the same farm build                                | never                                                                  |
+| File                                          | Written by                             | Removed by       |
+| --------------------------------------------- | -------------------------------------- | ---------------- |
+| `~/.codex/config.toml`                        | the Codex wiring passes, below         | below            |
+| `~/.codex/<name>.config.toml`                 | the named-profile wiring passes, below | below            |
+| `~/.codex/config.toml.copilot-env-mobile.bak` | `agent codex mobile`                   | the same command |
+| `~/.codex/.env`                               | the 4.0.0 migration                    | never            |
+| `~/.codex/hosts/<hostname>/`                  | default passes under `codex.host`      | below            |
+| the shared `~/.codex` root                    | the same farm build                    | never            |
 
 What each holds:
 
 - **`config.toml`:** the `copilot-env` model provider for the default and each profile, and the `model_catalog_json` reference.
 - **`<name>.config.toml`:** the named profile's Codex selector, the top-level `model_provider` that `codex --profile <name>` layers over `config.toml` ([profiles](../use/profiles.md#named-profiles)).
-- **`config.toml.copilot-env-mobile.bak`:** a backup of the Codex config for the pairing.
-- **`.env`:** rewritten without the `COPILOT_ENV_GH_TOKEN` line an older release baked in.
+- **`config.toml.copilot-env-mobile.bak`:** a backup of the Codex config for the pairing. `agent codex mobile` removes it on a clean finish.
+- **`.env`:** rewritten without the `COPILOT_ENV_GH_TOKEN` line an older release baked in. The 4.0.0 migration does it through `agent update`, in every known Codex home.
 - **`hosts/<hostname>/`:** the per-host `CODEX_HOME` farm (Linux/macOS): `.tmp/`, `log/`, `tmp/`, `config.toml`, `.personality_migration` and `history.jsonl` (seeded from the shared root, or empty), symlinks into the shared root ([per-host CODEX_HOME](../agents/codex.md#per-host-codex_home)).
 - **The shared root** gets the host state dirs merged in (`sessions/`, `skills/`, `memories/`, the other Codex state dirs), and empty `.codex-global-state.json`, `AGENTS.md`, `session_index.jsonl`, `version.json` seeded when missing.
 
@@ -58,20 +58,25 @@ The `<name>.config.toml` writers and removers:
 - **The 4.0.9 migration,** through `agent update`, moves each `[profiles.<name>]` table copilot-env wrote into it. Your own keys in the file win, except `model_provider`, which becomes the selector either way.
 - **Removed:** `agent profile <name> del` and `agent uninstall` drop the selector, and the file when nothing else remains in it.
 
+The `hosts/<hostname>/` writers and removers:
+
+- **Written by** every default Codex wiring pass under `codex.host`.
+- **Removed by** the next default pass after `codex.host` is `false`, and by `agent uninstall`.
+
 ## Claude Code
 
-| File                                                                                         | Written by                              | Removed by                                    |
-| -------------------------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------- |
-| `~/.claude/settings.json`                                                                    | the default Claude writers, below       | below                                         |
-| `~/.claude/settings-<name>.json`                                                             | the named-profile Claude writers, below | `agent profile <name> del`, `agent uninstall` |
-| `~/.claude/copilot-token[-<name>].sh`, `copilot-proxy-token[-<name>].sh` (`.cmd` on Windows) | nothing since 3.5.6                     | the 4.0.0 migration, through `agent update`   |
-| `~/.claude.json`                                                                             | direct Claude wiring, below             | below                                         |
+| File                               | Written by                              | Removed by          |
+| ---------------------------------- | --------------------------------------- | ------------------- |
+| `~/.claude/settings.json`          | the default Claude writers, below       | below               |
+| `~/.claude/settings-<name>.json`   | the named-profile Claude writers, below | below               |
+| the `~/.claude` helper `.sh` files | nothing since 3.5.6                     | the 4.0.0 migration |
+| `~/.claude.json`                   | direct Claude wiring, below             | below               |
 
 What each holds:
 
 - **`settings.json`:** Claude Code's base URL, the credential helper or the [static key](configuration.md#profile), and the WebSearch deny on direct wiring.
-- **`settings-<name>.json`:** the named profile's Claude wiring.
-- **The helper `.sh` files:** what 3.5.6 wrote; the 4.0.0 migration removes them after inlining the helper into the settings file.
+- **`settings-<name>.json`:** the named profile's Claude wiring. `agent profile <name> del` and `agent uninstall` remove it.
+- **The helper `.sh` files:** `~/.claude/copilot-token[-<name>].sh` and `copilot-proxy-token[-<name>].sh` (`.cmd` on Windows), what 3.5.6 wrote. The 4.0.0 migration, through `agent update`, removes them after inlining the helper into the settings file.
 - **`~/.claude.json`:** the `copilot-env` MCP server registration ([web search](../agents/claude.md#web-search-for-claude-code)).
 
 The `settings.json` writers and removers:
@@ -113,15 +118,20 @@ What removes an entry:
 
 ## Antigravity
 
-| File                                             | Written by                                                             | Removed by                                                 |
-| ------------------------------------------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `~/.gemini/antigravity-cli/settings.json`        | an Antigravity wiring pass, only while copilot-env manages a key there | `agent uninstall` (the keys it set; the file when emptied) |
-| `<copilot-env home>/antigravity/<name>.env.json` | every Antigravity wiring pass, one rendering per profile               | `agent profile <name> del`, `agent uninstall`              |
+| File                                             | Written by           | Removed by        |
+| ------------------------------------------------ | -------------------- | ----------------- |
+| `~/.gemini/antigravity-cli/settings.json`        | a wiring pass, below | `agent uninstall` |
+| `<copilot-env home>/antigravity/<name>.env.json` | every wiring pass    | below             |
 
 What each holds:
 
 - **`settings.json`:** the keys copilot-env manages in agy's settings, each claimed when set; none today (agy 1.5.25 takes the whole wiring from its environment), so no pass creates, reads, or touches the file. A key the table drops goes at the next pass, the file with it when emptied.
 - **`<name>.env.json`:** the rendering `agent profile env` exports and `ag` composes ([Antigravity](../agents/antigravity.md#how-agy-is-wired)): the gateway URL, the credential value, the wire, the headers, the picker.
+
+When each is written and removed:
+
+- **`settings.json`:** written by an Antigravity wiring pass, only while copilot-env manages a key there. `agent uninstall` removes the keys it set, and the file when emptied.
+- **`<name>.env.json`:** written by every Antigravity wiring pass, one rendering per profile. `agent profile <name> del` and `agent uninstall` remove it.
 
 The writers: `agent profile [<name>] add` / `sync`, `agent sync`, `ag` / `ag --profile` (the proxy or unwired default, and every named profile), `agent settings import`, `agent profile [<name>] settings import`. The explicit passes name the rendering they wrote, created or rewritten or unchanged; the launchers' reuse of a stored rendering is quiet.
 

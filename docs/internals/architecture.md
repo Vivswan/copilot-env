@@ -332,12 +332,10 @@ Demonstrated by: [test/commands/run/launch.e2e.test.ts](../../test/commands/run/
 
 Four lints under `test/lint/layout/` read the tree itself, never a hand-kept list, so a move that leaves a name behind fails the unit suite:
 
-| Guard             | Refuses                                                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `architecture.ts` | An import no declared layer edge allows, a declared edge no file draws, a folder over 12 files                      |
-| `mirror.ts`       | A test whose name mirrors no subject, a helper in `test/helpers/` one folder reaches, data outside `fixtures/`      |
-| `repo_paths.ts`   | A repository path named in a comment, a page, a workflow, a config, or a shell script that does not exist           |
-| `cli_mirror.ts`   | A help group with no folder under `src/commands/`, a folder with no group, a command registered under another group |
+- **`architecture.ts`** refuses an import no declared layer edge allows, a declared edge no file draws, and a folder over 12 files.
+- **`mirror.ts`** refuses a test whose name mirrors no subject, a helper in `test/helpers/` one folder reaches, and data outside `fixtures/`.
+- **`repo_paths.ts`** refuses a repository path named in a comment, a page, a workflow, a config, or a shell script that does not exist.
+- **`cli_mirror.ts`** refuses a help group with no folder under `src/commands/`, a folder with no group, and a command registered under another group.
 
 Each lint's test runs it over the real tree and over a planted violation, so a green run proves the lint can see.
 
@@ -347,12 +345,10 @@ Each node is one layer, labelled with the paths it owns; an arrow means the laye
 
 Rendered from `architecture.json` by `bun run docs:arch` (`--check` fails on drift), and the lint in `test/lint/layout/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
 
-| Lint message                                                                                                    | What to do                                                                           |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `forbidden import store -> harness: src/store/paths.ts -> src/harness/registry.ts; move it or declare the edge` | Move the import, or add `harness` under `edges.store` when the dependency is right   |
-| `stale allowance store -> harness: no file draws it; remove it from architecture.json`                          | Delete `harness` from `edges.store`; the declaration lists only edges the code draws |
-| `src/mcp/server.ts belongs to no layer in architecture.json`                                                    | Add the file to a layer or to `exclude`; nothing is dropped silently                 |
-| `layer mcp names src/mcp/, which owns no file of the graph`                                                     | Fix the path, or delete it from `layers`                                             |
+- **A forbidden import:** `forbidden import store -> harness: src/store/paths.ts -> src/harness/registry.ts; move it or declare the edge`. Move the import, or add `harness` under `edges.store` when the dependency is right.
+- **A stale allowance:** `stale allowance store -> harness: no file draws it; remove it from architecture.json`. Delete `harness` from `edges.store`; the declaration lists only edges the code draws.
+- **A file in no layer:** `src/mcp/server.ts belongs to no layer in architecture.json`. Add the file to a layer or to `exclude`; nothing is dropped silently.
+- **A layer path with no file:** `layer mcp names src/mcp/, which owns no file of the graph`. Fix the path, or delete it from `layers`.
 
 An edge is any relative import: runtime, type-only, re-export, side-effect, or a string-literal `import()`. Imports inside one layer are not edges, and a layer absent from `edges` imports nothing outside itself.
 

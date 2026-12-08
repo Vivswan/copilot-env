@@ -1,7 +1,7 @@
 // The docs tree is a guard, not a taste: every page is reachable from the index, every relative
-// link and anchor resolves, and no table cell grows into a page of its own (the ledger cell that
-// made the tree worth rebuilding ran to 1315 characters). The checks are functions over a set of
-// pages, so the control at the end feeds them a broken tree and watches each one fail.
+// link and anchor resolves, and every table row fits on one line (the ledger cell that made the
+// tree worth rebuilding ran to 1315 characters). The checks are functions over a set of pages, so
+// the control at the end feeds them a broken tree and watches each one fail.
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
@@ -10,8 +10,8 @@ import { expect, tempDir, test } from "../helpers/testing.ts";
 /** The root every page is read from; the index sits directly under it. */
 const DOCS = join(PROJECT_ROOT, "docs");
 
-/** The widest a table cell may be, in characters; longer content is bullets under the table. */
-const CELL_CAP = 120;
+/** The longest a table's source line may be, in characters; longer content is bullets under the table. */
+const ROW_CAP = 120;
 
 /** The longest a paragraph or list item may run, in words; longer content is split or shown. */
 const UNIT_CAP = 60;
@@ -131,19 +131,16 @@ function brokenLinks(tree: Tree): string[] {
   return broken;
 }
 
-/** Every table cell over the cap, separator rows and fences skipped. */
-function wideCells(tree: Tree, cap: number): string[] {
+/** Every table row over the cap, fences skipped. A formatted table's rows are all one length, so
+ *  one long cell lists every row of its table. */
+function wideRows(tree: Tree, cap: number): string[] {
   const wide: string[] = [];
   for (const page of tree.pages.values()) {
     let inFence = false;
     page.lines.forEach((line, i) => {
       if (/^(```|~~~)/.test(line)) inFence = !inFence;
-      if (inFence || !line.startsWith("|") || /^\|[\s:|-]+\|$/.test(line)) return;
-      for (const cell of line.split(/(?<!\\)\|/).slice(1, -1)) {
-        if (cell.trim().length > cap) {
-          wide.push(`${relative(tree.root, page.path)}:${i + 1}: ${cell.trim().length} characters`);
-        }
-      }
+      if (inFence || !line.startsWith("|") || line.length <= cap) return;
+      wide.push(`${relative(tree.root, page.path)}:${i + 1}: ${line.length} characters`);
     });
   }
   return wide;
@@ -221,8 +218,8 @@ test("every relative link in the docs and the README resolves, anchor included",
   expect(brokenLinks(TREE)).toEqual([]);
 });
 
-test(`no table cell is wider than ${CELL_CAP} characters`, () => {
-  expect(wideCells(TREE, CELL_CAP)).toEqual([]);
+test(`no table row is longer than ${ROW_CAP} characters`, () => {
+  expect(wideRows(TREE, ROW_CAP)).toEqual([]);
 });
 
 test(`no paragraph or list item runs over ${UNIT_CAP} words`, () => {
@@ -245,7 +242,7 @@ test("the four checks each fail on a tree that breaks their rule", () => {
       "",
       "| Flag | Effect |",
       "| ---- | ------ |",
-      `| \`--x\` | ${"x".repeat(CELL_CAP + 1)} |`,
+      `${"| `--x` | ".padEnd(ROW_CAP, "x")}|`,
       "",
       "## Color",
       "",
@@ -257,6 +254,6 @@ test("the four checks each fail on a tree that breaks their rule", () => {
   const commands = join("docs", "use", "commands.md");
   expect(unlinkedPages(tree)).toEqual([join("docs", "use", "health.md")]);
   expect(brokenLinks(tree)).toEqual([`${commands}:3 -> #colour (no such heading)`]);
-  expect(wideCells(tree, CELL_CAP)).toEqual([`${commands}:7: ${CELL_CAP + 1} characters`]);
+  expect(wideRows(tree, ROW_CAP)).toEqual([`${commands}:7: ${ROW_CAP + 1} characters`]);
   expect(longUnits(tree, UNIT_CAP)).toEqual([`${commands}:11: ${UNIT_CAP + 1} words`]);
 });

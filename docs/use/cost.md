@@ -25,11 +25,14 @@ GitHub's Copilot rate card     cost.github-pricing-url   wins for every model it
 - **Each source is read on its own;** a card that does not parse whole counts as a failed fetch. The keys are the [`cost.*` group](../reference/configuration.md#cost).
 - **A fetched copy** is served for 24 hours, then fetched again; when that fetch fails, the copy prices the run whatever its age.
 
-| Today's fetch of a source | Prices from that source                                              |
-| ------------------------- | -------------------------------------------------------------------- |
-| ok, or a copy under 24h   | that read                                                            |
-| fails, a copy cached      | the cached copy; one stderr line and the footer name the copy's day  |
-| fails, nothing cached     | none; with both sources out the report is tokens only under one line |
+| Today's fetch of a source | Prices from that source |
+| ------------------------- | ----------------------- |
+| ok, or a copy under 24h   | that read               |
+| fails, a copy cached      | the cached copy         |
+| fails, nothing cached     | none                    |
+
+- **Fails, a copy cached:** one stderr line and the footer name the copy's day.
+- **Fails, nothing cached:** with both sources out the report is tokens only under one line.
 
 ## The usage index
 

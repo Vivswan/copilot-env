@@ -2,7 +2,8 @@
 // added by hand, a changed default needs its Default cell moved, and a reworded describe needs
 // its Effect cell retyped; this is where any omission fails. A key with no built-in default has
 // nothing to render in its Default cell, so the page says what unset means there; a key that gains
-// a default leaves PROSE_DEFAULT_KEYS and gets the value in its cell.
+// a default leaves PROSE_DEFAULT_KEYS and gets the value in its cell. A default too long for a
+// table row sits in a bullet under the table instead, and its cell says DEFAULT_BELOW.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,6 +25,9 @@ const PROSE_DEFAULT_KEYS: readonly string[] = [
   "proxy.claude-auto-model",
   "update.cooldown",
 ];
+
+/** What a Default cell says when the value sits in the key's `- **\`<key>\` default:** ` bullet instead. */
+const DEFAULT_BELOW = "below";
 
 interface DocsRow {
   key: string;
@@ -67,13 +71,22 @@ function configTableRows(page: string): DocsRow[] {
 const page = readFileSync(join(PROJECT_ROOT, "docs", "reference", "configuration.md"), "utf8");
 const docsRows = configTableRows(page);
 
+/** The default the page shows for a key: its Default cell, or for a DEFAULT_BELOW cell the text of
+ *  the key's one default bullet. Undefined when that bullet is missing or written twice. */
+function shownDefault(key: string, defaultCell: string): string | undefined {
+  if (defaultCell !== DEFAULT_BELOW) return defaultCell;
+  const lead = `- **\`${key}\` default:** `;
+  const bullets = page.split("\n").filter((line) => line.startsWith(lead));
+  return bullets.length === 1 ? bullets[0]?.slice(lead.length) : undefined;
+}
+
 test("the docs/reference/configuration.md key rows are exactly the CONFIG_REGISTRY keys", () => {
   const rowKeys = docsRows.map((row) => row.key).sort();
   const registryKeys = CONFIG_REGISTRY.map((def) => def.key).sort();
   expect(rowKeys).toEqual(registryKeys);
 });
 
-test("every Default cell is the registry's default as `agent config` renders it", () => {
+test("every Default cell, or the bullet it points at, is the registry's default as `agent config` renders it", () => {
   const defaults = new Map<string, ConfigValue | undefined>(
     CONFIG_REGISTRY.map((def) => [def.key, configDefaultValue(def)]),
   );
@@ -85,11 +98,16 @@ test("every Default cell is the registry's default as `agent config` renders it"
   for (const { key, defaultCell } of docsRows) {
     const value = defaults.get(key);
     if (value === undefined) continue;
-    // The cell is the rendered value in backticks, optionally followed by ONE parenthetical gloss
-    // that names no value: `604800` (7 days). A second backticked value anywhere is drift.
+
     const expected = `\`${formatConfigValue(value)}\``;
-    if (defaultCell.replace(/ \([^`()]*\)$/, "") !== expected) {
-      drift.push(`${key}: docs cell ${defaultCell}, registry default ${expected}`);
+    const shown = shownDefault(key, defaultCell);
+
+    // The cell or bullet is the rendered value in backticks, optionally followed by ONE parenthetical
+    // gloss that names no value: `604800` (7 days). A second backticked value anywhere is drift.
+    if (shown?.replace(/ \([^`()]*\)$/, "") !== expected) {
+      drift.push(
+        `${key}: docs cell ${defaultCell} shows ${shown ?? "no single default bullet"}, registry default ${expected}`,
+      );
     }
   }
   expect(drift).toEqual([]);

@@ -41,9 +41,11 @@ co  = agent profile launch copilot   runs Copilot
 
 Each has a more-permissive variant that adds the agent's most-relaxed flag (`agent profile launch ... --relaxed`):
 
-| Launcher | Adds                                                                         |
-| -------- | ---------------------------------------------------------------------------- |
-| `agx`    | `--dangerously-skip-permissions`                                             |
-| `clx`    | `--dangerously-skip-permissions`                                             |
-| `cox`    | `--allow-all`                                                                |
-| `cxx`    | `--dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust` |
+| Launcher | Adds                             |
+| -------- | -------------------------------- |
+| `agx`    | `--dangerously-skip-permissions` |
+| `clx`    | `--dangerously-skip-permissions` |
+| `cox`    | `--allow-all`                    |
+| `cxx`    | two bypass flags, below          |
+
+- **`cxx`** adds `--dangerously-bypass-approvals-and-sandbox` and `--dangerously-bypass-hook-trust`.

@@ -43,12 +43,14 @@ The two faces:
 
 What a keyless `get` prints:
 
-| Keys                         | `agent config get`, `agent config --help`               | `agent profile [<name>] get`                          |
-| ---------------------------- | ------------------------------------------------------- | ----------------------------------------------------- |
-| the `profile` keys           | not printed                                             | under `PROFILE <name>`, first                         |
-| the `profile-default` groups | under `SHARED DEFAULTS`, as every profile inherits them | under `PROFILE <name>`, as this profile resolves them |
-| the `global` keys            | under `GLOBAL`                                          | not printed                                           |
+| Keys                         | `agent config get`      | `agent profile [<name>] get`  |
+| ---------------------------- | ----------------------- | ----------------------------- |
+| the `profile` keys           | not printed             | under `PROFILE <name>`, first |
+| the `profile-default` groups | under `SHARED DEFAULTS` | under `PROFILE <name>`        |
+| the `global` keys            | under `GLOBAL`          | not printed                   |
 
+- **`agent config --help`** prints the keys under the same headings as `agent config get`.
+- **The `profile-default` groups** print under `SHARED DEFAULTS` as every profile inherits them, and under `PROFILE <name>` as this profile resolves them.
 - **A starred row** is stored; an unstarred row is the built-in default.
 - **Under `PROFILE`,** a `profile-default` row names its origin: `(shared default)`, `(overrides the shared default <v>)`, or `(overrides the built-in default <v>)` when no shared default is set.
 - **`get <key>`** prints the value alone on stdout and its origin on stderr.
@@ -172,21 +174,26 @@ The functions are described under [launchers](../use/launchers.md#launchers). `a
 
 ## update
 
-| Key                        | Scope    | Default                             | Effect                     |
-| -------------------------- | -------- | ----------------------------------- | -------------------------- |
-| `update.auto`              | `global` | `false`                             | Daily self-update at start |
-| `update.cooldown`          | `global` | none by hand, `7` for `update.auto` | Min release age in days    |
-| `update.verify-provenance` | `global` | `true`                              | Sigstore-verify updates    |
+| Key                        | Scope    | Default | Effect                     |
+| -------------------------- | -------- | ------- | -------------------------- |
+| `update.auto`              | `global` | `false` | Daily self-update at start |
+| `update.cooldown`          | `global` | unset   | Min release age in days    |
+| `update.verify-provenance` | `global` | `true`  | Sigstore-verify updates    |
+
+- **`update.cooldown`, unset:** none by hand, `7` for `update.auto`.
 
 What `agent update` verifies is under [updating](../install/update.md); `agent update --auto-status` shows the last check `update.auto` made.
 
 ## cost
 
-| Key                       | Scope    | Default                                                                                         | Effect                         |
-| ------------------------- | -------- | ----------------------------------------------------------------------------------------------- | ------------------------------ |
-| `cost.pricing-url`        | `global` | `https://openrouter.ai/api/v1/models`                                                           | OpenRouter models API URL      |
-| `cost.github-pricing-url` | `global` | `https://raw.githubusercontent.com/github/docs/main/data/tables/copilot/models-and-pricing.yml` | GitHub's Copilot rate card URL |
-| `cost.credits-target`     | `global` | none                                                                                            | Monthly credits to stay under  |
+| Key                       | Scope    | Default | Effect                         |
+| ------------------------- | -------- | ------- | ------------------------------ |
+| `cost.pricing-url`        | `global` | below   | OpenRouter models API URL      |
+| `cost.github-pricing-url` | `global` | below   | GitHub's Copilot rate card URL |
+| `cost.credits-target`     | `global` | none    | Monthly credits to stay under  |
+
+- **`cost.pricing-url` default:** `https://openrouter.ai/api/v1/models`
+- **`cost.github-pricing-url` default:** `https://raw.githubusercontent.com/github/docs/main/data/tables/copilot/models-and-pricing.yml`
 
 What `agent cost` reads and stores is under [cost reporting](../use/cost.md).
 
@@ -194,14 +201,15 @@ What `agent cost` reads and stores is under [cost reporting](../use/cost.md).
 
 An env var wins over a stored `agent config` value. copilot-env also loads local defaults from root `.env` when running its TypeScript entry points; already-set shell variables win over that file.
 
-| Variable                                | Overrides                 | Effect                                                                         |
-| --------------------------------------- | ------------------------- | ------------------------------------------------------------------------------ |
-| `COPILOT_API_IDLE_TIMEOUT=<seconds>`    | `daemon.idle-timeout`     | the managed-lifecycle idle window for this invocation                          |
-| `COPILOT_API_VERSION=<version\|tag>`    | `daemon.version`          | pin the proxy to a release, bypassing the cooldown and float bounds at install |
-| `COPILOT_API_MIN_RELEASE_AGE=<seconds>` | `daemon.release-cooldown` | the cooldown window; `0` = no cooldown                                         |
-| `COPILOT_CREDITS_TARGET=<credits>`      | `cost.credits-target`     | the monthly credits `agent credits` paces against                              |
+| Variable                                | Overrides                 | Effect                                   |
+| --------------------------------------- | ------------------------- | ---------------------------------------- |
+| `COPILOT_API_IDLE_TIMEOUT=<seconds>`    | `daemon.idle-timeout`     | this run's managed-lifecycle idle window |
+| `COPILOT_API_VERSION=<version\|tag>`    | `daemon.version`          | pin the proxy to a release               |
+| `COPILOT_API_MIN_RELEASE_AGE=<seconds>` | `daemon.release-cooldown` | the cooldown window; `0` = no cooldown   |
+| `COPILOT_CREDITS_TARGET=<credits>`      | `cost.credits-target`     | the monthly credits target               |
 
-- **`COPILOT_API_VERSION`:** `agent start` still refuses a proxy below the version floor.
+- **`COPILOT_API_VERSION`:** the pin bypasses the cooldown and float bounds at install. `agent start` still refuses a proxy below the version floor.
+- **`COPILOT_CREDITS_TARGET`** is the monthly credits `agent credits` paces against.
 - **`agent credits --target`** beats both the variable and the key for one run.
 
 Without a pin, the proxy float picks its own version:

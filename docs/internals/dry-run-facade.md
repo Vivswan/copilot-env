@@ -97,14 +97,20 @@ A dry run writes into a memfs `Volume` (npm `memfs`, Apache-2.0): the planned by
 
 Everything that joins the volume to the disk is ours, in `src/lib/fs/overlay.ts`, because memfs knows nothing of the disk: the walk that resolves a path one component at a time against planned links and disk links, the tombstones, the fresh-directory shadowing, the modes, and the per-platform errno table.
 
-| The run did               | A later read sees                                                                                          |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `writeText(p)`            | the planned text; `stat` reports its size and the mode below                                               |
-| `rm(p)` (a tombstone)     | nothing: `readText` is `ENOENT`, `exists` false, `readdir` of the parent omits it                          |
-| `rm -r d; mkdir d`        | an empty `d`: a directory made fresh hides everything the disk holds under it                              |
-| `chmod(p)` on a disk file | the disk's bytes, loaded into the volume, with the new mode                                                |
-| `rename(a, b)`            | `b` holds the whole subtree of `a` (planned text, disk files loaded by value, links as links), `a` is gone |
-| `readdir(d)`              | the disk's names, plus the volume's, minus the tombstones                                                  |
+| The run did               | A later read sees                       |
+| ------------------------- | --------------------------------------- |
+| `writeText(p)`            | the planned text                        |
+| `rm(p)` (a tombstone)     | nothing at `p`                          |
+| `rm -r d; mkdir d`        | an empty `d`                            |
+| `chmod(p)` on a disk file | the disk's bytes, the new mode          |
+| `rename(a, b)`            | the subtree of `a`, under `b`           |
+| `readdir(d)`              | disk names, volume names, no tombstones |
+
+- **`writeText(p)`:** `stat` reports the planned text's size and the mode below.
+- **`rm(p)`:** `readText` is `ENOENT`, `exists` is false, and `readdir` of the parent omits it.
+- **`rm -r d; mkdir d`:** a directory made fresh hides everything the disk holds under it.
+- **`chmod(p)`:** the disk's bytes are loaded into the volume.
+- **`rename(a, b)`:** `b` holds the whole subtree (planned text, disk files loaded by value, links as links), and `a` is gone.
 
 The mode `stat` reports for a planned file is the disk's, unless the write named one, `p` is new, or the write is staged (a fresh inode at the default mode).
 

@@ -60,10 +60,13 @@ The fix for a finding is the rename to `.e2e.test.ts`. A file in scope may not:
 
 Two loopback fakes let the suite and CI run with no Copilot credential and no network:
 
-| Fake                                   | Stands in for                                                                                                          | Used by                                              |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `test/helpers/fakes/copilot-api.mjs`   | the copilot-api daemon: its admin routes and the `Listening on:` marker                                                | the start/stop lifecycle smoke (`COPILOT_API_ENTRY`) |
-| `test/helpers/fakes/model_endpoint.ts` | the model endpoint: Anthropic Messages, OpenAI Responses and chat completions (streaming and not), Copilot's `/models` | the Direct smoke test, the real-CLI tests            |
+| Fake                                   | Stands in for          | Used by                                   |
+| -------------------------------------- | ---------------------- | ----------------------------------------- |
+| `test/helpers/fakes/copilot-api.mjs`   | the copilot-api daemon | the start/stop lifecycle smoke            |
+| `test/helpers/fakes/model_endpoint.ts` | the model endpoint     | the Direct smoke test, the real-CLI tests |
+
+- **The daemon fake** stands in for the daemon's admin routes and its `Listening on:` marker. The smoke points `COPILOT_API_ENTRY` at it.
+- **The endpoint fake** stands in for Anthropic Messages, OpenAI Responses and chat completions (streaming and not), and Copilot's `/models`.
 
 ### The fake model endpoint
 
@@ -73,14 +76,17 @@ The front serves the one route aimock lacks in Copilot's shape, the root `/model
 
 A scenario selects one request's reply through the header aimock matches exactly, `X-AIMock-Context: <name>`; claude forwards it from `ANTHROPIC_CUSTOM_HEADERS`, codex from `model_providers.<id>.http_headers`. The table lives in `test/helpers/fakes/model_endpoint_cli.ts`:
 
-| Scenario                     | Reply                                                                                       |
-| ---------------------------- | ------------------------------------------------------------------------------------------- |
-| `ok`                         | the text `OK`                                                                               |
-| `unauthorized`               | 401 in the wire's own error envelope                                                        |
-| `model-not-found`            | 404, the vendor's unknown-model rejection                                                   |
-| `tier-rejected`              | 400 `service_tier is not supported`, Copilot's answer to a Codex tier it does not take      |
-| `truncate-after-first-delta` | the connection drops right after the first content delta of a codex-shaped Responses stream |
-| (none)                       | a default line                                                                              |
+| Scenario                     | Reply                                     |
+| ---------------------------- | ----------------------------------------- |
+| `ok`                         | the text `OK`                             |
+| `unauthorized`               | 401 in the wire's own error envelope      |
+| `model-not-found`            | 404, the vendor's unknown-model rejection |
+| `tier-rejected`              | 400 `service_tier is not supported`       |
+| `truncate-after-first-delta` | the connection drops mid-stream           |
+| (none)                       | a default line                            |
+
+- **`tier-rejected`:** the 400 is Copilot's answer to a Codex tier it does not take.
+- **`truncate-after-first-delta`:** the drop comes right after the first content delta of a codex-shaped Responses stream.
 
 Facts the tests rest on, verified against the installed releases:
 

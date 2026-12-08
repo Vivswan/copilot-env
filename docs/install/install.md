@@ -39,16 +39,18 @@ powershell -c "irm https://github.com/Vivswan/copilot-env/releases/download/vX.X
 
 ## Install flags
 
-| macOS / Linux            | Windows               | Effect                                                                        |
-| ------------------------ | --------------------- | ----------------------------------------------------------------------------- |
-| `--dir DIR`              | `-InstallDir DIR`     | Install target (default `~/.copilot-env`; overrides `COPILOT_ENV_DIR`)        |
-| `--version TAG`          | `-Version TAG`        | Install an exact release tag instead of the default                           |
-| `--no-shell-integration` | `-NoShellIntegration` | Skip the shell wiring pass: no block is added to your rc / `$PROFILE`         |
-| `--yes`                  | `-Yes`                | Reload your shell at the end without asking                                   |
-| `--no`                   | `-No`                 | Don't reload your shell at the end, and don't ask                             |
-|                          | `-AllHosts`           | Wire the CurrentUserAllHosts PowerShell profile instead of the current host's |
+| macOS / Linux            | Windows               | Effect                        |
+| ------------------------ | --------------------- | ----------------------------- |
+| `--dir DIR`              | `-InstallDir DIR`     | the install target            |
+| `--version TAG`          | `-Version TAG`        | an exact tag, not the default |
+| `--no-shell-integration` | `-NoShellIntegration` | skip the shell wiring pass    |
+| `--yes`                  | `-Yes`                | reload the shell, no prompt   |
+| `--no`                   | `-No`                 | no reload, no prompt          |
+|                          | `-AllHosts`           | wire the all-hosts profile    |
 
-- **`--no-shell-integration`:** a reinstall over an older release still runs its migrations, which may rewrite or remove a copilot-env block already in `~/.bashrc`, `~/.zshrc`, or `$PROFILE`.
-- **`--no`:** the offer is also skipped when non-interactive, under CI, or with `COPILOT_ENV_NO_EXEC_SHELL` set.
+- **`--dir`:** defaults to `~/.copilot-env`, and overrides `COPILOT_ENV_DIR`.
+- **`--no-shell-integration`:** no block is added to your rc / `$PROFILE`. A reinstall over an older release still runs its migrations, which may rewrite or remove a copilot-env block already in `~/.bashrc`, `~/.zshrc`, or `$PROFILE`.
+- **`--yes` and `--no`** answer the reload of your shell offered at the end. The offer is also skipped when non-interactive, under CI, or with `COPILOT_ENV_NO_EXEC_SHELL` set.
+- **`-AllHosts`:** wires the CurrentUserAllHosts PowerShell profile instead of the current host's.
 
 What the installer writes outside copilot-env's own homes is one row of the [files page](../reference/files.md#shell-profiles).

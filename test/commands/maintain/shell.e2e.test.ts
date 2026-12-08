@@ -935,6 +935,21 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     wired: true,
   },
   {
+    name: "--no-rc installs every CLI and turns the launchers on, and writes no rc file: the block is the user's to source elsewhere",
+    opts: {},
+    args: { clis: INSTALL, noRc: true },
+    lines: (f) => [
+      `Antigravity CLI: agy 9.9.9 (fake) (${join(f.vendorBin, "agy")}).`,
+      "Set shell.launchers to true (`shell clis` turns the launchers on).",
+      "Shell block: not written (--no-rc); source it from a file of your own.",
+      "Launchers: enabled (the shell.launchers config key)",
+    ],
+    never: ["Could not", "Shell integration", "Restart your shell"],
+    runs: LATEST_POSIX_LINES,
+    launchers: true,
+    wired: false,
+  },
+  {
     name: "one installer failing warns as itself; the others still install and the wiring lands",
     opts: { fails: ["copilot"] },
     args: { clis: INSTALL },
@@ -1220,6 +1235,8 @@ test.skipIf(process.platform === "win32")(
         ).toEqual([...row.runs]);
         expect(new CopilotEnvConfig().launchersEnabled(), row.name).toBe(row.launchers);
         expect(readFileSync(fixture.bashrc, "utf-8").includes(MARKER), row.name).toBe(row.wired);
+        // A run that wires nothing leaves the pre-created file as it was, byte for byte.
+        if (!row.wired) expect(readFileSync(fixture.bashrc, "utf-8"), row.name).toBe("");
         expect(existsSync(fixture.bashrc), row.name).toBe(true);
       } finally {
         restore();

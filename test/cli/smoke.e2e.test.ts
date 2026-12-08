@@ -228,11 +228,11 @@ const HELP_SURFACES: { cmd: string; needles: string[]; absent?: string[] }[] = [
     // --dry-run, shell included.
     cmd: "shell",
     needles: ["clis", "--all-hosts", "--remove", "--dry-run"],
-    absent: ["--gh-token", "--clis", "--cooldown", "--no-sudo", "--no-prereqs"],
+    absent: ["--gh-token", "--clis", "--cooldown", "--no-sudo", "--no-prereqs", "--no-rc"],
   },
   {
     cmd: "shell clis",
-    needles: ["--cooldown", "--no-sudo", "--no-prereqs", "--all-hosts", "--dry-run"],
+    needles: ["--cooldown", "--no-sudo", "--no-prereqs", "--no-rc", "--all-hosts", "--dry-run"],
   },
   {
     // init keeps the agent-config flags; the CLI-install flag lives on shell, not init.
@@ -721,6 +721,29 @@ test("shell clis --no-prereqs verifies only and wires this platform's startup fi
     expect(content).toContain(SHELL_MARKER);
     expect(content).toContain(payload);
   }
+}, 30_000);
+
+// The control is the test above: the same run without --no-rc wires the startup file.
+test("shell clis --no-prereqs --no-rc writes no startup file on this platform and says so", () => {
+  const root = tempDir("copilot-shell-clis-");
+  const documents = join(root, "Documents");
+  const proc = runCli(["shell", "clis", "--no-prereqs", "--no-rc"], {
+    env: isolatedEnv({
+      HOME: root,
+      SHELL: "/bin/bash",
+      [CI_PS_DOCUMENTS_DIR_ENV]: documents,
+      [CI_RC_DIR_ENV]: root,
+    }),
+  });
+  expect({ exitCode: proc.exitCode, stderr: proc.stderr }).toMatchObject({ exitCode: 0 });
+  expect(proc.stdout + proc.stderr).toContain("Shell block: not written (--no-rc)");
+  const untouched =
+    process.platform === "win32"
+      ? ["WindowsPowerShell", "PowerShell"].map((edition) =>
+          join(documents, edition, "Microsoft.PowerShell_profile.ps1"),
+        )
+      : [join(root, ".bashrc"), join(root, ".zshrc")];
+  for (const file of untouched) expect(existsSync(file), file).toBe(false);
 }, 30_000);
 
 test("shell clis --no-prereqs rejects --cooldown, never drops it", () => {

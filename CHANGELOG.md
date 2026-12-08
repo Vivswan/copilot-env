@@ -1,5 +1,27 @@
 # Changelog
 
+## [5.0.7](https://github.com/Vivswan/copilot-env/compare/v5.0.6...v5.0.7) (2026-12-08)
+
+
+### Features
+
+* **identity:** one view in place of three tables ([#614](https://github.com/Vivswan/copilot-env/issues/614)) ([d10c441](https://github.com/Vivswan/copilot-env/commit/d10c44128192ce31c8ed44ae5abbc02f5866b302))
+* **identity:** pick the identity from a menu when --set has no value ([#615](https://github.com/Vivswan/copilot-env/issues/615)) ([92be2e1](https://github.com/Vivswan/copilot-env/commit/92be2e1677e45a248de9ccc5acdb94fcf91bed3b))
+* **models:** the per-agent list shows only what that agent can call ([#624](https://github.com/Vivswan/copilot-env/issues/624)) ([cabeeff](https://github.com/Vivswan/copilot-env/commit/cabeefff3b33b8084a27387eb03a17f5b45c173c))
+* **shell:** clis --no-rc installs the CLIs and writes no shell block ([#620](https://github.com/Vivswan/copilot-env/issues/620)) ([df6ccf1](https://github.com/Vivswan/copilot-env/commit/df6ccf1ef0f5176dfdc274d5ca5201f3578901a1))
+
+
+### Bug Fixes
+
+* **cli:** refuse a second agent flag at the parse on a one-agent verb ([#623](https://github.com/Vivswan/copilot-env/issues/623)) ([7493871](https://github.com/Vivswan/copilot-env/commit/7493871357f1ecd05353f26fdb43dbd95ad2e1b0))
+* **models:** no model rule reads the catalog's policy flag ([0ba652e](https://github.com/Vivswan/copilot-env/commit/0ba652e41b90f73b000dd254a68b8bac5c6b179f))
+* **terminal:** paint colors with the built-in styleText, not hand-written escapes ([#613](https://github.com/Vivswan/copilot-env/issues/613)) ([6a85a01](https://github.com/Vivswan/copilot-env/commit/6a85a01b6e6f566452089ad0daba9d4ab9bee23a))
+
+
+### Performance Improvements
+
+* **identity:** the view asks Copilot for each catalog once ([0ba652e](https://github.com/Vivswan/copilot-env/commit/0ba652e41b90f73b000dd254a68b8bac5c6b179f))
+
 ## [5.0.6](https://github.com/Vivswan/copilot-env/compare/v5.0.5...v5.0.6) (2026-12-07)
 
 

@@ -82,11 +82,11 @@ A scenario selects one request's reply through the header aimock matches exactly
 | `unauthorized`               | 401 in the wire's own error envelope      |
 | `model-not-found`            | 404, the vendor's unknown-model rejection |
 | `tier-rejected`              | 400 `service_tier is not supported`       |
-| `truncate-after-first-delta` | the connection drops mid-stream           |
+| `truncate-after-first-delta` | a mid-stream disconnect                   |
 | (none)                       | a default line                            |
 
 - **`tier-rejected`:** the 400 is Copilot's answer to a Codex tier it does not take.
-- **`truncate-after-first-delta`:** the drop comes right after the first content delta of a codex-shaped Responses stream.
+- **`truncate-after-first-delta`:** the disconnect comes right after the first content delta of a codex-shaped Responses stream.
 
 Facts the tests rest on, verified against the installed releases:
 

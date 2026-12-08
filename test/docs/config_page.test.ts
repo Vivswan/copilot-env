@@ -71,10 +71,12 @@ function configTableRows(page: string): DocsRow[] {
 const page = readFileSync(join(PROJECT_ROOT, "docs", "reference", "configuration.md"), "utf8");
 const docsRows = configTableRows(page);
 
-/** The default the page shows for a key: its Default cell, or for a DEFAULT_BELOW cell the text of
- *  the key's one default bullet. Undefined when that bullet is missing or written twice. */
+/** The default the page shows for a key: its Default cell less one trailing gloss such as ` (7 days)`,
+ *  or for a DEFAULT_BELOW cell what follows the lead on the key's one default bullet line. Undefined
+ *  when that line is missing or written twice. */
 function shownDefault(key: string, defaultCell: string): string | undefined {
-  if (defaultCell !== DEFAULT_BELOW) return defaultCell;
+  if (defaultCell !== DEFAULT_BELOW) return defaultCell.replace(/ \([^`()]*\)$/, "");
+
   const lead = `- **\`${key}\` default:** `;
   const bullets = page.split("\n").filter((line) => line.startsWith(lead));
   return bullets.length === 1 ? bullets[0]?.slice(lead.length) : undefined;
@@ -102,9 +104,7 @@ test("every Default cell, or the bullet it points at, is the registry's default 
     const expected = `\`${formatConfigValue(value)}\``;
     const shown = shownDefault(key, defaultCell);
 
-    // The cell or bullet is the rendered value in backticks, optionally followed by ONE parenthetical
-    // gloss that names no value: `604800` (7 days). A second backticked value anywhere is drift.
-    if (shown?.replace(/ \([^`()]*\)$/, "") !== expected) {
+    if (shown !== expected) {
       drift.push(
         `${key}: docs cell ${defaultCell} shows ${shown ?? "no single default bullet"}, registry default ${expected}`,
       );

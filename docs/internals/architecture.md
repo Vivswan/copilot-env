@@ -345,10 +345,17 @@ Each node is one layer, labelled with the paths it owns; an arrow means the laye
 
 Rendered from `architecture.json` by `bun run docs:arch` (`--check` fails on drift), and the lint in `test/lint/layout/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
 
-- **A forbidden import:** `forbidden import store -> harness: src/store/paths.ts -> src/harness/registry.ts; move it or declare the edge`. Move the import, or add `harness` under `edges.store` when the dependency is right.
-- **A stale allowance:** `stale allowance store -> harness: no file draws it; remove it from architecture.json`. Delete `harness` from `edges.store`; the declaration lists only edges the code draws.
-- **A file in no layer:** `src/mcp/server.ts belongs to no layer in architecture.json`. Add the file to a layer or to `exclude`; nothing is dropped silently.
-- **A layer path with no file:** `layer mcp names src/mcp/, which owns no file of the graph`. Fix the path, or delete it from `layers`.
+| Lint message          | What to do                               |
+| --------------------- | ---------------------------------------- |
+| `forbidden import`    | move the import, or declare the edge     |
+| `stale allowance`     | delete the edge no file draws            |
+| `belongs to no layer` | add the file to a layer or `exclude`     |
+| `owns no file`        | fix the path, or delete it from `layers` |
+
+- **`forbidden import`:** in full, `forbidden import store -> harness: src/store/paths.ts -> src/harness/registry.ts; move it or declare the edge`. Declare the edge by adding `harness` under `edges.store`, when the dependency is right.
+- **`stale allowance`:** in full, `stale allowance store -> harness: no file draws it; remove it from architecture.json`. Delete `harness` from `edges.store`; the declaration lists only edges the code draws.
+- **`belongs to no layer`:** in full, `src/mcp/server.ts belongs to no layer in architecture.json`. Nothing is dropped silently.
+- **`owns no file`:** in full, `layer mcp names src/mcp/, which owns no file of the graph`.
 
 An edge is any relative import: runtime, type-only, re-export, side-effect, or a string-literal `import()`. Imports inside one layer are not edges, and a layer absent from `edges` imports nothing outside itself.
 

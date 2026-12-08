@@ -137,8 +137,7 @@ const MAX_DAYS = 3650;
 /** The `passthrough` key's picklist: send a PAT as-is (`on`), never (`off`), or `auto` detects. */
 const PASSTHROUGH_VALUES = ["auto", "on", "off"] as const;
 
-/** Header-safe tokens only: the value lands in ANTHROPIC_CUSTOM_HEADERS and Codex `http_headers`; `auto` fits too.
- *  Never a leading dash: `identity --set --json` hands the flag in as the value, and it must not pin. */
+/** Header-safe tokens that never lead with a dash (a flag is no value): they land in ANTHROPIC_CUSTOM_HEADERS and Codex `http_headers`. */
 export const INTEGRATION_ID_RE = /^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$/;
 
 /** A lowercase sha256 hex digest as the stores persist it (the accepted catalog's, the price cache's URL digest). */

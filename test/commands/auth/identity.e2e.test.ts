@@ -195,6 +195,7 @@ function patRows(cliUse: string[] = [], sandboxUse: string[] = []): string[][] {
   ];
 }
 
+/** The key's host rows with the generic host in use and the account's host second. */
 const GENERIC_IN_USE = [
   ["1", "api.githubcopilot.com (in use)"],
   ["2", "api.enterprise.githubcopilot.com (account)"],
@@ -209,6 +210,7 @@ const PAT_REJECTIONS = [
   [`vscode-chat on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`],
 ];
 
+/** The `used by` cell of an identity every harness sends. */
 const EVERY_HARNESS = "Claude, Codex, Antigravity";
 
 /** The default profile's view, through the action both registrations run. */
@@ -533,16 +535,18 @@ function fixtureModel(id: string): ModelListEntry {
   return { ...catalogEntries(0, [id])[0], id, vendor: "Acme" } as ModelListEntry;
 }
 
-/** The stored CLI identity in use on the generic host: every harness sends it, nothing sends the
- *  sandbox, and vscode-chat gave no catalog (a 503, then a 2xx that is not one). Every verdict
- *  kind is here, and one row per case:
- *    shared              both hosts agree on it
- *    hidden              verified servable, in no catalog
- *    extra, extra[1m]    verified servable as `extra`; the account host lists it as `extra[1m]`
- *    alone               only the sandbox lists it
- *    wide                the account host alone lists it
- *  The sandbox answers on the host in use alone, so across hosts `shared` and `alone` differ only
- *  by an unanswered catalog: no difference, and no second group. */
+// The painted fixture: the stored CLI identity in use on the generic host. Every harness sends
+// it, nothing sends the sandbox, and vscode-chat gave no catalog (a 503, then a 2xx that is not
+// one). Every verdict kind is here, and these cases:
+//   shared              both hosts agree on it
+//   hidden              verified servable, in no catalog
+//   extra, extra[1m]    verified servable as `extra`; the account host lists it as `extra[1m]`
+//   alone               only the sandbox lists it
+//   wide                the account host alone lists it
+// The sandbox answers on the host in use alone, so across hosts `shared` and `alone` differ only
+// by an unanswered catalog: no difference, and no second group.
+
+/** The painted view's sources: every verdict kind, and the model cases listed above. */
 const PAINTED_SOURCES: ViewSources = {
   survey: {
     hosts: [
@@ -600,6 +604,7 @@ const PAINTED_SOURCES: ViewSources = {
   },
 };
 
+/** The page of PAINTED_SOURCES, plain, with a daemon running. */
 const PAINTED_VIEW: IdentityViewPage = {
   view: buildIdentityView(PAINTED_SOURCES),
   pinned: null,
@@ -612,8 +617,7 @@ const PAINTED_VIEW: IdentityViewPage = {
   color: false,
 };
 
-/** The same view with agy pinned to vscode-chat, whose catalog gave no answer on the host in use:
- *  a harness sends an identity nothing is known about, so no row is known to be unrunnable. */
+/** PAINTED_VIEW with agy pinned to vscode-chat, whose catalog gave no answer there, so no row is known to be unrunnable. */
 const AGY_UNANSWERED_VIEW: IdentityViewPage = {
   ...PAINTED_VIEW,
   view: buildIdentityView({
@@ -1281,14 +1285,14 @@ async function expectHarnessesInTheKey(): Promise<void> {
   ]);
 }
 
-/** `agent models --antigravity` lists what agy can run under its own header set: its
+/** `agent models --antigravity` lists the models under agy's own header set: its
  *  User-Agent's catalog under its pinned identity (the model the stub serves agy's family
  *  alone), and none of the rows the CLI identity alone lists. The profile's view reads the
  *  catalogs under the profile's header set, so agy's own model is not in it. */
 async function expectModelsUnderTheHarnessIdentity(): Promise<void> {
   const listing = await captureStdout(() => listingAction({ antigravity: true }, null));
   expect(listing.trimEnd().split("\n")).toEqual([
-    `3 models Antigravity can run as ${COPILOT_SANDBOX_INTEGRATION_ID}, via GitHub Copilot Direct:`,
+    `3 models for Antigravity as ${COPILOT_SANDBOX_INTEGRATION_ID}, via GitHub Copilot Direct:`,
     "   Other",
     `     ${AGY_ONLY_MODEL}`,
     "     m0",

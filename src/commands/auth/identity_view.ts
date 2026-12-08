@@ -42,8 +42,7 @@ const IDENTITY_LETTERS = new Map([
   [VSCODE_CHAT_INTEGRATION_ID, "v"],
 ]);
 
-/** The slot letters of the identities outside IDENTITY_LETTERS, one each in row order, so a slot
- *  names one key row. Five such rows at most: the pin, the stored id, and one pin per harness. */
+/** One slot letter per identity outside IDENTITY_LETTERS, in row order: five at most (the pin, the stored id, a pin per harness). */
 const CUSTOM_LETTERS = "pqrtuwxyz";
 
 /** A slot whose identity's catalog does not list the row. */

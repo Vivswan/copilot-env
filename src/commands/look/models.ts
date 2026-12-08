@@ -7,7 +7,7 @@ import { HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 
 function addModelsOptions(cmd: Command): Command {
-  return addListingOptions(cmd, (harness) => `The models ${harness.label} can run.`);
+  return addListingOptions(cmd, (harness) => `The models under ${harness.label}'s identity.`);
 }
 
 export function registerModelsVerb({

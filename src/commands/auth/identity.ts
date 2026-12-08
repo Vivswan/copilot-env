@@ -206,8 +206,9 @@ function printModelTable(title: string, models: ModelListEntry[]): void {
   for (const line of modelTableLines(models, { width })) console.log(line);
 }
 
-/** `--<harness>`: the rows that harness can run, read under its own header set (its User-Agent
- *  and its identity; Copilot keys the catalog on both). */
+/** `--<harness>`: the Direct listing read under that harness's own header set (its User-Agent and
+ *  its identity; Copilot keys the catalog on both), narrowed to the rows naming its identity. A
+ *  row here is one its identity may address, not one its wire is known to serve. */
 export async function printHarnessModels(
   profile: Profile,
   harness: HarnessId,
@@ -233,7 +234,7 @@ export async function printHarnessModels(
     consola.warn(`No models for ${label} as ${identity} ${via}.`);
     return;
   }
-  printModelTable(`${models.length} models ${label} can run as ${identity}, ${via}:`, models);
+  printModelTable(`${models.length} models for ${label} as ${identity}, ${via}:`, models);
 }
 
 /** `--proxy`: the running proxy's own catalog; refused while the proxy is down. */

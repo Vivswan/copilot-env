@@ -236,7 +236,7 @@ async function runCheck(profile: Profile): Promise<void> {
 type IdentityRequest = IdentityChoice | { kind: "choose" };
 
 /** What the identity verb's read lists: every identity's catalog on every host (the view), the
- *  rows one harness can run, or the running proxy's own catalog. */
+ *  rows under one harness's identity, or the running proxy's own catalog. */
 type IdentityListing =
   | { kind: "view" }
   | { kind: "harness"; harness: HarnessId }
@@ -643,7 +643,7 @@ function addIdentityOptions(cmd: Command): Command {
         new Option("--del", "Drop the pin (back to auto), every harness.").conflicts(profileOnly),
       ),
     (harness) =>
-      `The models ${harness.label} can run; with --set, ${harness.label}'s own identity (Direct only).`,
+      `The models under ${harness.label}'s identity; with --set, ${harness.label}'s own identity (Direct only).`,
   );
 }
 

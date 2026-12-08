@@ -19,6 +19,7 @@ import type {
 import { providerModeDetail, providerModeExitCode } from "../provider_mode.ts";
 import { withPlannedWrite } from "../wiring/credential.ts";
 import { directWiringFor } from "../wiring/direct.ts";
+import { codexCallable } from "./catalog/file.ts";
 import { CODEX_CATALOG_CLAIM } from "./catalog/reference.ts";
 import {
   applyCodexConfig,
@@ -187,6 +188,7 @@ export function codexHarness(): Harness {
     uninstall: codexUninstall,
     env: () => ({ CODEX_HOME: managedCodexHome() }),
     defaultRoute: codexDefaultRoute,
+    callable: codexCallable,
     checkNamed(name: ProfileName) {
       const home = effectiveCodexHome();
       const profileToml = codexProfileConfigPath(home, name);

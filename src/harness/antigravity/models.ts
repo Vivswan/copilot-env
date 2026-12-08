@@ -30,6 +30,12 @@ export function chatCompletionModels(catalog: unknown): string[] {
     .map((model) => model.id);
 }
 
+/** Which listed ids agy can call: the ids the automatic picker takes from `catalog`, its own. */
+export function antigravityCallable(catalog: unknown): (id: string) => boolean {
+  const ids = new Set(chatCompletionModels(catalog));
+  return (id) => ids.has(id);
+}
+
 /** The `antigravity.models` override as a list; null under `auto`. */
 export function configuredAntigravityModels(profile: Profile): string[] | null {
   const value = new CopilotEnvConfig().resolve("antigravity.models", { profile }).value;

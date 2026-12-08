@@ -15,7 +15,7 @@ import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import * as v from "valibot";
-import { ONE_M_SUFFIX, RESPONSES_ENDPOINT } from "../../../copilot/models/models.ts";
+import { bareId, RESPONSES_ENDPOINT } from "../../../copilot/models/models.ts";
 import { errMessage } from "../../../lib/errors/error.ts";
 import * as fs from "../../../lib/fs/facade.ts";
 import { removeScratchDir, type ScratchDir, scratchDir } from "../../../lib/fs/facade.ts";
@@ -133,7 +133,7 @@ function parseLimits(limits: unknown): CopilotModelLimits | null {
  *  entry without an id or either limit. */
 function parseCopilotModel(entry: unknown): [string, CopilotCatalogModel] | null {
   if (!isRecord(entry) || typeof entry.id !== "string") return null;
-  const id = entry.id.endsWith(ONE_M_SUFFIX) ? entry.id.slice(0, -ONE_M_SUFFIX.length) : entry.id;
+  const id = bareId(entry.id);
   const capabilities = entry.capabilities;
   if (!isRecord(capabilities)) return null;
   const limits = parseLimits(capabilities.limits);
@@ -188,6 +188,12 @@ function mergeCopilotModels(a: CopilotCatalogModel, b: CopilotCatalogModel): Cop
     parallelToolCalls: first.parallelToolCalls ?? second.parallelToolCalls,
     codexServable: first.codexServable || second.codexServable,
   };
+}
+
+/** Which listed ids Codex can call: the models its parse of `catalog`, its own, keeps as servable. */
+export function codexCallable(catalog: unknown): (id: string) => boolean {
+  const models = parseCopilotModels(catalog);
+  return (id) => models.get(bareId(id))?.codexServable === true;
 }
 
 /** Fields a Codex consumer requires that no public dump carries (a dump value always wins).

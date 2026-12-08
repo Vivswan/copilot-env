@@ -168,6 +168,27 @@ function stubIdentitySurvey(designated = "https://api.enterprise.githubcopilot.c
   spyOn(globalThis, "fetch").mockImplementation(stub.fetch);
 }
 
+/** Runs `run` with each stubbed row a picker chat model on every route, with `limits` when given: Codex's and Antigravity's parsers admit no bare `{id}` row. */
+async function withCallableRows<T>(run: () => Promise<T>, limits?: object): Promise<T> {
+  const plain = stubbedSurveyFetch;
+  stubbedSurveyFetch = async (input, init) => {
+    const res = await plain(input, init);
+    const body = res.ok ? ((await res.clone().json()) as { data?: object[] }) : {};
+    if (body.data === undefined) return res;
+    const callable = {
+      model_picker_enabled: true,
+      capabilities: { type: "chat", limits },
+      supported_endpoints: ["/responses", "/chat/completions", "/v1/messages"],
+    };
+    return Response.json({ data: body.data.map((row) => ({ ...row, ...callable })) });
+  };
+  try {
+    return await run();
+  } finally {
+    stubbedSurveyFetch = plain;
+  }
+}
+
 const PAT_REJECTION = "400 Personal Access Tokens are not supported for this endpoint";
 
 const GENERIC_HOST = "https://api.githubcopilot.com";
@@ -196,7 +217,7 @@ function keyOf(view: string): string[][] {
 
 /** The model table's lines: what follows the count heading. A view with no model rows has none. */
 function modelLinesOf(lines: string[]): string[] {
-  const heading = lines.findIndex((line) => /^\d+ models via /.test(line));
+  const heading = lines.findIndex((line) => /^\d+ models? via /.test(line));
   return heading === -1 ? [] : lines.slice(heading + 1);
 }
 
@@ -274,7 +295,11 @@ async function setIdentityFlag(value: string): Promise<void> {
  *  and narrates the one it lands on (the stub rejects the codex identity), and that line must go
  *  to stderr, never ahead of the document. */
 async function expectHarnessJsonIsOneDocument(): Promise<void> {
-  const out = await captureStdout(() => listingAction({ codex: true, json: true }, null));
+  // Codex's catalog parse keeps an entry only with both token limits.
+  const out = await withCallableRows(
+    () => captureStdout(() => listingAction({ codex: true, json: true }, null)),
+    { max_context_window_tokens: 1000, max_prompt_tokens: 900 },
+  );
   const listing = JSON.parse(out) as { models: { id: string }[] };
   expect({ ...listing, models: listing.models.map((model) => model.id) }).toEqual({
     source: "direct",
@@ -1497,7 +1522,9 @@ async function expectHarnessesInTheKey(): Promise<void> {
  *  alone), and none of the rows the CLI identity alone lists. The profile's view reads the
  *  catalogs under the profile's header set, so agy's own model is not in it. */
 async function expectModelsUnderTheHarnessIdentity(): Promise<void> {
-  const listing = await captureStdout(() => listingAction({ antigravity: true }, null));
+  const listing = await withCallableRows(() =>
+    captureStdout(() => listingAction({ antigravity: true }, null)),
+  );
   expect(listing.trimEnd().split("\n")).toEqual([
     `3 models for Antigravity as ${COPILOT_SANDBOX_INTEGRATION_ID}, via GitHub Copilot Direct:`,
     "   Other",

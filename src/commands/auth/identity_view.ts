@@ -32,7 +32,7 @@ import {
   agentStopCommand,
   type Profile,
 } from "../../store/profile.ts";
-import { modelTableLines } from "./model_table.ts";
+import { modelCount, modelTableLines } from "./model_table.ts";
 
 /** The slot letter of each known identity; an identity outside the table takes a CUSTOM_LETTERS one. */
 const IDENTITY_LETTERS = new Map([
@@ -125,7 +125,7 @@ export function verdictCell(verdict: IdentityVerdict | undefined, paint: ViewPai
     case "accepted": {
       const count = verdict.models?.length;
       if (count === undefined) return paint.green("accepted");
-      return paint.green(`${count} ${count === 1 ? "model" : "models"}`);
+      return paint.green(modelCount(count));
     }
     case "rejected":
       return paint.yellow(`rejected (${tag(verdict.detail)})`);
@@ -236,7 +236,7 @@ function modelLines(page: IdentityViewPage, paint: ViewPaint, width: number | nu
     key.complete && model.listings[0].every((listing, i) => !key.sent[i] || listing === "absent");
 
   return [
-    ...wrapLine(`${view.models.length} models via ${MANAGED_MODE_DETAIL.direct}:`, width),
+    ...wrapLine(`${modelCount(view.models.length)} via ${MANAGED_MODE_DETAIL.direct}:`, width),
     ...modelTableLines(view.models, {
       slots: {
         // The digits are the key's host columns.

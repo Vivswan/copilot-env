@@ -20,6 +20,9 @@ export interface DirectModelListing {
 
   /** The identity the listing is seen from: a row without it is refused there. */
   identity: string;
+
+  /** That identity's raw catalog body: what the harness's own wiring parser reads. */
+  catalog: unknown;
 }
 
 /** The same discovery the Claude Desktop wiring runs, so a discovery fix reaches both; the
@@ -49,5 +52,6 @@ export async function directModels(
   return {
     models: mergeDiscoveredModels(parseModelList(discovered.catalogBody), discovered),
     identity: discovered.identity,
+    catalog: discovered.catalogBody,
   };
 }

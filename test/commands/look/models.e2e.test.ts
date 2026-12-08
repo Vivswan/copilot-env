@@ -1,15 +1,32 @@
-import { afterEach } from "bun:test";
+import { afterEach, mock, spyOn } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { printProxyModels } from "../../../src/commands/auth/identity.ts";
+import { printHarnessModels, printProxyModels } from "../../../src/commands/auth/identity.ts";
 import { modelTableLines } from "../../../src/commands/auth/model_table.ts";
+import {
+  COPILOT_CLI_INTEGRATION_ID,
+  COPILOT_SANDBOX_INTEGRATION_ID,
+  DEFAULT_COPILOT_API_BASE,
+  INTEGRATION_ID_HEADER,
+} from "../../../src/copilot/integration_identity.ts";
 import { type ModelListEntry, parseModelList } from "../../../src/copilot/models/model_list.ts";
+import { HARNESS_IDS, type HarnessId } from "../../../src/harness/harness.ts";
+import { harnessFor } from "../../../src/harness/registry.ts";
 import { releaseFileLock } from "../../../src/lib/fs/file_lock.ts";
 import { ScannableError } from "../../../src/lib/terminal/message.ts";
 import { acquireDaemonLockForLife, daemonLockPath } from "../../../src/proxy/daemon/daemon_lock.ts";
+import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { writeRunState } from "../../helpers/agent_files.ts";
-import { defaultHomeDir, envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
+import { withColumns } from "../../helpers/columns.ts";
+import {
+  defaultHomeDir,
+  envSnapshot,
+  isolateAgentHomes,
+  isolateProxyHome,
+} from "../../helpers/env.ts";
+import { fetchStub } from "../../helpers/fetch_input.ts";
 import { closeServer, listenEphemeral } from "../../helpers/net.ts";
+import { captureChannels } from "../../helpers/output.ts";
 import { runCli } from "../../helpers/run.ts";
 import { expect, removeDir, tempDir, test } from "../../helpers/testing.ts";
 
@@ -270,6 +287,7 @@ let dir = "";
 
 afterEach(() => {
   restoreEnv();
+  mock.restore();
   if (dir !== "") dir = removeDir(dir);
 });
 
@@ -393,4 +411,201 @@ test("profile models never falls back: a credential-less direct profile hard-fai
   expect(out).toContain("no GitHub credential configured for profile 'p1'");
   expect(out).toContain("agent profile p1 auth");
   expect(out).toContain("never falls back");
+});
+
+// --- one agent's list (in process: scratch homes, a stubbed Copilot) --------------------------
+
+/** One /models row in Copilot's own fields: a chat model in a picker, answering `endpoints`. */
+function catalogRow(
+  id: string,
+  vendor: string,
+  endpoints: string[],
+  over: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    id,
+    vendor,
+    model_picker_enabled: true,
+    policy: { state: "enabled", terms: "" },
+    capabilities: { type: "chat" },
+    supported_endpoints: endpoints,
+    ...over,
+  };
+}
+
+/** The token limits Codex's catalog parse needs of an entry, at a window of `window` tokens. */
+function withLimits(window: number): Record<string, unknown> {
+  return {
+    capabilities: {
+      type: "chat",
+      limits: { max_context_window_tokens: window, max_prompt_tokens: window / 2 },
+    },
+  };
+}
+
+/** The hand-written catalog every agent's own header set is served. */
+const AGENT_CATALOG = {
+  data: [
+    catalogRow("claude-alpha-5", "Anthropic", ["/v1/messages", "/chat/completions"]),
+    catalogRow("claude-beta-5", "Anthropic", ["/v1/messages"]),
+    catalogRow("gpt-gamma-6", "OpenAI", ["/responses"], withLimits(400_000)),
+    catalogRow("gpt-delta-6", "OpenAI", ["/responses", "/chat/completions"], withLimits(400_000)),
+    // Listed twice, metadata alone and then complete: the wiring's parsers read every entry.
+    { id: "gpt-theta-6" },
+    catalogRow("gpt-theta-6", "OpenAI", ["/responses", "/chat/completions"], withLimits(400_000)),
+    // On Codex's route with no token limits: its catalog parse drops the entry.
+    catalogRow("gpt-iota-6", "OpenAI", ["/responses"]),
+    // Codex's route on the `[1m]` twin alone: its catalog parse merges the two under the bare id.
+    catalogRow("gpt-kappa-6", "OpenAI", ["/chat/completions"], withLimits(400_000)),
+    catalogRow("gpt-kappa-6[1m]", "OpenAI", ["/responses"], withLimits(1_000_000)),
+    // Listed for no picker, and a model that answers no chat request.
+    catalogRow("gpt-legacy-4", "OpenAI", ["/responses", "/chat/completions"], {
+      ...withLimits(400_000),
+      model_picker_enabled: false,
+    }),
+    catalogRow("embedding-epsilon-3", "OpenAI", ["/responses", "/chat/completions"], {
+      capabilities: { type: "embeddings" },
+    }),
+    // A policy flag turned it off; no rule reads that flag, so it stays callable.
+    catalogRow("gemini-zeta-4", "Google", ["/chat/completions"], {
+      policy: { state: "disabled" },
+    }),
+  ],
+};
+
+/** A model another identity's catalog lists and the agents' own does not; discovery verifies it. */
+const VERIFIED_MODEL = "claude-eta-5";
+
+/** That other identity's catalog: the verified model, and a 1M twin of ours that it alone lists. */
+const SIBLING_CATALOG = {
+  data: [
+    catalogRow(
+      VERIFIED_MODEL,
+      "Anthropic",
+      ["/v1/messages", "/responses", "/chat/completions"],
+      withLimits(400_000),
+    ),
+    catalogRow("gpt-delta-6[1m]", "OpenAI", ["/responses"], withLimits(1_000_000)),
+  ],
+};
+
+/** The default profile on Direct under one identity, and a Copilot that serves AGENT_CATALOG to
+ *  it, SIBLING_CATALOG to a second identity, and refuses every other. The oracle names
+ *  VERIFIED_MODEL in its allowlist and the small ping answers 200, so discovery verifies it
+ *  servable; the oversized 1M probe is refused. */
+function stubDirectCopilot(): void {
+  dir = isolateAgentHomes("copilot-models-list-").dir;
+  const state = new CopilotEnvState();
+  state.setCredential(null, { kind: "stored", provider: "gh-token", token: "github_pat_x" });
+  state.setProfileDirectPair(null, {
+    integrationId: COPILOT_CLI_INTEGRATION_ID,
+    host: DEFAULT_COPILOT_API_BASE,
+  });
+  const stub = fetchStub((url, init) => {
+    if (init?.method === "POST") {
+      if (url.endsWith("/responses")) {
+        const allowlist = `Available models: [${VERIFIED_MODEL}]`;
+        return new Response(`model not supported. ${allowlist}`, { status: 400 });
+      }
+      const small = String(init.body).length < 1000;
+      return new Response("{}", { status: small ? 200 : 400 });
+    }
+    const identity = new Headers(init?.headers).get(INTEGRATION_ID_HEADER);
+    if (identity === COPILOT_CLI_INTEGRATION_ID) return Response.json(AGENT_CATALOG);
+    if (identity === COPILOT_SANDBOX_INTEGRATION_ID) return Response.json(SIBLING_CATALOG);
+    return new Response("unknown identity", { status: 400 });
+  });
+  spyOn(globalThis, "fetch").mockImplementation(stub.fetch);
+}
+
+/** What `agent models --<harness>` prints, as its lines or as its JSON document. */
+async function harnessList(harness: HarnessId, json: boolean): Promise<string> {
+  const captured = await withColumns(200, () =>
+    captureChannels(() => printHarnessModels(null, harness, json)),
+  );
+  return captured.stdout;
+}
+
+/** The rows of AGENT_CATALOG each agent can call, and VERIFIED_MODEL for the one whose rule reads the id alone. */
+const CALLABLE_LISTS: Record<HarnessId, string[]> = {
+  claude: [
+    "   Anthropic",
+    "     claude-alpha-5",
+    "     claude-beta-5",
+    `     ${VERIFIED_MODEL}      400K context, unlisted`,
+  ],
+  codex: [
+    "   OpenAI",
+    "     gpt-delta-6        400K context",
+    "     gpt-gamma-6        400K context",
+    "     gpt-kappa-6        400K context",
+    "     gpt-kappa-6[1m]    1M context",
+    "     gpt-theta-6        400K context",
+  ],
+  antigravity: [
+    "   Anthropic",
+    "     claude-alpha-5",
+    "   Google",
+    "     gemini-zeta-4",
+    "   OpenAI",
+    "     gpt-delta-6       400K context",
+    "     gpt-kappa-6       400K context",
+    "     gpt-theta-6       400K context",
+  ],
+};
+
+// What would drift silently: a list offering a model its agent's requests are refused for (a
+// route its wire never posts to, a model in no picker, an embeddings model, a model only another
+// identity's catalog lists), dropping the model discovery verified on Claude's own route, or a
+// rule trusting the catalog's policy flag over what Copilot serves.
+// A model the agent can call does not borrow the 1M row only another identity's catalog lists.
+test("models --<agent> lists only the rows that agent can call, the verified unlisted one among them, and its heading counts those rows", async () => {
+  stubDirectCopilot();
+  for (const harness of HARNESS_IDS) {
+    const rows = CALLABLE_LISTS[harness];
+    const count = rows.filter((line) => line.startsWith("     ")).length;
+    const heading =
+      `${count} models for ${harnessFor(harness).label} as ${COPILOT_CLI_INTEGRATION_ID}, ` +
+      "via GitHub Copilot Direct:";
+    const listed = (await harnessList(harness, false)).trimEnd().split("\n");
+    expect({ harness, listed }).toEqual({ harness, listed: [heading, ...rows] });
+  }
+});
+
+/** The ids CALLABLE_LISTS expects of an agent, id-sorted as the JSON lists them. */
+function expectedIds(harness: HarnessId): string[] {
+  return CALLABLE_LISTS[harness]
+    .filter((line) => line.startsWith("     "))
+    .map((line) => line.trim().split(" ")[0] ?? "")
+    .sort();
+}
+
+// What would drift silently: the JSON listing other rows than the text, or a row growing a field.
+test("models --<agent> --json names the rows the text lists, and a row keeps the fields the listing has always printed", async () => {
+  stubDirectCopilot();
+  const lists = {} as Record<HarnessId, { models: { id: string }[] }>;
+  for (const harness of HARNESS_IDS) lists[harness] = JSON.parse(await harnessList(harness, true));
+  const ids = (harness: HarnessId): string[] => lists[harness].models.map((model) => model.id);
+
+  // The second identity lists the first row's bare id too, through the 1M twin.
+  expect({ ...lists.codex, models: lists.codex.models.slice(0, 1) }).toEqual({
+    source: "direct",
+    harness: "codex",
+    identity: COPILOT_CLI_INTEGRATION_ID,
+    models: [
+      {
+        id: "gpt-delta-6",
+        name: null,
+        vendor: "OpenAI",
+        type: "chat",
+        contextWindow: 400_000,
+        maxOutput: null,
+        preview: false,
+        identities: [COPILOT_CLI_INTEGRATION_ID, COPILOT_SANDBOX_INTEGRATION_ID],
+      },
+    ],
+  });
+  for (const harness of HARNESS_IDS) {
+    expect({ harness, ids: ids(harness) }).toEqual({ harness, ids: expectedIds(harness) });
+  }
 });

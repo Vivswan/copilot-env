@@ -634,7 +634,7 @@ function addIdentityOptions(cmd: Command): Command {
         new Option("--del", "Drop the pin (back to auto), every harness.").conflicts(profileOnly),
       ),
     (harness) =>
-      `The models under ${harness.label}'s identity; with --set, ${harness.label}'s own identity (Direct only).`,
+      `The models ${harness.label} can call under its identity; with --set, ${harness.label}'s own identity (Direct only).`,
   );
 }
 

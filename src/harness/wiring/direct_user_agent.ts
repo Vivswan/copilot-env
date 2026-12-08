@@ -20,8 +20,7 @@ export function codexUserAgent(): string {
   return `${CODEX_EXEC_USER_AGENT}/${installedCodexVersion() ?? FALLBACK_CODEX_UA_VERSION}`;
 }
 
-/** The User-Agent each harness sends on Direct: one entry per harness, so a new harness names its
- *  family here or does not compile. */
+/** The User-Agent each harness sends on Direct: one entry per harness, so a new harness names its family here or does not compile. */
 const DIRECT_USER_AGENTS: Record<HarnessId, () => string> = {
   claude: codexUserAgent,
   codex: codexUserAgent,

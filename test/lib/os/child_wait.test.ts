@@ -45,11 +45,13 @@ function fakeChild(pid: number | undefined = 4242): FakeChild {
   });
 }
 
+/** The fake under the type the wait takes: it holds the members the wait reads, not a whole ChildProcess. */
 const asChild = (child: FakeChild): ChildProcess => child as unknown as ChildProcess;
 
 /** Every row's bound unless it names one: the shortest the production callers pass. */
 const SCAN_BOUND: ChildWaitOptions = { timeoutMs: PROCESS_SCAN_TIMEOUT_MS };
 
+/** The first test's table, run all at once: a row is one fake child and the outcome its wait must settle on. */
 const ROWS: {
   /** The row's label in a failed expectation. */
   name: string;

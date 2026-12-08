@@ -54,9 +54,12 @@ export function antigravitySettingsClaim(key: string): OwnedArtifact {
   return { key: `antigravitySettings.${key}` };
 }
 
-/** The files WE set any managed key in (the ledger's JSON key: never rename): the one claim a
- *  pass can ask about without knowing a key, so it is the gate that lets an empty table read the
- *  file at all (for the take-back) and the reason a user's file is otherwise never opened. */
+// The file claim is the one claim a pass can ask about without knowing a key, so under an empty
+// table it is the gate on the file.
+//   held      -> the file is read, for the take-back
+//   not held  -> a user's file is never opened
+
+/** The files WE set any managed key in (the ledger's JSON key: never rename). */
 export const ANTIGRAVITY_SETTINGS_CLAIM: OwnedArtifact = { key: "antigravitySettingsPaths" };
 
 /** Whether a pass has business in the settings file: a key to set, or a key of ours to take

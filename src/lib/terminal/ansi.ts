@@ -1,3 +1,11 @@
+import { styleText } from "node:util";
+
+/** The styles this repository paints with, by the names styleText takes. */
+const TONES = ["bold", "dim", "blue", "cyan", "green", "yellow", "red"] as const;
+
+/** Keeps styleText's own detection (NO_COLOR, FORCE_COLOR, the stream's TTY) out of a paint. */
+const UNGATED = { validateStream: false } as const;
+
 let colorDecided: boolean | null = null;
 
 /** A console that refuses color outright (NO_COLOR, TERM=dumb): the one read behind colorEnabled()
@@ -21,54 +29,20 @@ export function colorEnabled(): boolean {
 
 type Paint = (text: string) => string;
 
-/** SGR open/close pairs; sgrOpen reads a tone's open code alone. */
-const SGR = {
-  bold: [1, 22],
-  dim: [2, 22],
-  blue: [34, 39],
-  cyan: [36, 39],
-  green: [32, 39],
-  yellow: [33, 39],
-  red: [31, 39],
-} as const;
+export type Tone = (typeof TONES)[number];
 
-export type Tone = keyof typeof SGR;
-
-/** ESC then `[`: the CSI introducer, so every sequence here is this, a code, and `m`. */
-const ESC = "\x1b[";
-
-/** The close every foreground tone shares. */
-export const FG_CLOSE = `${ESC}39m`;
-
-/** A tone's open code alone, for a painter that must re-open the tone after an inner close (the
- *  logger's message body around an inline cyan). */
-export function sgrOpen(tone: Tone): string {
-  return `${ESC}${SGR[tone][0]}m`;
-}
-
-function sgr(tone: Tone): Paint {
-  const [open, close] = SGR[tone];
-  return (text: string): string => `${ESC}${open}m${text}${ESC}${close}m`;
+function paletteOf(paint: (tone: Tone) => Paint): Record<Tone, Paint> {
+  return Object.fromEntries(TONES.map((tone) => [tone, paint(tone)])) as Record<Tone, Paint>;
 }
 
 /** The palette ungated, for a renderer that resolves colorEnabled() once at its edge (paintFor). */
-export const palette: Record<Tone, Paint> = {
-  bold: sgr("bold"),
-  dim: sgr("dim"),
-  blue: sgr("blue"),
-  cyan: sgr("cyan"),
-  green: sgr("green"),
-  yellow: sgr("yellow"),
-  red: sgr("red"),
-};
+export const palette = paletteOf((tone) => (text) => styleText(tone, text, UNGATED));
 
 /** The identity paint: a header whose tags must not nest dim in dim, a cell with no tone of its own. */
 export const plainText: Paint = (text) => text;
 
 /** Every tone as identity: what a renderer paints with when `color` is off. */
-const plainPalette: Record<Tone, Paint> = Object.fromEntries(
-  Object.keys(palette).map((tone) => [tone, plainText]),
-) as Record<Tone, Paint>;
+const plainPalette = paletteOf(() => plainText);
 
 /** The palette a renderer resolves once from its `color` argument (the command edge's
  *  colorEnabled(), or a test's override): never the gated helpers, which read the environment. The

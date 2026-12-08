@@ -191,9 +191,10 @@ test("with color on, the whole wrapped warning body is yellow, an inline backtic
   const close = `${esc}[39m`;
   log.warn("one two three four five six seven eight; run `agent health` next");
   // Each wrapped line is its own yellow span (consola closes the foreground after the first
-  // line's tag); the command is cyan, then yellow again.
+  // line's tag); the command is cyan, then yellow again. styleText puts the tone's open where the
+  // inner close was: its API page does not promise that, so a runtime that stops fails here.
   expect(seen[0]?.args).toEqual([
-    `${yellow}one two three four five six seven${close}\n${yellow}  eight; run ${cyan}agent health${close}${yellow} next${close}`,
+    `${yellow}one two three four five six seven${close}\n${yellow}  eight; run ${cyan}agent health${yellow} next${close}`,
   ]);
   log.info("plain");
   expect(seen[1]?.args).toEqual(["plain"]);
@@ -223,7 +224,7 @@ test("with color on, the whole wrapped warning body is yellow, an inline backtic
   // A caller's own span across a raw newline is re-opened on the second line.
   split.log.warn(`${cyan}agent\nhealth${close} next`);
   expect(String(split.seen[1]?.args[0]).split("\n")[1]).toBe(
-    `${yellow}${cyan}health${close}${yellow} next${close}`,
+    `${yellow}${cyan}health${yellow} next${close}`,
   );
 });
 

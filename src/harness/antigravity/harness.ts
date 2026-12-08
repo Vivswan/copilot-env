@@ -39,6 +39,7 @@ import {
 } from "./env.ts";
 import { type AntigravityWiringStatus, inspectAntigravityWiring } from "./inspect.ts";
 import { antigravityLaunch, antigravityLiveLaunch } from "./launch.ts";
+import { antigravityCallable } from "./models.ts";
 import { antigravityEnvPath, antigravityHome, antigravitySettingsPath } from "./paths.ts";
 
 /** The two files a profile's wiring is read from, three-way each; the settings file only when a
@@ -166,6 +167,7 @@ export function antigravityHarness(): Harness {
     uninstall: antigravityUninstall,
     env: managedAntigravityEnv,
     defaultRoute: antigravityDefaultRoute,
+    callable: antigravityCallable,
     checkNamed: (name: ProfileName) => printAntigravityCheck(name),
   };
 }

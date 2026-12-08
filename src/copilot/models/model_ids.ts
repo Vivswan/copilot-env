@@ -3,7 +3,7 @@
 // Aliases are derived from the live catalog so they track new models without hand edits. The proxy's
 // own normalizer already maps `claude-opus-4-8` -> `claude-opus-4.8`, so aliases cover only what it
 // cannot parse: the `[1m]` suffix, reasoning-effort qualifiers, and the friendly shorthands.
-import { type CatalogModel, ONE_M_SUFFIX } from "./models.ts";
+import { bareId, type CatalogModel, ONE_M_SUFFIX } from "./models.ts";
 
 interface ParsedModel {
   id: string;
@@ -219,6 +219,12 @@ function parseClaudeModels(catalog: CatalogModel[]): ParsedModel[] {
     parsed.push({ id: model.id, family, version, qualifier: qualifier ?? null, is1m: model.is1m });
   }
   return parsed;
+}
+
+/** Whether the Claude wiring addresses `id`, its `[1m]` suffix aside: parseClaudeModels keeps it. The
+ *  id alone decides, so a model no catalog lists can be asked about. */
+export function isClaudeModelId(id: string): boolean {
+  return parseClaudeModels([{ id: bareId(id), is1m: false }]).length > 0;
 }
 
 /** One row of the Claude picker list; `familyDefault` marks the same pick the `<family>` alias makes. */

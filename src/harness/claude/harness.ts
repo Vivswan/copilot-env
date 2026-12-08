@@ -2,6 +2,7 @@
 // site. The mechanics live beside it in this folder.
 import { consola } from "consola";
 import { isDirectBaseUrl } from "../../copilot/integration_identity.ts";
+import { isClaudeModelId } from "../../copilot/models/model_ids.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { caught, printKeyValue, scannable } from "../../lib/terminal/message.ts";
@@ -209,6 +210,7 @@ export function claudeHarness(): Harness {
     uninstall: claudeUninstall,
     env: (profile) => ({ [BASE_URL_ENV]: managedClaudeBaseUrl(profile) }),
     defaultRoute: claudeDefaultRoute,
+    callable: () => isClaudeModelId,
     checkNamed(name: ProfileName) {
       const path = settingsPathFor(resolveClaudeHome(), name);
       const status = inspectClaudeWiring(

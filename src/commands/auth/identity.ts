@@ -72,7 +72,7 @@ import {
   identityViewLines,
   verdictCell,
 } from "./identity_view.ts";
-import { modelTableLines } from "./model_table.ts";
+import { modelCount, modelTableLines } from "./model_table.ts";
 
 // Narration to stderr; the table is the stdout.
 const logger = createStderrLogger();
@@ -226,8 +226,9 @@ function printModelTable(title: string, models: ModelListEntry[]): void {
 }
 
 /** `--<harness>`: the Direct listing read under that harness's own header set (its User-Agent and
- *  its identity; Copilot keys the catalog on both), narrowed to the rows naming its identity. A
- *  row here is one its identity may address, not one its wire is known to serve. */
+ *  its identity; Copilot keys the catalog on both), narrowed to the rows the harness can call. Its
+ *  own wiring's parser decides (Harness.callable), asked over the same catalog, so the list
+ *  follows the wiring. */
 export async function printHarnessModels(
   profile: Profile,
   harness: HarnessId,
@@ -242,18 +243,26 @@ export async function printHarnessModels(
     throw rethrown(e, (message) => `could not list models ${via}: ${message}; ${hint}`);
   }
   const { identity } = listing;
-  const models = listing.models.filter((row) => row.identities.includes(identity));
+  const agent = harnessFor(harness);
+  const callable = agent.callable(listing.catalog);
+  // The listing names this identity on a sibling-only row too when its bare id is ours (a twin).
+  const own = new Set(parseModelList(listing.catalog).map((entry) => entry.id));
+  const models = listing.models.filter(
+    (row) => (own.has(row.id) || row.unlisted === true) && callable(row.id),
+  );
   if (json) {
     console.log(JSON.stringify({ source: "direct", harness, identity, models }, null, 2));
     return;
   }
 
-  const label = harnessFor(harness).label;
   if (models.length === 0) {
-    consola.warn(`No models for ${label} as ${identity} ${via}.`);
+    consola.warn(`No models for ${agent.label} as ${identity} ${via}.`);
     return;
   }
-  printModelTable(`${models.length} models for ${label} as ${identity}, ${via}:`, models);
+  printModelTable(
+    `${modelCount(models.length)} for ${agent.label} as ${identity}, ${via}:`,
+    models,
+  );
 }
 
 /** `--proxy`: the running proxy's own catalog; refused while the proxy is down. */
@@ -287,7 +296,7 @@ export async function printProxyModels(profile: Profile, json: boolean): Promise
     consola.warn(`No models in the catalog ${via}.`);
     return;
   }
-  printModelTable(`${models.length} models ${via}:`, models);
+  printModelTable(`${modelCount(models.length)} ${via}:`, models);
 }
 
 /** The interactive pick, in a terminal: the view shows the rows, then the picker offers every

@@ -10,6 +10,11 @@ import { terminalWidth } from "../../lib/terminal/wrap.ts";
 /** A catalog limit as "200K" or "1.1M"; one fraction digit keeps 1.1M apart from 1M. */
 const TOKENS = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
+/** A model count as a heading or a cell says it: "1 model", "12 models". */
+export function modelCount(count: number): string {
+  return `${count} ${count === 1 ? "model" : "models"}`;
+}
+
 /** The cells between a row's name and its details. */
 interface ModelSlots<T> {
   /** One label per slot group, shown as the table's header once there are two. */

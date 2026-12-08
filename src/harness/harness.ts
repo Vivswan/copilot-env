@@ -141,6 +141,9 @@ export interface Harness {
    *  `other` (present but not ours to touch), never none. */
   defaultRoute(opts: DefaultRouteOptions): DefaultRoute;
 
+  /** Which listed ids this agent can call: its own wiring's parser, asked over `catalog`, its own. */
+  callable(catalog: unknown): (id: string) => boolean;
+
   /** `check --<id>` on a NAMED profile: its own file, read as the launcher reads it, printed with
    *  the provider-mode exit code. */
   checkNamed(name: ProfileName): void;

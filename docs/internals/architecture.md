@@ -8,7 +8,7 @@ order: 5
 
 How copilot-env's code is arranged: the decisions a reader would otherwise reverse, each as one diagram over real files, then the layer map.
 
-Not a user guide (the other pages are). The checks behind it prove existence only: every path a box names exists, every symbol after a path is exported by that file, and every `Demonstrated by:` link resolves. No check tests the claim a diagram makes.
+Not a user guide (the other pages are). One check stands behind it: the repository-paths lint, under [the tree guards](#the-tree-guards). No check reads the symbols after a path, the target of a `Demonstrated by:` link, or the claim a diagram makes.
 
 Every concept diagram starts at what the flow reads and ends at what it writes or launches. A cylinder is a file or store on this machine, a double-edged box is a network endpoint or a process, and a plain box is code.
 
@@ -204,7 +204,7 @@ flowchart LR
 - **Every read site applies the precedence itself;** `resolveProvenanceDecision()` is one of them, taking the flag and the resolved key as two arguments so no stage re-derives the answer.
 - **`CopilotEnvConfig.read()` is strict:** an unreadable store throws, because wiring, the proxy pin, and the port knobs must never act on an unproven empty.
 - **The three accessors** the daemon-side gates reach read degraded instead (`autoStartEnabled()`, `autoUpdateEnabled()`, `idleTimeoutSeconds()`): a throw there would kill the serving daemon, and their flatten is the safe direction (lifecycle off, default window, no self-update).
-- **One registry** (`CONFIG_REGISTRY`) owns each key's CLI name, storage key, parser, default, and description; [docs/reference/configuration.md](../reference/configuration.md) is pinned against it by `test/docs/config_page.test.ts`.
+- **One registry** (`CONFIG_REGISTRY`) owns each key's CLI name, storage key, parser, default, and description; [docs/reference/configuration.md](../reference/configuration.md) lists the keys by hand, and no test compares the page with the registry.
 
 Demonstrated by: [test/store/env_config.test.ts](../../test/store/env_config.test.ts), [test/autoupdate/apply.e2e.test.ts](../../test/autoupdate/apply.e2e.test.ts).
 
@@ -343,7 +343,7 @@ Each lint's test runs it over the real tree and over a planted violation, so a g
 
 Each node is one layer, labelled with the paths it owns; an arrow means the layer imports the other.
 
-Rendered from `architecture.json` by `bun run docs:arch` (`--check` fails on drift), and the lint in `test/lint/layout/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
+Rendered from `architecture.json` by `bun run docs:arch` (`--check` reports drift, and no test runs it), and the lint in `test/lint/layout/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
 
 | Lint message          | What to do                               |
 | --------------------- | ---------------------------------------- |

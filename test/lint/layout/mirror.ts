@@ -6,7 +6,7 @@
 //   src/<p>/ when <stem> is <p>'s own name -> a package test, named for the package
 //   test/<p>/<stem>.ts, not itself a test  -> a helper's own test sits beside the helper
 //   <p>/<stem>.ts or <p>/<stem>/           -> under scripts/: that tree sits at the root
-//   the folder itself                      -> under docs/ and lint/: a page test or a lint reads the whole tree
+//   the folder itself                      -> under lint/: a lint reads the whole tree
 //   .github/scripts|workflows/<stem>.*     -> under github/, `_` read as `-`
 //   a root entry named <stem>              -> under repo/, `_` read as `-`, case and a leading dot ignored
 // <stem> is every leading `_`-joined prefix of the name, with or without the prefix the folder
@@ -174,7 +174,7 @@ function lintTestFile(
   const [, name] = match;
   if (name === undefined) throw new Error(`${file}: the name pattern matched without a name`);
   const [head] = p.split("/");
-  if (head === "docs" || head === "lint") return null;
+  if (head === "lint") return null;
   if (candidates(p, name, files, folders).length > 0) return null;
   const home = subjectHome(p);
   const where = home.folders.map((folder) => (folder === "" ? "the root" : folder)).join(" or ");

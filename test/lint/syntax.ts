@@ -1,8 +1,8 @@
 // TypeScript read as syntax, for the tests that scan source rather than run it: the import graph
-// the layering lint checks, the exported names the architecture page claims, the env keys a shim
-// spells, the filesystem APIs a module reaches, the paths a comment names. oxc-parser, because the TypeScript package the
-// repository type-checks with (7.x) is the native compiler and ships no compiler API, and
-// Bun.Transpiler drops type-only imports and type exports, which the graph and the page need.
+// the layering lint checks, the env keys a shim spells, the filesystem APIs a module reaches, the
+// paths a comment names. oxc-parser, because the TypeScript package the repository type-checks
+// with (7.x) is the native compiler and ships no compiler API, and Bun.Transpiler drops type-only
+// imports and type exports, which the graph needs.
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -10,7 +10,6 @@ import {
   type EcmaScriptModule,
   type Program,
   parseSync,
-  type StaticExportEntry,
   Visitor,
   type VisitorObject,
 } from "oxc-parser";
@@ -75,35 +74,4 @@ export function moduleSpecifiers(parsed: ParsedModule): string[] {
 export function resolveRelative(from: string, specifier: string): string | null {
   if (!specifier.startsWith("./") && !specifier.startsWith("../")) return null;
   return Bun.resolveSync(specifier, dirname(from));
-}
-
-/**
- * The names one export entry of `path` contributes: a local declaration under its exported
- * name, `export { a as b }` as b, `export * as ns` as ns, a default as `default`, and
- * `export * from` carrying the target's names (a star never re-exports a default). A star onto
- * a module outside the checkout (a bare specifier) carries nothing: the reader's claims name
- * repository files.
- */
-function exportEntryNames(path: string, entry: StaticExportEntry, seen: Set<string>): string[] {
-  const { exportName, importName, moduleRequest } = entry;
-  if (exportName.kind === "Name" && exportName.name !== null) return [exportName.name];
-  if (exportName.kind === "Default") return ["default"];
-  if (importName.kind !== "AllButDefault" || moduleRequest === null) return [];
-  const target = resolveRelative(path, moduleRequest.value);
-  if (target === null) return [];
-  return [...exportedNames(target, seen)].filter((name) => name !== "default");
-}
-
-/** The names `path` exports, values and types alike, a star re-export followed once. */
-export function exportedNames(path: string, seen = new Set<string>()): Set<string> {
-  const names = new Set<string>();
-  if (seen.has(path)) return names;
-  seen.add(path);
-  const parsed = parseModule(path);
-  for (const statement of parsed.module.staticExports) {
-    for (const entry of statement.entries) {
-      for (const name of exportEntryNames(path, entry, seen)) names.add(name);
-    }
-  }
-  return names;
 }

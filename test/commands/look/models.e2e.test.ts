@@ -1,18 +1,9 @@
 import { afterEach } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  formatTokens,
-  identityLegend,
-  renderModelTable,
-  runModels,
-} from "../../../src/commands/look/models.ts";
-import {
-  type DirectModelRow,
-  type ModelListEntry,
-  parseModelList,
-} from "../../../src/copilot/models/model_list.ts";
-import type { IdentityColumn } from "../../../src/harness/direct_models.ts";
+import { printProxyModels } from "../../../src/commands/auth/identity.ts";
+import { modelTableLines } from "../../../src/commands/auth/model_table.ts";
+import { type ModelListEntry, parseModelList } from "../../../src/copilot/models/model_list.ts";
 import { releaseFileLock } from "../../../src/lib/fs/file_lock.ts";
 import { ScannableError } from "../../../src/lib/terminal/message.ts";
 import { acquireDaemonLockForLife, daemonLockPath } from "../../../src/proxy/daemon/daemon_lock.ts";
@@ -161,19 +152,10 @@ test("parseModelList: every /models body shape maps to its entries or the schema
 
 // --- formatting (pure) ---------------------------------------------------------
 
-test("formatTokens humanizes limits", () => {
-  expect(formatTokens(500)).toBe("500");
-  expect(formatTokens(16384)).toBe("16k");
-  expect(formatTokens(128000)).toBe("128k");
-  expect(formatTokens(200000)).toBe("200k");
-  // Values that would round to 1000k promote to the M tier instead.
-  expect(formatTokens(999500)).toBe("1M");
-  expect(formatTokens(1048576)).toBe("1M");
-  expect(formatTokens(1500000)).toBe("1.5M");
-});
-
-test("renderModelTable groups by vendor; within one the identity in force's rows first (chat before the rest), refused rows last; unknown vendor last; one slot per identity", () => {
-  const entry = (over: Partial<DirectModelRow>): DirectModelRow => ({
+// What would drift silently: a row no harness can run sitting among the ones it can, a slot group
+// landing in the wrong column, or the header showing for a single group, where it labels nothing.
+test("modelTableLines groups by vendor, a vendor's runnable rows first (chat before the rest) and its unrunnable ones last, Other last; the slot groups sit between name and details, headed once there are two", () => {
+  const entry = (over: Partial<ModelListEntry>): ModelListEntry => ({
     id: "x",
     name: null,
     vendor: null,
@@ -181,58 +163,75 @@ test("renderModelTable groups by vendor; within one the identity in force's rows
     contextWindow: null,
     maxOutput: null,
     preview: false,
-    identities: [],
     ...over,
   });
-  const column: IdentityColumn = {
-    slots: [
-      { identity: "codex", answered: true },
-      { identity: "copilot-developer-cli", answered: false },
-      { identity: "vscode-chat", answered: true },
-    ],
-    inForce: "codex",
-    viewpoint: null,
-    harnesses: { claude: "codex", codex: "codex", antigravity: "copilot-developer-cli" },
-  };
-  const models: DirectModelRow[] = [
-    entry({ id: "mystery-model", identities: [] }),
-    entry({
-      id: "text-embedding-3-small",
-      vendor: "OpenAI",
-      type: "embeddings",
-      identities: ["codex"],
-    }),
-    // Sorts before gpt-5.5 by id, yet a row the identity in force refuses lands after every row
-    // it serves, the embeddings one included.
-    entry({ id: "gpt-4.1", name: "GPT-4.1", vendor: "OpenAI", identities: ["vscode-chat"] }),
+  const models: ModelListEntry[] = [
+    entry({ id: "mystery-model" }),
+    entry({ id: "text-embedding-3-small", vendor: "OpenAI", type: "embeddings" }),
+    // Sorts before gpt-5.5 by id, yet an unrunnable row lands after every runnable one, the
+    // embeddings row included.
+    entry({ id: "gpt-4.1", name: "GPT-4.1", vendor: "OpenAI" }),
     entry({
       id: "gpt-5.5",
       name: "GPT-5.5",
       vendor: "OpenAI",
       contextWindow: 128000,
       preview: true,
-      identities: ["codex", "vscode-chat"],
     }),
-    entry({ id: "claude-opus-4.8", vendor: "Anthropic", maxOutput: 32000, identities: ["codex"] }),
+    entry({ id: "claude-opus-4.8", vendor: "Anthropic", maxOutput: 32000, unlisted: true }),
   ];
-  const table = renderModelTable({ kind: "direct", models, column }, null, false);
-  const lines = table.split("\n");
-  expect(lines[0]).toBe("   Anthropic");
-  expect(lines[1]).toMatch(/claude-opus-4\.8\s+c\?\.\s+32k out$/); // the cli slot is unknown, not absent
-  expect(lines[2]).toBe("   OpenAI");
-  expect(lines[3]).toMatch(/gpt-5\.5\s+GPT-5\.5\s+c\?v\s+128k context, preview$/);
-  expect(lines[4]).toMatch(/text-embedding-3-small\s+c\?\.\s+embeddings$/);
-  expect(lines[5]).toMatch(/gpt-4\.1\s+GPT-4\.1\s+\.\?v$/);
-  expect(lines[6]).toBe("   Other");
-  expect(lines[7]).toMatch(/mystery-model\s+\.\?\.$/);
-  expect(identityLegend(column)).toBe(
-    "identities: c codex*  d copilot-developer-cli (? no catalog answer)  v vscode-chat  (* in force)",
-  );
+  const unrunnable = (model: ModelListEntry): boolean => model.id === "gpt-4.1";
+  const groups = (model: ModelListEntry): string[] => [
+    model.id === "gpt-4.1" ? "..v" : "c.v",
+    model.id === "gpt-5.5" ? "cdv" : "",
+  ];
 
-  // A proxy listing sees one catalog: no slot column, chat first, id order.
-  const proxied = renderModelTable({ kind: "proxy", models }, null, false).split("\n");
-  expect(proxied[3]).toMatch(/gpt-4\.1\s+GPT-4\.1$/);
-  expect(proxied[4]).toMatch(/gpt-5\.5\s+GPT-5\.5\s+128k context, preview$/);
+  expect(modelTableLines(models, { width: null, color: false })).toEqual([
+    "   Anthropic",
+    "     claude-opus-4.8                  32K out, unlisted",
+    "   OpenAI",
+    "     gpt-4.1                 GPT-4.1",
+    "     gpt-5.5                 GPT-5.5  128K context, preview",
+    "     text-embedding-3-small           embeddings",
+    "   Other",
+    "     mystery-model",
+  ]);
+  expect(
+    modelTableLines(models, {
+      slots: { header: ["1"], cells: (model) => groups(model).slice(0, 1) },
+      unrunnable,
+      width: null,
+      color: false,
+    }),
+  ).toEqual([
+    "   Anthropic",
+    "     claude-opus-4.8                  c.v  32K out, unlisted",
+    "   OpenAI",
+    "     gpt-5.5                 GPT-5.5  c.v  128K context, preview",
+    "     text-embedding-3-small           c.v  embeddings",
+    "     gpt-4.1                 GPT-4.1  ..v",
+    "   Other",
+    "     mystery-model                    c.v",
+  ]);
+  expect(
+    modelTableLines(models, {
+      slots: { header: ["1", "2"], cells: groups },
+      unrunnable,
+      width: null,
+      color: false,
+    }),
+  ).toEqual([
+    "     model                   name     1    2    details",
+    "     ----------------------  -------  ---  ---  ---------------------",
+    "   Anthropic",
+    "     claude-opus-4.8                  c.v       32K out, unlisted",
+    "   OpenAI",
+    "     gpt-5.5                 GPT-5.5  c.v  cdv  128K context, preview",
+    "     text-embedding-3-small           c.v       embeddings",
+    "     gpt-4.1                 GPT-4.1  ..v",
+    "   Other",
+    "     mystery-model                    c.v",
+  ]);
 });
 
 // --- CLI wiring (offline: isolated home, no credential) -------------------------
@@ -262,7 +261,7 @@ function runProfileVerb(
     });
     return { exitCode: proc.exitCode, out: proc.stdout + proc.stderr };
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    removeDir(home);
   }
 }
 
@@ -290,7 +289,7 @@ test("models --proxy on a config.json that is not JSON rethrows the store's refu
       writeRunState({ pid: process.pid, port });
       let refused: unknown;
       try {
-        await runModels({ mode: "proxy", harness: null });
+        await printProxyModels(null, false);
       } catch (e) {
         refused = e;
       }
@@ -298,7 +297,7 @@ test("models --proxy on a config.json that is not JSON rethrows the store's refu
         throw new Error("the listing did not refuse as parts");
       }
       expect(refused.message.split("\n")[0]).toMatch(
-        /^could not list models via the local proxy \(port \d+\): .* is not valid JSON\.; check `agent health` \(or use --direct\)$/,
+        /^could not list models via the local proxy \(port \d+\): .* is not valid JSON\.; check `agent health`$/,
       );
       expect(
         refused.scannable
@@ -333,11 +332,12 @@ function seedDirectProfile(home: string, name: string): void {
   );
 }
 
-test("models fails actionably offline: --proxy names the down proxy and `agent start`, auto falls back to Direct and names the missing credential and `agent auth`", () => {
+// What would drift silently: the view answering from a proxy that is down, or a harness flag
+// reading the proxy, which sends one identity for every harness.
+test("models fails actionably offline: --proxy names the down proxy and `agent start`, and the view and a harness's list name the missing credential and `agent auth`", () => {
   const cases: { args: string[]; needles: string[] }[] = [
     { args: ["--proxy"], needles: ["proxy is not running", "agent start"] },
-    { args: [], needles: ["GitHub Copilot Direct", "no GitHub credential", "agent auth"] },
-    // A harness flag is a Direct identity: it never reads the proxy, and Commander refuses the pair.
+    { args: [], needles: ["no GitHub credential", "agent auth"] },
     { args: ["--antigravity"], needles: ["GitHub Copilot Direct", "no GitHub credential"] },
     {
       args: ["--proxy", "--antigravity"],
@@ -345,10 +345,30 @@ test("models fails actionably offline: --proxy names the down proxy and `agent s
     },
   ];
   for (const { args, needles } of cases) {
-    const label = args.join(" ") || "(auto)";
+    const label = args.join(" ") || "(the view)";
     const { exitCode, out } = runModelsCli(args);
     expect(exitCode, label).toBe(1);
     for (const needle of needles) expect(out, `${label}: ${needle}`).toContain(needle);
+  }
+});
+
+// What would drift silently: the read alias growing a flag that writes the pin or reads it back,
+// on either of its two registrations.
+test("models takes none of the pin's flags, as `agent models` or as `agent profile models`", () => {
+  const home = tempDir("copilot-models-");
+  try {
+    for (const command of [["models"], ["profile", "models"]]) {
+      for (const flag of [["--set", "auto"], ["--get"], ["--del"]]) {
+        const label = [...command, ...flag].join(" ");
+        const proc = runCli([...command, ...flag], {
+          env: { ...process.env, COPILOT_API_HOME: home },
+        });
+        expect(proc.exitCode, label).toBe(1);
+        expect(proc.stderr, label).toContain(`unknown option '${flag[0]}'`);
+      }
+    }
+  } finally {
+    removeDir(home);
   }
 });
 
@@ -368,11 +388,7 @@ test("profile models and profile health with an unknown name hard-fail naming th
 });
 
 test("profile models never falls back: a credential-less direct profile hard-fails", () => {
-  const { exitCode, out } = runModelsCli(
-    ["--direct"],
-    (home) => seedDirectProfile(home, "p1"),
-    "p1",
-  );
+  const { exitCode, out } = runModelsCli([], (home) => seedDirectProfile(home, "p1"), "p1");
   expect(exitCode).toBe(1);
   expect(out).toContain("no GitHub credential configured for profile 'p1'");
   expect(out).toContain("agent profile p1 auth");

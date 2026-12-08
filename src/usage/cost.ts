@@ -806,8 +806,8 @@ function printCombinedView(
   }
 }
 
-/** "1.2K", "1.0M", "45.9B". Distinct from commands/look/models.ts's formatTokens, which renders catalog
- *  context-window sizes as bare "200k"/"1M": different semantics, so a different name. */
+/** "1.2K", "1.0M", "45.9B": always one decimal, unlike the catalog limits
+ *  commands/auth/model_table.ts prints ("200K", "1M"). */
 export function formatTokensCompact(n: number): string {
   if (n >= 1_000_000_000_000) {
     return `${(n / 1_000_000_000_000).toFixed(1)}T`;

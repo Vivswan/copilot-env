@@ -3,6 +3,8 @@
 // probes answer with. A stub's call log reads the address off whichever of `fetch`'s three input
 // spellings the caller passed, so a test asserts on one string whatever the code under test built.
 
+import type { ModelListEntry } from "../../src/copilot/models/model_list.ts";
+
 /** The URL a fetch input addresses: the string itself, a URL's href, or a Request's url. */
 export function requestUrl(input: string | URL | Request): string {
   if (typeof input === "string") return input;
@@ -51,10 +53,19 @@ function stubCatalogIds(size: number): string[] {
   return Array.from({ length: size }, (_, i) => `m${i}`);
 }
 
-/** The ids of a stub catalog of `size` entries (`m0`, `m1`, ...), as a survey reads them
- *  (parseModelList's id order), so a stub and its expectation share one spelling. */
-export function catalogIds(size: number): string[] {
-  return stubCatalogIds(size).sort();
+/** A stub catalog of `size` entries (`m0`, `m1`, ...) plus `extra`, as a survey reads it
+ *  (parseModelList: id order, every other field absent), so a stub and its expectation share one
+ *  spelling. */
+export function catalogEntries(size: number, extra: readonly string[] = []): ModelListEntry[] {
+  return [...stubCatalogIds(size), ...extra].sort().map((id) => ({
+    id,
+    name: null,
+    vendor: null,
+    type: null,
+    contextWindow: null,
+    maxOutput: null,
+    preview: false,
+  }));
 }
 
 /** A 2xx /models answer of `size` entries, in generation order, plus `extra` ids after them. */

@@ -33,7 +33,7 @@ Claude-3p/, Claude/
 What each holds:
 
 - **`config.toml`:** the `copilot-env` model provider for the default and each profile, and the `model_catalog_json` reference.
-- **`<name>.config.toml`:** the named profile's Codex selector, the top-level `model_provider` that `codex --profile <name>` layers over `config.toml` ([profiles](../wire/profiles.md)).
+- **`<name>.config.toml`:** the named profile's Codex selector, the top-level `model_provider` that `codex --profile <name>` layers over `config.toml` ([profiles](../use/profiles.md#named-profiles)).
 - **`config.toml.copilot-env-mobile.bak`:** a backup of the Codex config for the pairing.
 - **`.env`:** rewritten without the `COPILOT_ENV_GH_TOKEN` line an older release baked in.
 - **`hosts/<hostname>/`:** the per-host `CODEX_HOME` farm (Linux/macOS): `.tmp/`, `log/`, `tmp/`, `config.toml`, `.personality_migration` and `history.jsonl` (seeded from the shared root, or empty), symlinks into the shared root ([per-host CODEX_HOME](../agents/codex.md#per-host-codex_home)).
@@ -69,7 +69,7 @@ The `<name>.config.toml` writers and removers:
 
 What each holds:
 
-- **`settings.json`:** Claude Code's base URL, the credential helper or the [static key](../wire/credential.md#static-key), and the WebSearch deny on direct wiring.
+- **`settings.json`:** Claude Code's base URL, the credential helper or the [static key](configuration.md#profile), and the WebSearch deny on direct wiring.
 - **`settings-<name>.json`:** the named profile's Claude wiring.
 - **The helper `.sh` files:** what 3.5.6 wrote; the 4.0.0 migration removes them after inlining the helper into the settings file.
 - **`~/.claude.json`:** the `copilot-env` MCP server registration ([web search](../agents/claude.md#web-search-for-claude-code)).

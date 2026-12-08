@@ -6,7 +6,7 @@ order: 1
 
 # Configuration
 
-`agent config` is the typed preference store, and this page is its reference: every key, its scope, its default, and what it changes. The commands that read these keys are on the [commands page](../use/commands.md).
+`agent config` is the typed preference store, and this page is its reference: every key, its scope, its default, and what it changes.
 
 ```bash
 agent config get                                   # every machine key and shared default, with its origin
@@ -14,7 +14,7 @@ agent config set daemon.auto-start true            # a machine key
 agent config set daemon.auto-start=true            # the same, in one word
 agent config unset daemon.idle-timeout             # back to its built-in default
 agent config set proxy.small-model gpt-5           # the shared default every profile follows
-agent profile set identity copilot-developer-cli   # a profile key, for the default profile
+agent profile set static-key codex                 # a profile key, for the default profile
 agent profile work set proxy.small-model gpt-5-codex   # work overrides the shared default
 agent profile work get proxy.small-model           # what that profile's daemon uses, and where it came from
 ```
@@ -74,7 +74,9 @@ A state key is refused by `set` and `unset` by name, naming the command that own
 | `passthrough` | `profile` | `auto`                        | Send a PAT as-is; auto detects |
 | `static-key`  | `profile` | `none`                        | Which configs bake the token   |
 
-`host` and `identity` are the [identity and host page](../wire/identity.md): the survey, the pin (for every harness, or one with `set identity <id> --<harness>`), how `auto` resolves the host, and when a change applies. `passthrough` is [PAT passthrough](../wire/credential.md#pat-passthrough) and `static-key` is [static key](../wire/credential.md#static-key).
+- **`passthrough`:** a PAT cannot do the proxy's token exchange, so `agent start` sends it as the bearer itself. `auto` detects a PAT; `on` / `off` force it.
+- **`static-key`:** which agents' configs carry the credential value in place of a helper command: `none`, `claude`, `codex`, or `all`. Antigravity's rendering always carries it ([how agy is wired](../agents/antigravity.md#how-agy-is-wired)).
+- **A baked value does not follow `agent auth`** on the default profile: re-run `agent init` after it.
 
 ## daemon
 
@@ -141,7 +143,7 @@ A state key is refused by `set` and `unset` by name, naming the command that own
 | -------------------- | ----------------- | ------- | ------------------------------ |
 | `antigravity.models` | `profile-default` | `auto`  | agy's model list; auto=catalog |
 
-`antigravity.models` is the picker agy shows, the [Antigravity page](../agents/antigravity.md) says why it is rendered at all: `auto` lists Copilot's chat-completions models under the profile's identity, a comma list replaces the whole picker.
+`antigravity.models` is the picker agy shows, the [Antigravity page](../agents/antigravity.md) says why it is rendered at all: `auto` lists Copilot's chat-completions models, a comma list replaces the whole picker.
 
 ## probe
 

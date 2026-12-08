@@ -19,7 +19,7 @@ import { codexUserAgent } from "../../src/harness/wiring/direct_user_agent.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import { withNarrationMuted } from "../../src/lib/terminal/logger.ts";
 import { CODEX_IDENTITY_NAME } from "../../src/store/config_registry.ts";
-import { catalogIds, catalogResponse, fetchStub, requestUrl } from "../helpers/fetch_input.ts";
+import { catalogEntries, catalogResponse, fetchStub, requestUrl } from "../helpers/fetch_input.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, test } from "../helpers/testing.ts";
 
@@ -126,15 +126,18 @@ test("surveyIntegrationIdentities: every candidate on every host that matters, n
     kind: "rejected",
     detail: "400 Personal Access Tokens are not supported",
   };
-  const accepted9: IdentityVerdict = { kind: "accepted", ids: catalogIds(9) };
+  const accepted9: IdentityVerdict = { kind: "accepted", models: catalogEntries(9) };
   const expected: IdentitySurvey = {
     hosts: [
       {
         apiBase: DEFAULT_COPILOT_API_BASE,
         role: "generic",
         verdicts: [
-          { name: CODEX_IDENTITY_NAME, verdict: { kind: "accepted", ids: catalogIds(3) } },
-          { name: COPILOT_CLI_INTEGRATION_ID, verdict: { kind: "accepted", ids: catalogIds(5) } },
+          { name: CODEX_IDENTITY_NAME, verdict: { kind: "accepted", models: catalogEntries(3) } },
+          {
+            name: COPILOT_CLI_INTEGRATION_ID,
+            verdict: { kind: "accepted", models: catalogEntries(5) },
+          },
           {
             name: COPILOT_SANDBOX_INTEGRATION_ID,
             verdict: { kind: "inconclusive", detail: "503 upstream", status: 503 },
@@ -147,8 +150,11 @@ test("surveyIntegrationIdentities: every candidate on every host that matters, n
         apiBase: ENTERPRISE_API_BASE,
         role: "designated",
         verdicts: [
-          { name: CODEX_IDENTITY_NAME, verdict: { kind: "accepted", ids: catalogIds(3) } },
-          { name: COPILOT_CLI_INTEGRATION_ID, verdict: { kind: "accepted", ids: catalogIds(37) } },
+          { name: CODEX_IDENTITY_NAME, verdict: { kind: "accepted", models: catalogEntries(3) } },
+          {
+            name: COPILOT_CLI_INTEGRATION_ID,
+            verdict: { kind: "accepted", models: catalogEntries(37) },
+          },
           {
             name: COPILOT_SANDBOX_INTEGRATION_ID,
             verdict: { kind: "inconclusive", detail: "network error: offline", status: null },

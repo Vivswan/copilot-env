@@ -137,8 +137,9 @@ const MAX_DAYS = 3650;
 /** The `passthrough` key's picklist: send a PAT as-is (`on`), never (`off`), or `auto` detects. */
 const PASSTHROUGH_VALUES = ["auto", "on", "off"] as const;
 
-/** Header-safe tokens only: the value lands in ANTHROPIC_CUSTOM_HEADERS and Codex `http_headers`; `auto` fits too. */
-export const INTEGRATION_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+/** Header-safe tokens only: the value lands in ANTHROPIC_CUSTOM_HEADERS and Codex `http_headers`; `auto` fits too.
+ *  Never a leading dash: `identity --set --json` hands the flag in as the value, and it must not pin. */
+export const INTEGRATION_ID_RE = /^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$/;
 
 /** A lowercase sha256 hex digest as the stores persist it (the accepted catalog's, the price cache's URL digest). */
 export const SHA256_HEX_SCHEMA = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
@@ -415,7 +416,7 @@ const INTEGRATION_ID_DOMAIN: ConfigDomain<string> = domain(
     v.trim(),
     v.regex(
       INTEGRATION_ID_RE,
-      "expected a header-safe identity token (1-64 chars of [A-Za-z0-9._-]) or `auto`",
+      "expected a header-safe identity token (1-64 chars of [A-Za-z0-9._-], the first not a dash) or `auto`",
     ),
     v.check(
       (id) => id.toLowerCase() !== CODEX_IDENTITY_NAME,

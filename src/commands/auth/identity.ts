@@ -1,20 +1,18 @@
 // `agent profile [<name>] identity` and `set identity <id|auto> [--<harness>]`: the Copilot client
-// identities a credential is accepted under, on the Direct and the proxy host. The survey's table
-// with the identity each harness bakes under it, the interactive chooser, and the pin, profile-wide
-// or one harness's own; the credential command (auth.ts) registers the verb, resolves the token,
-// refuses a headless chooser, and dispatches here. The readings of a survey are
-// src/copilot/integration_identity.ts's. Nothing here logs in.
+// identities a credential is accepted under, on every host that matters. The view's facts (the
+// survey, the slot, the identity each harness sends, the models), the interactive chooser, and
+// the pin, profile-wide or one harness's own; the credential command (auth.ts) registers the
+// verb, resolves the token, refuses a headless chooser, and dispatches here. The view's lines are
+// identity_view.ts's, the readings of a survey src/copilot/integration_identity.ts's. Nothing
+// here logs in.
 
-import { diffArrays } from "diff";
+import { consola } from "consola";
 import { Credential } from "../../copilot/auth/credential.ts";
 import {
-  COPILOT_CLI_INTEGRATION_ID,
   DEFAULT_COPILOT_API_BASE,
   directIdentity,
   type IdentityHostSurvey,
-  type IdentitySurvey,
   type IdentityVerdict,
-  INTEGRATION_ID_HEADER,
   identityCandidates,
   nextLandingPick,
   pinnedIdentityCandidates,
@@ -22,49 +20,57 @@ import {
   type SlotReading,
   sameOrigin,
   selectDirectIdentityAndHost,
-  surveyedNames,
   surveyIntegrationIdentities,
-  VSCODE_CHAT_INTEGRATION_ID,
   verdictOf,
   withExtraCandidates,
 } from "../../copilot/integration_identity.ts";
+import { type ModelListEntry, parseModelList } from "../../copilot/models/model_list.ts";
+import { type DirectModelListing, directModels } from "../../harness/direct_models.ts";
 import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
+import {
+  type IdentityView,
+  identityView,
+  type UnlistedModels,
+} from "../../harness/identity_view.ts";
+import { MANAGED_MODE_DETAIL } from "../../harness/provider_mode.ts";
 import { harnessesNamed, harnessFor } from "../../harness/registry.ts";
 import {
-  type DirectWiring,
   directPairIncomplete,
   directWiring,
-  harnessDirectWiring,
+  harnessIdentityNames,
 } from "../../harness/wiring/direct.ts";
 import { codexUserAgent, harnessUserAgent } from "../../harness/wiring/direct_user_agent.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { dryRunActive } from "../../lib/fs/facade.ts";
-import { colorEnabled, paintFor, plainText } from "../../lib/terminal/ansi.ts";
+import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
-import { ScannableError } from "../../lib/terminal/message.ts";
+import { caught, rethrown, ScannableError } from "../../lib/terminal/message.ts";
 import { prompt } from "../../lib/terminal/prompt.ts";
-import { formatTable } from "../../lib/terminal/table.ts";
 import { terminalWidth, wrapLine } from "../../lib/terminal/wrap.ts";
-import { trackedDaemonAlive } from "../../proxy/daemon.ts";
+import { fetchRawModels } from "../../proxy/catalog_source.ts";
+import { proxyStatus, trackedDaemonAlive } from "../../proxy/daemon.ts";
 import {
   CODEX_IDENTITY_NAME,
   configKeyDef,
   parseIntegrationIdPin,
 } from "../../store/config_registry.ts";
 import { CopilotEnvConfig, configSetCommand } from "../../store/env_config.ts";
+import { CopilotEnvState, type HarnessIdentities } from "../../store/env_state.ts";
 import {
-  CopilotEnvState,
-  type HarnessIdentities,
-  type StoredDirectPair,
-} from "../../store/env_state.ts";
-import {
-  agentAddCommand,
+  agentAuthCommand,
   agentStartCommand,
-  agentStopCommand,
   type Profile,
   profileLabel,
 } from "../../store/profile.ts";
 import { resyncProfile } from "../wire/sync.ts";
+import {
+  hostLabel,
+  type IdentityViewPage,
+  identityViewJson,
+  identityViewLines,
+  verdictCell,
+} from "./identity_view.ts";
+import { modelTableLines } from "./model_table.ts";
 
 // Narration to stderr; the table is the stdout.
 const logger = createStderrLogger();
@@ -78,384 +84,209 @@ export function parseIdentityChoice(raw: string): IdentityChoice {
   return id.toLowerCase() === "auto" ? { kind: "auto" } : { kind: "pin", id };
 }
 
-const IDENTITY_NOTES: Record<string, string> = {
-  [CODEX_IDENTITY_NAME]: `the default: no ${INTEGRATION_ID_HEADER} header (auto only)`,
-  [COPILOT_CLI_INTEGRATION_ID]: "GitHub Copilot CLI; accepts fine-grained PATs",
-  [VSCODE_CHAT_INTEGRATION_ID]: "copilot-api's former default",
-};
-
-/** The survey's palette, `agent config`'s: bold header, cyan names, green accepted, yellow
- *  rejected, dim for the rest. Resolved once at the command edge (colorEnabled()), so a test can
- *  force it on. */
-type SurveyPaint = ReturnType<typeof paintFor>;
-
-/** The cell carries the verdict and a tag (status or "network error"); the full reason follows the
- *  table, so a 160-char rejection body never widens it. `mark` is `*` (in use) or `>` (the next
- *  landing's pick). */
-function verdictCell(
-  verdict: IdentityVerdict | undefined,
-  mark: string,
-  paint: SurveyPaint,
-): string {
-  const suffix = mark === "" ? "" : ` ${paint.green(mark)}`;
-  if (verdict === undefined) return `${paint.dim("-")}${suffix}`;
-  const tag = (detail: string): string =>
-    detail.startsWith("network error") ? "network error" : (detail.split(" ")[0] ?? "");
-  switch (verdict.kind) {
-    case "accepted": {
-      const count = verdict.ids?.length;
-      return `${paint.green(
-        `accepted${count === undefined ? "" : ` (${count} ${count === 1 ? "model" : "models"})`}`,
-      )}${suffix}`;
-    }
-    case "rejected":
-      return `${paint.yellow(`rejected (${tag(verdict.detail)})`)}${suffix}`;
-    case "inconclusive":
-      return `${paint.dim(`unclear (${tag(verdict.detail)})`)}${suffix}`;
-    default:
-      return assertNever(verdict);
-  }
-}
-
-/** Why a column is shown (and whether it is the host in use). The configured column is the `host`
- *  literal, or under `auto` the slot's stored host. */
-function hostTags(column: IdentityHostSurvey, inUse: boolean, literal: boolean): string[] {
-  const tags: string[] = [];
-  if (column.role === "designated") tags.push("account");
-  if (column.role === "configured") tags.push(literal ? "host" : "stored");
-  if (inUse) tags.push("in use");
-  return tags;
-}
-
-/** A column's header: the host, its tags in `paint`. A reason line, dim as a whole, passes none, so
- *  dim never nests in dim. */
-function hostLabel(
-  column: IdentityHostSurvey,
-  inUse = false,
-  literal = true,
-  paint: (text: string) => string = plainText,
-): string {
-  const tags = hostTags(column, inUse, literal);
-  const host = new URL(column.apiBase).host;
-  return tags.length === 0 ? host : `${host} ${paint(`(${tags.join(", ")})`)}`;
-}
-
-export interface IdentityTableInput {
-  /** Every row under the one header set every mode sends (directClientHeaders). */
-  survey: IdentitySurvey;
-
-  /** The `identity` key's literal, or null for `auto` (probing). */
-  pinned: string | null;
-
-  /** The `host` literal, or null for `auto`. */
-  configuredHost: string | null;
-
-  /** The slot's probed halves; a half undefined while never probed. */
-  stored: StoredDirectPair;
-
-  /** The per-harness pins (`set identity <id> --<harness>`); a harness absent bakes the profile's. */
-  pins: HarnessIdentities;
-
-  /** Where every request goes: the literal, else the stored host, else the generic host a first probe starts on. */
-  hostInUse: string;
-
-  /** What the slot decides for this credential, resolved once in surveyAndTable (SlotReading). */
-  slot: SlotReading;
-
-  /** A running daemon keeps the identity and host it launched with, so the mark is not what is sent now. */
-  daemonRunning: boolean;
-
-  /** Named in the notes' start, stop, and landing commands; null is the default profile. */
-  profile: Profile;
-
-  /** colorEnabled() at the command edge; plain off a TTY. */
-  color: boolean;
-}
-
-/** One row per identity: the name, a verdict cell per host (the mark on the host in use), its
- *  note. `*` is the identity in use, `>` the next landing's pick while the slot is empty. */
-function identityRows(
-  input: IdentityTableInput,
-  names: readonly string[],
-  inUseColumn: IdentityHostSurvey | null,
-  paint: SurveyPaint,
-): string[][] {
-  const { survey, slot } = input;
-  const inUse = slot.kind === "in-use" ? slot.identity : null;
-  const wouldPick = slot.kind === "empty" ? slot.wouldPick : null;
-  const mark = (column: IdentityHostSurvey, name: string): string => {
-    if (column !== inUseColumn) return "";
-    if (inUse === name) return "*";
-    return wouldPick === name ? ">" : "";
-  };
-  return names.map((name) => [
-    paint.cyan(name),
-    ...survey.hosts.map((c) => verdictCell(verdictOf(c, name), mark(c, name), paint)),
-    IDENTITY_NOTES[name] ?? "",
-  ]);
-}
-
-/** Every rejection behind a rendered cell, dim and wrapped, after the table. */
-function rejectionLines(
-  input: IdentityTableInput,
-  names: readonly string[],
-  paint: SurveyPaint,
-  width: number | null,
-): string[] {
-  const literal = input.configuredHost !== null;
-  return names.flatMap((name) =>
-    input.survey.hosts.flatMap((c) => {
-      const verdict = verdictOf(c, name);
-      if (verdict === undefined || verdict.kind === "accepted") return [];
-      const reason = `${name} on ${hostLabel(c, false, literal)}: ${verdict.detail}`;
-      return wrapLine(paint.dim(reason), width, "  ", "    ");
-    }),
-  );
-}
-
-/** The slot's note: what the next landing stores while a half is missing, or the probed identity
- *  a pin overlays; null when the slot and the pin agree. */
-function slotNote(input: IdentityTableInput): string | null {
-  const { slot, pinned, stored, profile } = input;
-  const start = agentStartCommand(profile);
-  const landing = `\`${agentAddCommand(profile)}${profile === null ? "" : " --direct"}\``;
-  if (slot.kind === "empty") {
-    return (
-      `Nothing stored yet for this profile: run ${landing} (or \`${start}\`) once; ` +
-      "it probes on the host in use and stores the identity and host it lands on."
-    );
-  }
-  if (slot.kind === "half") {
-    return (
-      `The ${slot.missing} is not stored yet for this profile: run ${landing} (or ` +
-      `\`${start}\`) once; it probes and stores what it lands on.`
-    );
-  }
-  if (pinned === null || stored.integrationId === undefined) return null;
-  const probed = stored.integrationId ?? CODEX_IDENTITY_NAME;
-  if (pinned === probed) return null;
-  return (
-    `Slot: the probed identity is ${probed}; the pin ` +
-    `overlays it at every re-render and daemon start.`
-  );
-}
-
-/** The notes under the table: the account's host when its lookup failed, the slot's own, and a
- *  daemon that still sends what it launched with. */
-function tableNotes(input: IdentityTableInput): string[] {
-  const notes: string[] = [];
-  if (input.survey.designatedUnknown) {
-    notes.push(
-      "Host: the account's designated host could not be looked up (transient); only the hosts " +
-        "above were surveyed.",
-    );
-  }
-  const slot = slotNote(input);
-  if (slot !== null) notes.push(slot);
-  if (input.daemonRunning) {
-    const start = agentStartCommand(input.profile);
-    const restart = `\`${agentStopCommand(input.profile)}\`, then \`${start}\``;
-    notes.push(
-      "Proxy: a daemon is running and keeps the identity and host it launched with; restart it " +
-        `to apply a change: ${restart}.`,
-    );
-  }
-  return notes;
-}
-
-/** The models a harness's identity adds to (`+`) and takes from (`-`) the profile's catalog on
- *  the host in use, from the survey's verdicts (no further request); null while either side has
- *  no catalog there. */
-function catalogDiff(
-  own: string,
-  profileIdentity: string,
-  column: IdentityHostSurvey | null,
-): string | null {
-  const ownVerdict = column === null ? undefined : verdictOf(column, own);
-  const base = column === null ? undefined : verdictOf(column, profileIdentity);
-  if (ownVerdict?.kind !== "accepted" || ownVerdict.ids === null) return null;
-  if (base?.kind !== "accepted" || base.ids === null) return null;
-  // Both lists are parseModelList's (sorted, unique), so the sequence diff is the membership diff.
-  const parts = diffArrays(base.ids, ownVerdict.ids);
-  const added = parts.filter((part) => part.added).flatMap((part) => part.value);
-  const lost = parts.filter((part) => part.removed).flatMap((part) => part.value);
-  return (
-    [...added.map((id) => `+${id}`), ...lost.map((id) => `-${id}`)].join(" ") || "the same models"
-  );
-}
-
-/** The identity one harness bakes and where it comes from: the one accessor (harnessDirectWiring
- *  over the profile's identity in use); while the profile's identity is not stored, only a pin
- *  can be named. */
-function harnessIdentityCell(
-  harness: HarnessId,
-  profileView: DirectWiring | null,
+/** The identity each harness sends, by name: its own pin over the profile's identity in use,
+ *  read through the wiring's own accessor. While the profile's identity is not stored, only a
+ *  pin can be named. */
+function sentIdentities(
+  slot: SlotReading,
   pins: HarnessIdentities,
-): { own: string | null; origin: string } {
-  const origin = pins[harness] === undefined ? "the profile's" : "its own pin";
-  if (profileView === null) return { own: pins[harness] ?? null, origin };
-  const id = harnessDirectWiring(profileView, harness).directIntegrationId;
-  return { own: id ?? CODEX_IDENTITY_NAME, origin };
+  hostInUse: string,
+): Partial<Record<HarnessId, string>> {
+  if (slot.kind !== "in-use") {
+    return Object.fromEntries(
+      HARNESS_IDS.filter((id) => pins[id] !== undefined).map((id) => [id, pins[id]]),
+    );
+  }
+  const profileId = slot.identity === CODEX_IDENTITY_NAME ? null : slot.identity;
+  return harnessIdentityNames(
+    directWiring(profileId, hostInUse, pins),
+    (id) => id ?? CODEX_IDENTITY_NAME,
+  );
 }
 
-/** One row per harness under the survey: the identity it bakes, its origin, and how its catalog
- *  differs from the profile's. A harness pinned apart is what `agent models --<harness>` lists under. */
-function harnessLines(
-  input: IdentityTableInput,
-  inUseColumn: IdentityHostSurvey | null,
-  paint: SurveyPaint,
-  width: number | null,
-): string[] {
-  const { slot, pins, hostInUse } = input;
-  const profileIdentity = slot.kind === "in-use" ? slot.identity : null;
-  const profileView =
-    profileIdentity === null
-      ? null
-      : directWiring(
-          profileIdentity === CODEX_IDENTITY_NAME ? null : profileIdentity,
-          hostInUse,
-          pins,
-        );
-  const rows = HARNESS_IDS.map((id) => {
-    const { own, origin } = harnessIdentityCell(id, profileView, pins);
-    let diff = "";
-    if (own === null || profileIdentity === null) {
-      diff = "(the profile's identity is not stored yet)";
-    } else if (own !== profileIdentity) {
-      diff = catalogDiff(own, profileIdentity, inUseColumn) ?? "(no catalog on the host in use)";
-    }
-    return [harnessFor(id).label, paint.cyan(own ?? "-"), origin, diff];
-  });
-  return [
-    "",
-    ...formatTable(rows, {
-      header: [
-        paint.bold("harness"),
-        "identity",
-        "origin",
-        "models vs the profile's (host in use)",
-      ],
-      wrap: [false, false, false, true],
-      indent: "",
-      width,
-      color: input.color,
-    }),
-  ];
+/** The rows discovery verified servable under the profile's identity that its catalog does not
+ *  list. Null while that identity is not in use or gave no catalog on the host in use (nothing to
+ *  verify there), and when discovery fails: the catalogs alone are still the view. */
+async function unlistedModels(
+  profile: Profile,
+  slot: SlotReading,
+  inUseColumn: IdentityHostSurvey | undefined,
+): Promise<UnlistedModels | null> {
+  if (slot.kind !== "in-use" || inUseColumn === undefined) return null;
+  const verdict = verdictOf(inUseColumn, slot.identity);
+  if (verdict?.kind !== "accepted" || verdict.models === null) return null;
+  try {
+    const listing = await directModels(profile, null);
+    return {
+      identity: listing.identity,
+      rows: listing.models.filter((row) => row.unlisted === true),
+    };
+  } catch (e) {
+    logger.warn(
+      caught(
+        e,
+        (message) =>
+          `The unlisted models were not checked (${message}); the catalogs alone are listed.`,
+      ),
+    );
+    return null;
+  }
 }
 
-/** One column per host, one row per identity. `*` marks the one identity in use, on the host in
- *  use, or `>` the next landing's pick while the slot is empty; the notes name what would move it.
- *  Under it, one row per harness: the identity it bakes (its own pin over the profile's). */
-export function identityTableLines(input: IdentityTableInput): string[] {
-  const width = terminalWidth();
-  const paint = paintFor(input.color);
-  const { survey, pinned, configuredHost, hostInUse, slot } = input;
-  const wouldPick = slot.kind === "empty" ? slot.wouldPick : null;
-  const inUseColumn = survey.hosts.find((h) => sameOrigin(h.apiBase, hostInUse)) ?? null;
-  const names = surveyedNames(survey);
-  const inUseHost = new URL(hostInUse).host;
-  const legend =
-    "* = the profile's identity in use: the pin, else the probed identity; the daemon sends it, " +
-    "an unpinned harness bakes it (rows below)" +
-    (wouldPick === null ? "" : "; > = would be picked by the next landing (nothing stored yet)");
-  return [
-    ...wrapLine(
-      pinned === null ? "identity: auto" : `identity: pinned to ${pinned}`,
-      width,
-      "",
-      "  ",
-    ),
-    ...wrapLine(
-      configuredHost === null ? `host: auto (${inUseHost} in use)` : `host: ${configuredHost}`,
-      width,
-      "",
-      "  ",
-    ),
-    ...wrapLine(paint.dim(legend), width, "", "  "),
-    ...formatTable(identityRows(input, names, inUseColumn, paint), {
-      header: [
-        paint.bold("identity"),
-        ...survey.hosts.map((c) =>
-          hostLabel(c, c === inUseColumn, configuredHost !== null, paint.dim),
-        ),
-        "note",
-      ],
-      wrap: [false, ...survey.hosts.map(() => false), true],
-      indent: "",
-      width,
-      color: input.color,
-    }),
-    ...tableNotes(input).flatMap((note) => wrapLine(paint.dim(note), width, "", "  ")),
-    ...rejectionLines(input, names, paint, width),
-    ...harnessLines(input, inUseColumn, paint, width),
-  ];
-}
-
-async function surveyAndTable(
+/** Everything the view prints for `profile` under `token`: one survey of every identity on every
+ *  host, the slot's reading, the identity each harness sends, and the unlisted models. It never
+ *  selects, never stores a pair, and never reads the agent files; the unlisted check keeps its
+ *  verdicts in the store, as discovery does for every caller. */
+async function identityViewPage(
   profile: Profile,
   token: string,
   pinned: string | null,
-): Promise<IdentitySurvey> {
+): Promise<IdentityViewPage> {
   const userAgent = codexUserAgent();
   const configuredHost = new CopilotEnvConfig().copilotHost(profile);
-  // The survey itself never probes to select and never writes: a slot with no pair reads as none,
-  // and the landing that probes stores it.
   const state = new CopilotEnvState();
   const stored = state.readProfileDirectPair(profile);
   const pins = state.readHarnessIdentities(profile);
   const hostInUse = configuredHost ?? stored.host ?? DEFAULT_COPILOT_API_BASE;
   // Rows: the candidates in the one header set every mode sends, plus the pin, the stored
-  // identity, and each harness's own pin when they are not candidates (a pin lands them there),
-  // so the row the mark lands on, and each harness row's diff, always carries a probed verdict.
+  // identity, and each harness's own pin when they are not candidates, so every identity a
+  // harness sends has a row with a probed verdict and a slot in every model row.
   const rows = withExtraCandidates(
     identityCandidates(userAgent),
     [
       pinned,
       stored.integrationId === undefined ? null : (stored.integrationId ?? CODEX_IDENTITY_NAME),
-      ...Object.values(pins),
+      ...HARNESS_IDS.map((id) => pins[id] ?? null),
     ],
     (id) => directIdentity(userAgent, id),
   );
   const survey = await surveyIntegrationIdentities(token, rows, { configuredHost: hostInUse });
   const wouldPick = nextLandingPick(survey, hostInUse, identityCandidates(userAgent));
   const slot = readSlot(pinned, stored, configuredHost, wouldPick);
-  for (const line of identityTableLines({
+  const inUseColumn = survey.hosts.find((h) => sameOrigin(h.apiBase, hostInUse));
+  const view = identityView({
     survey,
+    hostInUse,
+    sent: sentIdentities(slot, pins, hostInUse),
+    pinned: new Set(HARNESS_IDS.filter((id) => pins[id] !== undefined)),
+    unlisted: await unlistedModels(profile, slot, inUseColumn),
+  });
+  return {
+    view,
     pinned,
     configuredHost,
     stored,
-    pins,
-    hostInUse,
     slot,
+    designatedUnknown: survey.designatedUnknown,
     daemonRunning: trackedDaemonAlive(profile),
     profile,
     color: colorEnabled(),
-  })) {
-    console.log(line);
+  };
+}
+
+function printView(page: IdentityViewPage): void {
+  for (const line of identityViewLines(page)) console.log(line);
+}
+
+/** `agent profile [<name>] identity` and its `models` alias: the view of `token`, as its lines
+ *  or as JSON. */
+export async function runIdentities(profile: Profile, token: string, json: boolean): Promise<void> {
+  const pinned = new CopilotEnvConfig().pinnedIntegrationId(profile);
+  const page = await identityViewPage(profile, token, pinned);
+  if (json) {
+    console.log(JSON.stringify(identityViewJson(page), null, 2));
+    return;
   }
-  return survey;
+  printView(page);
 }
 
-/** `agent profile [<name>] identity`: the survey of `token`, as a table; a read, never a write. */
-export async function runIdentities(profile: Profile, token: string): Promise<void> {
-  await surveyAndTable(profile, token, new CopilotEnvConfig().pinnedIntegrationId(profile));
+function printModelTable(title: string, models: ModelListEntry[]): void {
+  const width = terminalWidth();
+  for (const line of wrapLine(title, width)) console.log(line);
+  for (const line of modelTableLines(models, { width })) console.log(line);
 }
 
-/** The interactive pick, in a terminal: the survey shows the rows, then the picker offers every
- *  identity at least one host accepted, plus auto, each labelled with the same verdicts the table
+/** `--<harness>`: the rows that harness can run, read under its own header set (its User-Agent
+ *  and its identity; Copilot keys the catalog on both). */
+export async function printHarnessModels(
+  profile: Profile,
+  harness: HarnessId,
+  json: boolean,
+): Promise<void> {
+  const via = `via ${MANAGED_MODE_DETAIL.direct}`;
+  let listing: DirectModelListing;
+  try {
+    listing = await directModels(profile, harness);
+  } catch (e) {
+    const hint = `see \`${agentAuthCommand(profile)} --check\``;
+    throw rethrown(e, (message) => `could not list models ${via}: ${message}; ${hint}`);
+  }
+  const { identity } = listing;
+  const models = listing.models.filter((row) => row.identities.includes(identity));
+  if (json) {
+    console.log(JSON.stringify({ source: "direct", harness, identity, models }, null, 2));
+    return;
+  }
+
+  const label = harnessFor(harness).label;
+  if (models.length === 0) {
+    consola.warn(`No models for ${label} as ${identity} ${via}.`);
+    return;
+  }
+  printModelTable(`${models.length} models ${label} can run as ${identity}, ${via}:`, models);
+}
+
+/** `--proxy`: the running proxy's own catalog; refused while the proxy is down. */
+export async function printProxyModels(profile: Profile, json: boolean): Promise<void> {
+  const status = await proxyStatus(profile);
+  if (!status.up) {
+    const whose = profile === null ? "" : ` for profile '${profile}'`;
+    throw new Error(
+      `the local proxy${whose} is not running (run \`${agentStartCommand(profile)}\`)`,
+    );
+  }
+
+  const { port } = status;
+  const via =
+    profile === null
+      ? `via the local proxy (port ${port})`
+      : `via profile '${profile}' local proxy (port ${port})`;
+  let models: ModelListEntry[];
+  try {
+    models = parseModelList(await fetchRawModels("proxy", { profile, port }));
+  } catch (e) {
+    const check = profile === null ? "agent health" : `${agentStartCommand(profile)} --check`;
+    throw rethrown(e, (message) => `could not list models ${via}: ${message}; check \`${check}\``);
+  }
+  if (json) {
+    console.log(JSON.stringify({ source: "proxy", models }, null, 2));
+    return;
+  }
+
+  if (models.length === 0) {
+    consola.warn(`No models in the catalog ${via}.`);
+    return;
+  }
+  printModelTable(`${models.length} models ${via}:`, models);
+}
+
+/** The interactive pick, in a terminal: the view shows the rows, then the picker offers every
+ *  identity at least one host accepted, plus auto, each labelled with the same verdicts the key
  *  showed. `codex` is never offered: it is not a pin (see INTEGRATION_ID_DOMAIN), auto yields it. */
 export async function chooseIdentity(profile: Profile, token: string): Promise<IdentityChoice> {
   const pinned = new CopilotEnvConfig().pinnedIntegrationId(profile);
-  const survey = await surveyAndTable(profile, token, pinned);
-  const names = surveyedNames(survey).filter(
-    (name) =>
-      name !== CODEX_IDENTITY_NAME &&
-      survey.hosts.some((c) => verdictOf(c, name)?.kind === "accepted"),
+  const page = await identityViewPage(profile, token, pinned);
+  printView(page);
+  const { view } = page;
+  const offered = view.identities.filter(
+    (identity) =>
+      identity.name !== CODEX_IDENTITY_NAME &&
+      identity.verdicts.some((verdict) => verdict?.kind === "accepted"),
   );
-  const cell = (column: IdentityHostSurvey, name: string): string => {
-    const verdict = verdictOf(column, name);
-    return verdict === undefined ? "not probed" : verdictCell(verdict, "", paintFor(false));
-  };
+  const cell = (verdict: IdentityVerdict | undefined): string =>
+    verdict === undefined ? "not probed" : verdictCell(verdict, paintFor(false));
+  const verdicts = (identity: IdentityView["identities"][number]): string =>
+    view.hosts.map((host, i) => `${hostLabel(host)} ${cell(identity.verdicts[i])}`).join(", ");
   const current = (name: string): string => (name === pinned ? " (current pin)" : "");
   const value = await prompt("Which Copilot client identity should be pinned?", {
     type: "select",
@@ -464,11 +295,9 @@ export async function chooseIdentity(profile: Profile, token: string): Promise<I
         label: `auto - probe per credential${pinned === null ? " (current)" : ""}`,
         value: "auto",
       },
-      ...names.map((name) => ({
-        label: `${name} - ${survey.hosts
-          .map((c) => `${hostLabel(c)} ${cell(c, name)}`)
-          .join(", ")}${current(name)}`,
-        value: name,
+      ...offered.map((identity) => ({
+        label: `${identity.name} - ${verdicts(identity)}${current(identity.name)}`,
+        value: identity.name,
       })),
     ],
     cancel: "reject",

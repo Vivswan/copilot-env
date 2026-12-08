@@ -55,7 +55,7 @@ GH_TOKEN=... bin/agent profile mcp --serve
 ```
 
 - **A stored provider that no longer resolves** is an error, never a silent switch to the env.
-- **Profiles:** the registered server uses the default credential. A named profile that needs its own registers a second entry running `agent profile <name> mcp --serve`; the [profiles page](../wire/profiles.md) has the Direct-over-proxy caveat.
+- **Profiles:** the registered server uses the default credential. A named profile that needs its own registers a second entry running `agent profile <name> mcp --serve`; the [profiles page](../use/profiles.md#named-profiles) has the Direct-over-proxy caveat.
 - **Plugin + skill:** the repo doubles as a Claude Code plugin (`.claude-plugin/`, which bundles the MCP server inline) and a skills collection. The companion [`web-search` skill](../../skills/web-search) installs with:
 
 ```bash
@@ -72,7 +72,7 @@ One exception: a configuration you applied in the app yourself stays applied, si
 
 What a wiring pass sets, and why:
 
-- **The gateway entry, one per wired default or profile:** provider `gateway`, and the credential from the `agent` launcher run as the helper script with its arguments (`agent profile [<name>] auth --get` or `proxy-token --yes`), or the [static key](../wire/credential.md#static-key).
+- **The gateway entry, one per wired default or profile:** provider `gateway`, and the credential from the `agent` launcher run as the helper script with its arguments (`agent profile [<name>] auth --get` or `proxy-token --yes`), or the [static key](../reference/configuration.md#profile).
 - **In the entry too:** the model list (first row = default model, newest of the most capable family), and the `copilot-env` MCP server.
 - **`"defaultModelEffort": "high"`:** the default model starts at high effort in Chat, Cowork, and Code. `agent config set claude.desktop-effort <level>` (`low`, `medium`, `high`, `xhigh`, `max`) changes it at the next wiring pass.
 - **`"builtinBrowserEnabled": true` and the other switches the app ships off:** as many capabilities as possible. The built-in browser in Cowork and Code, desktop extensions, file analysis, Auto mode in Cowork, cost display, the 1M window, import/export; all telemetry off.

@@ -6,7 +6,7 @@ order: 1
 
 # Install
 
-One install per OS puts the `agent` binary on the machine. The first wiring is on the [first wiring page](../wire/first-wiring.md); the commands you run every day are on the [commands page](../use/commands.md).
+One install per OS puts the `agent` binary on the machine. The first wiring is `agent profile add` ([profiles](../use/profiles.md)); `agent --help` lists every command.
 
 ```bash
 # macOS / Linux
@@ -18,7 +18,7 @@ curl -fsSL https://github.com/Vivswan/copilot-env/releases/latest/download/insta
 powershell -c "irm https://github.com/Vivswan/copilot-env/releases/latest/download/install.ps1 | iex"
 ```
 
-This downloads one self-contained `agent` binary for your platform into `~/.copilot-env`, then wires your shell ([shell integration](../use/launchers.md#shell-integration)). Next: restart your shell and run `agent profile add` ([first wiring](../wire/first-wiring.md)).
+This downloads one self-contained `agent` binary for your platform into `~/.copilot-env`, then wires your shell ([shell integration](../use/launchers.md#shell-integration)). Next: restart your shell and run `agent profile add` ([profiles](../use/profiles.md)).
 
 - **Install from a release, not `main`.** `main` is for development and can run ahead of the released installer flow.
 - **Replaceable:** re-run the installer any time to move to the selected release.

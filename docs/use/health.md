@@ -6,7 +6,7 @@ order: 4
 
 # Health checks
 
-`agent health` diagnoses the environment by scope ([commands](commands.md#every-profile-the-store-and-copilot-env-itself)); one flag needs more than a line.
+`agent health` diagnoses the environment by scope (`agent health --help` lists them); one flag needs more than a line.
 
 ## `--live`
 

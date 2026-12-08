@@ -67,18 +67,18 @@ export interface AvailableModel {
   endpoints: string[];
 }
 
-/** The proxy's own `/models` admission (picker-enabled, policy not disabled) narrowed to chat. */
+/** A picker-enabled chat entry. The catalog's `policy.state` is never read: it mirrors a
+ *  settings page that can be wrong, and what Copilot serves is the truth. */
 function isPickableChatModel(entry: Record<string, unknown>): boolean {
   if (entry.model_picker_enabled !== true) return false;
-  if (isRecord(entry.policy) && entry.policy.state === "disabled") return false;
   return isRecord(entry.capabilities) && entry.capabilities.type === "chat";
 }
 
 /**
- * The models a daemon or a Direct agent can address, as the proxy's own `/models` admits them
- * (a policy not disabled, picker-enabled) and narrowed to chat: an embeddings model answers no
- * chat request, and the legacy ids Copilot lists for no picker (`gpt-4o`, `gpt-3.5-turbo`) are
- * refused by its inference endpoints. Malformed entries and bodies are skipped, never thrown on.
+ * The models a daemon or a Direct agent can address: picker-enabled and narrowed to chat. An
+ * embeddings model answers no chat request, and the legacy ids Copilot lists for no picker
+ * (`gpt-4o`, `gpt-3.5-turbo`) are refused by its inference endpoints. Malformed entries and
+ * bodies are skipped, never thrown on.
  */
 export function parseAvailableModels(body: unknown): AvailableModel[] {
   const out: AvailableModel[] = [];

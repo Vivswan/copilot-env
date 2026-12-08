@@ -77,7 +77,7 @@ let defaultProbeFetch: Fetch = defaultFetch;
 export function setIntegrationProbeFetch(fetchImpl: Fetch | null): void {
   defaultProbeFetch = fetchImpl ?? defaultFetch;
   hostMemo.clear();
-  verdictMemo.clear();
+  answerMemo.clear();
 }
 
 export interface IntegrationIdentity {
@@ -167,7 +167,7 @@ interface IdentityProbeResult {
 }
 
 interface IdentityProbeDeps {
-  /** Test seam; injected I/O bypasses the verdict memo (memoizable). */
+  /** Test seam; injected I/O bypasses the answer memo (memoizable). */
   fetchImpl?: Fetch;
 
   /** Per request; absent = PROBE_TIMEOUT_MS, and a value given bypasses the memo too (memoizable). */
@@ -259,8 +259,19 @@ function genericHostBlockedBy(status: number): boolean {
   return status === 403 || status === 404 || status >= 500;
 }
 
-// One verdict per (token, host, header set) for the process's life, so a table and a selection never disagree.
-const verdictMemo = new Map<string, Promise<IdentityVerdict>>();
+// One answer per (token, host, header set) for the process's life, so a table and a selection never disagree.
+const answerMemo = new Map<string, Promise<ModelCatalogOutcome>>();
+
+/** THE key of one GET /models request: its bearer, its host, and its header set as THE builder
+ *  spells it (directClientHeaders). The memo, a survey's answers, and discovery's read of them
+ *  share it, so an answer stands in for the identical request and no other. */
+export function catalogRequestKey(
+  token: string,
+  apiBase: string,
+  headers: Record<string, string>,
+): string {
+  return JSON.stringify([token, apiBase, headers]);
+}
 
 /** Whether a probe's deps are the production ones, so its answers may be memoized. Injected I/O
  *  bypasses every memo: a memo is keyed on inputs only, so two stubs sharing a (token, headers)
@@ -283,7 +294,7 @@ function failureDetail(
 
 /** What every candidate's GET /models goes out with, resolved once per probe, survey, or host rule
  *  from its deps; `memoize` is memoizable(deps), so injected I/O and a caller deadline bypass the
- *  verdict memo. */
+ *  answer memo. */
 interface CandidateProbe {
   token: string;
   fetchImpl: Fetch;
@@ -305,23 +316,22 @@ function candidateProbe(
   };
 }
 
-/** One GET /models under one identity on `apiBase`; never throws. Acceptance is the status alone, as
- *  it always has been: a 2xx whose body is not the catalog counts as accepted with no size.
+/** One GET /models under one identity on `apiBase`, as it answered; never throws.
  *
- *  The memo holds one verdict per (token, host, header set) in a process, shared by the survey, the
+ *  The memo holds one answer per (token, host, header set) in a process, shared by the survey, the
  *  selectors, and the host rule: the table `agent profile identity` prints and a selection in the
  *  same process come from the SAME responses, so a status that flips between two request rounds
  *  cannot show an accepted cell beside a refusal.
  *
  *  Process-lifetime and never invalidated: a CLI invocation ends in seconds, while the MCP server
- *  (src/mcp/server.ts, reached through web_search.ts) keeps its verdicts until the transport closes. */
-function probeCandidate(
+ *  (src/mcp/server.ts, reached through web_search.ts) keeps its answers until the transport closes. */
+function askCandidate(
   candidate: IntegrationIdentity,
   apiBase: string,
   probe: CandidateProbe,
-): Promise<IdentityVerdict> {
-  const request = async (): Promise<IdentityVerdict> => {
-    const got = await fetchModelCatalog({
+): Promise<ModelCatalogOutcome> {
+  const request = (): Promise<ModelCatalogOutcome> =>
+    fetchModelCatalog({
       host: apiBase,
       token: probe.token,
       headers: candidate.headers,
@@ -329,27 +339,35 @@ function probeCandidate(
       timeoutMs: probe.timeoutMs,
       signal: probe.signal,
     });
-    switch (got.kind) {
-      case "ok":
-        return { kind: "accepted", models: got.models };
-      case "unparsable":
-        return { kind: "accepted", models: null };
-      case "http":
-        return isDefinitiveRejection(got.status)
-          ? { kind: "rejected", detail: failureDetail(got) }
-          : { kind: "inconclusive", detail: failureDetail(got), status: got.status };
-      case "network":
-        return { kind: "inconclusive", detail: failureDetail(got), status: null };
-    }
-  };
   if (!probe.memoize) return request();
-  const key = JSON.stringify([probe.token, apiBase, candidate.headers]);
-  let pending = verdictMemo.get(key);
-  if (pending === undefined) {
-    pending = request();
-    verdictMemo.set(key, pending);
+  const key = catalogRequestKey(probe.token, apiBase, candidate.headers);
+  return answerMemo.getOrInsertComputed(key, request);
+}
+
+/** The verdict an answer carries. Acceptance is the status alone, as it always has been: a 2xx
+ *  whose body is not the catalog counts as accepted with no size. */
+function catalogVerdict(got: ModelCatalogOutcome): IdentityVerdict {
+  switch (got.kind) {
+    case "ok":
+      return { kind: "accepted", models: got.models };
+    case "unparsable":
+      return { kind: "accepted", models: null };
+    case "http":
+      return isDefinitiveRejection(got.status)
+        ? { kind: "rejected", detail: failureDetail(got) }
+        : { kind: "inconclusive", detail: failureDetail(got), status: got.status };
+    case "network":
+      return { kind: "inconclusive", detail: failureDetail(got), status: null };
   }
-  return pending;
+}
+
+/** The verdict of `candidate` on `apiBase`, from the one answer every reader shares (askCandidate). */
+async function probeCandidate(
+  candidate: IntegrationIdentity,
+  apiBase: string,
+  probe: CandidateProbe,
+): Promise<IdentityVerdict> {
+  return catalogVerdict(await askCandidate(candidate, apiBase, probe));
 }
 
 /** Never throws; `conclusive` marks a verdict worth acting on, and it has two shapes.
@@ -406,20 +424,36 @@ interface IdentitySurveyDeps extends Omit<IdentityProbeDeps, "apiBase"> {
   configuredHost?: string | null;
 }
 
+/** The answer to each GET /models a survey sent, under its request (catalogRequestKey): a
+ *  catalog, a refusal, or a failure. A verdict keeps a catalog's parsed rows; a reader that needs
+ *  the body whole (discovery) takes the answer from here and sends none of those requests again. */
+export type CatalogAnswers = ReadonlyMap<string, ModelCatalogOutcome>;
+
+/** A survey beside the answers its verdicts were read from. */
+interface SurveyedIdentities {
+  /** The verdict of every candidate on every host that matters. */
+  survey: IdentitySurvey;
+
+  /** The answer behind each of those verdicts. */
+  answers: CatalogAnswers;
+}
+
 /** The full picture behind the first-accepted probe: every candidate on every host that matters,
- *  concurrently. Never throws. */
-export async function surveyIntegrationIdentities(
+ *  concurrently, with each answer kept whole. Never throws. */
+export async function surveyIdentityCatalogs(
   token: string,
   candidates: readonly IntegrationIdentity[],
   deps: IdentitySurveyDeps = {},
-): Promise<IdentitySurvey> {
+): Promise<SurveyedIdentities> {
   const probe = candidateProbe(token, deps);
+  const answers = new Map<string, ModelCatalogOutcome>();
   const surveyHost = async (apiBase: string, role: SurveyHostRole): Promise<IdentityHostSurvey> => {
     const verdicts = await Promise.all(
-      candidates.map(async (candidate) => ({
-        name: candidate.name,
-        verdict: await probeCandidate(candidate, apiBase, probe),
-      })),
+      candidates.map(async (candidate) => {
+        const got = await askCandidate(candidate, apiBase, probe);
+        answers.set(catalogRequestKey(token, apiBase, candidate.headers), got);
+        return { name: candidate.name, verdict: catalogVerdict(got) };
+      }),
     );
     return { apiBase, role, verdicts };
   };
@@ -434,17 +468,27 @@ export async function surveyIntegrationIdentities(
   if (configured !== null && !hosts.some((h) => h.apiBase === configured)) {
     hosts.push({ apiBase: configured, role: "configured" });
   }
-  return {
+  const survey: IdentitySurvey = {
     hosts: await Promise.all(hosts.map((h) => surveyHost(h.apiBase, h.role))),
     designatedUnknown: designated.inconclusive,
   };
+  return { survey, answers };
+}
+
+/** The verdicts of surveyIdentityCatalogs alone, for a caller that reads no catalog body. */
+export async function surveyIntegrationIdentities(
+  token: string,
+  candidates: readonly IntegrationIdentity[],
+  deps: IdentitySurveyDeps = {},
+): Promise<IdentitySurvey> {
+  return (await surveyIdentityCatalogs(token, candidates, deps)).survey;
 }
 
 /** The generic host's answer under the caller's identity, read by genericHostBlockedBy. */
 type HostProbe = { kind: "kept" } | { kind: "blocked"; detail: string };
 
-/** The SAME memoized probe the survey and the identity selection use (probeCandidate), read as the
- *  host rule: one request per (token, host, header set) in a process, so the table and the host
+/** The SAME memoized answer the survey and the identity selection read (askCandidate), judged as
+ *  the host rule: one request per (token, host, header set) in a process, so the table and the host
  *  verdict can never come from different answers. */
 async function probeGenericHost(
   token: string,
@@ -532,7 +576,7 @@ async function resolveAutoHost(
 /** Test hook. */
 export function resetIntegrationIdentityCache(): void {
   hostMemo.clear();
-  verdictMemo.clear();
+  answerMemo.clear();
 }
 
 function identityRejectionHints(): string[] {

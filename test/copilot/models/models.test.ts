@@ -694,12 +694,12 @@ const AVAILABILITY_BODY = {
       capabilities: { type: "chat" },
       supported_endpoints: [RESPONSES_ENDPOINT],
     },
-    // Skipped: no picker (the legacy ids), a disabled policy, embeddings, a blank id, junk.
-    { id: "gpt-4o", model_picker_enabled: false, capabilities: { type: "chat" } },
     {
       ...pickerEntry("gpt-5-mini", "lightweight", [RESPONSES_ENDPOINT]),
       policy: { state: "disabled" },
     },
+    // Skipped: no picker (the legacy ids), embeddings, a blank id, junk.
+    { id: "gpt-4o", model_picker_enabled: false, capabilities: { type: "chat" } },
     {
       id: "text-embedding-3-small",
       model_picker_enabled: true,
@@ -721,7 +721,7 @@ function pickerEntry(id: string, category: string, endpoints: string[]): Record<
   };
 }
 
-test("parseAvailableModels keeps what the proxy's own /models filter keeps, chat only, in catalog order; the picks follow Copilot's picker tiers, the first listed on a tie, within the wire the key needs", () => {
+test("parseAvailableModels keeps the picker-enabled chat models in catalog order, whatever their policy flag says; the picks follow Copilot's picker tiers, the first listed on a tie, within the wire the key needs", () => {
   const models = parseAvailableModels(AVAILABILITY_BODY);
   expect(models).toEqual([
     {
@@ -734,6 +734,7 @@ test("parseAvailableModels keeps what the proxy's own /models filter keeps, chat
     { id: "gpt-5.6-luna", category: "lightweight", endpoints: [RESPONSES_ENDPOINT] },
     { id: "gpt-6-luna", category: "lightweight", endpoints: [RESPONSES_ENDPOINT] },
     { id: "grok-4.7", category: null, endpoints: [RESPONSES_ENDPOINT] },
+    { id: "gpt-5-mini", category: "lightweight", endpoints: [RESPONSES_ENDPOINT] },
   ]);
   expect(parseAvailableModels({})).toEqual([]);
   expect(parseAvailableModels(null)).toEqual([]);
@@ -757,10 +758,10 @@ test("parseAvailableModels keeps what the proxy's own /models filter keeps, chat
   ).toBe("tiered");
   expect(cheapestAvailableModel([], "any")).toBeNull();
 
-  // The default stands while listed; a disabled policy is "not listed"; nothing better keeps it.
   expect(catalogModelPick(models, "gpt-6-sol", "responses")).toBe("gpt-6-sol");
-  expect(catalogModelPick(models, "gpt-5-mini", "responses")).toBe("gpt-5.6-luna");
-  expect(catalogModelPick(models, "gpt-5-mini", "any")).toBe("claude-haiku-5.5");
+  expect(catalogModelPick(models, "gpt-5-mini", "responses")).toBe("gpt-5-mini");
+  expect(catalogModelPick(models, "gpt-4o", "responses")).toBe("gpt-5.6-luna");
+  expect(catalogModelPick(models, "gpt-4o", "any")).toBe("claude-haiku-5.5");
   expect(catalogModelPick([], "gpt-5-mini", "responses")).toBe("gpt-5-mini");
   expect(catalogModelPick(models.slice(0, 2), "gpt-5-mini", "responses")).toBe("gpt-5-mini");
 });

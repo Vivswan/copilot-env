@@ -1653,6 +1653,19 @@ function spyOnMenu() {
 
 type MenuSpy = ReturnType<typeof spyOnMenu>;
 
+/** The survey stub with the codex identity (the request with no id header) accepted as well, so
+ *  the chooser's own rule is all that keeps it off the menu. */
+function acceptCodexToo(): void {
+  const patAnswers = stubbedSurveyFetch;
+  stubbedSurveyFetch = (input, init) => {
+    const codex = !new Headers(init?.headers).has(INTEGRATION_ID_HEADER);
+    return codex && requestUrl(input).endsWith("/models")
+      ? Promise.resolve(catalogResponse(3))
+      : patAnswers(input, init);
+  };
+  setIntegrationProbeFetch(stubbedSurveyFetch);
+}
+
 /** What one menu asked: its question, and each option as `value: label`. */
 interface AskedMenu {
   question: string;
@@ -1695,8 +1708,8 @@ function pinNarration(stderr: string): string[] {
 }
 
 /** The pick is the value: the whole view prints before the menu asks, the menu offers auto and
- *  every identity a host accepted (never codex, never one rejected everywhere), and the pin
- *  narrates exactly what the typed value narrates. */
+ *  every identity a host accepted (never codex, though a host accepts it here, and never one
+ *  rejected everywhere), and the pin narrates exactly what the typed value narrates. */
 async function expectMenuPickPinsLikeTheTypedValue(menu: MenuSpy): Promise<void> {
   const typed = await captureStderr(() => setIdentityFlag(COPILOT_SANDBOX_INTEGRATION_ID));
   expect(pinNarration(typed)).toHaveLength(3);
@@ -1796,6 +1809,7 @@ test(
   async () => {
     isolate();
     stubIdentitySurvey();
+    acceptCodexToo();
     const menu = spyOnMenu();
     const hadTty = process.stdin.isTTY;
     process.stdin.isTTY = true;

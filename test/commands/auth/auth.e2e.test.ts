@@ -102,6 +102,8 @@ test("auth: every malformed flag value is refused at the parse, before any probe
       expect(() => authAction(row.args), JSON.stringify(row.args)).toThrow(row.error);
       expect(probes, JSON.stringify(row.args)).toBe(0);
     }
+    // With a credential stored a pin would be probed, so zero probes means the id was refused first.
+    storeDefaultToken();
     for (const { set, error } of ids) {
       expect(() => identityAction({ set }, null), JSON.stringify(set)).toThrow(error);
       expect(probes, JSON.stringify(set)).toBe(0);

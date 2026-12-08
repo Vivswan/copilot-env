@@ -41,11 +41,11 @@ import { runConfig } from "../settings/config.ts";
 import { agentFlag, type ProfileVerbContext, withAgentOptions } from "../wire/profile.ts";
 import {
   chooseIdentity,
-  type IdentityChoice,
+  type IdentityRequest,
   parseIdentityChoice,
+  pinTarget,
   printHarnessModels,
   printProxyModels,
-  refuseHarnessFormOffDirect,
   runIdentities,
   runIdentity,
 } from "./identity.ts";
@@ -230,9 +230,6 @@ async function runCheck(profile: Profile): Promise<void> {
   }
 }
 
-/** `choose` is `--set` with no value: the interactive pick, in a terminal (identity.ts). */
-type IdentityRequest = IdentityChoice | { kind: "choose" };
-
 /** What the identity verb's read lists: every identity's catalog on every host (the view), the
  *  rows under one harness's identity, or the running proxy's own catalog. */
 type IdentityListing =
@@ -319,13 +316,11 @@ export async function runAuth(action: AuthAction): Promise<void> {
     }
     case "identity": {
       const { profile, choice, harness } = action;
+      const target = pinTarget(profile, harness, choice);
       if (choice.kind !== "choose") {
-        await runIdentity(profile, choice, harness);
+        await runIdentity(target, choice);
         return;
       }
-      // As a typed value is judged, before the terminal and the credential are asked for: off
-      // Direct no pick for one harness could land.
-      if (harness !== null) refuseHarnessFormOffDirect(profile, harness, "<id|auto>");
       if (!process.stdin.isTTY) {
         const typed = configSetCommand("identity", "<id|auto>", profile);
         throw new ScannableError({
@@ -338,9 +333,7 @@ export async function runAuth(action: AuthAction): Promise<void> {
         });
       }
       const token = resolveOrReport(profile);
-      if (token !== null) {
-        await runIdentity(profile, await chooseIdentity(profile, token, harness), harness);
-      }
+      if (token !== null) await runIdentity(target, await chooseIdentity(target, token));
       return;
     }
     case "authenticate": {
@@ -627,8 +620,8 @@ function addIdentityOptions(cmd: Command): Command {
         new Option(
           "--set [id|auto]",
           "Pin the identity for every harness (probed first, given a credential); `auto` restores " +
-            "probing. No value: pick from a menu, in a terminal. With --<harness>: that harness " +
-            "alone, where `auto` returns it to the profile's.",
+            "probing. No value: pick from a menu, given a terminal and a credential. With " +
+            "--<harness>: that harness alone, where `auto` returns it to the profile's.",
         ).conflicts(["get", "del", ...readFlags]),
       )
       .addOption(

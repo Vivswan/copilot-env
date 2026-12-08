@@ -14,6 +14,7 @@
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
+import * as v from "valibot";
 import { ONE_M_SUFFIX, RESPONSES_ENDPOINT } from "../../../copilot/models/models.ts";
 import { errMessage } from "../../../lib/errors/error.ts";
 import * as fs from "../../../lib/fs/facade.ts";
@@ -111,14 +112,21 @@ export interface CopilotCatalogModel {
   codexServable: boolean;
 }
 
+const TOKEN_LIMIT_SCHEMA = v.pipe(v.number(), v.finite(), v.gtValue(0));
+
+const LIMITS_SCHEMA = v.object({
+  max_context_window_tokens: TOKEN_LIMIT_SCHEMA,
+  max_prompt_tokens: TOKEN_LIMIT_SCHEMA,
+});
+
 /** Both limits as positive finite numbers, else null. */
 function parseLimits(limits: unknown): CopilotModelLimits | null {
-  if (!isRecord(limits)) return null;
-  const window = limits.max_context_window_tokens;
-  const prompt = limits.max_prompt_tokens;
-  if (typeof window !== "number" || !Number.isFinite(window) || window <= 0) return null;
-  if (typeof prompt !== "number" || !Number.isFinite(prompt) || prompt <= 0) return null;
-  return { maxContextWindowTokens: window, maxPromptTokens: prompt };
+  const parsed = v.safeParse(LIMITS_SCHEMA, limits);
+  if (!parsed.success) return null;
+  return {
+    maxContextWindowTokens: parsed.output.max_context_window_tokens,
+    maxPromptTokens: parsed.output.max_prompt_tokens,
+  };
 }
 
 /** One `/models` entry as its id (a display-only `[1m]` suffix stripped) and model; null for an

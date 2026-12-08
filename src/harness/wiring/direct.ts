@@ -106,9 +106,9 @@ export function harnessIdentityNames(
   ) as Record<HarnessId, string>;
 }
 
-/** `probe` stores nothing, so a listing such as `agent profile models --direct` can never overwrite
- *  the stored pair with a transient answer. Throws when the credential is rejected under every
- *  known identity.
+/** `probe` stores nothing, so a listing such as `agent profile models --<harness>` can never
+ *  overwrite the stored pair with a transient answer. Throws when the credential is rejected
+ *  under every known identity.
  *
  *    `land`, a named profile -> the landing: a credential landing, an import, or a re-render that
  *                               finds the slot empty

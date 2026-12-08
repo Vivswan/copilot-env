@@ -23,6 +23,7 @@ import { narrationMuted } from "../lib/terminal/logger.ts";
 import { isRecord } from "../lib/text/json.ts";
 import { CODEX_IDENTITY_NAME } from "../store/config_registry.ts";
 import type { StoredDirectPair } from "../store/env_state.ts";
+import type { ModelListEntry } from "./models/model_list.ts";
 import { fetchModelCatalog, type ModelCatalogOutcome } from "./models/models_fetch.ts";
 
 /** The gating header. Its VALUES below are external contracts: never rename. */
@@ -240,10 +241,10 @@ function isDefinitiveRejection(status: number): boolean {
 }
 
 export type IdentityVerdict =
-  /** `ids` is the /models catalog under this identity, by the same parse `agent models` lists
+  /** `models` is the /models catalog under this identity, by the one parse every listing shares
    *  (parseModelList: id-less entries dropped, duplicate ids merged, id order), null when the
-   *  2xx body was not the catalog shape; the survey counts it and the harness rows diff it. */
-  | { kind: "accepted"; ids: string[] | null }
+   *  2xx body was not the catalog shape; the identity view counts it and lists its rows. */
+  | { kind: "accepted"; models: ModelListEntry[] | null }
   /** A definitive 400/401, as `<status> <body snippet>`. */
   | { kind: "rejected"; detail: string }
   /** A network error (`status` null) or a non-definitive status: the identity may still work. The
@@ -330,9 +331,9 @@ function probeCandidate(
     });
     switch (got.kind) {
       case "ok":
-        return { kind: "accepted", ids: got.models?.map((model) => model.id) ?? null };
+        return { kind: "accepted", models: got.models };
       case "unparsable":
-        return { kind: "accepted", ids: null };
+        return { kind: "accepted", models: null };
       case "http":
         return isDefinitiveRejection(got.status)
           ? { kind: "rejected", detail: failureDetail(got) }
@@ -379,7 +380,7 @@ export async function probeIntegrationIdentity(
 }
 
 /** Why a host is a survey column. */
-type SurveyHostRole = "generic" | "designated" | "configured";
+export type SurveyHostRole = "generic" | "designated" | "configured";
 
 export interface IdentityHostSurvey {
   /** The API base actually probed. */
@@ -686,8 +687,8 @@ export function sameOrigin(a: string, b: string): boolean {
   return URL.canParse(a) && URL.canParse(b) && new URL(a).origin === new URL(b).origin;
 }
 
-/** `ids` not already among `builtins` are appended, so a row the star or the pin lands on always
- *  carries a probed verdict, whether or not it is a built-in candidate on that host. */
+/** `ids` not already among `builtins` are appended, so the pin, the stored identity, and each
+ *  harness's own pin always carry a probed verdict, built-in candidates or not. */
 export function withExtraCandidates(
   builtins: readonly IntegrationIdentity[],
   ids: readonly (string | null)[],

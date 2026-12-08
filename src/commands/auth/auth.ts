@@ -1,16 +1,16 @@
 // `agent auth` and `agent profile [<name>] auth`: the credential command over the sign-in
 // (sign_in.ts) and the `Credential` class (src/copilot/auth/credential.ts). The agent Direct
 // configs shell into `agent auth --get` at fetch time, so this command is also their resolver.
-// The identity verb is the credential command's pin arm (identity.ts holds the survey and the
-// pin), so it registers here too.
+// The identity verb is the credential command's pin arm (identity.ts holds the view and the
+// pin), so it registers here too, and its read is what the `models` alias runs.
 import { type Command, Option } from "commander";
 import { accountSourceLabel, Credential } from "../../copilot/auth/credential.ts";
 import { ghTokenEnvVarsLabel } from "../../copilot/auth/gh_cli.ts";
 import { directCapable } from "../../harness/adapter.ts";
-import type { HarnessId } from "../../harness/harness.ts";
+import { HARNESS_IDS, type Harness, type HarnessId } from "../../harness/harness.ts";
 import { managedAgents, profileLaunchers } from "../../harness/registry.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
-import { createStderrLogger } from "../../lib/terminal/logger.ts";
+import { createStderrLogger, withConsolaOnStderr } from "../../lib/terminal/logger.ts";
 import { printWrapped, ScannableError, scannable } from "../../lib/terminal/message.ts";
 import { stopTrackedProxy } from "../../proxy/daemon.ts";
 import { DAEMON_SIGKILL_GRACE_MS } from "../../proxy/process_scan.ts";
@@ -20,6 +20,7 @@ import {
   type AuthProvider,
   assertKnownProfile,
   CopilotEnvState,
+  knownProfile,
   missingProfileSlotError,
   type ProfileMode,
 } from "../../store/env_state.ts";
@@ -37,12 +38,13 @@ import {
 import { runDryRun } from "../dry_run.ts";
 import { HELP_GROUPS, type Opts, valueList } from "../registration.ts";
 import { runConfig } from "../settings/config.ts";
-import type { ConfigView } from "../settings/config_table.ts";
 import { agentFlag, type ProfileVerbContext, withAgentOptions } from "../wire/profile.ts";
 import {
   chooseIdentity,
   type IdentityChoice,
   parseIdentityChoice,
+  printHarnessModels,
+  printProxyModels,
   runIdentities,
   runIdentity,
 } from "./identity.ts";
@@ -81,9 +83,6 @@ export interface AuthArgs {
 
   /** The profile whose slot is acted on; unset is the default profile (parseProfileFlag). */
   profile?: string;
-
-  /** Print the identity survey for the credential as a table; a read, never a write. */
-  identities?: boolean;
 
   /** `true` is the bare flag (interactive choice); a string is the id to pin, or `auto`. */
   identity?: string | boolean;
@@ -236,13 +235,20 @@ async function runCheck(profile: Profile): Promise<void> {
 /** `choose` is the bare flag: the interactive pick, in a terminal (identity.ts). */
 type IdentityRequest = IdentityChoice | { kind: "choose" };
 
+/** What the identity verb's read lists: every identity's catalog on every host (the view), the
+ *  rows under one harness's identity, or the running proxy's own catalog. */
+type IdentityListing =
+  | { kind: "view" }
+  | { kind: "harness"; harness: HarnessId }
+  | { kind: "proxy" };
+
 /** The one thing a credential command run does, built at the Commander boundary (authAction), so
  *  no arm carries another's flags past it. */
 export type AuthAction =
   | { kind: "get"; profile: Profile }
   | { kind: "del"; profile: Profile; dryRun: boolean }
   | { kind: "check"; profile: Profile }
-  | { kind: "identities"; profile: Profile }
+  | { kind: "identities"; profile: Profile; listing: IdentityListing; json: boolean }
   | { kind: "identity"; profile: Profile; choice: IdentityRequest; harness: HarnessId | null }
   | {
       kind: "authenticate";
@@ -250,6 +256,30 @@ export type AuthAction =
       acquisition: CredentialAcquisition;
       dryRun: boolean;
     };
+
+/** The identity verb's read, and the `models` alias: the view needs the credential here, while
+ *  the two plain lists resolve what they read themselves. */
+async function printIdentityListing(
+  profile: Profile,
+  listing: IdentityListing,
+  json: boolean,
+): Promise<void> {
+  switch (listing.kind) {
+    case "proxy":
+      await printProxyModels(profile, json);
+      return;
+    case "harness":
+      await printHarnessModels(profile, listing.harness, json);
+      return;
+    case "view": {
+      const token = resolveOrReport(profile);
+      if (token !== null) await runIdentities(profile, token, json);
+      return;
+    }
+    default:
+      assertNever(listing);
+  }
+}
 
 /** Each flag is its own arm: the pairs that cannot ride together are the CLI's refusals
  *  (Commander's conflicts on --get, --del, and --check). The profile name is parsed first, so an
@@ -259,7 +289,6 @@ export function authAction(args: AuthArgs): AuthAction {
   if (args.get) return { kind: "get", profile };
   if (args.del) return { kind: "del", profile, dryRun: Boolean(args.dryRun) };
   if (args.check) return { kind: "check", profile };
-  if (args.identities) return { kind: "identities", profile };
   if (args.identity !== undefined) {
     // Validated here, like --provider, so a bad id fails before any probe or prompt.
     const choice: IdentityRequest =
@@ -290,8 +319,10 @@ export async function runAuth(action: AuthAction): Promise<void> {
       await runCheck(action.profile);
       return;
     case "identities": {
-      const token = resolveOrReport(action.profile);
-      if (token !== null) await runIdentities(action.profile, token);
+      const { profile, listing, json } = action;
+      const print = (): Promise<void> => printIdentityListing(profile, listing, json);
+      // Under --json stdout is the document alone: a probe's narration goes to stderr.
+      await (json ? withConsolaOnStderr(print) : print());
       return;
     }
     case "identity": {
@@ -560,47 +591,74 @@ export function setIdentity(
   return dryRun ? runDryRun(pin) : pin();
 }
 
-/** The `--<harness>` flags ride with `--set` alone: the survey, `--get`, and `--del` are the
- *  profile's. */
-function refuseHarnessFlagOffSet(harness: HarnessId | null, flag: string): void {
-  if (harness !== null) {
-    throw new Error(`--${harness} goes with --set <id|auto>; ${flag} is the profile's`);
-  }
+/** The read's own flags, on the identity verb and on its `models` alias in one wording: the
+ *  proxy's list, one harness's rows (Commander refuses that pair), and JSON. */
+export function addListingOptions(
+  cmd: Command,
+  harnessHelp: (harness: Harness) => string,
+): Command {
+  return withAgentOptions(
+    cmd
+      .option("--proxy", "List the running proxy's own catalog instead.")
+      .option("--json", "Print JSON instead of the tables."),
+    harnessHelp,
+    ["proxy"],
+  );
+}
+
+/** The listing the read's flags name; a named profile must exist, so an unknown name is refused
+ *  with the known ones before any probe or fetch. */
+export function listingAction(opts: Opts, rawProfile: string | null): Promise<void> {
+  const harness = agentFlag(opts);
+  let listing: IdentityListing = { kind: "view" };
+  if (opts.proxy) listing = { kind: "proxy" };
+  if (harness !== null) listing = { kind: "harness", harness };
+  return runAuth({
+    kind: "identities",
+    profile: knownProfile(rawProfile ?? undefined),
+    listing,
+    json: Boolean(opts.json),
+  });
 }
 
 function addIdentityOptions(cmd: Command): Command {
-  return withAgentOptions(
+  // The pin's flags never ride with the read's, and a harness flag scopes the read and --set only.
+  const readFlags = ["proxy", "json"];
+  const profileOnly = [...readFlags, ...HARNESS_IDS];
+  return addListingOptions(
     cmd
       .addOption(
         new Option(
           "--set <id|auto>",
           "Pin the identity (probed first); `auto` restores probing. With --<harness>, that harness's own.",
-        ).conflicts(["get", "del"]),
+        ).conflicts(["get", "del", ...readFlags]),
       )
-      .addOption(new Option("--get", "Print the pin (`auto` when probing).").conflicts(["del"]))
-      .option("--del", "Drop the pin (back to auto), every harness."),
+      .addOption(
+        new Option("--get", "Print the pin (`auto` when probing).").conflicts([
+          "del",
+          ...profileOnly,
+        ]),
+      )
+      .addOption(
+        new Option("--del", "Drop the pin (back to auto), every harness.").conflicts(profileOnly),
+      ),
     (harness) =>
-      `With --set: ${harness.label}'s own identity, apart from the profile's (Direct only).`,
+      `The models under ${harness.label}'s identity; with --set, ${harness.label}'s own identity (Direct only).`,
   );
 }
 
 function identityAction(opts: Opts, rawProfile: string | null): void | Promise<void> {
-  const harness = agentFlag(opts);
-  if (opts.set !== undefined) return setIdentity(rawProfile, String(opts.set), false, harness);
-  const view: ConfigView = {
-    kind: "profile",
-    profile: rawProfile === null ? null : parseProfileName(rawProfile),
-  };
+  if (opts.set !== undefined) {
+    return setIdentity(rawProfile, String(opts.set), false, agentFlag(opts));
+  }
   if (opts.get) {
-    refuseHarnessFlagOffSet(harness, "--get");
-    return runConfig({ kind: "get", key: "identity", view });
+    const profile = rawProfile === null ? null : parseProfileName(rawProfile);
+    return runConfig({ kind: "get", key: "identity", view: { kind: "profile", profile } });
   }
   if (opts.del) {
-    refuseHarnessFlagOffSet(harness, "--del");
     return setIdentity(rawProfile, "auto", false, null);
   }
-  refuseHarnessFlagOffSet(harness, "the survey");
-  return runAuth({ kind: "identities", profile: view.profile });
+  return listingAction(opts, rawProfile);
 }
 
 export function registerIdentityVerb({
@@ -613,8 +671,9 @@ export function registerIdentityVerb({
       HELP_GROUPS.auth,
       "identity",
       "Show or pin the Copilot client identity",
-      "Show the Copilot client identities this profile's credential is accepted under (* marks " +
-        "the one in effect). A read, unless a flag pins, prints, or drops the pin.",
+      "Show the Copilot client identities this profile's credential is accepted under, the " +
+        "agents sending each, and the models each lists on every host. A read, unless a flag " +
+        "pins, prints, or drops the pin.",
     ),
   ).action((opts: Opts, cmd: Command) => {
     refuseStrayWords(cmd, "identity");
@@ -631,8 +690,8 @@ export function registerIdentityCommand(program: Command): void {
       .summary("Show or pin the default profile's identity")
       .description(
         "Show the Copilot client identities the default profile's credential is accepted " +
-          "under; --set <id|auto> pins one, --get prints the pin, --del drops it. " +
-          "Named profile: `agent profile <name> identity`.",
+          "under, the agents sending each, and the models each lists; --set <id|auto> pins " +
+          "one, --get prints the pin, --del drops it. Named profile: `agent profile <name> identity`.",
       ),
   ).action((opts: Opts) => identityAction(opts, null));
 }

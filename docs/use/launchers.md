@@ -36,7 +36,7 @@ cx  = agent profile launch codex     reads the configured Codex provider; a prox
 co  = agent profile launch copilot   runs Copilot
 ```
 
-- **Named profiles:** `ag --profile <name>` / `cl --profile <name>` / `cx --profile <name>` launch under a [named profile](../wire/profiles.md) instead, the same as `agent profile <name> launch agy` / `claude` / `codex`. Leading arguments only; the default setup is untouched.
+- **Named profiles:** `ag --profile <name>` / `cl --profile <name>` / `cx --profile <name>` launch under a [named profile](profiles.md#named-profiles) instead, the same as `agent profile <name> launch agy` / `claude` / `codex`. Leading arguments only; the default setup is untouched.
 - **Without the shell functions:** `agent profile [<name>] launch <claude|codex|agy|copilot> [--relaxed] -- <args...>` works directly too.
 
 Each has a more-permissive variant that adds the agent's most-relaxed flag (`agent profile launch ... --relaxed`):

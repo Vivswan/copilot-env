@@ -248,7 +248,7 @@ const HELP_SURFACES: { cmd: string; needles: string[]; absent?: string[] }[] = [
     cmd: "update",
     needles: ["--auto-status", "--check", "--force", "--verify ", "--no-verify"],
   },
-  { cmd: "profile models", needles: ["--proxy", "--direct", "--json"] },
+  { cmd: "profile models", needles: ["--proxy", "--json", "--antigravity"] },
   { cmd: "settings export", needles: ["[file]", "--with-credentials", "--dry-run"] },
   { cmd: "settings import", needles: ["<file>", "--force", "--no-backup", "--dry-run"] },
   { cmd: "profile settings export", needles: ["[file]", "--with-credentials"] },
@@ -581,10 +581,6 @@ test("the mode conflict is rejected at the boundary on every command that takes 
   // Boundary parse runs before any per-command logic, so even an invocation whose command would
   // error later (a fresh default with no credential) rejects the pair first.
   const rows: { argv: string[]; needle: string }[] = [
-    {
-      argv: ["profile", "models", "--direct", "--proxy"],
-      needle: "--direct and --proxy are mutually exclusive",
-    },
     // init and add declare the pair to Commander (a profile has ONE mode), so the refusal is its.
     {
       argv: ["init", "--direct", "--proxy"],

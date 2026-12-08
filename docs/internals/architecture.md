@@ -57,7 +57,7 @@ flowchart TD
 ```
 
 - **No implicit `gh` fallback:** a `none` slot resolves to null and the caller asks (`agent profile auth`); a named profile's reason names the profile.
-- **`static-key` is the one opt-in that bakes the value** ([authentication: static key](../wire/credential.md#static-key) owns it): `resolveCredentialWiring()` resolves it once per agent at the write, and an unresolvable static credential is a failed write, never a silent return to the command shape.
+- **`static-key` is the one opt-in that bakes the value** ([its key](../reference/configuration.md#profile)): `resolveCredentialWiring()` resolves it once per agent at the write, and an unresolvable static credential is a failed write, never a silent return to the command shape.
 
 Demonstrated by: [test/harness/adapter.test.ts](../../test/harness/adapter.test.ts), [test/commands/auth/auth.e2e.test.ts](../../test/commands/auth/auth.e2e.test.ts), [test/commands/auth/sign_in.e2e.test.ts](../../test/commands/auth/sign_in.e2e.test.ts), [test/harness/codex/config.e2e.test.ts](../../test/harness/codex/config.e2e.test.ts).
 
@@ -135,7 +135,7 @@ flowchart LR
   codex -->|"writes model_provider, and the model_providers table: copilot-env-{name}, copilot-env for the default"| codexfile
 ```
 
-- **No fallback** ([authentication: profiles](../wire/profiles.md) owns the rule): `Credential.resolveWithReason()` names the profile in its reason, and a launch on a partial slot reports `partialSlotGap()` instead of guessing.
+- **No fallback** ([profiles](../use/profiles.md#named-profiles) owns the rule): `Credential.resolveWithReason()` names the profile in its reason, and a launch on a partial slot reports `partialSlotGap()` instead of guessing.
 - **The default is a profile too,** under the reserved `default` key. Its `mode` is the one mode every agent shares.
 - **`commitDefaultWiring()`** in `src/harness/landing.ts` records it (and the probed pair) after EVERY agent's write succeeded, so a failed write leaves the previous record.
 - **A single-agent command re-renders the default** and never moves its record: with a pair stored it renders that pair; with no record, or a Direct record whose pair a credential write took, it lands every agent as `agent profile add` would.

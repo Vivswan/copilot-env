@@ -1,5 +1,5 @@
-// The listing behind `agent profile models` and the Claude Desktop model list: ids kept verbatim,
-// duplicates merged field-wise, and the Direct rows joined with what discovery found.
+// The listing behind the identity view, its `models` alias, and the Claude Desktop model list: ids
+// kept verbatim, duplicates merged field-wise, and the Direct rows joined with what discovery found.
 import { byCodeUnit } from "../../lib/text/order.ts";
 import { bareId, type CatalogModel, modelRows, parseCatalogModels, toEntry } from "./models.ts";
 
@@ -106,7 +106,7 @@ function identitiesListing(
     .map((c) => c.identity);
 }
 
-/** The row shape behind `agent profile models --direct`: the own catalog's rows, every id a sibling
+/** The row shape behind `agent profile models --<harness>`: the own catalog's rows, every id a sibling
  *  identity lists (labels from the first sibling listing it), and the verified extras, each carrying
  *  the identities whose catalog lists its bare id, id-sorted. A row whose bare id verification
  *  proved servable is tagged `unlisted` and always carries the own identity. */
@@ -153,20 +153,25 @@ export function parseModelList(body: unknown): ModelListEntry[] {
   }
   const byId = new Map<string, ModelListEntry>();
   for (const raw of rows) {
-    if (raw.id === "") continue;
-    const entry = toEntry(raw, raw.id);
-    const existing = byId.get(entry.id);
-    if (existing === undefined) {
-      byId.set(entry.id, entry);
-      continue;
-    }
-    existing.name ??= entry.name;
-    existing.vendor ??= entry.vendor;
-    existing.type ??= entry.type;
-    existing.contextWindow ??= entry.contextWindow;
-    existing.maxOutput ??= entry.maxOutput;
-    // preview has no "missing" state (absent parses as false), so any-true wins.
-    existing.preview ||= entry.preview;
+    if (raw.id !== "") mergeEntry(byId, toEntry(raw, raw.id));
   }
   return [...byId.values()].sort((a, b) => byCodeUnit(a.id, b.id));
+}
+
+/** Adds `entry` to `rows` under its id; a second row of an id fills the fields the first lacks. */
+export function mergeEntry(rows: Map<string, ModelListEntry>, entry: ModelListEntry): void {
+  const existing = rows.get(entry.id);
+  if (existing === undefined) rows.set(entry.id, entry);
+  else fillEntry(existing, entry);
+}
+
+/** Fills the fields `into` lacks from `from`, a second row of the same id: the first non-null wins. */
+function fillEntry(into: ModelListEntry, from: ModelListEntry): void {
+  into.name ??= from.name;
+  into.vendor ??= from.vendor;
+  into.type ??= from.type;
+  into.contextWindow ??= from.contextWindow;
+  into.maxOutput ??= from.maxOutput;
+  // preview has no "missing" state (absent parses as false), so any-true wins.
+  into.preview ||= from.preview;
 }

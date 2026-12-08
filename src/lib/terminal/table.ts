@@ -18,7 +18,7 @@ export type TableRow = string[] | { heading: string };
  *  `color` is `agent config`'s palette by construction: the header and headings bold, the key
  *  column (the first) cyan. */
 export interface TableOptions {
-  /** Bold under `color`, above a rule; its cells may always wrap. */
+  /** Bold under `color`, above a rule; its cells may always wrap. An empty cell labels nothing. */
   header?: string[];
 
   /** Rows under a closing rule, laid out as records. */
@@ -190,11 +190,12 @@ interface StackedTable {
 /** The layout for a terminal narrower than the column floors: one block per record. */
 function formatStacked(table: StackedTable): string[] {
   const { body, footer, header, indent, rowIndent, width, wrap, tint } = table;
+  const labelOf = (i: number): string => header?.[i] ?? "";
   const label = (i: number, cell: string): string =>
-    header?.[i] === undefined ? cell : `${tint.head(header[i])}: ${cell}`;
+    labelOf(i) === "" ? cell : `${tint.head(labelOf(i))}: ${cell}`;
   // An unlabeled cell of a column marked `false` is one line, wider than the terminal when it must
   // be, since a split command cannot be copied; a header label makes the cell prose, so it wraps.
-  const whole = (i: number): boolean => header?.[i] === undefined && wrap[i] === false;
+  const whole = (i: number): boolean => labelOf(i) === "" && wrap[i] === false;
   const cellLines = (i: number, text: string, cellIndent: string, hang: string): string[] =>
     whole(i) ? [`${cellIndent}${text}`] : wrapLine(text, width, cellIndent, hang);
   const lines: string[] = [];

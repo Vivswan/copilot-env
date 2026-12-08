@@ -14,7 +14,7 @@ const UNPAINTED: Paint = (text) => text;
 /** "Pick one:" when the reader chooses, "Fix:" when there is one way, "Then:" for next steps. */
 type Lead = "Pick one:" | "Fix:" | "Then:";
 
-/** A printer's inline paint (the logger's tone and backtick cyan), applied before a wrap. */
+/** A printer's inline paint (the logger's backtick cyan, not its tone), applied before a wrap. */
 type Paint = (text: string) => string;
 
 /** What a printer takes and a collector keeps: prose, or a scannable the printer lays out. */

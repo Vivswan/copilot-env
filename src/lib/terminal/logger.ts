@@ -11,7 +11,7 @@ import {
   LogLevels,
   type LogObject,
 } from "consola";
-import { colorEnabled, colorRefused, FG_CLOSE, palette, sgrOpen, type Tone } from "./ansi.ts";
+import { colorEnabled, colorRefused, palette, plainText, type Tone } from "./ansi.ts";
 import { ScannableMessage } from "./message.ts";
 import { terminalWidth, wrapMessage } from "./wrap.ts";
 
@@ -115,12 +115,13 @@ export class WrappingReporter implements ConsolaReporter {
     for (const reporter of this.inner) reporter.log(shaped, ctx);
   }
 
-  /** The message fitted to what consola's decoration leaves of `width`, its body painted `tone`
-   *  before the wrap, so the wrap measures what prints and re-opens a span it splits across lines;
-   *  null for arguments consola formats itself (an object, an Error). A scannable lays itself out;
-   *  the strings consola may append to it (its "(repeated N times)" note) follow as prose. */
+  /** The message fitted to what consola's decoration leaves of `width`, its backticks painted
+   *  before the wrap when it has a `tone`, so the wrap measures what prints and re-opens a span it
+   *  splits across lines; null for arguments consola formats itself (an object, an Error). A
+   *  scannable lays itself out; the strings consola may append to it (its "(repeated N times)"
+   *  note) follow as prose. */
   private layOut(logObj: LogObject, width: number | null, tone: Tone | undefined): string | null {
-    const paint = (text: string): string => (tone === undefined ? text : inlinePaint(text, tone));
+    const paint = tone === undefined ? plainText : paintBackticks;
     const budget = this.budget(logObj, width);
     const [only, ...rest] = logObj.args;
     const isString = (a: unknown): a is string => typeof a === "string";
@@ -147,21 +148,16 @@ export class WrappingReporter implements ConsolaReporter {
   }
 }
 
-/** Before the wrap: an inline close (a caller's own paint) re-opens the tone, and the backticks
- *  consola would paint cyan are painted here, closed by re-opening the tone, so consola's
+/** Before the wrap: the backticks consola would paint cyan are painted here, so consola's
  *  characterFormat finds none; wrap-ansi re-opens a span it splits across lines. */
-function inlinePaint(text: string, tone: Tone): string {
-  const open = sgrOpen(tone);
-  const body = text
-    .replaceAll(FG_CLOSE, `${FG_CLOSE}${open}`)
-    .replace(/`([^`]+)`/g, (_, code: string) => `${sgrOpen("cyan")}${code}${FG_CLOSE}${open}`);
-  // A close that ended the text needs no re-open: it would leave an empty span at the end.
-  return body.endsWith(open) ? body.slice(0, -open.length) : body;
+function paintBackticks(text: string): string {
+  return text.replace(/`([^`]+)`/g, (_, code: string) => palette.cyan(code));
 }
 
 /** After the wrap: every line in its own span, since consola appends a gray tag, closing the
- *  foreground, to the first line; a caller's own span still open at a line's end (wrap-ansi
- *  closes the ones it splits, a raw newline does not) is re-opened on the next. */
+ *  foreground, to the first line; the tone's paint re-opens it where text follows an inline close
+ *  (a caller's own paint, a backtick's cyan). A caller's own span still open at a line's end
+ *  (wrap-ansi closes the ones it splits, a raw newline does not) is re-opened on the next. */
 function perLine(text: string, tone: Tone): string {
   let carried = "";
   return text

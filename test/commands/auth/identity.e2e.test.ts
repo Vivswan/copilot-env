@@ -223,6 +223,9 @@ function hostHeadersOf(view: string): string[] {
   return (keyOf(view)[0] ?? []).slice(1 + HARNESS_LABELS.length);
 }
 
+/** The line under the key's rows on the default profile: the pin's command. */
+const SWITCH_HINT = ["To switch: agent identity --set <id>"];
+
 /** The key's header and identity rows for the PAT stub on the generic host in use: the CLI
  *  identity's harness cells are `cli` and the sandbox's `sandbox`. */
 function patRows(cli: string[] = NOBODY, sandbox: string[] = NOBODY): string[][] {
@@ -233,6 +236,11 @@ function patRows(cli: string[] = NOBODY, sandbox: string[] = NOBODY): string[][]
     ["s", "copilot-developer-sandbox", ...sandbox, "2 models", "rejected (400)"],
     ["v", "vscode-chat", ...NOBODY, "rejected (400)", "rejected (400)"],
   ];
+}
+
+/** `patRows` with the hint under them: the key down to its notes when no other identity is listed. */
+function patRowsWithHint(cli: string[] = NOBODY, sandbox: string[] = NOBODY): string[][] {
+  return [...patRows(cli, sandbox), SWITCH_HINT];
 }
 
 /** Every rejection the PAT stub answers, as the lines under the key name them. */
@@ -296,7 +304,7 @@ async function expectFreshView(): Promise<void> {
   // A slot never probed has nothing in use, so no harness sends anything; the next landing's
   // pick is the first candidate the host in use accepts (the codex identity is rejected there).
   expect(keyOf(fresh)).toEqual([
-    ...patRows(EVERY_NEXT),
+    ...patRowsWithHint(EVERY_NEXT),
     [
       "Nothing stored yet for this profile: run `agent init` (or `agent start`) once; it probes " +
         "on the host in use and stores the identity and host it lands on.",
@@ -311,7 +319,7 @@ async function expectFreshView(): Promise<void> {
 async function expectPinWithoutPairShowsThePin(): Promise<void> {
   new CopilotEnvConfig().setProfile(null, { identity: COPILOT_CLI_INTEGRATION_ID });
   expect(keyOf(await identityView())).toEqual([
-    ...patRows(EVERY_PINNED),
+    ...patRowsWithHint(EVERY_PINNED),
     [
       "The host is not stored yet for this profile: run `agent init` (or `agent start`) once; " +
         "it probes and stores what it lands on.",
@@ -339,6 +347,7 @@ async function expectHalfStoredSlotPreviewsNothing(): Promise<void> {
     ["d", "copilot-developer-cli", ...NOBODY, "37 models", "5 models"],
     ["s", "copilot-developer-sandbox", ...NOBODY, "rejected (400)", "2 models"],
     ["v", "vscode-chat", ...NOBODY, "rejected (400)", "rejected (400)"],
+    SWITCH_HINT,
     [
       "The identity is not stored yet for this profile: run `agent init` (or `agent start`) " +
         "once; it probes and stores what it lands on.",
@@ -406,7 +415,7 @@ async function expectStoredPairInUse(): Promise<string> {
   const lines = stored.split("\n");
   expect(lines[lines.indexOf("") + 1]).toBe("37 models via GitHub Copilot Direct:");
   expect(modelRowsOf(stored)).toEqual(storedPairModelRows());
-  expect(keyOf(stored)).toEqual([...patRows(EVERY_AUTO), ...PAT_REJECTIONS]);
+  expect(keyOf(stored)).toEqual([...patRowsWithHint(EVERY_AUTO), ...PAT_REJECTIONS]);
   return stored;
 }
 
@@ -425,7 +434,7 @@ async function expectAgentFileIgnored(claudeHome: string, stored: string): Promi
 async function expectPinOverlaysStored(): Promise<void> {
   await runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID }));
   expect(keyOf(await identityView())).toEqual([
-    ...patRows(NOBODY, EVERY_PINNED),
+    ...patRowsWithHint(NOBODY, EVERY_PINNED),
     [
       "Slot: the probed identity is copilot-developer-cli; the pin overlays it at every " +
         "re-render and daemon start.",
@@ -479,6 +488,7 @@ async function expectForeignIdentityRows(): Promise<void> {
   expect(keyOf(await identityView())).toEqual([
     ...patRows(),
     foreignRow(EVERY_PINNED),
+    SWITCH_HINT,
     [
       "Slot: the probed identity is copilot-developer-cli; the pin overlays it at every " +
         "re-render and daemon start.",
@@ -495,6 +505,7 @@ async function expectForeignIdentityRows(): Promise<void> {
   expect(keyOf(await identityView())).toEqual([
     ...patRows(),
     foreignRow(EVERY_AUTO),
+    SWITCH_HINT,
     ...PAT_REJECTIONS,
     ...foreignRejections,
   ]);
@@ -509,7 +520,7 @@ async function expectExchangedCredentialClearsSlot(): Promise<void> {
     token: "ghu_device",
   });
   const exchanged = await identityView();
-  expect(keyOf(exchanged).slice(0, 5)).toEqual(patRows(EVERY_NEXT));
+  expect(keyOf(exchanged).slice(0, 6)).toEqual(patRowsWithHint(EVERY_NEXT));
   expect(exchanged).toContain("Nothing stored yet for this profile");
   expect(exchanged).not.toContain("passthrough");
 }
@@ -668,6 +679,7 @@ const PAINTED_LINES = [
   "d  copilot-developer-cli      auto    auto   auto         1 model                            3 models",
   "s  copilot-developer-sandbox  -       -      -            1 model                            unclear (network error)",
   "v  vscode-chat                -       -      -            unclear (503)                      accepted",
+  "To switch: agent identity --set <id>",
   DAEMON_NOTE,
   `  codex on api.githubcopilot.com: ${PAT_REJECTION}`,
   `  codex on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`,
@@ -1384,7 +1396,7 @@ async function expectHarnessPinRendersThatHarnessAlone(agyEnvPath: string): Prom
  *  sits on its own, `pinned`. */
 async function expectHarnessesInTheKey(): Promise<void> {
   expect(keyOf(await identityView())).toEqual([
-    ...patRows(["auto", "auto", "-"], ["-", "-", "pinned"]),
+    ...patRowsWithHint(["auto", "auto", "-"], ["-", "-", "pinned"]),
     ...PAT_REJECTIONS,
   ]);
 }

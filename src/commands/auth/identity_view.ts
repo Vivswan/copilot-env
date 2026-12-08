@@ -397,7 +397,13 @@ function verdictReasonLines(
   );
 }
 
-/** The key with its notes, then the model rows. A row's first slot group is the host in use; a
+/** The pin's command under the key: what a reader does next with it. */
+function switchHint(profile: Profile): string {
+  const command = profile === null ? "agent identity" : `agent profile ${profile} identity`;
+  return `To switch: ${command} --set <id>`;
+}
+
+/** The key with its hint and notes, then the model rows. A row's first slot group is the host in use; a
  *  later group shows only where its host differs. */
 export function identityViewLines(page: IdentityViewPage): string[] {
   const width = terminalWidth();
@@ -405,6 +411,7 @@ export function identityViewLines(page: IdentityViewPage): string[] {
   const models = modelLines(page, paint, width);
   return [
     ...keyLines(page, paint, width),
+    ...wrapLine(switchHint(page.profile), width, "", "  "),
     ...notes(page).flatMap((note) => wrapLine(paint.dim(note), width, "", "  ")),
     ...verdictReasonLines(page, paint, width),
     ...(models.length === 0 ? [] : ["", ...models]),

@@ -10,7 +10,7 @@ import { printKeyValue, printWrapped, scannable } from "../../lib/terminal/messa
 import { CopilotEnvState, partialSlotGap } from "../../store/env_state.ts";
 import { type Profile, profileLabel } from "../../store/profile.ts";
 import { HELP_GROUPS, type Opts } from "../registration.ts";
-import { agentFlags, type ProfileVerbContext, withAgentOptions } from "./profile.ts";
+import { agentFlags, type ProfileVerbContext, withCombinableAgentOptions } from "./profile.ts";
 
 /** The launcher contract, driven by the store slot. A missing or partial profile exits as "other"
  *  (never start a daemon): a partial slot is never launchable. */
@@ -68,7 +68,7 @@ export async function checkProfile(profile: Profile, agents: readonly HarnessId[
 }
 
 export function registerCheckVerb({ minted, verb, refuseStrayWords }: ProfileVerbContext): void {
-  withAgentOptions(
+  withCombinableAgentOptions(
     verb(
       HELP_GROUPS.wire,
       "check",

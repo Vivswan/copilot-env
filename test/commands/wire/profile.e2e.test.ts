@@ -2,12 +2,13 @@
 // (`agent init`, `agent auth`, `agent identity`, `agent sync`, `start`, `stop`, `models`) are
 // the default profile's verbs. Pinned here: each spelling reaches its command with the right
 // profile and flags (the exit code, the file or value the command owns), an alias is one code
-// path with its verb live, in twin homes, the verbs are reserved names, refused at the CLI, and
-// a profile's settings bundle is that profile alone.
+// path with its verb live, in twin homes, the verbs are reserved names, refused at the CLI, a
+// verb takes one agent flag or any number, and a profile's settings bundle is that profile alone.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import stringWidth from "string-width";
 import { desktopEntryName, META_FILENAME } from "../../../src/harness/claude/desktop/library.ts";
+import { HARNESS_IDS } from "../../../src/harness/harness.ts";
 import { rollbackCommand } from "../../../src/harness/settings_bundle/backup.ts";
 import { changedPaths, plannedPaths } from "../../helpers/dry_run.ts";
 import { freePort } from "../../helpers/net.ts";
@@ -26,8 +27,34 @@ import {
 /** This file's own daemon port: the files run as concurrent processes, so a shared literal would collide. */
 const PORT = await freePort();
 
+/** The commands that take one agent flag, each with the operands its handler needs. */
+const ONE_AGENT_COMMANDS: Record<string, string[]> = {
+  identity: [],
+  models: [],
+  "profile identity": [],
+  "profile models": [],
+  "profile set": ["identity", "auto"],
+};
+
+/** Where several flags at once are proved accepted: `init` and `profile add` in the placement test, `profile sync` and `profile check` in the planned-paths and per-agent check tests. */
+const ANY_AGENT_COMMANDS = ["init", "profile add", "profile sync", "profile check"];
+
 /** A fresh data home and agent homes, pinned to PORT (test/commands/wire/scratch_home.ts). */
 const scratchHome = () => scratchHomeOf("copilot-profile-", PORT);
+
+/** The command paths whose own section of `agent --full-help` lists an agent flag; a section opens
+ *  with the command's usage line. */
+function commandsListingAgentFlags(fullHelp: string): string[] {
+  // One whole flag of the row's one or two, split as Commander splits them: `--codex-path` is another option.
+  const agentFlagRow = new RegExp(
+    `^ {2}(?:-\\S*?[ ,|]+)?--(?:${HARNESS_IDS.join("|")})(?=[ ,|]|$)`,
+    "m",
+  );
+  return fullHelp
+    .split(/^Usage: agent/m)
+    .filter((section) => agentFlagRow.test(section))
+    .map((section) => (/^(?: [a-z-]+)+/.exec(section)?.[0] ?? "").trim());
+}
 
 test("the verbs are reserved words, a flag before the verb is refused, and `help <verb>` works", () => {
   const scratch = scratchHome();
@@ -59,6 +86,40 @@ test("the verbs are reserved words, a flag before the verb is refused, and `help
   expect(help.exitCode).toBe(0);
   expect(help.stdout).toContain("Usage: agent profile add");
 }, 90_000);
+
+test("every command that lists an agent flag is placed as one-agent or any-number, and a one-agent verb has Commander refuse a second flag before its handler runs", () => {
+  const scratch = scratchHome();
+  const fullHelp = observe(["--full-help"], scratch);
+  expect(commandsListingAgentFlags(fullHelp.stdout).sort()).toEqual(
+    [...Object.keys(ONE_AGENT_COMMANDS), ...ANY_AGENT_COMMANDS].sort(),
+  );
+
+  const flags = HARNESS_IDS.map((id) => `--${id}`);
+  // `profile sync` and `profile check` take several flags in the tests below.
+  // On an unwired home this tail plans the mode alone, with no credential.
+  for (const command of ["init", "profile add"]) {
+    const argv = [...command.split(" "), ...flags, "--proxy", "--no-auth", "--dry-run"];
+    expect(observe(argv, scratch).exitCode, command).toBe(0);
+  }
+
+  const pairs = flags.flatMap((first, at) =>
+    flags.slice(at + 1).map((second) => [first, second] as const),
+  );
+  for (const [at, [command, operands]] of Object.entries(ONE_AGENT_COMMANDS).entries()) {
+    const tried = at === 0 ? pairs : pairs.slice(0, 1);
+    for (const [first, second] of tried) {
+      const label = `${command} ${first} ${second}`;
+      const refused = observe([...command.split(" "), ...operands, first, second], scratch);
+      // Commander exits on its own line, at the parse: no handler ran to print one.
+      expect(refused.stderr, label).toContain(
+        `error: option '${first}' cannot be used with option '${second}'`,
+      );
+      expect(refused.stdout, label).toBe("");
+      expect(refused.exitCode, label).toBe(1);
+    }
+  }
+  // Ten cold CLI spawns; generous headroom for loaded Windows CI runners.
+}, 180_000);
 
 test("no name is the default profile: bare `agent profile` lists, auth reads the default slot, show names it, del refuses", () => {
   const scratch = scratchHome();

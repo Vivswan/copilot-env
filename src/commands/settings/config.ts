@@ -44,7 +44,7 @@ import {
 import { setIdentity } from "../auth/auth.ts";
 import { runDryRun } from "../dry_run.ts";
 import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
-import { agentFlag, type ProfileVerbContext, withAgentOptions } from "../wire/profile.ts";
+import { agentFlag, type ProfileVerbContext, withExclusiveAgentOptions } from "../wire/profile.ts";
 import { type ConfigView, configTableOutput, viewProfile } from "./config_table.ts";
 
 /** The config face's view, shared by its bare listing and its three verbs. */
@@ -318,7 +318,7 @@ export function registerSetVerb({
     .argument("<key>", "A key of `agent profile get`, or `<key>=<value>`.")
     .argument("[value]", "The value; omit it with `<key>=<value>`.")
     .option("--dry-run", DRY_RUN_HELP);
-  withAgentOptions(
+  withExclusiveAgentOptions(
     command,
     (harness) => `\`identity\` alone: ${harness.label}'s own identity, apart from the profile's.`,
   ).action((rawKey: string, rawValue: string | undefined, opts: Opts, cmd: Command) => {

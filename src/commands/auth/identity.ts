@@ -287,7 +287,12 @@ export async function chooseIdentity(profile: Profile, token: string): Promise<I
   const cell = (verdict: IdentityVerdict | undefined): string =>
     verdict === undefined ? "not probed" : verdictCell(verdict, paintFor(false));
   const verdicts = (identity: IdentityView["identities"][number]): string =>
-    view.hosts.map((host, i) => `${hostLabel(host)} ${cell(identity.verdicts[i])}`).join(", ");
+    view.hosts
+      .map(
+        (host, i) =>
+          `${hostLabel(host, { inUse: false, pinned: page.configuredHost !== null && i === 0 })} ${cell(identity.verdicts[i])}`,
+      )
+      .join(", ");
   const current = (name: string): string => (name === pinned ? " (current pin)" : "");
   const value = await prompt("Which Copilot client identity should be pinned?", {
     type: "select",
@@ -366,7 +371,10 @@ async function surveyPin(
     label:
       configuredHost === null && column.role === "configured"
         ? `${new URL(column.apiBase).host} (in use for this identity)`
-        : hostLabel(column, configuredHost !== null && i === inUseIndex),
+        : hostLabel(column, {
+            inUse: configuredHost !== null && i === inUseIndex,
+            pinned: configuredHost !== null && i === inUseIndex,
+          }),
     verdict: column.verdicts[0]?.verdict,
   }));
   return {

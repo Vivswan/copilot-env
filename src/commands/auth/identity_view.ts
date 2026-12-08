@@ -1,8 +1,7 @@
-// The lines of `agent profile [<name>] identity` and its `models` alias: the model rows with a
-// slot group per host, then the key (one row per identity: its slot letter, the harnesses sending
-// it, its verdict on each host; one row per host: its digit), the identity and host settings, and
-// the notes. The data is src/harness/identity_view.ts's; the rows are
-// model_table.ts's.
+// The lines of `agent profile [<name>] identity` and its `models` alias: the key (one row per
+// identity: its slot letter, a cell per harness, its verdict on each host, the hosts as its
+// column headers), the notes, then the model rows with a slot group per host. The data is
+// src/harness/identity_view.ts's; the rows are model_table.ts's.
 
 import {
   COPILOT_CLI_INTEGRATION_ID,
@@ -12,7 +11,7 @@ import {
   type SurveyHostRole,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../copilot/integration_identity.ts";
-import { HARNESS_IDS } from "../../harness/harness.ts";
+import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
 import type {
   IdentityView,
   Listing,
@@ -87,13 +86,20 @@ export interface IdentityViewPage {
   color: boolean;
 }
 
-/** Why a host is surveyed (and whether it is the host in use). The configured host is the `host`
- *  literal, or under `auto` the slot's stored host. */
-function hostTags(role: SurveyHostRole, inUse: boolean, literal: boolean): string[] {
+/** What a host's label says beyond its role: whether it is the host in use, and whether the `host`
+ *  literal names it. A caller that drops `in use` (a reason line) still says `pinned`. */
+interface HostMarks {
+  inUse: boolean;
+  pinned: boolean;
+}
+
+/** Why a host is surveyed. An unpinned host in the configured role is the slot's stored one. */
+function hostTags(role: SurveyHostRole, marks: HostMarks): string[] {
   const tags: string[] = [];
   if (role === "designated") tags.push("account");
-  if (role === "configured") tags.push(literal ? "host" : "stored");
-  if (inUse) tags.push("in use");
+  if (role === "configured" && !marks.pinned) tags.push("stored");
+  if (marks.pinned) tags.push("pinned");
+  if (marks.inUse) tags.push("in use");
   return tags;
 }
 
@@ -101,11 +107,10 @@ function hostTags(role: SurveyHostRole, inUse: boolean, literal: boolean): strin
  *  never nests in dim. */
 export function hostLabel(
   host: { apiBase: string; role: SurveyHostRole },
-  inUse = false,
-  literal = true,
+  marks: HostMarks,
   paint: (text: string) => string = plainText,
 ): string {
-  const tags = hostTags(host.role, inUse, literal);
+  const tags = hostTags(host.role, marks);
   const name = new URL(host.apiBase).host;
   return tags.length === 0 ? name : `${name} ${paint(`(${tags.join(", ")})`)}`;
 }
@@ -165,6 +170,9 @@ interface SlotKey {
   /** Per identity; green marks a slot a harness can use. */
   sent: boolean[];
 
+  /** The harnesses some identity's row names as a sender. */
+  senders: ReadonlySet<HarnessId>;
+
   /** Every harness's identity is known: only then is an unsent slot dim, or a row unrunnable. */
   complete: boolean;
 }
@@ -184,6 +192,7 @@ function slotKey(view: IdentityView): SlotKey {
       .map((identity) => IDENTITY_LETTERS.get(identity.name) ?? customLetter(identity.name))
       .join(""),
     sent,
+    senders,
     complete: HARNESS_IDS.every((id) => senders.has(id)),
   };
 }
@@ -215,7 +224,7 @@ function otherGroup(model: ViewModel, host: number, key: SlotKey, paint: ViewPai
     .join("");
 }
 
-/** The model rows under their count, then a blank line; nothing when no catalog answered. */
+/** The model rows under their count; nothing when no catalog answered. */
 function modelLines(page: IdentityViewPage, paint: ViewPaint, width: number | null): string[] {
   const { view, color } = page;
   if (view.models.length === 0) return [];
@@ -241,28 +250,35 @@ function modelLines(page: IdentityViewPage, paint: ViewPaint, width: number | nu
       width,
       color,
     }),
-    "",
   ];
 }
 
-/** The harnesses sending an identity, its own pin marked; while nothing is stored, the identity
- *  the next landing would select says so. */
-function usedBy(identity: ViewIdentity, slot: SlotReading): string {
-  if (identity.harnesses.length > 0) {
-    return identity.harnesses
-      .map((harness) => `${harnessFor(harness.id).label}${harness.pinned ? " (pinned)" : ""}`)
-      .join(", ");
+/** A harness's cell on an identity's row: `pinned` when a pin puts it there (its own or the
+ *  profile's), `auto` when the probe did, `next` on the identity the next landing would select
+ *  while nothing is stored (a harness some row already names takes no pick), `-` otherwise. */
+function harnessCell(
+  identity: ViewIdentity,
+  harness: HarnessId,
+  page: IdentityViewPage,
+  key: SlotKey,
+  paint: ViewPaint,
+): string {
+  const sender = identity.harnesses.find((sent) => sent.id === harness);
+  if (sender !== undefined) {
+    return paint.green(sender.pinned || page.pinned === identity.name ? "pinned" : "auto");
   }
-  return slot.kind === "empty" && slot.wouldPick === identity.name
-    ? "(the next landing's pick)"
-    : "";
+  // The profile's pin with no host stored yet: a harness following the profile will send it.
+  if (page.pinned === identity.name && !key.senders.has(harness)) return paint.green("pinned");
+  const { slot } = page;
+  const picks = slot.kind === "empty" && slot.wouldPick === identity.name;
+  return picks && !key.senders.has(harness) ? "next" : paint.dim("-");
 }
 
-/** One row per identity: its slot letter, its name, the harnesses sending it, and a verdict per
- *  host. A host column is headed by its digit, the one its slot group carries, and the hosts are
- *  named under the rows, so the key stays narrow whatever the host names are. */
+/** One row per identity: its slot letter, its name, a cell per harness, and a verdict per host.
+ *  A host column is headed by its name, with the number its slot group carries and its tags in
+ *  brackets. */
 function keyLines(page: IdentityViewPage, paint: ViewPaint, width: number | null): string[] {
-  const { view, configuredHost, slot, color } = page;
+  const { view, configuredHost, color } = page;
   const key = slotKey(view);
   const letterCell = (identity: number): string => {
     const letter = key.letters.charAt(identity);
@@ -273,30 +289,28 @@ function keyLines(page: IdentityViewPage, paint: ViewPaint, width: number | null
   const rows = view.identities.map((identity, i) => [
     letterCell(i),
     paint.cyan(identity.name),
-    usedBy(identity, slot),
+    ...HARNESS_IDS.map((harness) => harnessCell(identity, harness, page, key, paint)),
     ...identity.verdicts.map((verdict) => verdictCell(verdict, paint)),
   ]);
-  const hostRows = view.hosts.map((host, i) => [
-    paint.bold(String(i + 1)),
-    hostLabel(host, i === 0, configuredHost !== null, paint.dim),
-  ]);
-  return [
-    ...formatTable(rows, {
-      header: ["", "identity", "used by", ...view.hosts.map((_, i) => String(i + 1))],
-      wrap: [false, false, true, ...view.hosts.map(() => false)],
-      indent: "",
-      width,
-      color,
-    }),
-    // No `color`: the digit is painted above, and a host name is no key to tint.
-    ...formatTable(hostRows, { wrap: [false, true], indent: "", width, color: false }),
-  ];
-}
-
-function settingsLine(page: IdentityViewPage): string {
-  const identity = page.pinned === null ? "identity: auto" : `identity: pinned to ${page.pinned}`;
-  const host = page.configuredHost === null ? "host: auto" : `host: ${page.configuredHost}`;
-  return `${identity}    ${host}`;
+  const hostHeader = (host: IdentityView["hosts"][number], i: number): string => {
+    const marks = { inUse: i === 0, pinned: configuredHost !== null && i === 0 };
+    const tags = [String(i + 1), ...hostTags(host.role, marks)];
+    // No-break spaces inside the bracket, so a narrow header breaks between the name and it.
+    return `${new URL(host.apiBase).host} (${tags.join(",\u00a0").replaceAll(" ", "\u00a0")})`;
+  };
+  return formatTable(rows, {
+    header: [
+      "",
+      "identity",
+      ...HARNESS_IDS.map((harness) => harnessFor(harness).label),
+      ...view.hosts.map(hostHeader),
+    ],
+    // A host column wraps, so its header can break between the name and the bracket.
+    wrap: [false, false, ...HARNESS_IDS.map(() => false), ...view.hosts.map(() => true)],
+    indent: "",
+    width,
+    color,
+  });
 }
 
 /** The slot's note: what the next landing stores while a half is missing, or the probed identity
@@ -326,8 +340,21 @@ function slotNote(page: IdentityViewPage): string | null {
   );
 }
 
-/** The notes under the key: the account's host when its lookup failed, the slot's own, and a
- *  daemon that still sends what it launched with. */
+/** The profile's `identity` pin when no cell can show it: every harness sends some identity, and
+ *  none of them the pinned one, so each has its own pin elsewhere. */
+function unsentProfilePin(page: IdentityViewPage): string | null {
+  const { pinned, view } = page;
+  if (pinned === null) return null;
+  const senders = view.identities.flatMap((identity) => identity.harnesses);
+  const sent = view.identities.some(
+    (identity) => identity.name === pinned && identity.harnesses.length > 0,
+  );
+  if (sent || senders.length < HARNESS_IDS.length) return null;
+  return `The profile's identity is pinned to ${pinned}, and no harness sends it: each has its own pin.`;
+}
+
+/** The notes under the key: the account's host when its lookup failed, the slot's own, a profile
+ *  pin no harness sends, and a daemon that still sends what it launched with. */
 function notes(page: IdentityViewPage): string[] {
   const lines: string[] = [];
   if (page.designatedUnknown) {
@@ -338,6 +365,8 @@ function notes(page: IdentityViewPage): string[] {
   }
   const slot = slotNote(page);
   if (slot !== null) lines.push(slot);
+  const unsent = unsentProfilePin(page);
+  if (unsent !== null) lines.push(unsent);
   if (page.daemonRunning) {
     const start = agentStartCommand(page.profile);
     const restart = `\`${agentStopCommand(page.profile)}\`, then \`${start}\``;
@@ -361,23 +390,24 @@ function verdictReasonLines(
     page.view.hosts.flatMap((host, i) => {
       const verdict = identity.verdicts[i];
       if (verdict === undefined || verdict.kind === "accepted") return [];
-      const reason = `${identity.name} on ${hostLabel(host, false, literal)}: ${verdict.detail}`;
+      const marks = { inUse: false, pinned: literal && i === 0 };
+      const reason = `${identity.name} on ${hostLabel(host, marks)}: ${verdict.detail}`;
       return wrapLine(paint.dim(reason), width, "  ", "    ");
     }),
   );
 }
 
-/** The model rows first and the key last, so the key is what stays on screen under a long list.
- *  A row's first slot group is the host in use; a later group shows only where its host differs. */
+/** The key with its notes, then the model rows. A row's first slot group is the host in use; a
+ *  later group shows only where its host differs. */
 export function identityViewLines(page: IdentityViewPage): string[] {
   const width = terminalWidth();
   const paint = paintFor(page.color);
+  const models = modelLines(page, paint, width);
   return [
-    ...modelLines(page, paint, width),
     ...keyLines(page, paint, width),
-    ...wrapLine(settingsLine(page), width, "", "  "),
     ...notes(page).flatMap((note) => wrapLine(paint.dim(note), width, "", "  ")),
     ...verdictReasonLines(page, paint, width),
+    ...(models.length === 0 ? [] : ["", ...models]),
   ];
 }
 

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { stringify } from "smol-toml";
+import stringWidth from "string-width";
 import { authAction, listingAction, runAuth } from "../../../src/commands/auth/auth.ts";
 import {
   type IdentityViewPage,
@@ -164,42 +165,75 @@ const PAT_REJECTION = "400 Personal Access Tokens are not supported for this end
 const GENERIC_HOST = "https://api.githubcopilot.com";
 
 /** The cells of each line of `lines`: a line split where two or more spaces separate its
- *  columns, a rule line dropped, so an expectation states the words and never the widths. */
+ *  columns, a rule line dropped, a no-break space read as a space, so an expectation states the
+ *  words and never the widths. */
 function cells(lines: string[]): string[][] {
   return lines
     .filter((line) => line.trim() !== "" && !/^[\s-]+$/.test(line))
-    .map((line) => line.trim().split(/\s{2,}/));
+    .map((line) =>
+      line
+        .trim()
+        .split(/ {2,}/)
+        .map((cell) => cell.replaceAll("\u00a0", " ")),
+    );
 }
 
-/** The key under the model rows: every line from its header to the end of the view. */
+/** The key: every line from the view's first to its first blank one (the header, a row per
+ *  identity, the notes, the reasons). */
 function keyOf(view: string): string[][] {
   const lines = view.trimEnd().split("\n");
-  return cells(lines.slice(lines.findIndex((line) => /^\s+identity\s+used by\b/.test(line))));
+  const end = lines.indexOf("");
+  return cells(end === -1 ? lines : lines.slice(0, end));
 }
 
-/** The model rows above the key: every line between the count and the key's blank line. */
+/** The model table's lines: what follows the count heading. A view with no model rows has none. */
+function modelLinesOf(lines: string[]): string[] {
+  const heading = lines.findIndex((line) => /^\d+ models via /.test(line));
+  return heading === -1 ? [] : lines.slice(heading + 1);
+}
+
+/** The model rows under the key: the cells of the model table's lines. */
 function modelRowsOf(view: string): string[][] {
-  const lines = view.split("\n");
-  return cells(lines.slice(1, lines.indexOf("")));
+  return cells(modelLinesOf(view.trimEnd().split("\n")));
+}
+
+/** The key's harness columns, in registry order. */
+const HARNESS_LABELS = ["Claude", "Codex", "Antigravity"];
+
+/** The key's host headers with the generic host in use and the account's host second. */
+const PAT_HOST_HEADERS = [
+  "api.githubcopilot.com (1, in use)",
+  "api.enterprise.githubcopilot.com (2, account)",
+];
+
+/** An identity row's harness cells when no harness sends it. */
+const NOBODY = ["-", "-", "-"];
+
+/** An identity row's harness cells when the probe put every harness on it. */
+const EVERY_AUTO = ["auto", "auto", "auto"];
+
+/** An identity row's harness cells when the profile's pin put every harness on it. */
+const EVERY_PINNED = ["pinned", "pinned", "pinned"];
+
+/** An identity row's harness cells when it is the next landing's pick for every harness. */
+const EVERY_NEXT = ["next", "next", "next"];
+
+/** The key's host headers, in column order: the header's cells after `identity` and the harnesses. */
+function hostHeadersOf(view: string): string[] {
+  return (keyOf(view)[0] ?? []).slice(1 + HARNESS_LABELS.length);
 }
 
 /** The key's header and identity rows for the PAT stub on the generic host in use: the CLI
- *  identity carries `cliUse` and the sandbox `sandboxUse` in the `used by` column. */
-function patRows(cliUse: string[] = [], sandboxUse: string[] = []): string[][] {
+ *  identity's harness cells are `cli` and the sandbox's `sandbox`. */
+function patRows(cli: string[] = NOBODY, sandbox: string[] = NOBODY): string[][] {
   return [
-    ["identity", "used by", "1", "2"],
-    ["c", "codex", "rejected (400)", "rejected (400)"],
-    ["d", "copilot-developer-cli", ...cliUse, "5 models", "37 models"],
-    ["s", "copilot-developer-sandbox", ...sandboxUse, "2 models", "rejected (400)"],
-    ["v", "vscode-chat", "rejected (400)", "rejected (400)"],
+    ["identity", ...HARNESS_LABELS, ...PAT_HOST_HEADERS],
+    ["c", "codex", ...NOBODY, "rejected (400)", "rejected (400)"],
+    ["d", "copilot-developer-cli", ...cli, "5 models", "37 models"],
+    ["s", "copilot-developer-sandbox", ...sandbox, "2 models", "rejected (400)"],
+    ["v", "vscode-chat", ...NOBODY, "rejected (400)", "rejected (400)"],
   ];
 }
-
-/** The key's host rows with the generic host in use and the account's host second. */
-const GENERIC_IN_USE = [
-  ["1", "api.githubcopilot.com (in use)"],
-  ["2", "api.enterprise.githubcopilot.com (account)"],
-];
 
 /** Every rejection the PAT stub answers, as the lines under the key name them. */
 const PAT_REJECTIONS = [
@@ -209,9 +243,6 @@ const PAT_REJECTIONS = [
   [`vscode-chat on api.githubcopilot.com: ${PAT_REJECTION}`],
   [`vscode-chat on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`],
 ];
-
-/** The `used by` cell of an identity every harness sends. */
-const EVERY_HARNESS = "Claude, Codex, Antigravity";
 
 /** The default profile's view, through the action both registrations run. */
 function identityView(): Promise<string> {
@@ -233,8 +264,8 @@ async function expectHarnessJsonIsOneDocument(): Promise<void> {
 }
 
 /** The first view of a never-probed slot: every (host, identity) asked ONCE under one header
- *  set, plain text, the four candidate rows and no more, the next landing's pick named in
- *  `used by`, and every rejection listed after the key. */
+ *  set, plain text, the four candidate rows and no more, the next landing's pick marked `next`
+ *  under every harness, and every rejection listed under the key's rows. */
 async function expectFreshView(): Promise<void> {
   // One header set for every mode, so every (host, identity) is asked ONCE; the view selects
   // nothing and writes nothing.
@@ -262,12 +293,10 @@ async function expectFreshView(): Promise<void> {
   setIntegrationProbeFetch(stubbedSurveyFetch);
   // Color is a TTY affordance: the view a pipe or a test reads is plain text.
   expect(fresh).not.toContain("\x1b");
-  // A slot never probed has nothing in use, so no harness is named; the next landing's pick is
-  // the first candidate the host in use accepts (the codex identity is rejected there).
+  // A slot never probed has nothing in use, so no harness sends anything; the next landing's
+  // pick is the first candidate the host in use accepts (the codex identity is rejected there).
   expect(keyOf(fresh)).toEqual([
-    ...patRows(["(the next landing's pick)"]),
-    ...GENERIC_IN_USE,
-    ["identity: auto", "host: auto"],
+    ...patRows(EVERY_NEXT),
     [
       "Nothing stored yet for this profile: run `agent init` (or `agent start`) once; it probes " +
         "on the host in use and stores the identity and host it lands on.",
@@ -277,14 +306,12 @@ async function expectFreshView(): Promise<void> {
   expect(new CopilotEnvState().readProfileDirectPair(null)).toEqual({});
 }
 
-/** A pin without a stored pair names no harness: the pin fixes the identity, so there is no
- *  pick to preview, and the host is still the probe's to find. */
-async function expectPinWithoutPairNamesNoHarness(): Promise<void> {
+/** A pin without a stored pair shows on its row: every harness follows the profile, so each is
+ *  `pinned` there, no pick is previewed (no `next`), and the host is still the probe's to find. */
+async function expectPinWithoutPairShowsThePin(): Promise<void> {
   new CopilotEnvConfig().setProfile(null, { identity: COPILOT_CLI_INTEGRATION_ID });
   expect(keyOf(await identityView())).toEqual([
-    ...patRows(),
-    ...GENERIC_IN_USE,
-    [`identity: pinned to ${COPILOT_CLI_INTEGRATION_ID}`, "host: auto"],
+    ...patRows(EVERY_PINNED),
     [
       "The host is not stored yet for this profile: run `agent init` (or `agent start`) once; " +
         "it probes and stores what it lands on.",
@@ -302,14 +329,16 @@ async function expectHalfStoredSlotPreviewsNothing(): Promise<void> {
     host: "https://api.enterprise.githubcopilot.com",
   });
   expect(keyOf(await identityView())).toEqual([
-    ["identity", "used by", "1", "2"],
-    ["c", "codex", "rejected (400)", "rejected (400)"],
-    ["d", "copilot-developer-cli", "37 models", "5 models"],
-    ["s", "copilot-developer-sandbox", "rejected (400)", "2 models"],
-    ["v", "vscode-chat", "rejected (400)", "rejected (400)"],
-    ["1", "api.enterprise.githubcopilot.com (account, in use)"],
-    ["2", "api.githubcopilot.com"],
-    ["identity: auto", "host: auto"],
+    [
+      "identity",
+      ...HARNESS_LABELS,
+      "api.enterprise.githubcopilot.com (1, account, in use)",
+      "api.githubcopilot.com (2)",
+    ],
+    ["c", "codex", ...NOBODY, "rejected (400)", "rejected (400)"],
+    ["d", "copilot-developer-cli", ...NOBODY, "37 models", "5 models"],
+    ["s", "copilot-developer-sandbox", ...NOBODY, "rejected (400)", "2 models"],
+    ["v", "vscode-chat", ...NOBODY, "rejected (400)", "rejected (400)"],
     [
       "The identity is not stored yet for this profile: run `agent init` (or `agent start`) " +
         "once; it probes and stores what it lands on.",
@@ -322,13 +351,13 @@ async function expectHalfStoredSlotPreviewsNothing(): Promise<void> {
   ]);
 }
 
-/** A harness pinned apart keeps its name on a slot holding half a pair: its files bake the pin
- *  whatever the profile lands on, and the harnesses following the profile are still not named. */
+/** A harness pinned apart keeps its `pinned` cell on a slot holding half a pair: its files bake
+ *  the pin whatever the profile lands on, and the harnesses following the profile stay unmarked. */
 async function expectHarnessPinNamedOnHalfStoredSlot(): Promise<void> {
   new CopilotEnvState().setHarnessIdentity(null, "antigravity", COPILOT_SANDBOX_INTEGRATION_ID);
   expect(keyOf(await identityView()).slice(2, 4)).toEqual([
-    ["d", "copilot-developer-cli", "37 models", "5 models"],
-    ["s", "copilot-developer-sandbox", "Antigravity (pinned)", "rejected (400)", "2 models"],
+    ["d", "copilot-developer-cli", ...NOBODY, "37 models", "5 models"],
+    ["s", "copilot-developer-sandbox", "-", "-", "pinned", "rejected (400)", "2 models"],
   ]);
   new CopilotEnvState().setHarnessIdentity(null, "antigravity", null);
 }
@@ -354,8 +383,8 @@ function storedPairModelRows(): string[][] {
   ];
 }
 
-/** The stored pair is THE identity in use: every harness sends it, so its row names all three,
- *  and the pick preview is gone. `--json` prints the same view as one document. Returns the view,
+/** The stored pair is THE identity in use: every harness sends it, so its row marks all three
+ *  `auto`, and the pick preview is gone. `--json` prints the same view as one document. Returns the view,
  *  the baseline the agent-file control compares against. */
 async function expectStoredPairInUse(): Promise<string> {
   new CopilotEnvState().setProfileDirectPair(null, {
@@ -374,14 +403,10 @@ async function expectStoredPairInUse(): Promise<string> {
     models: 37,
   });
   const stored = await identityView();
-  expect(stored.split("\n")[0]).toBe("37 models via GitHub Copilot Direct:");
+  const lines = stored.split("\n");
+  expect(lines[lines.indexOf("") + 1]).toBe("37 models via GitHub Copilot Direct:");
   expect(modelRowsOf(stored)).toEqual(storedPairModelRows());
-  expect(keyOf(stored)).toEqual([
-    ...patRows([EVERY_HARNESS]),
-    ...GENERIC_IN_USE,
-    ["identity: auto", "host: auto"],
-    ...PAT_REJECTIONS,
-  ]);
+  expect(keyOf(stored)).toEqual([...patRows(EVERY_AUTO), ...PAT_REJECTIONS]);
   return stored;
 }
 
@@ -396,13 +421,11 @@ async function expectAgentFileIgnored(claudeHome: string, stored: string): Promi
   expect(await identityView()).toBe(stored);
 }
 
-/** A pin overlays the stored identity: every harness moves to it, and the note names the overlay. */
+/** A pin overlays the stored identity: every harness moves to it as `pinned`, and the note names the overlay. */
 async function expectPinOverlaysStored(): Promise<void> {
   await runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID }));
   expect(keyOf(await identityView())).toEqual([
-    ...patRows([], [EVERY_HARNESS]),
-    ...GENERIC_IN_USE,
-    [`identity: pinned to ${COPILOT_SANDBOX_INTEGRATION_ID}`, "host: auto"],
+    ...patRows(NOBODY, EVERY_PINNED),
     [
       "Slot: the probed identity is copilot-developer-cli; the pin overlays it at every " +
         "re-render and daemon start.",
@@ -441,7 +464,13 @@ async function expectUnlistedModelReachesTheView(): Promise<void> {
  *  its own, never a bare `-`; and a stored identity no candidate list names (set here directly: a
  *  landing never stores a pin) stays in use once the pin clears, so its row stays. */
 async function expectForeignIdentityRows(): Promise<void> {
-  const foreignRow = ["p", FOREIGN_ID, EVERY_HARNESS, "rejected (400)", "rejected (400)"];
+  const foreignRow = (harnessCells: string[]): string[] => [
+    "p",
+    FOREIGN_ID,
+    ...harnessCells,
+    "rejected (400)",
+    "rejected (400)",
+  ];
   const foreignRejections = [
     [`${FOREIGN_ID} on api.githubcopilot.com: ${PAT_REJECTION}`],
     [`${FOREIGN_ID} on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`],
@@ -449,9 +478,7 @@ async function expectForeignIdentityRows(): Promise<void> {
   new CopilotEnvConfig().setProfile(null, { identity: FOREIGN_ID });
   expect(keyOf(await identityView())).toEqual([
     ...patRows(),
-    foreignRow,
-    ...GENERIC_IN_USE,
-    [`identity: pinned to ${FOREIGN_ID}`, "host: auto"],
+    foreignRow(EVERY_PINNED),
     [
       "Slot: the probed identity is copilot-developer-cli; the pin overlays it at every " +
         "re-render and daemon start.",
@@ -467,9 +494,7 @@ async function expectForeignIdentityRows(): Promise<void> {
   });
   expect(keyOf(await identityView())).toEqual([
     ...patRows(),
-    foreignRow,
-    ...GENERIC_IN_USE,
-    ["identity: auto", "host: auto"],
+    foreignRow(EVERY_AUTO),
     ...PAT_REJECTIONS,
     ...foreignRejections,
   ]);
@@ -484,7 +509,7 @@ async function expectExchangedCredentialClearsSlot(): Promise<void> {
     token: "ghu_device",
   });
   const exchanged = await identityView();
-  expect(keyOf(exchanged).slice(0, 5)).toEqual(patRows(["(the next landing's pick)"]));
+  expect(keyOf(exchanged).slice(0, 5)).toEqual(patRows(EVERY_NEXT));
   expect(exchanged).toContain("Nothing stored yet for this profile");
   expect(exchanged).not.toContain("passthrough");
 }
@@ -498,11 +523,11 @@ async function expectRunningDaemonNoted(): Promise<void> {
   );
 }
 
-// What would drift silently: a harness named on an identity it does not send, the survey asking
+// What would drift silently: a harness marked on an identity it does not send, the survey asking
 // a (host, identity) twice, a host's slot group shown where the hosts agree (or hidden where they
 // differ), a verified unlisted model missing from the rows, a probe's status line ahead of the
 // JSON document, or the view answering from an agent file instead of the slot.
-test("identity view: one key row per identity with the harnesses sending it and a verdict per host, the host in use first, a slot group per host that differs, and never a read of the agent files", async () => {
+test("identity view: one key row per identity with a cell per harness and a verdict per host, the host in use first, a slot group per host that differs, and never a read of the agent files", async () => {
   const { claudeHome } = isolate();
   const credential = { kind: "stored", provider: "gh-token", token: "github_pat_x" } as const;
   new CopilotEnvState().setCredential(null, credential);
@@ -512,7 +537,7 @@ test("identity view: one key row per identity with the harnesses sending it and 
     try {
       await expectFreshView();
       await expectHarnessJsonIsOneDocument();
-      await expectPinWithoutPairNamesNoHarness();
+      await expectPinWithoutPairShowsThePin();
       await expectHalfStoredSlotPreviewsNothing();
       await expectHarnessPinNamedOnHalfStoredSlot();
       const stored = await expectStoredPairInUse();
@@ -627,7 +652,7 @@ const AGY_UNANSWERED_VIEW: IdentityViewPage = {
   }),
 };
 
-/** The note a running daemon adds under the key. */
+/** The note a running daemon adds under the key's rows. */
 const DAEMON_NOTE =
   "Proxy: a daemon is running and keeps the identity and host it launched with; restart it " +
   "to apply a change: `agent stop`, then `agent start`.";
@@ -635,8 +660,20 @@ const DAEMON_NOTE =
 /** Opens every SGR sequence; a line painted dim end to end splits on it into exactly three parts. */
 const ESC = "\x1b";
 
-/** PAINTED_VIEW in plain text: the rows a harness can run first, the two it cannot last. */
+/** PAINTED_VIEW in plain text: the key, then the model rows, the two no harness can run last. */
 const PAINTED_LINES = [
+  "   identity                   Claude  Codex  Antigravity  api.githubcopilot.com (1,\u00a0in\u00a0use)  api.enterprise.githubcopilot.com (2,\u00a0account)",
+  "-  -------------------------  ------  -----  -----------  ---------------------------------  ---------------------------------------------",
+  "c  codex                      -       -      -            rejected (400)                     rejected (400)",
+  "d  copilot-developer-cli      auto    auto   auto         1 model                            3 models",
+  "s  copilot-developer-sandbox  -       -      -            1 model                            unclear (network error)",
+  "v  vscode-chat                -       -      -            unclear (503)                      accepted",
+  DAEMON_NOTE,
+  `  codex on api.githubcopilot.com: ${PAT_REJECTION}`,
+  `  codex on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`,
+  "  copilot-developer-sandbox on api.enterprise.githubcopilot.com (account): network error: offline",
+  "  vscode-chat on api.githubcopilot.com: 503 upstream unavailable",
+  "",
   "6 models via GitHub Copilot Direct:",
   "     model      name  1     2     details",
   "     ---------  ----  ----  ----  --------",
@@ -647,21 +684,6 @@ const PAINTED_LINES = [
   "     shared           .d.?",
   "     alone            ..s?",
   "     wide             ...?  .d??",
-  "",
-  "   identity                   used by                     1               2",
-  "-  -------------------------  --------------------------  --------------  -----------------------",
-  "c  codex                                                  rejected (400)  rejected (400)",
-  "d  copilot-developer-cli      Claude, Codex, Antigravity  1 model         3 models",
-  "s  copilot-developer-sandbox                              1 model         unclear (network error)",
-  "v  vscode-chat                                            unclear (503)   accepted",
-  "1  api.githubcopilot.com (in use)",
-  "2  api.enterprise.githubcopilot.com (account)",
-  "identity: auto    host: auto",
-  DAEMON_NOTE,
-  `  codex on api.githubcopilot.com: ${PAT_REJECTION}`,
-  `  codex on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`,
-  "  copilot-developer-sandbox on api.enterprise.githubcopilot.com (account): network error: offline",
-  "  vscode-chat on api.githubcopilot.com: 503 upstream unavailable",
 ];
 
 // What would drift silently: an escape sequence widening a cell so the painted table no longer
@@ -684,7 +706,8 @@ test("identityViewLines: with color on, green is what a harness sends, yellow a 
     expect(painted).toContain(yellow("rejected (400)"));
     expect(painted).toContain(dim("unclear (503)"));
     expect(painted).toContain(green("accepted"));
-    expect(painted).toContain(`api.githubcopilot.com ${dim("(in use)")}`);
+    // A host header is bold like every header, its bracket included.
+    expect(painted).toContain("\x1b[1mapi.githubcopilot.com (1,\u00a0in\u00a0use)\x1b[22m");
     // `shared`: the CLI identity's letter is green (every harness sends it), the rest dim.
     expect(painted).toContain(`${dim(".")}${green("d")}${dim(".")}${dim("?")}`);
     // `wide` on host 2: only the slot that differs from the host in use is yellow. `hidden` is
@@ -694,12 +717,14 @@ test("identityViewLines: with color on, green is what a harness sends, yellow a 
     // `alone`: the sandbox lists it and nothing sends the sandbox, so its letter is dim; it and
     // `wide` are rows no harness can run here, dim and after the ones a harness can.
     expect(painted).toContain(`${dim(".")}${dim(".")}${dim("s")}${dim("?")}`);
-    // The key's letters carry the same meaning: green on the identity every harness sends, dim
-    // on the sandbox nobody sends.
+    // The key carries the same meaning: a green letter and green `auto` cells on the identity
+    // every harness sends, a dim letter and dim `-` cells on the sandbox nobody sends.
     const keyRow = (letter: string): string | undefined =>
       colored.find((line) => stripVTControlCharacters(line).startsWith(`${letter}  copilot-`));
     expect(keyRow("d")).toContain(green("d"));
+    expect(keyRow("d")).toContain(green("auto"));
     expect(keyRow("s")).toContain(dim("s"));
+    expect(keyRow("s")).toContain(dim("-"));
     expect(painted).toContain(dim("alone"));
     expect(painted).toContain(dim("wide"));
     expect(painted).not.toContain(dim("shared"));
@@ -720,7 +745,7 @@ test("identityViewLines: with color on, green is what a harness sends, yellow a 
 // other rows) when a harness's own catalog simply gave no answer.
 test("identityViewLines: a row is unrunnable only on known absence, so with agy on an identity whose catalog gave no answer every row keeps its id order and none is dim", async () => {
   await withColumns(160, () => {
-    expect(identityViewLines(AGY_UNANSWERED_VIEW).slice(1, 10)).toEqual([
+    expect(modelLinesOf(identityViewLines(AGY_UNANSWERED_VIEW))).toEqual([
       "     model      name  1     2     details",
       "     ---------  ----  ----  ----  --------",
       "   Acme",
@@ -754,9 +779,60 @@ test("identityViewLines: with a harness's identity still unknown no row is unrun
   });
 });
 
+// What would drift silently: a harness pinned to its own identity marked `next` on the row the
+// next landing would pick, though its files bake the pin whatever the profile lands on.
+test("identityViewLines: a harness pinned apart is not shown as taking the next landing's pick", async () => {
+  const page: IdentityViewPage = {
+    ...PAINTED_VIEW,
+    view: buildIdentityView({
+      ...PAINTED_SOURCES,
+      sent: { antigravity: COPILOT_SANDBOX_INTEGRATION_ID },
+      pinned: new Set(["antigravity"] as const),
+    }),
+    stored: {},
+    slot: { kind: "empty", wouldPick: COPILOT_CLI_INTEGRATION_ID },
+  };
+  await withColumns(160, () => {
+    expect(keyOf(identityViewLines(page).join("\n")).slice(2, 4)).toEqual([
+      ["d", "copilot-developer-cli", "next", "next", "-", "1 model", "3 models"],
+      ["s", "copilot-developer-sandbox", "-", "-", "pinned", "1 model", "unclear (network error)"],
+    ]);
+  });
+});
+
+// What would drift silently: the profile's pin vanishing from the view when every harness has its
+// own pin, so pinned and unpinned profiles print the same key.
+test("identityViewLines: a profile pin no harness sends is named in a note, since no cell can show it", async () => {
+  const sandbox = COPILOT_SANDBOX_INTEGRATION_ID;
+  const page: IdentityViewPage = {
+    ...PAINTED_VIEW,
+    view: buildIdentityView({
+      ...PAINTED_SOURCES,
+      sent: { claude: sandbox, codex: sandbox, antigravity: sandbox },
+      pinned: new Set(["claude", "codex", "antigravity"] as const),
+    }),
+    pinned: COPILOT_CLI_INTEGRATION_ID,
+  };
+  const note = `The profile's identity is pinned to ${COPILOT_CLI_INTEGRATION_ID}, and no harness sends it: each has its own pin.`;
+  // Claude's own pin on the profile's pinned identity puts `pinned` on that row: nothing to add.
+  const claudeOnThePin: IdentityViewPage = {
+    ...page,
+    view: buildIdentityView({
+      ...PAINTED_SOURCES,
+      sent: { claude: COPILOT_CLI_INTEGRATION_ID, codex: sandbox, antigravity: sandbox },
+      pinned: new Set(["claude", "codex", "antigravity"] as const),
+    }),
+  };
+  await withColumns(200, () => {
+    expect(identityViewLines(page)).toContain(note);
+    expect(identityViewLines({ ...page, pinned: null })).not.toContain(note);
+    expect(identityViewLines(claudeOnThePin)).not.toContain(note);
+  });
+});
+
 // What would drift silently: the slot groups renumbered over the ones shown, so a reader follows
-// the second group to host 2's row in the key when it is host 3's.
-test("identityViewLines: a slot group is headed by its host's digit in the key, so with host 2 agreeing on every row and host 3 differing the groups are headed 1 and 3", async () => {
+// the second group to host 2's column in the key when it is host 3's.
+test("identityViewLines: a slot group is headed by the number in its host's key header, so with host 2 agreeing on every row and host 3 differing the groups are headed 1 and 3", async () => {
   const cliCatalog = (ids: string[]) => [
     {
       name: COPILOT_CLI_INTEGRATION_ID,
@@ -776,7 +852,8 @@ test("identityViewLines: a slot group is headed by its host's digit in the key, 
       ],
     },
   });
-  await withColumns(160, () => {
+  // Three host headers on one line need more than the 160 columns the two-host fixtures use.
+  await withColumns(200, () => {
     const page = { ...PAINTED_VIEW, view, configuredHost: CONFIGURED_HOST };
     const lines = identityViewLines(page).join("\n");
     expect(modelRowsOf(lines)).toEqual([
@@ -785,10 +862,10 @@ test("identityViewLines: a slot group is headed by its host's digit in the key, 
       ["shared", "d"],
       ["wide", ".", "d"],
     ]);
-    expect(hostRowsOf(lines)).toEqual([
-      "1  copilot.example (host, in use)",
-      "2  api.githubcopilot.com",
-      "3  api.enterprise.githubcopilot.com (account)",
+    expect(hostHeadersOf(lines)).toEqual([
+      "copilot.example (1, pinned, in use)",
+      "api.githubcopilot.com (2)",
+      "api.enterprise.githubcopilot.com (3, account)",
     ]);
   });
 });
@@ -819,8 +896,8 @@ test("identityViewLines: two custom identities take a slot letter each, the same
     const lines = identityViewLines({ ...PAINTED_VIEW, view }).join("\n");
     expect(modelRowsOf(lines)).toEqual([["Acme"], ["first", "p."], ["second", ".q"]]);
     expect(keyOf(lines).slice(1, 3)).toEqual([
-      ["p", "work-bot", "Claude, Codex", "1 model"],
-      ["q", "example-user", "Antigravity", "1 model"],
+      ["p", "work-bot", "auto", "auto", "-", "1 model"],
+      ["q", "example-user", "-", "-", "auto", "1 model"],
     ]);
   });
 });
@@ -882,11 +959,6 @@ test("identityViewJson: each model's identities are grouped per host in the host
   });
 });
 
-/** The view's host rows: the line of each digit under the key. */
-function hostRowsOf(view: string): string[] {
-  return view.split("\n").filter((line) => /^\d {2}\S/.test(line));
-}
-
 // What would drift silently: the host in use losing its first place (the model rows' first slot
 // group is read as it), a host surveyed twice under two roles, or a missing account column read
 // as "the same host".
@@ -898,24 +970,24 @@ test("identity view: the hosts are the generic host, the account's when it diffe
     try {
       // The account is served on the generic host: one host, in use.
       stubIdentitySurvey("https://api.githubcopilot.com");
-      expect(hostRowsOf(await identityView())).toEqual(["1  api.githubcopilot.com (in use)"]);
+      expect(hostHeadersOf(await identityView())).toEqual(["api.githubcopilot.com (1, in use)"]);
 
-      // A literal adds its host and leads: the stored codex identity is in use there, where
-      // every identity is accepted.
+      // A literal adds its host, tagged `pinned`, and leads: the stored codex identity is in use
+      // there, where every identity is accepted.
       new CopilotEnvState().setProfileDirectPair(null, { integrationId: null, host: GENERIC_HOST });
       new CopilotEnvConfig().setProfile(null, { host: CONFIGURED_HOST });
       stubIdentitySurvey();
       const three = await identityView();
-      expect(hostRowsOf(three)).toEqual([
-        "1  copilot.example (host, in use)",
-        "2  api.githubcopilot.com",
-        "3  api.enterprise.githubcopilot.com (account)",
-      ]);
+      const threeHosts = [
+        "copilot.example (1, pinned, in use)",
+        "api.githubcopilot.com (2)",
+        "api.enterprise.githubcopilot.com (3, account)",
+      ];
+      expect(hostHeadersOf(three)).toEqual(threeHosts);
       expect(keyOf(three).slice(0, 2)).toEqual([
-        ["identity", "used by", "1", "2", "3"],
-        ["c", "codex", EVERY_HARNESS, "9 models", "rejected (400)", "rejected (400)"],
+        ["identity", ...HARNESS_LABELS, ...threeHosts],
+        ["c", "codex", ...EVERY_AUTO, "9 models", "rejected (400)", "rejected (400)"],
       ]);
-      expect(three).toContain(`identity: auto    host: ${CONFIGURED_HOST}`);
 
       // Under `auto` the stored host is the host in use: a host of its own when the account
       // lookup fails (no account host to merge into), tagged as stored.
@@ -931,9 +1003,9 @@ test("identity view: the hosts are the generic host, the account's when it diffe
         return stubbedSurveyFetch(input, init);
       });
       const storedHost = await identityView();
-      expect(hostRowsOf(storedHost)).toEqual([
-        "1  api.enterprise.githubcopilot.com (stored, in use)",
-        "2  api.githubcopilot.com",
+      expect(hostHeadersOf(storedHost)).toEqual([
+        "api.enterprise.githubcopilot.com (1, stored, in use)",
+        "api.githubcopilot.com (2)",
       ]);
       // `--json` follows the same order: m5 is the CLI identity's on the stored host alone, so
       // its first group, the host in use, names it and its second is empty.
@@ -943,7 +1015,7 @@ test("identity view: the hosts are the generic host, the account's when it diffe
         models: { id: string; identities: string[][] }[];
       };
       expect(json.hosts.map((host) => host.apiBase)).toEqual([ENTERPRISE_HOST, GENERIC_HOST]);
-      // The failed account lookup reaches a script too, as the note under the key reaches a reader.
+      // The failed account lookup reaches a script too, as the note in the key reaches a reader.
       expect(json.designatedUnknown).toBe(true);
       expect(json.models.find((model) => model.id === "m5")?.identities).toEqual([
         [COPILOT_CLI_INTEGRATION_ID],
@@ -952,7 +1024,7 @@ test("identity view: the hosts are the generic host, the account's when it diffe
       expect(keyOf(storedHost)[2]).toEqual([
         "d",
         "copilot-developer-cli",
-        EVERY_HARNESS,
+        ...EVERY_AUTO,
         "37 models",
         "5 models",
       ]);
@@ -961,12 +1033,12 @@ test("identity view: the hosts are the generic host, the account's when it diffe
           "above were surveyed.",
       );
 
-      // A literal equal to the account's host is one host, in its account role.
+      // A literal equal to the account's host is one host: the account's, and pinned.
       stubIdentitySurvey();
       new CopilotEnvConfig().setProfile(null, { host: ENTERPRISE_HOST });
-      expect(hostRowsOf(await identityView())).toEqual([
-        "1  api.enterprise.githubcopilot.com (account, in use)",
-        "2  api.githubcopilot.com",
+      expect(hostHeadersOf(await identityView())).toEqual([
+        "api.enterprise.githubcopilot.com (1, account, pinned, in use)",
+        "api.githubcopilot.com (2)",
       ]);
       // `--json` names the same hosts in the same roles, and groups each model's identities in
       // that order.
@@ -990,10 +1062,10 @@ test("identity view: the hosts are the generic host, the account's when it diffe
   });
 });
 
-// What would drift silently: the key overflowing a default terminal, `used by` wrapping under
-// the identity column instead of inside its own, or a stacked key losing the slot letter that
-// ties an identity to the model rows.
-test("identity view: at 80 columns the key stays a table with `used by` wrapping inside its own column, and at 60 it stacks with each identity's slot letter leading its block", async () => {
+// What would drift silently: a key line overflowing the terminal, a host header breaking inside
+// its bracket (or its second line drifting out from under its column), or a stacked key losing
+// the slot letter that ties an identity to the model rows.
+test("identity view: at 120 columns the key is a table whose host headers break between the name and the bracket, and at 100 it stacks with each identity's slot letter leading its block", async () => {
   isolate();
   new CopilotEnvState().setCredential(null, {
     kind: "stored",
@@ -1002,28 +1074,45 @@ test("identity view: at 80 columns the key stays a table with `used by` wrapping
   });
   stubIdentitySurvey();
   try {
-    await withColumns(80, async () => {
+    // This key needs 138 columns for its headers on one line and 113 for its widest words, so at
+    // 120 both host headers break once and at 100 the table gives way to one block per identity.
+    await withColumns(120, async () => {
       const lines = (await identityView()).split("\n");
-      expect(lines.filter((line) => line.length > 80)).toEqual([]);
-      const header = lines.find((line) => /^\s+identity\s+used by/.test(line));
-      const usedByAt = header?.indexOf("used by") ?? -1;
-      expect(usedByAt).toBeGreaterThan(0);
-      // The pick's label breaks inside `used by`; the continuation starts where the column
-      // does, with every cell before it blank.
-      const continuation = lines.find((line) => /^\s+landing's pick\)$/.test(line));
-      expect(continuation?.search(/\S/)).toBe(usedByAt);
+      expect(lines.filter((line) => stringWidth(line) > 120)).toEqual([]);
+      const [names = "", brackets = "", rule = ""] = lines;
+      expect(cells([names, brackets])).toEqual([
+        [
+          "identity",
+          ...HARNESS_LABELS,
+          "api.githubcopilot.com",
+          "api.enterprise.githubcopilot.com",
+        ],
+        ["(1, in use)", "(2, account)"],
+      ]);
+      // Each bracket sits under its own host's name, starting where the name does.
+      expect(brackets.indexOf("(1,")).toBe(names.indexOf("api.githubcopilot.com"));
+      expect(brackets.indexOf("(2,")).toBe(names.indexOf("api.enterprise.githubcopilot.com"));
+      expect(rule.startsWith("-  ---")).toBe(true);
     });
-    await withColumns(60, async () => {
+    await withColumns(100, async () => {
       const lines = (await identityView()).split("\n");
-      expect(lines.filter((line) => line.length > 60)).toEqual([]);
+      expect(lines.filter((line) => stringWidth(line) > 100)).toEqual([]);
       const block = lines.indexOf("d");
-      expect(lines.slice(block, block + 5)).toEqual([
+      expect(lines.slice(block, block + 7).map((line) => line.replaceAll("\u00a0", " "))).toEqual([
         "d",
         "  identity: copilot-developer-cli",
-        "  used by: (the next landing's pick)",
-        "  1: 5 models",
-        "  2: 37 models",
+        "  Claude: next",
+        "  Codex: next",
+        "  Antigravity: next",
+        "  api.githubcopilot.com (1, in use): 5 models",
+        "  api.enterprise.githubcopilot.com (2, account): 37 models",
       ]);
+      // Every identity leads its own block, and a row nobody sends keeps its harness lines.
+      expect(lines.filter((line) => /^[a-z]$/.test(line))).toEqual(["c", "d", "s", "v"]);
+      expect(lines.filter((line) => line === "  Claude: -")).toHaveLength(3);
+      for (const label of HARNESS_LABELS) {
+        expect(lines.filter((line) => line.startsWith(`  ${label}: `))).toHaveLength(4);
+      }
     });
   } finally {
     setIntegrationProbeFetch(null);
@@ -1087,7 +1176,7 @@ async function expectLiteralHostRejectionRefuses(): Promise<void> {
   stubIdentitySurvey();
   new CopilotEnvConfig().setProfile(null, { host: "https://api.enterprise.githubcopilot.com" });
   await expect(runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID }))).rejects.toThrow(
-    "api.enterprise.githubcopilot.com (account, in use) rejects this credential under " +
+    "api.enterprise.githubcopilot.com (account, pinned, in use) rejects this credential under " +
       `\`${COPILOT_SANDBOX_INTEGRATION_ID}\`; not pinned, every request goes to the ` +
       `host in use: ${PAT_REJECTION}`,
   );
@@ -1291,13 +1380,11 @@ async function expectHarnessPinRendersThatHarnessAlone(agyEnvPath: string): Prom
   });
 }
 
-/** The key under a harness pin: Claude and Codex stay on the profile's identity, and agy sits on
- *  its own, marked as pinned. */
+/** The key under a harness pin: Claude and Codex stay `auto` on the profile's identity, and agy
+ *  sits on its own, `pinned`. */
 async function expectHarnessesInTheKey(): Promise<void> {
   expect(keyOf(await identityView())).toEqual([
-    ...patRows(["Claude, Codex"], ["Antigravity (pinned)"]),
-    ...GENERIC_IN_USE,
-    ["identity: auto", "host: auto"],
+    ...patRows(["auto", "auto", "-"], ["-", "-", "pinned"]),
     ...PAT_REJECTIONS,
   ]);
 }

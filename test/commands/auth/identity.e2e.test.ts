@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { stringify } from "smol-toml";
 import stringWidth from "string-width";
-import { authAction, listingAction, runAuth } from "../../../src/commands/auth/auth.ts";
+import {
+  authAction,
+  identityAction,
+  listingAction,
+  runAuth,
+} from "../../../src/commands/auth/auth.ts";
 import {
   type IdentityViewPage,
   identityViewJson,
@@ -49,6 +54,7 @@ import type { CheckResult } from "../../../src/health/types.ts";
 import { withDryRun } from "../../../src/lib/fs/dry_run.ts";
 import { readTextResult } from "../../../src/lib/fs/facade.ts";
 import type { Fetch } from "../../../src/lib/net/fetch.ts";
+import * as terminalPrompt from "../../../src/lib/terminal/prompt.ts";
 import { CODEX_IDENTITY_NAME } from "../../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
@@ -64,9 +70,10 @@ import {
   fetchStub,
   requestUrl,
 } from "../../helpers/fetch_input.ts";
+import { captureChannels } from "../../helpers/output.ts";
 import { runCli } from "../../helpers/run.ts";
 import { expect, test } from "../../helpers/testing.ts";
-import { captureStderr, captureStdout, OCTOCAT_LOGINS, WORK } from "./auth_fixtures.ts";
+import { captureStderr, captureStdout, OCTOCAT_LOGINS, WORK, words } from "./auth_fixtures.ts";
 
 const restoreEnv = envSnapshot();
 let dir = "";
@@ -257,6 +264,11 @@ function identityView(): Promise<string> {
   return captureStdout(() => listingAction({}, null));
 }
 
+/** `identity --set <value>` on the default profile, through the action both registrations run. */
+async function setIdentityFlag(value: string): Promise<void> {
+  await identityAction({ set: value }, null);
+}
+
 /** `--json` prints one JSON document. On an empty slot a harness's list probes for its identity
  *  and narrates the one it lands on (the stub rejects the codex identity), and that line must go
  *  to stderr, never ahead of the document. */
@@ -432,7 +444,7 @@ async function expectAgentFileIgnored(claudeHome: string, stored: string): Promi
 
 /** A pin overlays the stored identity: every harness moves to it as `pinned`, and the note names the overlay. */
 async function expectPinOverlaysStored(): Promise<void> {
-  await runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID }));
+  await setIdentityFlag(COPILOT_SANDBOX_INTEGRATION_ID);
   expect(keyOf(await identityView())).toEqual([
     ...patRowsWithHint(NOBODY, EVERY_PINNED),
     [
@@ -1133,7 +1145,7 @@ test("identity view: at 120 columns the key is a table whose host headers break 
 
 /** Every surveyed host rejecting the id refuses the pin, naming each host's answer. */
 async function expectEveryHostRejectionRefuses(): Promise<void> {
-  await expect(runAuth(authAction({ identity: VSCODE_CHAT_INTEGRATION_ID }))).rejects.toThrow(
+  await expect(setIdentityFlag(VSCODE_CHAT_INTEGRATION_ID)).rejects.toThrow(
     [
       `every host rejects this credential under \`${VSCODE_CHAT_INTEGRATION_ID}\`; not pinned:`,
       `  - api.githubcopilot.com: ${PAT_REJECTION}`,
@@ -1146,9 +1158,7 @@ async function expectEveryHostRejectionRefuses(): Promise<void> {
 /** Accepted on the generic host, rejected on the account's: pinned, and the warning names what
  *  carried it; `auto` then clears the pin. */
 async function expectOneAcceptancePinsAndNarrates(): Promise<void> {
-  const narrated = await captureStderr(() =>
-    runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID })),
-  );
+  const narrated = await captureStderr(() => setIdentityFlag(COPILOT_SANDBOX_INTEGRATION_ID));
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBe(COPILOT_SANDBOX_INTEGRATION_ID);
   // consola's fancy reporter strips the backticks around the id; the CI reporter keeps them.
   expect(narrated).toMatch(
@@ -1158,7 +1168,7 @@ async function expectOneAcceptancePinsAndNarrates(): Promise<void> {
     ),
   );
 
-  await runAuth(authAction({ identity: "auto" }));
+  await setIdentityFlag("auto");
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBeNull();
 }
 
@@ -1172,9 +1182,7 @@ async function expectUnverifiedPinLands(): Promise<void> {
         : new Response("forbidden", { status: 403 }),
     ),
   );
-  const unknown = await captureStderr(() =>
-    runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID })),
-  );
+  const unknown = await captureStderr(() => setIdentityFlag(COPILOT_SANDBOX_INTEGRATION_ID));
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBe(COPILOT_SANDBOX_INTEGRATION_ID);
   expect(unknown).toContain(
     "The account's designated host could not be looked up (transient); pinning unverified.",
@@ -1184,10 +1192,10 @@ async function expectUnverifiedPinLands(): Promise<void> {
 /** Under a literal every request goes there, so its rejection alone refuses the pin even though
  *  another host accepts the identity (the enterprise host rejects the sandbox id in this stub). */
 async function expectLiteralHostRejectionRefuses(): Promise<void> {
-  await runAuth(authAction({ identity: "auto" }));
+  await setIdentityFlag("auto");
   stubIdentitySurvey();
   new CopilotEnvConfig().setProfile(null, { host: "https://api.enterprise.githubcopilot.com" });
-  await expect(runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID }))).rejects.toThrow(
+  await expect(setIdentityFlag(COPILOT_SANDBOX_INTEGRATION_ID)).rejects.toThrow(
     "api.enterprise.githubcopilot.com (account, pinned, in use) rejects this credential under " +
       `\`${COPILOT_SANDBOX_INTEGRATION_ID}\`; not pinned, every request goes to the ` +
       `host in use: ${PAT_REJECTION}`,
@@ -1222,25 +1230,39 @@ async function expectAutoHostRejectionRefuses(): Promise<void> {
           }),
     );
   });
-  await expect(runAuth(authAction({ identity: COPILOT_SANDBOX_INTEGRATION_ID }))).rejects.toThrow(
+  await expect(setIdentityFlag(COPILOT_SANDBOX_INTEGRATION_ID)).rejects.toThrow(
     "api.githubcopilot.com rejects this credential under " +
       `\`${COPILOT_SANDBOX_INTEGRATION_ID}\`; not pinned, every request goes to the host auto ` +
       `selects for this identity: ${PAT_REJECTION}`,
   );
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBeNull();
-  await runAuth(authAction({ identity: COPILOT_CLI_INTEGRATION_ID }));
+  await setIdentityFlag(COPILOT_CLI_INTEGRATION_ID);
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBe(COPILOT_CLI_INTEGRATION_ID);
 }
 
-// What would drift silently: a read flag typed after a bare `--set` pinned as the identity (since
-// Commander hands a required argument the next word, and with no credential nothing refuses it),
-// or `--del` beside a read flag dropping the pin where it should be refused.
-test("identity keeps the pin's flags and the read's apart: a flag is refused as `--set`'s value and pins nothing, and `--del --json` is refused and drops nothing", () => {
+// What would drift silently: a read flag beside `--set` pinning something (the menu's pick, or the
+// flag itself handed in as the value, since with no credential nothing else refuses it), or
+// `--del` beside a read flag dropping the pin where it should be refused.
+test("identity keeps the pin's flags and the read's apart: a read flag after `--set` is refused as the pair, a flag handed in as its value is refused by the id grammar, neither pins, and `--del --json` is refused and drops nothing", () => {
   isolate();
-  for (const value of ["--json", "--proxy", " --json"]) {
-    const refused = runCli(["identity", "--set", value], { env: { ...process.env } });
-    expect(refused.exitCode, value).toBe(1);
-    expect(refused.stderr, value).toContain("expected a header-safe identity token");
+  const refusals: { argv: string[]; needle: string }[] = [
+    // The value is optional, so Commander never reads the next option as it: the pair conflicts.
+    {
+      argv: ["--set", "--json"],
+      needle: "option '--set [id|auto]' cannot be used with option '--json'",
+    },
+    {
+      argv: ["--set", "--proxy"],
+      needle: "option '--set [id|auto]' cannot be used with option '--proxy'",
+    },
+    // The two spellings that do hand a flag in as the value.
+    { argv: ["--set=--json"], needle: "expected a header-safe identity token" },
+    { argv: ["--set", " --json"], needle: "expected a header-safe identity token" },
+  ];
+  for (const { argv, needle } of refusals) {
+    const refused = runCli(["identity", ...argv], { env: { ...process.env } });
+    expect(refused.exitCode, argv.join(" ")).toBe(1);
+    expect(refused.stderr, argv.join(" ")).toContain(needle);
   }
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBeNull();
 
@@ -1249,6 +1271,44 @@ test("identity keeps the pin's flags and the read's apart: a flag is refused as 
   expect(mixed.exitCode).toBe(1);
   expect(mixed.stderr).toContain("option '--del' cannot be used with option '--json'");
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBe(COPILOT_CLI_INTEGRATION_ID);
+});
+
+// What would drift silently: `--set` with no value answering "argument missing" again (the menu
+// lost its only entry once before), a prompt waiting on a stdin that is no terminal, or the
+// refusal naming a typed form that drops the harness flag or the profile name.
+test("identity --set with no value and no terminal is refused with the typed form to run instead, for the default, one harness, and a named profile, and pins nothing", () => {
+  isolate();
+  const state = new CopilotEnvState();
+  // Direct, so the harness row is not the Direct-only refusal.
+  state.recordDefaultMode("direct");
+  state.commitProfile(WORK, {
+    credential: { kind: "stored", provider: "gh-token", token: "github_pat_work" },
+    mode: "direct",
+  });
+  const rows: { argv: string[]; typed: string }[] = [
+    { argv: ["identity", "--set"], typed: "agent profile set identity <id|auto>  " },
+    {
+      argv: ["identity", "--set", "--antigravity"],
+      typed: "agent profile set identity <id|auto> --antigravity  ",
+    },
+    { argv: ["profile", "identity", "--set"], typed: "agent profile set identity <id|auto>  " },
+    {
+      argv: ["profile", "work", "identity", "--set"],
+      typed: "agent profile work set identity <id|auto>  ",
+    },
+  ];
+  for (const { argv, typed } of rows) {
+    const refused = runCli(argv, { env: { ...process.env } });
+    expect(refused.exitCode, argv.join(" ")).toBe(1);
+    expect(refused.stderr, argv.join(" ")).toContain("no terminal to choose the identity in.");
+    expect(refused.stderr, argv.join(" ")).toContain(`  ${typed}`);
+  }
+  const config = new CopilotEnvConfig();
+  expect([config.pinnedIntegrationId(null), config.pinnedIntegrationId(WORK)]).toEqual([
+    null,
+    null,
+  ]);
+  expect([state.readHarnessIdentities(null), state.readHarnessIdentities(WORK)]).toEqual([{}, {}]);
 });
 
 test("set identity <id>: refused only when EVERY host rejects; one acceptance pins and names the other verdicts; auto clears", async () => {
@@ -1419,7 +1479,7 @@ async function expectModelsUnderTheHarnessIdentity(): Promise<void> {
 
 /** The profile-wide forms take the harness pins with them: every harness bakes the profile's. */
 async function expectProfileWideFormClearsHarnessPins(): Promise<void> {
-  const said = await captureStderr(() => runAuth(authAction({ identity: "auto" })));
+  const said = await captureStderr(() => setIdentityFlag("auto"));
   expect(said).toContain("identity = auto for every harness");
   expect(said).toContain("Re-rendered the Direct files of Claude, Codex, Antigravity.");
   expect(new CopilotEnvState().readHarnessIdentities(null)).toEqual({});
@@ -1430,7 +1490,7 @@ async function expectProfileWideFormClearsHarnessPins(): Promise<void> {
  *  under agy's User-Agent alone pins for agy and is refused for the profile (every host rejects
  *  it under the codex User-Agent). */
 async function expectHarnessPinValidatedUnderItsOwnHeaders(): Promise<void> {
-  await expect(runAuth(authAction({ identity: AGY_ONLY_ID }))).rejects.toThrow(
+  await expect(setIdentityFlag(AGY_ONLY_ID)).rejects.toThrow(
     `every host rejects this credential under \`${AGY_ONLY_ID}\`; not pinned:`,
   );
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBeNull();
@@ -1444,7 +1504,7 @@ async function expectHarnessPinValidatedUnderItsOwnHeaders(): Promise<void> {
   );
   expect(new CopilotEnvState().readHarnessIdentities(null)).toEqual({ antigravity: AGY_ONLY_ID });
   expect(antigravityHeaderId()).toBe(AGY_ONLY_ID);
-  await captureStderr(() => runAuth(authAction({ identity: "auto" })));
+  await captureStderr(() => setIdentityFlag("auto"));
   expect(new CopilotEnvState().readHarnessIdentities(null)).toEqual({});
 }
 
@@ -1577,6 +1637,177 @@ test(
         await expectHealthReadsTheFilesAgainstTheSlot();
       });
     } finally {
+      setIntegrationProbeFetch(null);
+    }
+  },
+);
+
+// --- the menu: `identity --set` with no value -------------------------------------------------------
+
+/** The menu in place of a terminal: each queued pick answers the next menu, and a menu with no
+ *  pick queued rejects. */
+function spyOnMenu() {
+  const unanswered = new Error("a menu nothing answers");
+  return spyOn(terminalPrompt, "prompt").mockRejectedValue(unanswered);
+}
+
+type MenuSpy = ReturnType<typeof spyOnMenu>;
+
+/** What one menu asked: its question, and each option as `value: label`. */
+interface AskedMenu {
+  question: string;
+  options: string[];
+}
+
+/** What the menus asked since the spy was last cleared, in order. */
+function askedMenus(menu: MenuSpy): AskedMenu[] {
+  return menu.mock.calls.map(([question, asked]) => ({
+    question,
+    options: ("options" in asked ? asked.options : []).map((option) =>
+      typeof option === "string" ? option : `${option.value}: ${option.label}`,
+    ),
+  }));
+}
+
+/** `identity --set [--antigravity]` with no value, through the action both registrations run. */
+async function openIdentityMenu(rawProfile: string | null, antigravity = false): Promise<void> {
+  await identityAction({ set: true, antigravity }, rawProfile);
+}
+
+/** The menu's verdicts for the PAT stub, one per host in the key's words. */
+const MENU_VERDICTS = {
+  [COPILOT_CLI_INTEGRATION_ID]:
+    "api.githubcopilot.com 5 models, api.enterprise.githubcopilot.com (account) 37 models",
+  [COPILOT_SANDBOX_INTEGRATION_ID]:
+    "api.githubcopilot.com 2 models, api.enterprise.githubcopilot.com (account) rejected (400)",
+};
+
+/** What the menu asks with no harness flag. */
+const MENU_QUESTION = "Which Copilot client identity should be pinned?";
+
+/** What the menu asks under `--antigravity`. */
+const AGY_MENU_QUESTION = "Which Copilot client identity should be pinned for Antigravity?";
+
+/** The pin's own lines in a captured stderr: what carried it, what it set, what it re-rendered. */
+function pinNarration(stderr: string): string[] {
+  const own = /; pinning on |identity = |Re-rendered the Direct files/;
+  return stderr.split("\n").filter((line) => own.test(line));
+}
+
+/** The pick is the value: the whole view prints before the menu asks, the menu offers auto and
+ *  every identity a host accepted (never codex, never one rejected everywhere), and the pin
+ *  narrates exactly what the typed value narrates. */
+async function expectMenuPickPinsLikeTheTypedValue(menu: MenuSpy): Promise<void> {
+  const typed = await captureStderr(() => setIdentityFlag(COPILOT_SANDBOX_INTEGRATION_ID));
+  expect(pinNarration(typed)).toHaveLength(3);
+  await captureStderr(() => setIdentityFlag("auto"));
+  const view = await identityView();
+
+  menu.mockClear();
+  menu.mockResolvedValueOnce(COPILOT_SANDBOX_INTEGRATION_ID);
+  let printedBeforeAsked = "";
+  const picked = await captureChannels(() => openIdentityMenu(null), {
+    onStdout: (chunk) => {
+      if (menu.mock.calls.length === 0) printedBeforeAsked += chunk;
+    },
+  });
+  expect(printedBeforeAsked).toBe(view);
+  expect(askedMenus(menu)).toEqual([
+    {
+      question: MENU_QUESTION,
+      options: [
+        "auto: auto - probe per credential (current)",
+        ...([COPILOT_CLI_INTEGRATION_ID, COPILOT_SANDBOX_INTEGRATION_ID] as const).map(
+          (id) => `${id}: ${id} - ${MENU_VERDICTS[id]}`,
+        ),
+      ],
+    },
+  ]);
+  expect(pinNarration(words(picked.stderr))).toEqual(pinNarration(typed));
+  expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBe(COPILOT_SANDBOX_INTEGRATION_ID);
+}
+
+/** With a harness flag the pick is that harness's own: agy's rendering moves and the profile's pin
+ *  stays, the menu marks agy's pin as current (never the profile's, which is set and differs
+ *  here), and its `auto` returns agy to the profile's. */
+async function expectHarnessMenuPinsThatHarnessAlone(menu: MenuSpy): Promise<void> {
+  await captureStderr(() => setIdentityFlag(COPILOT_CLI_INTEGRATION_ID));
+  menu.mockClear();
+  menu.mockResolvedValueOnce(COPILOT_SANDBOX_INTEGRATION_ID).mockResolvedValueOnce("auto");
+
+  const said = await captureStderr(() => openIdentityMenu(null, true));
+  expect(said).toContain(`identity = ${COPILOT_SANDBOX_INTEGRATION_ID} for Antigravity (pinned; `);
+  expect(new CopilotEnvState().readHarnessIdentities(null)).toEqual({
+    antigravity: COPILOT_SANDBOX_INTEGRATION_ID,
+  });
+  expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBe(COPILOT_CLI_INTEGRATION_ID);
+  expect(antigravityHeaderId()).toBe(COPILOT_SANDBOX_INTEGRATION_ID);
+
+  await captureStderr(() => openIdentityMenu(null, true));
+  expect(new CopilotEnvState().readHarnessIdentities(null)).toEqual({});
+  expect(antigravityHeaderId()).toBe(COPILOT_CLI_INTEGRATION_ID);
+  const current = (asked: AskedMenu): string[] =>
+    asked.options.filter((option) => option.includes("(current"));
+  expect(askedMenus(menu).map((asked) => [asked.question, ...current(asked)])).toEqual([
+    [AGY_MENU_QUESTION, "auto: auto - the profile's identity (current)"],
+    [
+      AGY_MENU_QUESTION,
+      `${COPILOT_SANDBOX_INTEGRATION_ID}: ${COPILOT_SANDBOX_INTEGRATION_ID} - ` +
+        `${MENU_VERDICTS[COPILOT_SANDBOX_INTEGRATION_ID]} (current pin)`,
+    ],
+  ]);
+}
+
+/** A named profile's menu pins that profile's key and leaves the default's. On a proxy profile the
+ *  harness form is refused as a typed value is, before the menu asks and before the credential is
+ *  looked for: the profile here has none, and logging in could not make a pick land. */
+async function expectNamedProfileMenu(menu: MenuSpy): Promise<void> {
+  const state = new CopilotEnvState();
+  state.commitProfile(WORK, {
+    credential: { kind: "stored", provider: "gh-token", token: "github_pat_work" },
+    mode: "proxy",
+  });
+  menu.mockClear();
+  menu.mockResolvedValueOnce(COPILOT_SANDBOX_INTEGRATION_ID);
+  await captureStderr(() => openIdentityMenu("work"));
+  const config = new CopilotEnvConfig();
+  expect([config.pinnedIntegrationId(WORK), config.pinnedIntegrationId(null)]).toEqual([
+    COPILOT_SANDBOX_INTEGRATION_ID,
+    COPILOT_CLI_INTEGRATION_ID,
+  ]);
+
+  state.recordProfileMode(parseProfileName("idle"), "proxy");
+  await expect(openIdentityMenu("idle", true)).rejects.toThrow(
+    "Antigravity's identity cannot differ from the profile's: profile 'idle' is wired to the " +
+      "proxy, which sends one identity for every client.\n" +
+      "  `<id|auto>` for Antigravity alone is Direct's: each Direct harness sends its own headers",
+  );
+  expect(askedMenus(menu).map((asked) => asked.question)).toEqual([MENU_QUESTION]);
+}
+
+// What would drift silently: the pick never reaching the store, the harness flag not reaching the
+// pick (the whole profile pinned where one harness was named), the menu marking the profile's pin
+// as current under a harness flag, the view printed after the question it informs, or a proxy
+// profile told to log in for a harness pick that could never land.
+test(
+  "identity --set with no value, in a terminal, prints the view and then asks: the pick is pinned " +
+    "as the typed value is, for every harness, for one harness alone under its flag, or for a " +
+    "named profile, and a proxy profile's harness form is refused before any question",
+  async () => {
+    isolate();
+    stubIdentitySurvey();
+    const menu = spyOnMenu();
+    const hadTty = process.stdin.isTTY;
+    process.stdin.isTTY = true;
+    try {
+      await withColumns(200, async () => {
+        await wireDirectDefault();
+        await expectMenuPickPinsLikeTheTypedValue(menu);
+        await expectHarnessMenuPinsThatHarnessAlone(menu);
+        await expectNamedProfileMenu(menu);
+      });
+    } finally {
+      process.stdin.isTTY = hadTty;
       setIntegrationProbeFetch(null);
     }
   },

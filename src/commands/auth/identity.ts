@@ -273,8 +273,13 @@ export async function printProxyModels(profile: Profile, json: boolean): Promise
 
 /** The interactive pick, in a terminal: the view shows the rows, then the picker offers every
  *  identity at least one host accepted, plus auto, each labelled with the same verdicts the key
- *  showed. `codex` is never offered: it is not a pin (see INTEGRATION_ID_DOMAIN), auto yields it. */
-export async function chooseIdentity(profile: Profile, token: string): Promise<IdentityChoice> {
+ *  showed. `codex` is never offered: it is not a pin (see INTEGRATION_ID_DOMAIN), auto yields it.
+ *  With `harness` the pick is that harness's own, where `auto` is the profile's identity. */
+export async function chooseIdentity(
+  profile: Profile,
+  token: string,
+  harness: HarnessId | null,
+): Promise<IdentityChoice> {
   const pinned = new CopilotEnvConfig().pinnedIntegrationId(profile);
   const page = await identityViewPage(profile, token, pinned);
   printView(page);
@@ -293,14 +298,20 @@ export async function chooseIdentity(profile: Profile, token: string): Promise<I
           `${hostLabel(host, { inUse: false, pinned: page.configuredHost !== null && i === 0 })} ${cell(identity.verdicts[i])}`,
       )
       .join(", ");
-  const current = (name: string): string => (name === pinned ? " (current pin)" : "");
-  const value = await prompt("Which Copilot client identity should be pinned?", {
+
+  // The row the harness sends by a pin of its own, apart from the profile's.
+  const own = view.identities.find((identity) =>
+    identity.harnesses.some((sender) => sender.id === harness && sender.pinned),
+  );
+
+  const held = harness === null ? pinned : (own?.name ?? null);
+  const current = (name: string): string => (name === held ? " (current pin)" : "");
+  const auto = harness === null ? "probe per credential" : "the profile's identity";
+  const scope = harness === null ? "" : ` for ${harnessFor(harness).label}`;
+  const value = await prompt(`Which Copilot client identity should be pinned${scope}?`, {
     type: "select",
     options: [
-      {
-        label: `auto - probe per credential${pinned === null ? " (current)" : ""}`,
-        value: "auto",
-      },
+      { label: `auto - ${auto}${held === null ? " (current)" : ""}`, value: "auto" },
       ...offered.map((identity) => ({
         label: `${identity.name} - ${verdicts(identity)}${current(identity.name)}`,
         value: identity.name,
@@ -430,12 +441,13 @@ function narratePinGround(id: string, pin: PinSurvey): void {
 
 /** The per-harness form, pin or `auto`, on a profile that is not Direct: the proxy sends one
  *  identity for every client, and a profile not yet wired has nothing to bake it into. Decided
- *  once, before any survey or write (runIdentity); the readers never ask the mode (a proxy write
- *  drops the map in the store). */
-function refuseHarnessFormOffDirect(
+ *  before any survey or write (runIdentity), and before the menu asks (the credential command);
+ *  the readers never ask the mode (a proxy write drops the map in the store). `value` is the pin
+ *  as the refusal words it. */
+export function refuseHarnessFormOffDirect(
   profile: Profile,
   harness: HarnessId,
-  choice: IdentityChoice,
+  value: string,
 ): void {
   const mode = new CopilotEnvState().readProfileSlot(profile).mode;
   if (mode === "direct") return;
@@ -444,7 +456,6 @@ function refuseHarnessFormOffDirect(
     mode === "proxy"
       ? "is wired to the proxy, which sends one identity for every client"
       : "has no Direct wiring yet";
-  const value = choice.kind === "pin" ? choice.id : "auto";
   throw new ScannableError({
     headline: `${label}'s identity cannot differ from the profile's: ${profileLabel(profile)} ${why}.`,
     evidence: [
@@ -558,7 +569,9 @@ export async function runIdentity(
   harness: HarnessId | null,
 ): Promise<void> {
   // Before any survey or write: a proxy profile hears the route, not a rejection the survey adds.
-  if (harness !== null) refuseHarnessFormOffDirect(profile, harness, choice);
+  if (harness !== null) {
+    refuseHarnessFormOffDirect(profile, harness, choice.kind === "pin" ? choice.id : "auto");
+  }
   switch (choice.kind) {
     case "auto":
       await landIdentity(profile, harness, null, new Credential(undefined, profile).resolve());

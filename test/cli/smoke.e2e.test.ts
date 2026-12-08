@@ -248,6 +248,9 @@ const HELP_SURFACES: { cmd: string; needles: string[]; absent?: string[] }[] = [
     cmd: "update",
     needles: ["--auto-status", "--check", "--force", "--verify ", "--no-verify"],
   },
+  // `--set` takes its value in brackets: left out, it opens the menu, and the help says so.
+  { cmd: "identity", needles: ["--set [id|auto]", "menu"] },
+  { cmd: "profile identity", needles: ["--set [id|auto]", "menu"] },
   { cmd: "profile models", needles: ["--proxy", "--json", "--antigravity"] },
   { cmd: "settings export", needles: ["[file]", "--with-credentials", "--dry-run"] },
   { cmd: "settings import", needles: ["<file>", "--force", "--no-backup", "--dry-run"] },

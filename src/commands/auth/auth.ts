@@ -45,6 +45,7 @@ import {
   parseIdentityChoice,
   printHarnessModels,
   printProxyModels,
+  refuseHarnessFormOffDirect,
   runIdentities,
   runIdentity,
 } from "./identity.ts";
@@ -83,9 +84,6 @@ export interface AuthArgs {
 
   /** The profile whose slot is acted on; unset is the default profile (parseProfileFlag). */
   profile?: string;
-
-  /** `true` is the bare flag (interactive choice); a string is the id to pin, or `auto`. */
-  identity?: string | boolean;
 
   /** Print what the credential landing would write (the slot, a Direct profile's rebake) and write nothing. */
   dryRun?: boolean;
@@ -232,7 +230,7 @@ async function runCheck(profile: Profile): Promise<void> {
   }
 }
 
-/** `choose` is the bare flag: the interactive pick, in a terminal (identity.ts). */
+/** `choose` is `--set` with no value: the interactive pick, in a terminal (identity.ts). */
 type IdentityRequest = IdentityChoice | { kind: "choose" };
 
 /** What the identity verb's read lists: every identity's catalog on every host (the view), the
@@ -289,12 +287,6 @@ export function authAction(args: AuthArgs): AuthAction {
   if (args.get) return { kind: "get", profile };
   if (args.del) return { kind: "del", profile, dryRun: Boolean(args.dryRun) };
   if (args.check) return { kind: "check", profile };
-  if (args.identity !== undefined) {
-    // Validated here, like --provider, so a bad id fails before any probe or prompt.
-    const choice: IdentityRequest =
-      args.identity === true ? { kind: "choose" } : parseIdentityChoice(String(args.identity));
-    return { kind: "identity", profile, choice, harness: null };
-  }
   return {
     kind: "authenticate",
     profile,
@@ -326,24 +318,28 @@ export async function runAuth(action: AuthAction): Promise<void> {
       return;
     }
     case "identity": {
-      if (action.choice.kind !== "choose") {
-        await runIdentity(action.profile, action.choice, action.harness);
+      const { profile, choice, harness } = action;
+      if (choice.kind !== "choose") {
+        await runIdentity(profile, choice, harness);
         return;
       }
+      // As a typed value is judged, before the terminal and the credential are asked for: off
+      // Direct no pick for one harness could land.
+      if (harness !== null) refuseHarnessFormOffDirect(profile, harness, "<id|auto>");
       if (!process.stdin.isTTY) {
-        const { profile } = action;
+        const typed = configSetCommand("identity", "<id|auto>", profile);
         throw new ScannableError({
           headline: "no terminal to choose the identity in.",
           lead: "Pick one:",
           actions: [
-            [configSetCommand("identity", "<id|auto>", profile), "pin an id, or auto"],
+            [harness === null ? typed : `${typed} --${harness}`, "pin an id, or auto"],
             [agentProfileVerbCommand(profile, "identity"), "show the current identity"],
           ],
         });
       }
-      const token = resolveOrReport(action.profile);
+      const token = resolveOrReport(profile);
       if (token !== null) {
-        await runIdentity(action.profile, await chooseIdentity(action.profile, token), null);
+        await runIdentity(profile, await chooseIdentity(profile, token, harness), harness);
       }
       return;
     }
@@ -574,9 +570,9 @@ export function registerAuthCommand(program: Command): void {
 
 // --- the identity verb: the credential command's pin arm ------------------------------------------
 
-/** `set identity <id|auto> [--<harness>]`, `unset identity`, and the `identity --set` and `--del`
- *  aliases: the credential command's pin arm (`auto` stores without a probe), for every harness
- *  or the one named. A named profile must exist, as for every other key; a dry run plans the
+/** `set identity <id|auto> [--<harness>]`, `unset identity`, and the `identity --set <id|auto>` and
+ *  `--del` aliases: the credential command's pin arm (`auto` stores without a probe), for every
+ *  harness or the one named. A named profile must exist, as for every other key; a dry run plans the
  *  store write and the re-render (the probe is a read and may run) and prints the plan. */
 export function setIdentity(
   rawProfile: string | null,
@@ -629,8 +625,10 @@ function addIdentityOptions(cmd: Command): Command {
     cmd
       .addOption(
         new Option(
-          "--set <id|auto>",
-          "Pin the identity (probed first); `auto` restores probing. With --<harness>, that harness's own.",
+          "--set [id|auto]",
+          "Pin the identity for every harness (probed first, given a credential); `auto` restores " +
+            "probing. No value: pick from a menu, in a terminal. With --<harness>: that harness " +
+            "alone, where `auto` returns it to the profile's.",
         ).conflicts(["get", "del", ...readFlags]),
       )
       .addOption(
@@ -647,9 +645,15 @@ function addIdentityOptions(cmd: Command): Command {
   );
 }
 
-function identityAction(opts: Opts, rawProfile: string | null): void | Promise<void> {
+/** What the identity verb's flags name, on both registrations: the pin (`--set` with no value is
+ *  the menu's pick), the pin read back, the pin dropped, else the read. */
+export function identityAction(opts: Opts, rawProfile: string | null): void | Promise<void> {
   if (opts.set !== undefined) {
-    return setIdentity(rawProfile, String(opts.set), false, agentFlag(opts));
+    const harness = agentFlag(opts);
+    // Commander hands an optional value left out as `true`.
+    if (opts.set !== true) return setIdentity(rawProfile, String(opts.set), false, harness);
+    const profile = knownProfile(rawProfile ?? undefined);
+    return runAuth({ kind: "identity", profile, choice: { kind: "choose" }, harness });
   }
   if (opts.get) {
     const profile = rawProfile === null ? null : parseProfileName(rawProfile);
@@ -690,8 +694,9 @@ export function registerIdentityCommand(program: Command): void {
       .summary("Show or pin the default profile's identity")
       .description(
         "Show the Copilot client identities the default profile's credential is accepted " +
-          "under, the agents sending each, and the models each lists; --set <id|auto> pins " +
-          "one, --get prints the pin, --del drops it. Named profile: `agent profile <name> identity`.",
+          "under, the agents sending each, and the models each lists; --set [id|auto] pins " +
+          "one (no value: a menu), --get prints the pin, --del drops it. Named profile: " +
+          "`agent profile <name> identity`.",
       ),
   ).action((opts: Opts) => identityAction(opts, null));
 }

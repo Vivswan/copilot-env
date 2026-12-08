@@ -1,6 +1,6 @@
 // `bun run docs:arch`: the module map rendered from architecture.json into the GENERATED region
-// of docs/internals/architecture.md. `--check` exits 1 on drift instead of rewriting, for CI and the page
-// test (test/docs/architecture_page.test.ts). The map shows the DECLARED edges; the lint
+// of docs/internals/architecture.md. `--check` exits 1 on drift instead of rewriting; no test or
+// workflow runs it. The map shows the DECLARED edges; the lint
 // (test/lint/layout/architecture.test.ts) keeps the declaration equal to the import graph.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

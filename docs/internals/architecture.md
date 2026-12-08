@@ -8,7 +8,7 @@ order: 5
 
 How copilot-env's code is arranged: the decisions a reader would otherwise reverse, each as one diagram over real files, then the layer map.
 
-Not a user guide (the other pages are). The checks behind it prove existence only: every path a box names exists, every symbol after a path is exported by that file, and every `Demonstrated by:` link resolves. No check tests the claim a diagram makes.
+Not a user guide (the other pages are). One check stands behind it: the repository-paths lint, under [the tree guards](#the-tree-guards). No check reads the symbols after a path, the target of a `Demonstrated by:` link, or the claim a diagram makes.
 
 Every concept diagram starts at what the flow reads and ends at what it writes or launches. A cylinder is a file or store on this machine, a double-edged box is a network endpoint or a process, and a plain box is code.
 
@@ -204,7 +204,7 @@ flowchart LR
 - **Every read site applies the precedence itself;** `resolveProvenanceDecision()` is one of them, taking the flag and the resolved key as two arguments so no stage re-derives the answer.
 - **`CopilotEnvConfig.read()` is strict:** an unreadable store throws, because wiring, the proxy pin, and the port knobs must never act on an unproven empty.
 - **The three accessors** the daemon-side gates reach read degraded instead (`autoStartEnabled()`, `autoUpdateEnabled()`, `idleTimeoutSeconds()`): a throw there would kill the serving daemon, and their flatten is the safe direction (lifecycle off, default window, no self-update).
-- **One registry** (`CONFIG_REGISTRY`) owns each key's CLI name, storage key, parser, default, and description; [docs/reference/configuration.md](../reference/configuration.md) is pinned against it by `test/docs/config_page.test.ts`.
+- **One registry** (`CONFIG_REGISTRY`) owns each key's CLI name, storage key, parser, default, and description; [docs/reference/configuration.md](../reference/configuration.md) lists the keys by hand, and no test compares the page with the registry.
 
 Demonstrated by: [test/store/env_config.test.ts](../../test/store/env_config.test.ts), [test/autoupdate/apply.e2e.test.ts](../../test/autoupdate/apply.e2e.test.ts).
 
@@ -332,12 +332,10 @@ Demonstrated by: [test/commands/run/launch.e2e.test.ts](../../test/commands/run/
 
 Four lints under `test/lint/layout/` read the tree itself, never a hand-kept list, so a move that leaves a name behind fails the unit suite:
 
-| Guard             | Refuses                                                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `architecture.ts` | An import no declared layer edge allows, a declared edge no file draws, a folder over 12 files                      |
-| `mirror.ts`       | A test whose name mirrors no subject, a helper in `test/helpers/` one folder reaches, data outside `fixtures/`      |
-| `repo_paths.ts`   | A repository path named in a comment, a page, a workflow, a config, or a shell script that does not exist           |
-| `cli_mirror.ts`   | A help group with no folder under `src/commands/`, a folder with no group, a command registered under another group |
+- **`architecture.ts`** refuses an import no declared layer edge allows, a declared edge no file draws, and a folder over 12 files.
+- **`mirror.ts`** refuses a test whose name mirrors no subject, a helper in `test/helpers/` one folder reaches, and data outside `fixtures/`.
+- **`repo_paths.ts`** refuses a repository path named in a comment, a page, a workflow, a config, or a shell script that does not exist.
+- **`cli_mirror.ts`** refuses a help group with no folder under `src/commands/`, a folder with no group, and a command registered under another group.
 
 Each lint's test runs it over the real tree and over a planted violation, so a green run proves the lint can see.
 
@@ -345,14 +343,19 @@ Each lint's test runs it over the real tree and over a planted violation, so a g
 
 Each node is one layer, labelled with the paths it owns; an arrow means the layer imports the other.
 
-Rendered from `architecture.json` by `bun run docs:arch` (`--check` fails on drift), and the lint in `test/lint/layout/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
+Rendered from `architecture.json` by `bun run docs:arch` (`--check` reports drift, and no test runs it), and the lint in `test/lint/layout/architecture.test.ts` keeps that declaration equal to the import graph under `src/`:
 
-| Lint message                                                                                                    | What to do                                                                           |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `forbidden import store -> harness: src/store/paths.ts -> src/harness/registry.ts; move it or declare the edge` | Move the import, or add `harness` under `edges.store` when the dependency is right   |
-| `stale allowance store -> harness: no file draws it; remove it from architecture.json`                          | Delete `harness` from `edges.store`; the declaration lists only edges the code draws |
-| `src/mcp/server.ts belongs to no layer in architecture.json`                                                    | Add the file to a layer or to `exclude`; nothing is dropped silently                 |
-| `layer mcp names src/mcp/, which owns no file of the graph`                                                     | Fix the path, or delete it from `layers`                                             |
+| Lint message          | What to do                               |
+| --------------------- | ---------------------------------------- |
+| `forbidden import`    | move the import, or declare the edge     |
+| `stale allowance`     | delete the edge no file draws            |
+| `belongs to no layer` | add the file to a layer or `exclude`     |
+| `owns no file`        | fix the path, or delete it from `layers` |
+
+- **`forbidden import`:** in full, `forbidden import store -> harness: src/store/paths.ts -> src/harness/registry.ts; move it or declare the edge`. Declare the edge by adding `harness` under `edges.store`, when the dependency is right.
+- **`stale allowance`:** in full, `stale allowance store -> harness: no file draws it; remove it from architecture.json`. Delete `harness` from `edges.store`; the declaration lists only edges the code draws.
+- **`belongs to no layer`:** in full, `src/mcp/server.ts belongs to no layer in architecture.json`. Nothing is dropped silently.
+- **`owns no file`:** in full, `layer mcp names src/mcp/, which owns no file of the graph`.
 
 An edge is any relative import: runtime, type-only, re-export, side-effect, or a string-literal `import()`. Imports inside one layer are not edges, and a layer absent from `edges` imports nothing outside itself.
 

@@ -44,6 +44,7 @@ copilot-env wires the Codex and Claude CLIs to GitHub Copilot, either through a 
 - **ASCII source**: non-ASCII only inside string literal text.
 - **Docs are for the user**: a page says what to run and what to expect, never how the code does it. `agent <command> --help` owns commands and flags; `docs/internals/` is the one place that names code.
 - **A docs table is short, even cells, every row on one line**: a sentence, or a cell far longer than its neighbors, goes in a bullet under the table.
+- **No tests on docs**: a docs page gets a test only when it is critical, and none is today.
 - **Layering**: command files (`src/commands/`) validate, orchestrate, and render; the domain layers never import them. `src/proxy/preload/` holds only the daemon's `--preload` shims, never CLI handlers.
 
 ### Decisions a reader would otherwise reverse

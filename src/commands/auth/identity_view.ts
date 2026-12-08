@@ -12,6 +12,7 @@ import {
   type SurveyHostRole,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../copilot/integration_identity.ts";
+import { HARNESS_IDS } from "../../harness/harness.ts";
 import type {
   IdentityView,
   Listing,
@@ -164,12 +165,15 @@ interface SlotKey {
   /** Per identity; green marks a slot a harness can use. */
   sent: boolean[];
 
-  /** False while no harness's identity is known: nothing is green or dim for it then. */
-  anySent: boolean;
+  /** Every harness's identity is known: only then is an unsent slot dim, or a row unrunnable. */
+  complete: boolean;
 }
 
 function slotKey(view: IdentityView): SlotKey {
   const sent = view.identities.map((identity) => identity.harnesses.length > 0);
+  const senders = new Set(
+    view.identities.flatMap((identity) => identity.harnesses.map((harness) => harness.id)),
+  );
   const custom = view.identities
     .map((identity) => identity.name)
     .filter((name) => !IDENTITY_LETTERS.has(name));
@@ -180,19 +184,20 @@ function slotKey(view: IdentityView): SlotKey {
       .map((identity) => IDENTITY_LETTERS.get(identity.name) ?? customLetter(identity.name))
       .join(""),
     sent,
-    anySent: sent.some(Boolean),
+    complete: HARNESS_IDS.every((id) => senders.has(id)),
   };
 }
 
 /** The host in use's group: one character per identity, its letter where its catalog lists the
- *  row. Green is an identity a harness sends, dim one nobody sends. */
+ *  row. Green is an identity a harness sends; dim is one nobody sends, once every harness's
+ *  identity is known. */
 function inUseGroup(model: ViewModel, key: SlotKey, paint: ViewPaint): string {
   return model.listings[0]
     .map((listing, identity) => {
       const char = slotChar(listing, key.letters.charAt(identity));
       if (listing !== "listed") return paint.dim(char);
-      if (!key.anySent) return char;
-      return key.sent[identity] ? paint.green(char) : paint.dim(char);
+      if (key.sent[identity]) return paint.green(char);
+      return key.complete ? paint.dim(char) : char;
     })
     .join("");
 }
@@ -216,9 +221,10 @@ function modelLines(page: IdentityViewPage, paint: ViewPaint, width: number | nu
   if (view.models.length === 0) return [];
   const key = slotKey(view);
   const hosts = shownHosts(view);
-  // Known absence only: an identity a harness sends whose catalog gave no answer may list it.
+  // Known absence only: an identity a harness sends whose catalog gave no answer may list it, and
+  // a harness whose identity is not known yet may send one that does.
   const unrunnable = (model: ViewModel): boolean =>
-    key.anySent && model.listings[0].every((listing, i) => !key.sent[i] || listing === "absent");
+    key.complete && model.listings[0].every((listing, i) => !key.sent[i] || listing === "absent");
 
   return [
     ...wrapLine(`${view.models.length} models via ${MANAGED_MODE_DETAIL.direct}:`, width),
@@ -260,8 +266,8 @@ function keyLines(page: IdentityViewPage, paint: ViewPaint, width: number | null
   const key = slotKey(view);
   const letterCell = (identity: number): string => {
     const letter = key.letters.charAt(identity);
-    if (!key.anySent) return letter;
-    return key.sent[identity] ? paint.green(letter) : paint.dim(letter);
+    if (key.sent[identity]) return paint.green(letter);
+    return key.complete ? paint.dim(letter) : letter;
   };
 
   const rows = view.identities.map((identity, i) => [

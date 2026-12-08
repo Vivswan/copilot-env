@@ -737,6 +737,23 @@ test("identityViewLines: a row is unrunnable only on known absence, so with agy 
   });
 });
 
+// What would drift silently: rows dimmed as ones no harness can run, or an identity dimmed as one
+// nobody sends, while two harnesses' identities are still unknown (a half-stored slot, one pin).
+test("identityViewLines: with a harness's identity still unknown no row is unrunnable and no unsent identity is dim", async () => {
+  const view = buildIdentityView({
+    ...PAINTED_SOURCES,
+    sent: { antigravity: COPILOT_SANDBOX_INTEGRATION_ID },
+    pinned: new Set(["antigravity"] as const),
+  });
+  await withColumns(160, () => {
+    const painted = identityViewLines({ ...PAINTED_VIEW, view, color: true }).join("\n");
+    // `shared` is the CLI identity's alone: agy's pin does not list it, and Claude and Codex may.
+    expect(painted).not.toContain("\x1b[2mshared\x1b[22m");
+    expect(painted).toContain("\x1b[32ms\x1b[39m");
+    expect(painted).not.toContain("\x1b[2md\x1b[22m");
+  });
+});
+
 // What would drift silently: the slot groups renumbered over the ones shown, so a reader follows
 // the second group to host 2's row in the key when it is host 3's.
 test("identityViewLines: a slot group is headed by its host's digit in the key, so with host 2 agreeing on every row and host 3 differing the groups are headed 1 and 3", async () => {

@@ -137,7 +137,7 @@ Windows, under <Documents>/
 ```
 
 - **Holds** the [shell integration](../use/launchers.md#shell-integration) block.
-- **Written by** the installer and `agent shell`; the 4.0.0 migration re-fences the block.
+- **Written by** the installer and `agent shell`; `agent shell clis --no-rc` writes no block here and leaves the block to you. The 4.0.0 migration re-fences the block.
 - **Removed by** `agent shell --remove` and `agent uninstall`.
 
 ## Exports

@@ -38,6 +38,9 @@ type ShellArgs =
       /** `shell clis`: install the CLIs (or verify them) before the wiring, and turn `shell.launchers` on after an install. */
       clis?: CliSetup;
 
+      /** `shell clis --no-rc`: no shell block written; the user sources it from a drop-in of their own. */
+      noRc?: boolean;
+
       /** Windows only: the CurrentUserAllHosts profile. */
       allHosts?: boolean;
 
@@ -47,12 +50,12 @@ type ShellArgs =
 
 type ShellAction =
   | { kind: "remove"; allHosts: boolean }
-  | { kind: "wire"; allHosts: boolean; clis: CliSetup | null };
+  | { kind: "wire"; allHosts: boolean; clis: CliSetup | null; rc: boolean };
 
 function parseShellAction(args: ShellArgs): ShellAction {
   const allHosts = Boolean(args.allHosts);
   if (args.remove) return { kind: "remove", allHosts };
-  return { kind: "wire", allHosts, clis: args.clis ?? null };
+  return { kind: "wire", allHosts, clis: args.clis ?? null, rc: !args.noRc };
 }
 
 /** `deps` is the install pass's test seam. */
@@ -81,7 +84,12 @@ async function applyShell(action: ShellAction, deps?: CliInstallDeps): Promise<v
   // Before the wiring, so the same run defines cl / co / cx; --no-prereqs installs nothing and
   // turns nothing on.
   if (action.clis?.mode === "install") enableLaunchers();
-  runShellIntegration({ kind: "wire", allHosts: action.allHosts });
+  if (action.rc) runShellIntegration({ kind: "wire", allHosts: action.allHosts });
+  else
+    consola.info(
+      "Shell block: not written (--no-rc); source it from a file of your own. The vendors' " +
+        "installers' own profile edits are not this flag's to stop.",
+    );
   consola.info(
     new CopilotEnvConfig().launchersEnabled()
       ? "Launchers: enabled (the shell.launchers config key) - cl / co / cx (+ clx / cox / cxx) load via `agent profile env`."
@@ -145,6 +153,12 @@ export function registerShellCommand(program: Command): void {
       ).conflicts(["prereqs"]),
     )
     .option("--no-prereqs", "Report which CLIs are installed; install nothing.")
+    .option(
+      "--no-rc",
+      "Write no shell block, and relax no Windows execution policy: the installs and the " +
+        "launchers only; you source the block from a file of your own. The vendors' installers " +
+        "still edit the profile files the ledger names.",
+    )
     .option("--all-hosts", "Windows: wire the CurrentUserAllHosts profile.")
     .option("--dry-run", DRY_RUN_HELP)
     .action((_opts: Opts, cmd: Command) => {
@@ -167,6 +181,7 @@ export function registerShellCommand(program: Command): void {
                 cooldown: (opts.cooldown as number | undefined) ?? null,
                 noSudo: opts.sudo === false,
               },
+        noRc: opts.rc === false,
         allHosts: Boolean(opts.allHosts),
         dryRun: Boolean(opts.dryRun),
       });

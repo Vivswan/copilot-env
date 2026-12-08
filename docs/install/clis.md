@@ -37,6 +37,7 @@ npm uninstall -g @anthropic-ai/claude-code @github/copilot @openai/codex
 - **`--cooldown N`:** an older release per vendor, by the rule below. Without it, each vendor installs its latest.
 - **`--no-sudo`:** skips winget, the Copilot CLI's only installer on Windows. The other installers are user-local everywhere.
 - **`--no-prereqs`:** only reports which CLIs are installed, with their versions.
+- **`--no-rc`:** the installs and the report, and copilot-env's [shell integration](../use/launchers.md#shell-integration) block written to no rc file; on Windows the execution policy stays as it is. You source the block from a file of your own, one allowed to load it. The vendors' own profile edits are theirs; the ledger names them.
 
 What `--cooldown N` selects:
 

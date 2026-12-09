@@ -49,6 +49,12 @@ const AGY_INSTALL_SH = "https://antigravity.google/cli/install.sh";
 /** The Windows twin, the same shape. */
 const AGY_INSTALL_PS1 = "https://antigravity.google/cli/install.ps1";
 
+/** The Grok CLI's documented one-liner; a positional version (`bash -s <version>`) pins it. */
+const GROK_INSTALL_SH = "https://x.ai/cli/install.sh";
+
+/** The Windows twin; `$env:GROK_VERSION` set before the line pins it. */
+const GROK_INSTALL_PS1 = "https://x.ai/cli/install.ps1";
+
 /** The profile files `agy install` appends its PATH line to, each that exists (it creates none, whatever SHELL says; agy 1.5.25 in scratch homes), in its order. */
 export const AGY_PROFILE_FILES = [
   [".bashrc"],
@@ -68,8 +74,8 @@ const WINDOWS_USER_PATH = "HKCU\\Environment\\Path";
 /** The host an install is planned for: what the vendors' install scripts read to decide where
  *  they write. The knobs `env` carries, as the installers read them: CODEX_INSTALL_DIR and
  *  CODEX_HOME (Codex), PREFIX, ZDOTDIR, and XDG_CONFIG_HOME (the Copilot CLI), XDG_DATA_HOME,
- *  XDG_STATE_HOME, XDG_CACHE_HOME, and CLAUDE_CONFIG_DIR (Claude Code), and SHELL (both profile
- *  picks). */
+ *  XDG_STATE_HOME, XDG_CACHE_HOME, and CLAUDE_CONFIG_DIR (Claude Code), GROK_BIN_DIR (the Grok
+ *  CLI), and SHELL (both profile picks). */
 export interface InstallHost {
   /** Picks the path flavour and each vendor's Windows arm, so any OS's plan is computable here. */
   platform: NodeJS.Platform;
@@ -102,7 +108,7 @@ export type VendorWrite =
 
 /** What `--cooldown` can pin for a vendor: a GitHub release old enough (`version` spells its tag
  *  the way the installer takes it), a channel the installer takes in a version's place, or nothing
- *  because the installer takes no version at all. */
+ *  because the installer takes no version at all, or publishes no release list to pick one from. */
 type VendorReleases =
   | { kind: "github"; repo: ReleaseRepo; version(tag: string): string }
   | { kind: "channel"; pin: string; label: string }
@@ -205,6 +211,11 @@ function codexBinDir(host: InstallHost): string {
   return host.platform === "win32"
     ? win32.join(host.localAppData, "Programs", "OpenAI", "Codex", "bin")
     : posix.join(host.home, ".local", "bin");
+}
+
+/** The Grok installer's bin: GROK_BIN_DIR, else `.grok/bin` under the home on every platform. */
+function grokBinDir(host: InstallHost): string {
+  return knob(host, "GROK_BIN_DIR") ?? pathOf(host).join(host.home, ".grok", "bin");
 }
 
 export const VENDORS = {
@@ -466,5 +477,16 @@ export const VENDORS = {
         }),
       ];
     },
+  },
+  grok: {
+    releases: {
+      kind: "none",
+      label: "latest; the installer publishes no release list an older build could be picked from",
+    },
+    npmPackage: "@xai-official/grok",
+    posixLine: () => `curl -fsSL ${GROK_INSTALL_SH} | bash`,
+    windows: { kind: "powershell", line: () => `irm ${GROK_INSTALL_PS1} | iex` },
+    binDir: grokBinDir,
+    writes: (_host, binary) => [{ kind: "file", path: binary }],
   },
 } satisfies Record<CliCommand, Vendor>;

@@ -25,6 +25,7 @@ export const AGENT_CLIS = [
   { command: "copilot", name: "GitHub Copilot CLI" },
   { command: "codex", name: "Codex CLI" },
   { command: "agy", name: "Antigravity CLI" },
+  { command: "grok", name: "Grok CLI" },
 ] as const;
 
 export type AgentCli = (typeof AGENT_CLIS)[number];

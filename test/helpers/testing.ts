@@ -117,7 +117,7 @@ onTeardown(() => {
 // --- the suite-wide agent-state sandbox ---------------------------------------
 //
 // Every env var that steers a real agent-state path is repointed under the process's root, so a
-// test with no harness of its own still cannot touch the developer's `~/.codex`, `~/.claude`,
+// test with no harness of its own still cannot touch the developer's `~/.codex`, `~/.claude`, `~/.grok`,
 // `~/.claude.json`, copilot-api home, or shell rc files. HOME is not retargeted here: bun resolves
 // os.homedir() once at startup, so the process must START under a scratch HOME, which
 // scripts/suite/run_tests.ts gives every child and test/helpers/preload/home_guard.ts refuses to run without.
@@ -129,6 +129,7 @@ mkdirSync(SANDBOX_HOME);
 process.env.COPILOT_API_HOME = join(SANDBOX_HOME, "copilot-api");
 process.env.CLAUDE_CONFIG_DIR = join(SANDBOX_HOME, ".claude");
 process.env.CODEX_HOME = join(SANDBOX_HOME, ".codex");
+process.env.GROK_HOME = join(SANDBOX_HOME, ".grok");
 // By the exported constants, so a rename cannot turn this floor into dead config. Both must be
 // absolute: the reader throws on a relative or empty value rather than falling back to the real
 // home.

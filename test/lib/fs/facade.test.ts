@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, sep } from "node:path";
-import { withDryRun } from "../../../src/lib/fs/dry_run.ts";
+import { discloseToDryRun, withDryRun } from "../../../src/lib/fs/dry_run.ts";
 import { renderDryRun } from "../../../src/lib/fs/dry_run_report.ts";
 import * as facade from "../../../src/lib/fs/facade.ts";
 import { JsonStore } from "../../../src/store/json_store.ts";
@@ -35,7 +35,7 @@ function outcome(fn: () => unknown): string {
 async function dryRun(body: () => void): Promise<string[]> {
   const run = await withDryRun(async () => body());
   if (run.status === "failed") throw run.error;
-  return renderDryRun(run.changes);
+  return renderDryRun(run.changes, run.disclosed);
 }
 
 const modeOf = (path: string): string =>
@@ -85,6 +85,37 @@ test("a dry run reads its own writes and deletes back, and the disk keeps what i
     `create ${join(dir, "c.txt")}`,
     `  + fresh`,
   ]);
+});
+
+// The vendor installers `agent shell clis` spawns write outside the seam, so their writes reach the
+// plan only by disclosure; before this row kind a dry run listed them on the headline and planned nothing.
+test("a write disclosed for a process outside the seam leads the plan as the real run's ledger line, once, and a run that plans and discloses nothing still prints the empty plan", async () => {
+  dir = tempDir("copilot-facade-");
+  const own = join(dir, "own.txt");
+  const tool = join(dir, "bin", "tool");
+  const rc = join(dir, ".toolrc");
+  const run = await withDryRun(async () => {
+    discloseToDryRun({
+      kind: "linked",
+      path: tool,
+      detail: "to a versions dir, by the Tool installer",
+    });
+    facade.writeText(own, "ours");
+    discloseToDryRun({ kind: "created", path: rc, detail: "by the Tool installer" });
+  });
+  expect(run.status).toBe("done");
+  if (run.status !== "done") return;
+  expect(renderDryRun(run.changes, run.disclosed)).toEqual([
+    `linked -> ${tool} (to a versions dir, by the Tool installer)`,
+    `created -> ${rc} (by the Tool installer)`,
+    `create ${own}`,
+    `  + ours`,
+  ]);
+  expect([existsSync(own), existsSync(tool), existsSync(rc)]).toEqual([false, false, false]);
+  expect(await dryRun(() => {})).toEqual(["Nothing would be written."]);
+  expect(() => discloseToDryRun({ kind: "created", path: rc, detail: "by nobody" })).toThrow(
+    "outside a dry run",
+  );
 });
 
 // One pre-state per case, built on disk for the real run and through the facade in the dry run; the codes must agree.

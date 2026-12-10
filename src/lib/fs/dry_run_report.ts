@@ -6,7 +6,8 @@
 // it no longer lists are named. A disk file the run carried (a rename, a chmod, a copy), a byte
 // write, a planned link, and a file declared secret as a whole print their verdict alone: no bytes
 // of theirs were decoded, or none may print. The before-text is the disk's, read here through the
-// disk side of the seam; the after-text is the volume's.
+// disk side of the seam; the after-text is the volume's. Ahead of the diff come the writes
+// disclosed for the processes the command would spawn (DisclosedWrite): the overlay never sees them.
 import type { Stats } from "node:fs";
 import { extname, join, sep } from "node:path";
 import { diffArrays } from "diff";
@@ -44,6 +45,20 @@ export interface FileChange {
 
   /** Planned text against the disk's (null: absent): the line diff of a file without leaf rows. */
   text?: { before: string | null; after: string };
+}
+
+/** A write a process the command would spawn makes (a vendor's installer under `agent shell clis`),
+ *  on the word of the code that would spawn it: outside the seam, so it reaches the plan by
+ *  disclosure alone, and prints as the real run's ledger line (src/lib/fs/report_write.ts). */
+export interface DisclosedWrite {
+  /** The ledger's verb: what the disclosing code would report before the process ran. */
+  kind: "created" | "rewritten" | "linked";
+
+  /** As the disclosing code spells it; a `value` write's label (the Windows User PATH) counts. */
+  path: string;
+
+  /** What the write is and who makes it (`..., by the X installer`); never empty. */
+  detail: string;
 }
 
 /** What entryChange judges: the planned file or directory at `key`, the disk entry it lands on
@@ -338,9 +353,17 @@ function fileLines(file: FileChange): string[] {
   return lines;
 }
 
-/** Per file its verdict and path (a directory with a trailing separator), then every attribute
- *  that changes as `key  old -> new`, or for a file with no attribute rows its changed lines. */
-export function renderDryRun(changes: readonly FileChange[]): string[] {
-  if (changes.length === 0) return ["Nothing would be written."];
-  return changes.flatMap(fileLines);
+/** The disclosed writes first, each as the ledger line the real run prints before the process
+ *  that makes it runs; then per file its verdict and path (a directory with a trailing separator),
+ *  then every attribute that changes as `key  old -> new`, or for a file with no attribute rows its
+ *  changed lines. */
+export function renderDryRun(
+  changes: readonly FileChange[],
+  disclosed: readonly DisclosedWrite[] = [],
+): string[] {
+  if (changes.length === 0 && disclosed.length === 0) return ["Nothing would be written."];
+  return [
+    ...disclosed.map((write) => `${write.kind} -> ${write.path} (${write.detail})`),
+    ...changes.flatMap(fileLines),
+  ];
 }

@@ -1,7 +1,9 @@
 // A dry run, entered once per command: every call on the fs seam (src/lib/fs/facade.ts) lands in
 // an overlay, and at the end the overlay is diffed against the disk into the changes the command
-// prints. The marker a run hands its child processes lives here too: a child that finds it runs as
-// a silent dry run, so nothing this CLI does on the child's behalf lands behind the preview.
+// prints. A write a process the command would spawn makes never reaches the overlay, so the code
+// that would spawn it discloses the write here (discloseToDryRun) and the plan carries it as a row.
+// The marker a run hands its child processes lives here too: a child that finds it runs as a silent
+// dry run, so nothing this CLI does on the child's behalf lands behind the preview.
 //
 // PLANNED_SECRET stands in for a secret the run never acquires. A store leaf holding it is redacted
 // like any secret, so it never prints, and nothing in the same run may bake or send it: a Direct
@@ -10,7 +12,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
-import { diffOverlay, type FileChange } from "./dry_run_report.ts";
+import { type DisclosedWrite, diffOverlay, type FileChange } from "./dry_run_report.ts";
 import { removeScratchDir, type ScratchDir, underOverlay } from "./facade.ts";
 import { probeFileLock, withFileLock } from "./file_lock.ts";
 import { trackScratch } from "./report_write.ts";
@@ -18,17 +20,39 @@ import { trackScratch } from "./report_write.ts";
 export type { FileChange };
 
 /** A body that fails partway has planned what precedes the failure, as the real command would have
- *  landed it, so the changes travel with the error instead of being lost to a throw. */
+ *  landed it, so the changes travel with the error instead of being lost to a throw. `disclosed`
+ *  holds the writes of the processes it would have spawned (discloseToDryRun), in disclosure order. */
 type DryRunOutcome<T> =
-  | { status: "done"; result: T; changes: FileChange[] }
-  | { status: "failed"; error: unknown; changes: FileChange[] };
+  | { status: "done"; result: T; changes: FileChange[]; disclosed: DisclosedWrite[] }
+  | { status: "failed"; error: unknown; changes: FileChange[]; disclosed: DisclosedWrite[] };
+
+/** The list the run in progress collects disclosures into; null outside a run. */
+let collecting: DisclosedWrite[] | null = null;
 
 export async function withDryRun<T>(body: () => Promise<T>): Promise<DryRunOutcome<T>> {
-  const run = await underOverlay(body);
+  const disclosed: DisclosedWrite[] = [];
+  const run = await underOverlay(async () => {
+    collecting = disclosed;
+    try {
+      return await body();
+    } finally {
+      collecting = null;
+    }
+  });
   const changes = diffOverlay(run.overlay);
   return run.status === "done"
-    ? { status: "done", result: run.result, changes }
-    : { status: "failed", error: run.error, changes };
+    ? { status: "done", result: run.result, changes, disclosed }
+    : { status: "failed", error: run.error, changes, disclosed };
+}
+
+/** Puts on the plan a write a process this command would spawn makes (a vendor's installer): the
+ *  process never runs under a dry run and its writes never reach the seam, so the code that would
+ *  spawn it says what the real run's ledger would. Outside a dry run there is no plan to carry it. */
+export function discloseToDryRun(write: DisclosedWrite): void {
+  if (collecting === null) {
+    throw new Error(`a write was disclosed outside a dry run: ${write.path}`);
+  }
+  collecting.push(write);
 }
 
 /** The value a dry run lands in place of a secret it never acquires (a login that did not run). */

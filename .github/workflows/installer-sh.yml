@@ -16,12 +16,12 @@ on:
         required: true
         type: string
       expect-clis:
-        description: true asserts the agent CLIs (claude/copilot/codex/agy) are installed after optional setup; false asserts they are absent.
+        description: true asserts the agent CLIs (claude/copilot/codex/agy/grok) are installed after optional setup; false asserts they are absent.
         type: boolean
         default: false
       setup-clis:
         description: >-
-          true runs `agent shell clis` after install: the four vendors'
+          true runs `agent shell clis` after install: the five vendors'
           own installers, at their latest (no --cooldown, so no anonymous
           GitHub API read that a shared runner IP could exhaust).
         type: boolean
@@ -83,6 +83,17 @@ jobs:
 
       # The INSTALLED agent, not the checkout's launcher: the whole point of
       # these scenarios is that what the installer produced stands on its own.
+      #
+      # The Grok installer links grok, agent, and gork into ~/.local/bin (or /usr/local/bin) when
+      # its own bin dir is off the PATH it inherits; `agent shell clis` leads that PATH with the
+      # bin dir. The fallback dir is armed first (present, writable, on PATH for this and every
+      # later step), so the smoke's "nothing landed there" reading has its positive control.
+      - name: Arm the Grok installer's fallback link dir
+        if: ${{ inputs.setup-clis }}
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
       - name: Run agent shell clis
         if: ${{ inputs.setup-clis }}
         run: |

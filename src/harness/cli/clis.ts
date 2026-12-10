@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { win32 } from "node:path";
 import { consola } from "consola";
 import { errMessage } from "../../lib/errors/error.ts";
+import { isEnoentOrNotdir } from "../../lib/fs/errno.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import {
   type CommandLook,
@@ -18,7 +19,7 @@ import {
   scratchPowershellProfile,
   withPowershellChildEnv,
 } from "../../lib/os/powershell.ts";
-import { type InstallHost, pathOf, VENDORS } from "./vendors.ts";
+import { type HostEntry, type InstallHost, pathOf, VENDORS } from "./vendors.ts";
 
 export const AGENT_CLIS = [
   { command: "claude", name: "Claude Code CLI" },
@@ -33,6 +34,9 @@ export type CliCommand = AgentCli["command"];
 
 /** A `--version` can cold-start a CLI, so seconds; a minute would be a hang. */
 const CLI_VERSION_TIMEOUT_MS = 15_000;
+
+/** One sysctl read answers at once; the bound is for a hung kernel call, never a wait. */
+const SYSCTL_TIMEOUT_MS = 5_000;
 
 export type VersionProof = { kind: "version"; line: string } | { kind: "failed"; detail: string };
 
@@ -76,15 +80,52 @@ export function installedBinaryPath(cli: AgentCli, host: InstallHost): string {
   return pathOf(host).join(VENDORS[cli.command].binDir(host), name);
 }
 
+/** What lstat finds at `path` (HostEntry): only lstat's own ENOENT or ENOTDIR reads as absent, a
+ *  refused look as `unreadable`, so a reader that must not touch another tool's file errs toward
+ *  present. */
+function hostEntry(path: string): HostEntry {
+  let stats: fs.EntryStats;
+  try {
+    stats = fs.lstat(path);
+  } catch (e) {
+    return isEnoentOrNotdir(e) ? { kind: "absent" } : { kind: "unreadable" };
+  }
+  if (!stats.isSymbolicLink()) return { kind: "other" };
+  try {
+    return { kind: "symlink", target: fs.readlink(path) };
+  } catch {
+    return { kind: "unreadable" };
+  }
+}
+
+/** The build the Grok installer selects: an x86_64 macOS process may be a Rosetta shell on Apple
+ *  Silicon, which its install.sh detects through `sysctl -n hw.optional.arm64` (on PATH, else
+ *  /usr/sbin/sysctl); the same probe here, so the download checked is the one it makes. */
+function hostArch(): NodeJS.Architecture {
+  if (process.platform !== "darwin" || process.arch !== "x64") return process.arch;
+  const sysctl = findCommand("sysctl").kind === "found" ? "sysctl" : "/usr/sbin/sysctl";
+  const probe = spawnSync(sysctl, ["-n", "hw.optional.arm64"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: SYSCTL_TIMEOUT_MS,
+    killSignal: LOOK_KILL_SIGNAL,
+  });
+  return probe.stdout?.trim() === "1" ? "arm64" : process.arch;
+}
+
 export function currentHost(): InstallHost {
   const home = userHomeDir();
   return {
     platform: process.platform,
+    arch: hostArch(),
     home,
     localAppData: process.env.LOCALAPPDATA ?? win32.join(home, "AppData", "Local"),
     env: process.env,
     root: process.platform !== "win32" && process.getuid?.() === 0,
     exists: fs.exists,
+    entry: hostEntry,
+    realpath: fs.realpath,
+    isFile: fs.isFile,
   };
 }
 

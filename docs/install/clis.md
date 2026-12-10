@@ -14,6 +14,7 @@ curl -fsSL https://claude.ai/install.sh | bash                                  
 curl -fsSL https://gh.io/copilot-install | bash                                  # GitHub Copilot CLI
 curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh     # Codex CLI
 curl -fsSL https://antigravity.google/cli/install.sh | bash                      # Antigravity CLI
+curl -fsSL https://x.ai/cli/install.sh | bash                                    # Grok CLI
 ```
 
 ```powershell
@@ -22,15 +23,17 @@ irm https://claude.ai/install.ps1 | iex                                         
 winget install --id GitHub.Copilot --scope user --location "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GitHub.Copilot_Microsoft.Winget.Source_8wekyb3d8bbwe"   # GitHub Copilot CLI
 irm https://chatgpt.com/codex/install.ps1 | iex                                  # Codex CLI
 irm https://antigravity.google/cli/install.ps1 | iex                             # Antigravity CLI
+irm https://x.ai/cli/install.ps1 | iex                                           # Grok CLI
 ```
 
 - **No Node.js or npm is involved.** An older `npm install -g` copy stays until you remove it yourself:
 
 ```bash
-npm uninstall -g @anthropic-ai/claude-code @github/copilot @openai/codex
+npm uninstall -g @anthropic-ai/claude-code @github/copilot @openai/codex @xai-official/grok
 ```
 
 - **Every run prints** the installer line it runs and names every file that installer writes outside copilot-env's homes, the shell profile it may add a PATH line to included.
+- **On Linux and macOS, `agent shell clis` runs the Grok line with its bin dir (`GROK_BIN_DIR`, else `~/.grok/bin`) led onto the installer's PATH.** Run by hand with that directory off PATH, the script links `agent` into the first of `~/.local/bin` and `/usr/local/bin` that exists, is writable, and is on PATH, over a copilot-env launcher sitting there; the PowerShell installer has no such step.
 
 ## Flags
 
@@ -45,7 +48,9 @@ What `--cooldown N` selects:
 - **GitHub Copilot CLI:** the newest `github/copilot-cli` release at least N days old (`VERSION=` / `--version`).
 - **Codex CLI:** the newest `openai/codex` release at least N days old (`--release`).
 - **Antigravity CLI:** none. The installer fetches the newest build once and leaves an existing `agy` to update itself.
-- **A vendor whose newest 500 releases hold none that old** is skipped rather than pinned to a fresher one.
+- **Grok CLI:** the newest `@xai-official/grok` version on npm at least N days old, no newer than its `latest` tag (`bash -s <version>` / `$env:GROK_VERSION`); a version x.ai holds no build of for this machine is skipped, never swapped for a fresher one.
+- **Grok CLI on Windows without `--cooldown`:** a `GROK_VERSION` already set in the shell is the pin; the plan announces it and leaves it for the installer to read.
+- **A vendor with no release that old** (among its newest 500 on GitHub, or every version on npm) is skipped rather than pinned to a fresher one.
 
 ## What each installer writes
 
@@ -65,6 +70,16 @@ Linux / macOS (or the XDG_* homes you set)
 ~/.cache/antigravity/staging/     a download agy's installer removes again
 ~/.claude.json                   the Claude install record (under CLAUDE_CONFIG_DIR if set)
 ~/.codex/packages/standalone/
+~/.grok/
+|-- bin/
+|   |-- grok      -> ../downloads/grok-<platform>
+|   |-- agent     -> the same binary, its second name
+|   `-- gork      -> the same binary, its third name
+|-- downloads/                   grok-<platform>, and the .tmp.<pid> it is renamed from
+|-- completions/bash/, zsh/
+|-- docs/                        grok's user guide, written when the installer runs it (under GROK_HOME if set)
+`-- config.toml                  its [cli] block
+~/.config/fish/completions/      grok.fish and gork.fish
 ```
 
 ```text
@@ -79,14 +94,33 @@ Windows
 |   |-- Packages\                    the Copilot CLI's winget package
 |   `-- Links\copilot.exe            a link into it
 |-- agy\bin\agy.exe
-`-- antigravity\staging\             a download agy's installer removes again
+|-- antigravity\staging\             a download agy's installer removes again
+`-- grok\git\                        a bundled MinGit for grok, one directory per version
+%USERPROFILE%\.grok\
+|-- bin\                             grok.exe, agent.exe, gork.exe (one program, three names), grove*.exe (its git hook helpers)
+|-- downloads\
+|-- completions\powershell\
+|-- docs\                            grok's user guide, written when the installer runs it (under GROK_HOME if set)
+`-- config.toml                      its [cli] block
 ```
 
 Beside the files:
 
 - **On Linux / macOS, the Codex and Copilot installers** may add `~/.local/bin` to your shell profile.
 - **The Antigravity installer appends a PATH line** to each of `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`, `~/.zprofile`, and `~/.config/fish/config.fish` that exists; it creates none.
-- **The Codex and Antigravity Windows installers and winget** edit the User PATH.
+- **The Grok installer appends a block** fenced by `# >>> grok installer >>>` and `# <<< grok installer <<<` to the rc file `SHELL` names: `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/config.fish`, at the target of a symlinked one. A re-run replaces the block.
+- **A bare `agent` runs Grok** when two things hold: `~/.grok/bin` (`%USERPROFILE%\.grok\bin`) comes first on PATH, and copilot-env's shell integration is not loaded (loaded, its `agent` function wins).
+- **Grok's rc block prepends the default `~/.grok/bin`** for bash and zsh, whatever `GROK_BIN_DIR` says (a custom bin dir needs your own PATH entry); fish's `fish_add_path` leaves an existing entry where it is, and so does an existing Windows User Path entry.
+- **Grok's knobs:** `GROK_BIN_DIR` moves its bin dir, `GROK_HOME` its user guide, and `GROK_CHANNEL` picks `stable`, `alpha`, or `enterprise`.
+- **A bin dir already holding something of someone else's** makes `agent shell clis` leave Grok alone and say so: on Linux and macOS any `grok`, `agent`, or `gork` there that is not a link to Grok's download (a dangling link counts); on Windows an `agent.exe` or `gork.exe` with no `grok.exe` beside it.
+- **A Cursor CLI switch record with schema `1` and state `pending` or `active`** (`grok-switch.json` under `CURSOR_CONFIG_DIR`, else `XDG_CONFIG_HOME/cursor`, else `~/.cursor`) makes the installer leave the `grok`, `agent`, and `gork` names untouched, on either OS.
+- **Under the OS temp dir** (`$TMPDIR`, else `/tmp`; on macOS the per-user temp dir `mktemp` picks) the POSIX installer stages a compressed download when a decoder is available, its parallel chunks, and with `GROK_DEPLOYMENT_KEY` the authorization header file, all removed again; `~/.grok/config.toml.tmp.<pid>` and `<rc file>.tmp.<pid>` are a re-run's staging files, renamed into place.
+- **Only from a build that supports the name:** the `gork` link and its completions.
+- **Only when the rc file exists without a Grok block:** its `.bak.<timestamp>` copy.
+- **Only when `~/.bash_profile` exists and lacks one:** the macOS bash line sourcing `~/.bashrc`, written through a symlinked file to its target.
+- **Best-effort on Windows:** the `grove*.exe` git hook helpers (all three or none) and the bundled MinGit; a Grok exe in use stays beside its replacement as `<name>.exe.old`, and an older helper set waits as `<name>.exe.bak-<pid>` while the new one lands.
+- **Only with `GROK_DEPLOYMENT_KEY` set:** `~/.grok/managed_config.toml` and `~/.grok/requirements.toml`, each written when the deployment answers with it and removed when it does not.
+- **The Codex, Antigravity, and Grok Windows installers and winget** edit the User PATH.
 - **winget** records the package under Apps & features and keeps its own state under `%LOCALAPPDATA%\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\`.
 - **winget** deploys its source package under `%ProgramFiles%\WindowsApps\` when a source refresh is due.
 - **Where the host lacks PowerShell 7,** winget installs it as an MSIX package under `%ProgramFiles%\WindowsApps\` with a `pwsh.exe` alias under `%LOCALAPPDATA%\Microsoft\WindowsApps\`.

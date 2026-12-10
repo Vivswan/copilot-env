@@ -3,14 +3,19 @@
 // ahead on PATH.
 
 import { spawnSync } from "node:child_process";
+import { delimiter } from "node:path";
 import { consola } from "consola";
-import { AGED_RELEASE_HORIZON, resolveAged } from "../../install/resolve-release.ts";
+import {
+  AGED_RELEASE_HORIZON,
+  type AgedRelease,
+  resolveAged,
+} from "../../install/resolve-release.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { errMessage } from "../../lib/errors/error.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { reportValueWrite, reportWrite } from "../../lib/fs/report_write.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
-import { type CommandLook, findCommand } from "../../lib/os/command.ts";
+import { type CommandLook, childEnv, currentPath, findCommand } from "../../lib/os/command.ts";
 import { withPowershellChildEnv } from "../../lib/os/powershell.ts";
 import { caught, type ScannableMessage, scannable } from "../../lib/terminal/message.ts";
 import { sameVersion } from "../../lib/text/semver.ts";
@@ -28,11 +33,14 @@ import {
   npmUninstallLine,
   type VersionProof,
 } from "./clis.ts";
+import { resolveAgedNpm } from "./npm_releases.ts";
 import {
+  type Artifact,
   COPILOT_RELEASES_URL,
   type InstallHost,
   pathOf,
   VENDORS,
+  type Vendor,
   type VendorWrite,
 } from "./vendors.ts";
 
@@ -43,7 +51,7 @@ export const WINGET_UPDATE_NOT_APPLICABLE = -1978335189;
 export const DEFAULT_CLI_COOLDOWN_DAYS = 7;
 
 /** What `--cooldown` resolves for a vendor it cannot or need not pin. */
-const LATEST: Pin = { kind: "pin", value: null, label: "latest" };
+const LATEST: Pin = { kind: "latest", label: "latest" };
 
 /** A union so the representation cannot carry the --no-sudo/--no-prereqs conflict the parser
  *  rejects. */
@@ -60,13 +68,18 @@ type CliInstall = {
   noSudo: boolean;
 };
 
-/** One vendor installer run; `line` is the vendor's documented spelling, for the narration. */
+/** One vendor installer run; `line` is the vendor's documented spelling, for the narration,
+ *  `leadPath` the directories the child's PATH leads with (Vendor.leadPath), and `env` the
+ *  variables the child gets over this process's: the home the plan read, so the script's `$HOME`
+ *  (`$env:USERPROFILE`) and the disclosure name one tree by construction. */
 export interface InstallerCommand {
   cli: CliCommand;
   kind: "posix" | "powershell" | "winget";
   file: string;
   args: string[];
   line: string;
+  leadPath: readonly string[];
+  env: Record<string, string>;
   writes: VendorWrite[];
 }
 
@@ -92,7 +105,8 @@ export interface CliInstallDeps {
   /** Runs one installer for the user on inherited stdio. */
   run(command: InstallerCommand): InstallerResult;
 
-  /** The GitHub Releases read behind `--cooldown`. */
+  /** The reads behind `--cooldown`: GitHub Releases, the npm registry, and a HEAD at a vendor's
+   *  download URL before a pin is announced. */
   fetch: Fetch;
 
   /** The PATH walk over `path`, the PATH an installer may just have changed. */
@@ -100,6 +114,9 @@ export interface CliInstallDeps {
 
   /** `<path> --version` with `searchPath` as the child's PATH. */
   version(path: string, searchPath: string): VersionProof;
+
+  /** The host the plans read (currentHost); a fixture pins what the real probe would decide, the arch. */
+  host(): InstallHost;
 }
 
 /** `candidate` is the vendor's install path nothing was found at. */
@@ -108,11 +125,25 @@ type Proof =
   | { kind: "broken"; path: string; detail: string }
   | { kind: "absent"; candidate: string };
 
-/** What `--cooldown` resolved for one vendor (see Vendor), or why it could not. */
-type Pin =
-  | { kind: "pin"; value: string | null; label: string }
-  | { kind: "unread"; repo: string; cooldown: number }
-  | { kind: "too-fresh"; repo: string; cooldown: number };
+/** What `--cooldown` resolved for one vendor (see Vendor): the vendor's latest, a channel the
+ *  installer takes in a version's place, a version the proof compares against (`env`: the
+ *  installer's own variable already names it, so the line stays bare), or the headline saying why
+ *  nothing could be pinned. */
+export type Pin =
+  | { kind: "latest"; label: string }
+  | { kind: "channel"; value: string; label: string }
+  | { kind: "version"; value: string; label: string; source: "cooldown" | "env" }
+  /** `fallback`: what a bare `agent shell clis` takes instead, the vendor's latest or the version
+   *  the shell's own variable pins, so the advice is true as written. */
+  | { kind: "skipped"; headline: string; fallback: string };
+
+/** What the installer's line spells for `pin`: nothing for latest, nothing for a version the
+ *  environment already carries, else the value. Exported for the tests. */
+export function spelledPin(pin: Exclude<Pin, { kind: "skipped" }>): string | null {
+  if (pin.kind === "latest") return null;
+  if (pin.kind === "version" && pin.source === "env") return null;
+  return pin.value;
+}
 
 /** The POSIX line runs under `bash -o pipefail`, so a curl that fails leaves no exit 0 behind
  *  it. */
@@ -122,8 +153,14 @@ export function planCliInstall(
   host: InstallHost,
   noSudo: boolean,
 ): InstallPlan {
-  const vendor = VENDORS[cli.command];
+  const vendor: Vendor = VENDORS[cli.command];
+  const refusal = vendor.refusal?.(host) ?? null;
+  if (refusal !== null) return { kind: "refused", message: refusal };
+
   const writes = vendor.writes(host, installedBinaryPath(cli, host));
+  const leadPath = vendor.leadPath?.(host) ?? [];
+  const env: Record<string, string> =
+    host.platform === "win32" ? { USERPROFILE: host.home } : { HOME: host.home };
   if (host.platform !== "win32") {
     const line = vendor.posixLine(pin);
     return {
@@ -134,6 +171,8 @@ export function planCliInstall(
         file: "bash",
         args: ["-o", "pipefail", "-c", line],
         line,
+        leadPath,
+        env,
         writes,
       },
     };
@@ -150,6 +189,8 @@ export function planCliInstall(
         file: "powershell",
         args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", line],
         line,
+        leadPath,
+        env,
         writes,
       },
     };
@@ -190,6 +231,8 @@ export function planCliInstall(
       file: "winget",
       args,
       line: `winget ${args.map(spelled).join(" ")}`,
+      leadPath,
+      env,
       writes,
     },
   };
@@ -221,18 +264,16 @@ export function judgeInstallerExit(
 }
 
 function runInstaller(command: InstallerCommand): InstallerResult {
-  if (command.kind === "powershell") {
-    return withPowershellChildEnv("powershell", (env) =>
-      // biome-ignore lint/plugin/no_unbounded_child_spawn: a vendor installer runs for the user on inherited stdio
-      spawnSync(command.file, command.args, { stdio: "inherit", env }),
-    );
-  }
-  // biome-ignore lint/plugin/no_unbounded_child_spawn: a vendor installer runs for the user on inherited stdio
-  return spawnSync(command.file, command.args, { stdio: "inherit" });
+  const spawn = (env: Record<string, string>): InstallerResult =>
+    // biome-ignore lint/plugin/no_unbounded_child_spawn: a vendor installer runs for the user on inherited stdio
+    spawnSync(command.file, command.args, { stdio: "inherit", env });
+  const edits = { leadPath: command.leadPath, extra: command.env };
+  if (command.kind === "powershell") return withPowershellChildEnv("powershell", spawn, edits);
+  return spawn(childEnv(edits));
 }
 
 export function defaultCliInstallDeps(): CliInstallDeps {
-  return { run: runInstaller, fetch, look: findCommand, version: cliVersion };
+  return { run: runInstaller, fetch, look: findCommand, version: cliVersion, host: currentHost };
 }
 
 function assertWingetAvailable(deps: CliInstallDeps, searchPath: string): void {
@@ -344,54 +385,204 @@ export function judgePin(line: string, pin: string): PinJudgement {
   return same ? { kind: "pinned" } : { kind: "other", proved };
 }
 
-/** A cooldown of 0 still means a GitHub vendor's newest stable release (prereleases skipped), and
- *  the vendor's plain latest for the other two kinds. */
-async function resolvePin(
-  cli: AgentCli,
-  cooldown: number | null,
-  deps: CliInstallDeps,
-): Promise<Pin> {
-  const { releases } = VENDORS[cli.command];
-  if (releases.kind === "channel") {
-    return cooldown !== null && cooldown > 0
-      ? { kind: "pin", value: releases.pin, label: releases.label }
-      : LATEST;
-  }
-  if (releases.kind === "none") {
-    return cooldown !== null && cooldown > 0
-      ? { kind: "pin", value: null, label: releases.label }
-      : LATEST;
-  }
-  if (cooldown === null) return LATEST;
+/** One dated listing `--cooldown` picks from: a GitHub repo's releases or an npm package's
+ *  versions, with the words its headlines use. */
+interface AgedListing {
+  /** The pin as the installer takes it, from the picked tag. */
+  version(tag: string): string;
 
-  const aged = await resolveAged(releases.repo, cooldown, { fetchImpl: deps.fetch });
+  /** What one pick is called: a release, or a version. */
+  unit: string;
+
+  /** The listing, possessive, for the headline saying it could not be read. */
+  listing: string;
+
+  /** The candidates, for the headline saying none was old enough. */
+  candidates: string;
+}
+
+function pinFromAged(
+  cli: AgentCli,
+  aged: AgedRelease,
+  cooldown: number,
+  of: AgedListing,
+  fallback: string,
+): Pin {
   switch (aged.kind) {
     case "release": {
-      const value = releases.version(aged.release.tag);
+      const value = of.version(aged.release.tag);
       return {
-        kind: "pin",
+        kind: "version",
         value,
-        label: `${value}, the newest release at least ${cooldown} days old`,
+        label: `${value}, the newest ${of.unit} at least ${cooldown} days old`,
+        source: "cooldown",
       };
     }
     case "none":
-      return { kind: "too-fresh", repo: releases.repo.repo, cooldown };
+      return {
+        kind: "skipped",
+        headline: `No ${of.candidates} is at least ${cooldown} days old; skipping ${cli.name}.`,
+        fallback,
+      };
     case "unread":
-      return { kind: "unread", repo: releases.repo.repo, cooldown };
+      return {
+        kind: "skipped",
+        headline: `Could not read ${of.listing} to pick one at least ${cooldown} days old; skipping ${cli.name}.`,
+        fallback,
+      };
     default:
       return assertNever(aged);
   }
 }
 
-function unpinnedMessage(cli: AgentCli, pin: Exclude<Pin, { kind: "pin" }>): ScannableMessage {
-  const headline =
-    pin.kind === "unread"
-      ? `Could not read ${pin.repo}'s releases to pick one at least ${pin.cooldown} days old; skipping ${cli.name}.`
-      : `No ${pin.repo} release among its newest ${AGED_RELEASE_HORIZON} is at least ${pin.cooldown} days old; skipping ${cli.name}.`;
+/** The status a HEAD answers, or null for one that threw (offline, a refused connection). */
+async function headStatus(url: string, fetchImpl: Fetch): Promise<number | null> {
+  try {
+    return (await fetchImpl(url, { method: "HEAD" })).status;
+  } catch {
+    return null;
+  }
+}
+
+/** The pointer's body as each installer tests it: bash's command substitution strips every
+ *  trailing LF and nothing else (a CR stays), PowerShell tests the raw string; what remains must
+ *  be non-empty. */
+function pointerBodyAnswers(body: string, platform: NodeJS.Platform): boolean {
+  const tested = platform === "win32" ? body : body.replace(/\n+$/, "");
+  return tested !== "";
+}
+
+/** Whether the channel pointer answers as the host's installer reads it: a GET whose body passes
+ *  pointerBodyAnswers. A 204, an empty body, or (on POSIX) bare LFs send it to the fallback host
+ *  whatever the status, and so does a request that fails. */
+async function pointerAnswers(
+  url: string,
+  fetchImpl: Fetch,
+  platform: NodeJS.Platform,
+): Promise<boolean> {
+  try {
+    const response = await fetchImpl(url, { method: "GET" });
+    if (response.status < 200 || response.status >= 300) return false;
+    return pointerBodyAnswers(await response.text(), platform);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the vendor's download for a pin is there, found as its installer finds it: the channel
+ *  pointer decides the host (x.ai while it answers, else the fallback), then each extension is
+ *  asked with a HEAD in the installer's order. `missing` only when every one answered 404; a 5xx,
+ *  or a request that threw, leaves the question open, never "no build". */
+async function artifactAnswers(
+  artifact: Artifact,
+  fetchImpl: Fetch,
+  platform: NodeJS.Platform,
+): Promise<"found" | "missing" | "unverified"> {
+  const urls = (await pointerAnswers(artifact.pointer, fetchImpl, platform))
+    ? artifact.urls
+    : artifact.fallbackUrls;
+  let everyMissing = true;
+  for (const url of urls) {
+    const status = await headStatus(url, fetchImpl);
+    if (status !== null && status >= 200 && status < 300) return "found";
+    if (status !== 404) everyMissing = false;
+  }
+  return everyMissing ? "missing" : "unverified";
+}
+
+/** What a bare `agent shell clis` installs for this vendor on this host: the version its own
+ *  variable pins, else its latest; the skip advice names it. */
+function bareRunTakes(vendor: Vendor, host: InstallHost): string {
+  const inherited = vendor.inheritedPin?.(host) ?? null;
+  if (inherited === null) return "take the vendor's latest instead";
+  return `take ${inherited.variable}=${inherited.value} from this shell instead`;
+}
+
+/** No cooldown is the vendor's latest, or the version its installer reads from the environment
+ *  (Vendor.inheritedPin), carried as the pin the proof compares with and nothing on the line. A
+ *  cooldown of 0 still means a GitHub or npm vendor's newest stable release, and the vendor's
+ *  plain latest for the other two kinds. An npm pin is announced only once the vendor's download
+ *  for it is found on this host; otherwise the vendor is skipped, never moved to a fresher
+ *  version. Exported for the tests. */
+export async function resolvePin(
+  cli: AgentCli,
+  cooldown: number | null,
+  deps: CliInstallDeps,
+  host: InstallHost,
+): Promise<Pin> {
+  const vendor: Vendor = VENDORS[cli.command];
+  const fallback = bareRunTakes(vendor, host);
+  if (cooldown === null) {
+    const inherited = vendor.inheritedPin?.(host) ?? null;
+    if (inherited === null) return LATEST;
+    return {
+      kind: "version",
+      value: inherited.value,
+      label: `${inherited.variable}=${inherited.value} in this shell`,
+      source: "env",
+    };
+  }
+
+  const { releases } = vendor;
+  switch (releases.kind) {
+    case "channel":
+      return cooldown > 0
+        ? { kind: "channel", value: releases.pin, label: releases.label }
+        : LATEST;
+    case "none":
+      return cooldown > 0 ? { kind: "latest", label: releases.label } : LATEST;
+    case "github": {
+      const aged = await resolveAged(releases.repo, cooldown, { fetchImpl: deps.fetch });
+      return pinFromAged(
+        cli,
+        aged,
+        cooldown,
+        {
+          version: releases.version,
+          unit: "release",
+          listing: `${releases.repo.repo}'s releases`,
+          candidates: `${releases.repo.repo} release among its newest ${AGED_RELEASE_HORIZON}`,
+        },
+        fallback,
+      );
+    }
+    case "npm": {
+      const aged = await resolveAgedNpm(releases.package, cooldown, { fetchImpl: deps.fetch });
+      const pin = pinFromAged(
+        cli,
+        aged,
+        cooldown,
+        {
+          version: (tag) => tag,
+          unit: "version",
+          listing: `${releases.package}'s versions on npm`,
+          candidates: `${releases.package} version on npm`,
+        },
+        fallback,
+      );
+      if (pin.kind !== "version") return pin;
+
+      // The decoders the installer would find on the PATH it inherits.
+      const has = (tool: string): boolean => deps.look(tool, currentPath()).kind === "found";
+      const artifact = releases.artifacts(pin.value, host, has);
+      const answer = await artifactAnswers(artifact, deps.fetch, host.platform);
+      if (answer === "found") return pin;
+      const headline =
+        answer === "missing"
+          ? `No ${artifact.name} to download for ${cli.name} (${pin.label}); skipping ${cli.name}.`
+          : `Could not check that ${artifact.name} is there to download for ${cli.name} (${pin.label}); skipping ${cli.name}.`;
+      return { kind: "skipped", headline, fallback };
+    }
+    default:
+      return assertNever(releases);
+  }
+}
+
+function unpinnedMessage(pin: Extract<Pin, { kind: "skipped" }>): ScannableMessage {
   return scannable({
-    headline,
+    headline: pin.headline,
     lead: "Fix:",
-    actions: [["agent shell clis", "take the vendor's latest instead"]],
+    actions: [["agent shell clis", pin.fallback]],
   });
 }
 
@@ -428,17 +619,18 @@ function discloseWrites(cli: AgentCli, command: InstallerCommand): void {
 
 /** The installer finished; the destination must prove itself, and a pinned version is checked
  *  against what it proved (a mismatch warns: the vendor's installer decided). */
-function judgeInstalled(cli: AgentCli, pin: string | null, proof: Proof): void {
+function judgeInstalled(cli: AgentCli, pin: Pin, proof: Proof): void {
   switch (proof.kind) {
     case "found": {
-      if (pin === null || VENDORS[cli.command].releases.kind !== "github") return;
-      const judged = judgePin(proof.version, pin);
+      // Only a version compares: a channel (Claude's `stable`) names none, latest has none to check.
+      if (pin.kind !== "version") return;
+      const judged = judgePin(proof.version, pin.value);
       if (judged.kind === "other") {
-        consola.warn(`${cli.name} proved ${judged.proved}, not the pinned ${pin}.`);
+        consola.warn(`${cli.name} proved ${judged.proved}, not the pinned ${pin.value}.`);
       }
       if (judged.kind === "unverifiable") {
         consola.warn(
-          `${cli.name} proved "${proof.version}", a line naming no version to check against the pinned ${pin}.`,
+          `${cli.name} proved "${proof.version}", a line naming no version to check against the pinned ${pin.value}.`,
         );
       }
       return;
@@ -469,13 +661,14 @@ async function installCli(
   deps: CliInstallDeps,
   planned: Set<string>,
 ): Promise<void> {
-  const pin = await resolvePin(cli, setup.cooldown, deps);
-  if (pin.kind !== "pin") {
-    consola.warn(unpinnedMessage(cli, pin));
+  const host = deps.host();
+  const pin = await resolvePin(cli, setup.cooldown, deps, host);
+  if (pin.kind === "skipped") {
+    consola.warn(unpinnedMessage(pin));
     return;
   }
 
-  const plan = planCliInstall(cli, pin.value, hostAfterPlans(currentHost(), planned), setup.noSudo);
+  const plan = planCliInstall(cli, spelledPin(pin), hostAfterPlans(host, planned), setup.noSudo);
   if (plan.kind === "refused") {
     consola.warn(plan.message);
     return;
@@ -488,10 +681,15 @@ async function installCli(
   if (command.kind === "winget") assertWingetAvailable(deps, searchPath);
 
   const dry = fs.dryRunActive();
+  // The PATH lead is named beside the line: a copied line behaves the same only with it.
+  const lead =
+    command.leadPath.length === 0
+      ? []
+      : [`with PATH led by ${command.leadPath.join(delimiter)}, the rest this shell's`];
   consola.info(
     scannable({
       headline: `${dry ? "Would install" : "Installing"} ${cli.name} (${pin.label}) through its vendor's installer${dry ? "." : " ..."}`,
-      evidence: [`runs: ${command.line}`, ...(dry ? command.writes.map(wouldWrite) : [])],
+      evidence: [`runs: ${command.line}`, ...lead, ...(dry ? command.writes.map(wouldWrite) : [])],
     }),
   );
   if (dry) return;
@@ -503,7 +701,7 @@ async function installCli(
     consola.info(`winget reports ${cli.name} already installed and current (0x8A15002B).`);
   }
 
-  judgeInstalled(cli, pin.value, proveInstalled(cli, deps, hostSearchPath()));
+  judgeInstalled(cli, pin, proveInstalled(cli, deps, hostSearchPath()));
 }
 
 /** Best-effort per CLI: a vendor installer that fails, or a CLI that cannot be proven, warns and

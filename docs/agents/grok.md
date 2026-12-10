@@ -6,7 +6,7 @@ order: 4
 
 # Grok
 
-What Grok (`grok`) gets beyond the wiring every harness shares: model tables in its own `config.toml`, one per Copilot model, and a credential that reaches grok through its environment. The key is the [`grok.*` group](../reference/configuration.md#grok); the files are on the [files page](../reference/files.md#grok). Every grok behavior on this page was observed on grok 1.0.106 (2026-12-09), as the Antigravity page's were on agy 1.5.25; none is a vendor guarantee.
+What Grok (`grok`) gets beyond the wiring every harness shares: model tables in its own `config.toml`, one per Copilot model, and a credential that reaches grok through its environment. The key is the [`grok.*` group](../reference/configuration.md#grok); the files are on the [files page](../reference/files.md#grok). Every grok behavior on this page was observed on grok 1.0.106 (2026-12-09 and 2026-12-10), as the Antigravity page's were on agy 1.5.25; none is a vendor guarantee.
 
 ## How grok is wired
 
@@ -18,7 +18,7 @@ grok reads its config from `GROK_HOME` (default `~/.grok`). copilot-env writes m
   [model."<id>"]                                  one table per picker model
     model        = "<id>"                         the id Copilot serves
     base_url     = Direct: https://<copilot host>   proxy: http://127.0.0.1:<port>/v1
-    api_backend  = "chat_completions"
+    api_backend  = "chat_completions" | "responses"  the route Copilot lists for the model
     env_key      = "COPILOT_ENV_GROK_API_KEY"     the credential, never the value
     extra_headers                                 Direct only: the request headers Copilot expects
     context_window, name                          from Copilot's catalog, where listed
@@ -47,9 +47,12 @@ grok reads its config from `GROK_HOME` (default `~/.grok`). copilot-env writes m
 
 grok 1.0.106 sent no model-list request to a table's `base_url` in any probed start: a Copilot model reaches grok's picker only as a `[model.<id>]` table, so the wiring renders the tables. They sit beside grok's own built-in models in the picker (`grok models` on 1.0.106 listed `grok-4.6` and `grok-4.5` ahead of them).
 
-- **`auto` (the default):** Copilot's catalog narrowed to the models that serve `/chat/completions`, in catalog order, each table with the name and context window the catalog lists. On Direct it is the catalog grok's own requests see (grok's User-Agent with the integration id Copilot accepts under it); on the proxy, the one the daemon fetches as itself (`codex_exec`).
-- **A comma list:** `agent config set grok.models claude-sonnet-5.5,gpt-4o-mini` names the managed tables at the next wiring pass (grok's built-ins stay); a listed id keeps the limits its table already carried.
-- **A failed catalog fetch** keeps the previous tables and says so. With none to keep, no table lands and the empty picker is said with the pair the fetch ran as and the count it saw (`0 chat-completions models under grok-shell with copilot-developer-cli`); a fetch that timed out reports no count.
+- **`auto` (the default):** every chat model Copilot's catalog lists for grok, in catalog order, each table with the name and context window the catalog lists. On Direct it is the catalog grok's own requests see (grok's User-Agent with the integration id Copilot accepts under it); on the proxy, the one the daemon fetches as itself (`codex_exec`).
+- **Each table's `api_backend` follows the model's route.** A model listing `/chat/completions` gets `chat_completions`; one listing `/responses` alone gets `responses` (`grok-4.6`, `grok-4.7`, and the GPT and MAI families on a seat that lists them). `base_url` is the same for both: grok appends the route to it as written, and the daemon serves both routes.
+- **Copilot's `grok-4.6` takes the place of xAI's.** grok 1.0.106 has a built-in `grok-4.6`; a managed table under that id stands in for it while the table stands (`grok models` lists the id once, `-m grok-4.6` posts to Copilot). Without the table, the id is grok's own again, as in a fresh home.
+- **Copilot's legacy ids stay out.** `gpt-4o` and its dated kin are listed for no picker and with no route, so no table is rendered for them, though `/chat/completions` still answers them.
+- **A comma list:** `agent config set grok.models claude-sonnet-5.5,grok-4.6` names the managed tables at the next wiring pass (grok's built-ins stay). An explicit pass (`init`, `add`, `sync`) takes each listed id's route, name, and limits from the catalog; when the fetch fails or omits the id, its table's values stand, and an id with no table lands on the chat route until the catalog lists it on a route grok posts.
+- **A failed catalog fetch** keeps the previous tables (under a comma list, the listed ids' values) and says so. With none to keep under `auto`, no table lands and the empty picker is said with its cause: the pair the fetch ran as and the count it saw when Copilot answered (`0 chat-completions or responses models under grok-shell with copilot-developer-cli`), else the failure (a status, a timeout).
 - **`agent init --direct` prints no `gk` launch hint** for a grok that rendered no table and names the repair instead. An explicit pass (`init`, `add`, `sync`) asks Copilot for the catalog and falls back when it fails; a plain `gk` start reuses the tables and asks nothing.
 - **An empty picker reads the same everywhere:** `gk` / `gkx` refuse, naming the sync and the key; the health `--live` probe refuses; `agent profile env` exports none of grok's variables and says so on stderr; health is red. A fresh default with nothing of copilot-env's in it reads OK, with the setup guidance.
 - **`gk -m <id>` and a `GROK_DEFAULT_MODEL` you export pick the table for a run** (grok's order: the flag, the variable, then `[models] default`). `gk` and `agent profile env` judge the table that will get the request. An id outside the managed tables, or a managed table whose `base_url` left this profile's route, answers outside copilot-env's wiring, so the start is refused by name.
@@ -57,9 +60,11 @@ grok 1.0.106 sent no model-list request to a table's `base_url` in any probed st
 
 ## Health
 
-`agent health --scope grok` reads `config.toml` and the rendering and reports the mode, the selected table's `base_url` (judged against this profile's Copilot host or daemon port), the identity the table sends, and the picker. The identity is judged against the one Copilot accepts under grok's User-Agent now, or shown unverified when Copilot cannot be reached; the JSON row's `directAuth` is `null`, as grok runs no command slot.
+`agent health --scope grok` reads `config.toml` and the rendering and reports the mode, the selected table's `base_url` (judged against this profile's Copilot host or daemon port), the identity the table sends, and the picker, with the id that stands in for a grok built-in said.
 
-A table carrying `api_key` or an `Authorization` header (its own, or the global `[models] extra_headers`), or a selected id matched by `[models] disabled_models`, is reported with the repair.
+The identity is judged against the one Copilot accepts under grok's User-Agent now, or shown unverified when Copilot cannot be reached; the JSON row's `directAuth` is `null`, as grok runs no command slot.
+
+The selected table carrying `api_key` or an `Authorization` header (its own, or the global `[models] extra_headers`), a backend other than `chat_completions` or `responses`, or an id matched by `[models] disabled_models`, is reported with the repair.
 
 A `session_summary` that is unset or names no table at all is reported with the sync, which re-pins it (the one rule both roles follow, above); one naming your own table is left alone.
 

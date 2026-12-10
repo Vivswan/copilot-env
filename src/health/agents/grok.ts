@@ -11,7 +11,12 @@ import {
   inspectGrokProfile,
   MODELS_KEY,
 } from "../../harness/grok/inspect.ts";
-import { EMPTY_PICKER_EVIDENCE, grokPickerReadiness } from "../../harness/grok/models.ts";
+import {
+  EMPTY_PICKER_EVIDENCE,
+  GROK_DEFAULT_MODEL,
+  grokPickerReadiness,
+  shadowedBuiltins,
+} from "../../harness/grok/models.ts";
 import { grokProfileHome, grokSyncCommand } from "../../harness/grok/paths.ts";
 import type { PickerReadiness } from "../../harness/wiring/rendering.ts";
 import { type AuthProvider, CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
@@ -113,13 +118,16 @@ function fileLines(f: GrokFacts): string[] {
   return [`config.toml: ${f.configPath}`, `env: ${f.envPath}`];
 }
 
-/** The picker as the row prints it; an empty one carries what it means for grok. */
+/** The picker as the row prints it; an empty one carries what it means for grok, and an id grok
+ *  also has built in says that the table stands in for it. */
 function modelsLine(picker: PickerReadiness): string {
-  const models =
-    picker.kind === "ready"
-      ? picker.models.join(", ")
-      : `(none rendered: ${EMPTY_PICKER_EVIDENCE})`;
-  return `models: ${models}`;
+  if (picker.kind === "empty") return `models: (none rendered: ${EMPTY_PICKER_EVIDENCE})`;
+  const shadowed = shadowedBuiltins(picker.models);
+  const standIn =
+    shadowed.length === 0
+      ? ""
+      : `\n${shadowed.join(", ")}: a managed table, standing in for grok's built-in of the same id (xAI) while it stands`;
+  return `models: ${picker.models.join(", ")}${standIn}`;
 }
 
 /** An empty picker is a wiring that cannot serve a prompt: red, with the fetch that fills it. */
@@ -148,14 +156,18 @@ function selectionLine(f: GrokFacts & { wired: true }): string {
 }
 
 /** The session-title call runs through `[models] session_summary`. Unset, or naming no table in
- *  the file, the call falls to grok's built-in grok-4.6 (with no session_summary, grok 1.0.106
- *  sent the title call so and Copilot refused it); the turn still answers, so a sound wiring reads
- *  warn with the re-render that pins the role. A role naming the user's own table is their choice,
- *  left alone (the sync keeps it, so a warning there would never clear). */
+ *  the file, the call falls to grok's own default, grok-4.6: the managed table of that id while
+ *  one stands, else grok's built-in (with no session_summary, grok 1.0.106 sent the title
+ *  call so and Copilot refused it); the turn still answers, so a sound wiring reads warn with the
+ *  re-render that pins the role. A role naming the user's own table is their choice, left alone
+ *  (the sync keeps it, so a warning there would never clear). */
 function titleRoleIssue(f: GrokFacts & { wired: true }, profile: Profile): string | null {
   if (f.sessionSummary !== null && f.sessionSummaryTable) return null;
   const state = f.sessionSummary === null ? "is unset" : `= "${f.sessionSummary}" names no table`;
-  return `[${MODELS_KEY}] session_summary ${state}: the title call falls to grok's built-in grok-4.6 (with no session_summary, grok 1.0.106 sent it so and Copilot refused); run \`${grokSyncCommand(profile)}\``;
+  const fallsTo = f.models.includes(GROK_DEFAULT_MODEL)
+    ? `grok's default ${GROK_DEFAULT_MODEL}, the managed table of that id while it stands`
+    : `grok's built-in ${GROK_DEFAULT_MODEL} (with no session_summary, grok 1.0.106 sent it so and Copilot refused)`;
+  return `[${MODELS_KEY}] session_summary ${state}: the title call falls to ${fallsTo}; run \`${grokSyncCommand(profile)}\``;
 }
 
 /** An outcome that would read ok turns warn when the title role is not ours to credit. */

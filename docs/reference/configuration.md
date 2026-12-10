@@ -153,7 +153,7 @@ A state key is refused by `set` and `unset` by name, naming the command that own
 | ------------- | ----------------- | ------- | ----------------------------- |
 | `grok.models` | `profile-default` | `auto`  | grok model list; auto=catalog |
 
-`grok.models` is the set of Copilot tables grok's picker gains, the [Grok page](../agents/grok.md#the-model-picker) says why they are rendered at all: `auto` lists Copilot's chat-completions models, a comma list names the tables (grok's built-ins stay in its picker).
+`grok.models` is the set of Copilot tables grok's picker gains, the [Grok page](../agents/grok.md#the-model-picker) says why they are rendered at all: `auto` lists the catalog's chat models on a route grok posts, each table on the route the model lists (`chat_completions`, or `responses` for a model on `/responses` alone), a comma list names the tables (grok's built-ins stay in its picker).
 
 ## probe
 

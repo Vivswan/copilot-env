@@ -12,7 +12,7 @@ export const ONE_M_SUFFIX = "[1m]";
 /** The `supported_endpoints` marker of Codex's only wire, which a web-search model must serve; upstream contract. */
 export const RESPONSES_ENDPOINT = "/responses";
 
-/** The `supported_endpoints` marker of the OpenAI chat-completions wire (grok's only wire to Copilot); upstream contract. */
+/** The `supported_endpoints` marker of the OpenAI chat-completions wire (agy's only wire to Copilot, the first of grok's two); upstream contract. */
 export const CHAT_COMPLETIONS_ENDPOINT = "/chat/completions";
 
 /** The context window that marks a 1M entry whose id carries no suffix. */
@@ -78,10 +78,11 @@ function isPickableChatModel(entry: Record<string, unknown>): boolean {
 }
 
 /**
- * The models a daemon or a Direct agent can address: picker-enabled and narrowed to chat. An
+ * The models a daemon or a Direct agent offers: picker-enabled and narrowed to chat. An
  * embeddings model answers no chat request, and the legacy ids Copilot lists for no picker
- * (`gpt-4o`, `gpt-3.5-turbo`) are refused by its inference endpoints. Malformed entries and
- * bodies are skipped, never thrown on.
+ * (`gpt-4o`, `gpt-3.5-turbo`) follow that flag out, though /chat/completions still answered
+ * gpt-4o and gpt-4.1 under grok's identity (2026-12-10). Malformed entries and bodies are
+ * skipped, never thrown on.
  */
 export function parseAvailableModels(body: unknown): AvailableModel[] {
   const out: AvailableModel[] = [];

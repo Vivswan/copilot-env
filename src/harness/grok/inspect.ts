@@ -18,6 +18,7 @@ import {
 import { CopilotEnvState } from "../../store/env_state.ts";
 import type { Profile } from "../../store/profile.ts";
 import { readTomlConfig } from "../toml_config.ts";
+import type { PickerWire } from "../wiring/picker.ts";
 import { GROK_API_KEY_ENV, type GrokEnv, type GrokEnvRead, readGrokEnv } from "./env.ts";
 import { grokConfigPath, grokEnvPath, grokHomeFor } from "./paths.ts";
 
@@ -32,8 +33,14 @@ export const MODELS_ROLES = ["default", "session_summary"] as const;
 
 export type ModelsRole = (typeof MODELS_ROLES)[number];
 
-/** grok's name for the OpenAI chat-completions wire, the one Copilot and the daemon serve it; also what grok runs when a table names no backend (grok 1.0.106's default). */
-export const GROK_API_BACKEND = "chat_completions";
+/** grok's `api_backend` name per Copilot wire (grok 1.0.106): the chat-completions wire, which a
+ *  table naming no backend also runs, and the responses wire. grok posts `<base_url>/chat/completions`
+ *  or `<base_url>/responses` with the base_url as written (a listener, 2026-12-10), so the two
+ *  share one base_url form. */
+export const GROK_API_BACKENDS: Readonly<Record<PickerWire, string>> = {
+  chat: "chat_completions",
+  responses: "responses",
+};
 
 /** The one header that displaces the rendered bearer: an `Authorization` (any case) under a
  *  table's or the global `[models]` `extra_headers` replaces it outright (grok 1.0.106); one under
@@ -85,7 +92,7 @@ type GrokOtherReason =
   | "env-read-error";
 
 /** Discriminated on providerMode, like Antigravity's. `wired` is computed here, in the owner: the
- *  selected table is managed, reads our credential, posts to chat-completions, and sends to a
+ *  selected table is managed, reads our credential, posts on a backend of ours, and sends to a
  *  Copilot host (direct) or the daemon (proxy). The credential is the rendering: `static` while the
  *  env file holds it, `none` while config.toml is wired and the file is gone.
  *    models          -> the managed tables' ids in file order (the picker); empty is a broken grok;
@@ -272,7 +279,7 @@ function noneStatus(env: GrokEnv | null, ids: NamedIds): GrokWiringStatus {
 
 /** The mode a managed table's base_url names, judged against the profile's route: the slot's
  *  Copilot host (any https origin while the slot holds none), or the daemon's OpenAI-wire base
- *  (`/v1`, under which grok posts `/v1/chat/completions`) on the resolved port. */
+ *  (`/v1`, under which grok posts `/v1/chat/completions` or `/v1/responses`) on the resolved port. */
 function tableMode(
   url: string,
   expected: GrokRouteExpectation,
@@ -308,9 +315,16 @@ function authorizationHeader(holder: Record<string, unknown>, section: string): 
   return Object.keys(headers).find(isAuthorizationHeader) ?? null;
 }
 
-/** Why the selected managed table would not reach Copilot through our credential, or null. An
- *  absent `api_backend` is grok's own default, chat_completions. `global` is the `[models]`
- *  table, whose `extra_headers` lie under every table's own. */
+/** The wire a table's `api_backend` names: absent is grok's own default, the chat wire; null for
+ *  a backend that is not one of ours (grok's `messages`, a typo). */
+export function wireOfBackend(backend: unknown): PickerWire | null {
+  if (backend === undefined) return "chat";
+  const wires = Object.keys(GROK_API_BACKENDS) as PickerWire[];
+  return wires.find((wire) => GROK_API_BACKENDS[wire] === backend) ?? null;
+}
+
+/** Why the selected managed table would not reach Copilot through our credential, or null.
+ *  `global` is the `[models]` table, whose `extra_headers` lie under every table's own. */
 function tableIssue(
   table: Record<string, unknown>,
   global: Record<string, unknown>,
@@ -329,8 +343,11 @@ function tableIssue(
   if (mapped !== null) {
     return `maps ${mapped} under env_http_headers, read as replacing the rendered credential whatever the variable holds`;
   }
-  if (table.api_backend !== undefined && table.api_backend !== GROK_API_BACKEND) {
-    return `api_backend is ${JSON.stringify(table.api_backend)}, not "${GROK_API_BACKEND}"`;
+  if (wireOfBackend(table.api_backend) === null) {
+    const ours = Object.values(GROK_API_BACKENDS)
+      .map((name) => JSON.stringify(name))
+      .join(" or ");
+    return `api_backend is ${JSON.stringify(table.api_backend)}, not ${ours}`;
   }
   if (typeof table.base_url !== "string") return "has no base_url";
   return null;

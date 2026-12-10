@@ -1,7 +1,7 @@
 // The picker a harness renders when its CLI fetches no usable model list of its own (agy's
 // AGY_LLM_GATEWAY_MODELS, grok's [model.<id>] tables): Copilot's catalog under the harness's own
-// client identity (Copilot keys the catalog on it), narrowed to the chat-completions route both
-// post to, and the one rule that decides between the key, the stored list, and a fetch.
+// client identity (Copilot keys the catalog on it), narrowed to the wires the harness posts, and
+// the one rule that decides between the key, the stored list, and a fetch.
 import { Credential } from "../../copilot/auth/credential.ts";
 import type { EndpointSmoke } from "../../copilot/endpoint_smoke.ts";
 import type { IdentityAndHost } from "../../copilot/integration_identity.ts";
@@ -10,6 +10,7 @@ import {
   CHAT_COMPLETIONS_ENDPOINT,
   cheapestAvailableModel,
   parseAvailableModels,
+  RESPONSES_ENDPOINT,
 } from "../../copilot/models/models.ts";
 import { fetchModelCatalog } from "../../copilot/models/models_fetch.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
@@ -21,35 +22,14 @@ import type { HarnessId } from "../harness.ts";
 import { directWiringFor, renderDirectWiring } from "./direct.ts";
 import { harnessClientHeaders, harnessUserAgent, userAgentFamily } from "./direct_user_agent.ts";
 
-/** One picker entry: the id the CLI sends, and the name and context window the catalog lists
- *  (null: not listed). */
-export interface PickerModel {
-  id: string;
-  name: string | null;
-  contextWindow: number | null;
-}
+/** The wire every picker harness posts; a policy naming none takes it. */
+export const CHAT_WIRE: readonly PickerWire[] = ["chat"];
 
-/** The ids the chat-completions route serves, in catalog order, each with the name and limits
- *  its entry carries. A body that is not a catalog throws (parseModelList's rule), so schema
- *  drift never empties a picker. */
-export function chatCompletionModels(catalog: unknown): PickerModel[] {
-  const entries = new Map<string, ModelListEntry>(
-    parseModelList(catalog).map((entry) => [entry.id, entry]),
-  );
-  return parseAvailableModels(catalog)
-    .filter((model) => model.endpoints.includes(CHAT_COMPLETIONS_ENDPOINT))
-    .map((model) => ({
-      id: model.id,
-      name: entries.get(model.id)?.name ?? null,
-      contextWindow: entries.get(model.id)?.contextWindow ?? null,
-    }));
-}
-
-/** Which listed ids a chat-completions harness can call: the automatic picker's own ids. */
-export function pickerCallable(catalog: unknown): (id: string) => boolean {
-  const ids = new Set(chatCompletionModels(catalog).map((model) => model.id));
-  return (id) => ids.has(id);
-}
+/** The `supported_endpoints` marker of each wire, and the word a report uses for it. */
+const WIRES: Readonly<Record<PickerWire, { endpoint: string; word: string }>> = {
+  chat: { endpoint: CHAT_COMPLETIONS_ENDPOINT, word: "chat-completions" },
+  responses: { endpoint: RESPONSES_ENDPOINT, word: "responses" },
+};
 
 /** The Direct-detect smoke of a chat-completions harness: pings the cheapest model the catalog lists for that route, never a responses-only one. */
 export const CHAT_COMPLETIONS_SMOKE: EndpointSmoke = {
@@ -63,8 +43,56 @@ export const CHAT_COMPLETIONS_SMOKE: EndpointSmoke = {
     ),
 };
 
+/** A Copilot wire a picker harness posts: agy the chat-completions wire alone, grok the responses wire too. */
+export type PickerWire = "chat" | "responses";
+
+/** One picker entry: the id the CLI sends, the wire its table posts on, and the name and context
+ *  window the catalog lists (null: not listed). */
+export interface PickerModel {
+  id: string;
+  wire: PickerWire;
+  name: string | null;
+  contextWindow: number | null;
+}
+
 /** The `<id>.models` keys: a harness's picker named outright by the user. */
 export type ModelListKey = "antigravity.models" | "grok.models";
+
+/** The wire a model's table posts on: the first of `wires` its `supported_endpoints` list, null
+ *  when it lists none of them (an entry with no list at all included). */
+function wireOf(endpoints: readonly string[], wires: readonly PickerWire[]): PickerWire | null {
+  return wires.find((wire) => endpoints.includes(WIRES[wire].endpoint)) ?? null;
+}
+
+/** The ids `wires` serve, in catalog order, each on the first of `wires` its entry lists, with
+ *  the name and limits its entry carries. A body that is not a catalog throws (parseModelList's
+ *  rule), so schema drift never empties a picker. */
+export function pickerModels(catalog: unknown, wires: readonly PickerWire[]): PickerModel[] {
+  const entries = new Map<string, ModelListEntry>(
+    parseModelList(catalog).map((entry) => [entry.id, entry]),
+  );
+  const models: PickerModel[] = [];
+  for (const model of parseAvailableModels(catalog)) {
+    const wire = wireOf(model.endpoints, wires);
+    if (wire === null) continue;
+    models.push({
+      id: model.id,
+      wire,
+      name: entries.get(model.id)?.name ?? null,
+      contextWindow: entries.get(model.id)?.contextWindow ?? null,
+    });
+  }
+  return models;
+}
+
+/** Which listed ids a picker harness can call: its own picker's ids over `wires`. */
+export function pickerCallable(
+  catalog: unknown,
+  wires: readonly PickerWire[] = CHAT_WIRE,
+): (id: string) => boolean {
+  const ids = new Set(pickerModels(catalog, wires).map((model) => model.id));
+  return (id) => ids.has(id);
+}
 
 /** The key's override as a list; null under `auto` (the catalog) or unset. */
 export function configuredPicker(key: ModelListKey, profile: Profile): string[] | null {
@@ -73,20 +101,27 @@ export function configuredPicker(key: ModelListKey, profile: Profile): string[] 
   return modelListIds(value);
 }
 
+/** An id with no metadata: a stored list's entry, or a configured id never rendered. The chat
+ *  wire is the one every picker harness posts, and grok's own default for a table naming no backend. */
+function bareModel(id: string): PickerModel {
+  return { id, wire: "chat", name: null, contextWindow: null };
+}
+
 /** Ids alone as a picker, for a stored list that carries no metadata. */
 export function pickerOfIds(ids: readonly string[]): PickerModel[] {
-  return ids.map((id) => ({ id, name: null, contextWindow: null }));
+  return ids.map(bareModel);
 }
 
 /** Copilot's catalog under `harness`'s own header set (harnessClientHeaders: its User-Agent, the
- *  integration id it bakes), narrowed to the chat-completions ids. Throws on any failure, a
- *  catalog with no such id included (no picker is in it), named with the pair the fetch ran as
+ *  integration id it bakes), narrowed to the ids `wires` serve. Throws on any failure, a catalog
+ *  with no such id included (no picker is in it), named with the wires, the pair the fetch ran as,
  *  and the count it saw, since Copilot keys the catalog on that pair; the write owner decides
  *  whether a stored list stands in. */
 export async function fetchPickerModels(
   harness: HarnessId,
   token: string,
   pair: IdentityAndHost,
+  wires: readonly PickerWire[],
   fetchImpl?: Fetch,
 ): Promise<PickerModel[]> {
   const got = await fetchModelCatalog({
@@ -97,13 +132,14 @@ export async function fetchPickerModels(
   });
   switch (got.kind) {
     case "ok": {
-      const models = chatCompletionModels(got.body);
+      const models = pickerModels(got.body, wires);
       if (models.length === 0) {
         const family = userAgentFamily(harnessUserAgent(harness));
         const identity = pair.integrationId ?? "no integration id";
         const listed = parseModelList(got.body).length;
+        const words = wires.map((wire) => WIRES[wire].word).join(" or ");
         throw new Error(
-          `${pair.apiBase}/models lists 0 chat-completions models under ${family} with ${identity} (${listed} listed)`,
+          `${pair.apiBase}/models lists 0 ${words} models under ${family} with ${identity} (${listed} listed)`,
         );
       }
       return models;
@@ -159,35 +195,43 @@ export interface PickerPolicy {
   /** The credential, identity, and client a fetch runs as. */
   access: CatalogAccess;
 
+  /** The wires the harness posts, a model listing several rendered on the first; absent, the chat wire alone. */
+  wires?: readonly PickerWire[];
+
   /** Injection seam for tests: the catalog GET. */
   fetchImpl?: Fetch;
 
-  /** Said when a fetch fails and the stored list stands in. */
+  /** Said when a fetch fails and the stored entries stand in. */
   onFailure(message: string): void;
 }
 
-/**
- * The picker, by one rule: the key outright (each id with the metadata a stored entry of that id
- * carried); else, when the write is no refresh (the launcher's hot path), the stored list, empty
- * included (no request there); else Copilot's catalog as the route's client draws it (the
- * harness on Direct, the daemon on the proxy), the stored list standing in when the fetch fails
- * (said through `onFailure`). The live-lookup seam (the test suite, CI) keeps the stored list: no
- * test depends on the network. Whether the list is a picker the CLI can serve is not decided
- * here: the write owner runs it through pickerReadiness.
- */
-export async function resolvePicker(policy: PickerPolicy): Promise<PickerModel[]> {
-  const { configured, stored, refresh, access, fetchImpl } = policy;
-  if (configured !== null) {
-    const known = new Map(stored.map((model) => [model.id, model]));
-    return configured.map((id) => known.get(id) ?? { id, name: null, contextWindow: null });
-  }
-  if (!refresh) return stored;
-  if (liveLookupsDisabled()) return stored;
+/** Copilot's catalog as the route's client draws it (the harness on Direct, the daemon on the
+ *  proxy), by id in catalog order; null when the fetch fails, said through `onFailure`. */
+async function fetchedPicker(policy: PickerPolicy): Promise<Map<string, PickerModel> | null> {
   try {
-    const { token, pair, client } = await access();
-    return await fetchPickerModels(client, token, pair, fetchImpl);
+    const { token, pair, client } = await policy.access();
+    const wires = policy.wires ?? CHAT_WIRE;
+    const models = await fetchPickerModels(client, token, pair, wires, policy.fetchImpl);
+    return new Map(models.map((model) => [model.id, model]));
   } catch (e) {
     policy.onFailure(e instanceof Error ? e.message : String(e));
-    return stored;
+    return null;
   }
+}
+
+/**
+ * The picker, by one rule. The key names the ids outright; otherwise the catalog does. Each id's
+ * wire, name, and limits come from Copilot's catalog on an explicit pass (fetchedPicker), the
+ * stored entry standing in when the fetch fails or the catalog does not list the id, bare
+ * otherwise. A write that is no refresh (the launcher's hot path) and the live-lookup seam (the
+ * test suite, CI) fetch nothing: the stored entries stand, empty included, so a start never waits
+ * on Copilot and no test depends on the network. Whether the list is a picker the CLI can serve is
+ * not decided here: the write owner runs it through pickerReadiness.
+ */
+export async function resolvePicker(policy: PickerPolicy): Promise<PickerModel[]> {
+  const { configured, stored, refresh } = policy;
+  const listed = refresh && !liveLookupsDisabled() ? await fetchedPicker(policy) : null;
+  if (configured === null) return listed === null ? stored : [...listed.values()];
+  const known = new Map(stored.map((model) => [model.id, model]));
+  return configured.map((id) => listed?.get(id) ?? known.get(id) ?? bareModel(id));
 }

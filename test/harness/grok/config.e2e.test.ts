@@ -3,6 +3,7 @@
 // credential value in a rendering of ours, and the proxy port reserved before the files land.
 // Each fact here is one a reader (env, launch, health) relies on and the source does not state
 // twice.
+import { mock } from "bun:test";
 import {
   appendFileSync,
   existsSync,
@@ -87,17 +88,11 @@ function acceptVscodeChat(_input: string, init?: RequestInit): Promise<Response>
 /** The Direct write most cases land: DIRECT under STATIC; the proxy cases spell theirs inline. */
 const WRITE = { mode: "direct", direct: DIRECT, credential: STATIC } as const;
 
-/** A hand-written catalog: two chat-completions ids (one with a name and limits) beside a responses-only one. */
+/** A hand-written catalog: two chat-completions ids (one with a name and limits), then two
+ *  responses-only ones, the second under the id grok has built in (Copilot lists grok-4.6 on
+ *  /responses alone, 2026-12-10). */
 const CATALOG = {
   data: [
-    {
-      id: "gpt-6-luna",
-      model_picker_enabled: true,
-      model_picker_category: "lightweight",
-      policy: { state: "enabled", terms: "" },
-      capabilities: { type: "chat" },
-      supported_endpoints: ["/responses"],
-    },
     {
       id: "claude-haiku-5.5",
       name: "Claude Haiku 5.5",
@@ -115,8 +110,28 @@ const CATALOG = {
       capabilities: { type: "chat" },
       supported_endpoints: ["/chat/completions"],
     },
+    {
+      id: "gpt-6-luna",
+      model_picker_enabled: true,
+      model_picker_category: "lightweight",
+      policy: { state: "enabled", terms: "" },
+      capabilities: { type: "chat" },
+      supported_endpoints: ["/responses", "ws:/responses"],
+    },
+    {
+      id: "grok-4.6",
+      name: "Grok 4.6",
+      model_picker_enabled: true,
+      model_picker_category: "versatile",
+      policy: { state: "enabled", terms: "" },
+      capabilities: { type: "chat" },
+      supported_endpoints: ["/responses"],
+    },
   ],
 };
+
+/** The catalog's ids as the picker renders them: every chat model, in catalog order. */
+const CATALOG_IDS = ["claude-haiku-5.5", "gpt-4o-mini", "gpt-6-luna", "grok-4.6"];
 
 function config(profile: Profile = null): Record<string, unknown> {
   const home = profile === null ? defaultGrokHome() : grokProfileHome(profile);
@@ -260,54 +275,170 @@ test("a named profile's write lands in its own home under copilot-env's root, wi
   }
 });
 
-test("the picker: the `grok.models` key outright, the roles following its first id; else the catalog under grok's identity with each entry's name and limits, grok's own edit during the fetch kept", async () => {
-  isolate();
-  try {
-    await configureGrokConfig(WRITE, LOUD);
-    expect(Object.keys(tables(config()))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+// What would drift silently: a responses-only model dropped from the picker or rendered on the
+// chat backend (the two Copilot refuses each other's models on), a table's backend lost on the
+// quiet reuse or under the key, or the proxy move leaving the responses route off its /v1 base.
+test(
+  "the picker: the `grok.models` key outright, the roles following its first id; else the catalog " +
+    "under grok's identity with each entry's name and limits, each table on the backend its " +
+    "model's route names, kept through the reuse, the key, and the proxy move; grok's own edit " +
+    "during the fetch kept",
+  async () => {
+    isolate();
+    try {
+      await configureGrokConfig(WRITE, LOUD);
+      expect(Object.keys(tables(config()))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
 
-    // A reorder of the key reorders the tables and re-pins the roles to the new first id.
-    setPicker("gpt-4o-mini,claude-haiku-5.5");
-    await configureGrokConfig(WRITE, LOUD);
-    expect(Object.keys(tables(config()))).toEqual(["gpt-4o-mini", "claude-haiku-5.5"]);
-    expect(config().models).toEqual({ default: "gpt-4o-mini", session_summary: "gpt-4o-mini" });
+      // A reorder of the key reorders the tables and re-pins the roles to the new first id.
+      setPicker("gpt-4o-mini,claude-haiku-5.5");
+      await configureGrokConfig(WRITE, LOUD);
+      expect(Object.keys(tables(config()))).toEqual(["gpt-4o-mini", "claude-haiku-5.5"]);
+      expect(config().models).toEqual({ default: "gpt-4o-mini", session_summary: "gpt-4o-mini" });
 
-    // Live lookups on: the catalog is fetched under grok's full User-Agent (the version pinned
-    // here, never the machine's grok), and the tables carry what the catalog lists for each id; a
-    // `[marketplace]` grok appends DURING the fetch survives (the writer merges into the file as
-    // it stands after the await).
-    new CopilotEnvConfig().del("grok.models");
-    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
-    pinGrokVersion("1.0.106");
-    const configPath = grokConfigPath(defaultGrokHome());
-    const agents: string[] = [];
-    // The identity probe's request first (the CLI id accepted at once), then the catalog's, both
-    // under grok's full User-Agent; grok appends its `[marketplace]` once, during the catalog fetch.
-    const served = (_url: string, init?: RequestInit): Promise<Response> => {
-      agents.push(new Headers(init?.headers).get("user-agent") ?? "");
-      if (agents.length === 2) {
-        writeFileSync(
-          configPath,
-          `${readFileSync(configPath, "utf8")}\n[marketplace]\npurged = true\n`,
-        );
-      }
-      return Promise.resolve(Response.json(CATALOG));
-    };
-    await configureGrokConfig(WRITE, { quiet: false, fetchImpl: served });
-    const grokAgent = grokUserAgentFor("1.0.106", process.platform, process.arch);
-    expect(agents).toEqual([grokAgent, grokAgent]);
-    const fetched = tables(config());
-    expect(Object.keys(fetched)).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
-    expect(fetched["claude-haiku-5.5"]).toMatchObject({
-      name: "Claude Haiku 5.5",
-      context_window: 200000,
-    });
-    expect(fetched["gpt-4o-mini"]?.context_window).toBeUndefined();
-    expect(config().marketplace).toEqual({ purged: true });
-  } finally {
-    cleanup();
-  }
-});
+      // Live lookups on: the catalog is fetched under grok's full User-Agent (the version pinned
+      // here, never the machine's grok), and the tables carry what the catalog lists for each id; a
+      // `[marketplace]` grok appends DURING the fetch survives (the writer merges into the file as
+      // it stands after the await).
+      new CopilotEnvConfig().del("grok.models");
+      delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+      pinGrokVersion("1.0.106");
+      const configPath = grokConfigPath(defaultGrokHome());
+      const agents: string[] = [];
+      // The identity probe's request first (the CLI id accepted at once), then the catalog's, both
+      // under grok's full User-Agent; grok appends its `[marketplace]` once, during the catalog fetch.
+      const served = (_url: string, init?: RequestInit): Promise<Response> => {
+        agents.push(new Headers(init?.headers).get("user-agent") ?? "");
+        if (agents.length === 2) {
+          writeFileSync(
+            configPath,
+            `${readFileSync(configPath, "utf8")}\n[marketplace]\npurged = true\n`,
+          );
+        }
+        return Promise.resolve(Response.json(CATALOG));
+      };
+      await configureGrokConfig(WRITE, { quiet: false, fetchImpl: served });
+      const grokAgent = grokUserAgentFor("1.0.106", process.platform, process.arch);
+      expect(agents).toEqual([grokAgent, grokAgent]);
+      const fetched = tables(config());
+      expect(Object.keys(fetched)).toEqual(CATALOG_IDS);
+      expect(fetched["claude-haiku-5.5"]).toMatchObject({
+        name: "Claude Haiku 5.5",
+        context_window: 200000,
+        api_backend: "chat_completions",
+      });
+      expect(fetched["gpt-4o-mini"]?.context_window).toBeUndefined();
+      // A responses-only model's table posts on grok's responses backend from the same host (grok
+      // appends the route to the base_url as written), under Copilot's own id: the grok-4.6 table
+      // stands in for grok's built-in of that name while it stands.
+      expect(fetched["gpt-6-luna"]).toMatchObject({
+        model: "gpt-6-luna",
+        base_url: DEFAULT_COPILOT_API_BASE,
+        api_backend: "responses",
+        env_key: "COPILOT_ENV_GROK_API_KEY",
+      });
+      expect(fetched["gpt-6-luna"]?.extra_headers).toMatchObject({
+        "Openai-Intent": "conversation-edits",
+      });
+      expect(fetched["grok-4.6"]).toMatchObject({ name: "Grok 4.6", api_backend: "responses" });
+      expect(config().models).toEqual({
+        default: "claude-haiku-5.5",
+        session_summary: "claude-haiku-5.5",
+      });
+      expect(config().marketplace).toEqual({ purged: true });
+
+      // The quiet reuse keeps each table's backend from the file; the key, under the catalog, keeps
+      // it too; the proxy move under the live-lookup seam (the stored entries) keeps it on the
+      // daemon's /v1 base, which mounts both routes; the strip takes the grok-4.6 table with the
+      // rest, and grok's built-in is back.
+      await configureGrokConfig(WRITE, { quiet: true });
+      expect(tables(config())["gpt-6-luna"]?.api_backend).toBe("responses");
+      setPicker("grok-4.6,claude-haiku-5.5");
+      await configureGrokConfig(WRITE, { quiet: false, fetchImpl: served });
+      expect(Object.keys(tables(config()))).toEqual(["grok-4.6", "claude-haiku-5.5"]);
+      expect(config().models).toEqual({ default: "grok-4.6", session_summary: "grok-4.6" });
+      process.env[CI_NO_LIVE_LOOKUPS_ENV] = "1";
+      await configureGrokConfig({ mode: "proxy", credential: STATIC }, LOUD);
+      expect(tables(config())["grok-4.6"]).toEqual({
+        model: "grok-4.6",
+        name: "Grok 4.6",
+        base_url: `http://127.0.0.1:${copilotApiResolvePort()}/v1`,
+        api_backend: "responses",
+        env_key: "COPILOT_ENV_GROK_API_KEY",
+      });
+      expect(tables(config())["claude-haiku-5.5"]?.api_backend).toBe("chat_completions");
+      removeGrokDefaultWiring();
+      expect(config().model).toBeUndefined();
+    } finally {
+      cleanup();
+    }
+  },
+);
+
+// What would drift silently: Copilot's own grok-4.6, named in the key before any table of it
+// exists (a fresh profile, or a picker narrowed past it), rendered on the chat route and kept
+// there by every later sync (Copilot refuses it there, and the start would pass it for wired), or
+// a launch asking Copilot for the catalog.
+test(
+  "a configured id takes its route, name, and limits from the catalog on an explicit pass: " +
+    "grok-4.6 named on a fresh profile is a responses table with the catalog's limits beside it; " +
+    "with the fetch failing its stored table stands, else the chat route lands bare, said, and " +
+    "the next answered pass re-renders it; a launch fetches nothing",
+  async () => {
+    isolate();
+    try {
+      setPicker("grok-4.6,claude-haiku-5.5");
+      delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+      pinGrokVersion("1.0.106");
+      const served = (): Promise<Response> => Promise.resolve(Response.json(CATALOG));
+      const failing = mock(
+        (): Promise<Response> => Promise.resolve(new Response("", { status: 503 })),
+      );
+      await configureGrokConfig(WRITE, { quiet: false, fetchImpl: served });
+      expect(tables(config())["grok-4.6"]).toMatchObject({
+        name: "Grok 4.6",
+        api_backend: "responses",
+        base_url: DEFAULT_COPILOT_API_BASE,
+      });
+      expect(tables(config())["claude-haiku-5.5"]).toMatchObject({
+        api_backend: "chat_completions",
+        context_window: 200000,
+      });
+      expect(config().models).toEqual({ default: "grok-4.6", session_summary: "grok-4.6" });
+
+      // The fetch failing: the stored table stands on its route, the failure said.
+      const kept = await captureChannels(() =>
+        configureGrokConfig(WRITE, { quiet: false, fetchImpl: failing }),
+      );
+      expect(kept.all).toContain("Could not refresh grok's picker from Copilot's catalog");
+      expect(tables(config())["grok-4.6"]?.api_backend).toBe("responses");
+
+      // A launch's quiet re-render asks nothing and keeps the table.
+      failing.mockClear();
+      await configureGrokConfig(WRITE, { quiet: true, fetchImpl: failing });
+      expect(failing).not.toHaveBeenCalled();
+      expect(tables(config())["grok-4.6"]?.api_backend).toBe("responses");
+
+      // Nothing stored and the fetch failing: the id lands bare on the chat route (grok's own
+      // default), said; the next explicit pass Copilot answers re-renders it on the catalog's.
+      removeGrokDefaultWiring();
+      const bare = await captureChannels(() =>
+        configureGrokConfig(WRITE, { quiet: false, fetchImpl: failing }),
+      );
+      expect(bare.all).toContain("Could not refresh grok's picker from Copilot's catalog");
+      expect(tables(config())["grok-4.6"]).toMatchObject({ api_backend: "chat_completions" });
+      expect(tables(config())["grok-4.6"]?.name).toBeUndefined();
+      expect(tables(config())["claude-haiku-5.5"]?.context_window).toBeUndefined();
+      await configureGrokConfig(WRITE, { quiet: false, fetchImpl: served });
+      expect(tables(config())["grok-4.6"]).toMatchObject({
+        name: "Grok 4.6",
+        api_backend: "responses",
+      });
+      expect(tables(config())["claude-haiku-5.5"]?.context_window).toBe(200000);
+    } finally {
+      cleanup();
+    }
+  },
+);
 
 // What would drift silently: a failed fetch emptying a picker that had tables, a launch's quiet
 // re-render asking Copilot for the catalog, or an empty picker landing unsaid.
@@ -353,9 +484,10 @@ test("the picker's fallbacks: a failed fetch keeps the stored tables and their i
     });
 
     // The key narrows the picker: the dropped table goes, the kept one keeps the limits the
-    // catalog gave it, and the roles we wrote follow the new first id.
+    // catalog gave it (the fetch failing, its stored entry stands), and the roles we wrote follow
+    // the new first id.
     setPicker("gpt-4o-mini");
-    await configureGrokConfig(WRITE, LOUD);
+    await configureGrokConfig(WRITE, { quiet: false, fetchImpl: failing });
     expect(Object.keys(tables(config()))).toEqual(["gpt-4o-mini"]);
     expect(config().models).toEqual({ default: "gpt-4o-mini", session_summary: "gpt-4o-mini" });
 
@@ -376,7 +508,7 @@ test("the picker's fallbacks: a failed fetch keeps the stored tables and their i
     fetches = 0;
     await configureGrokConfig(WRITE, { quiet: true, refresh: true, fetchImpl: counting });
     expect(fetches).toBe(2);
-    expect(Object.keys(tables(config()))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+    expect(Object.keys(tables(config()))).toEqual(CATALOG_IDS);
   } finally {
     cleanup();
   }
@@ -430,7 +562,7 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
       configureGrokConfig(write, { quiet: false, fetchImpl: gated }),
     );
     const doc = config();
-    expect(Object.keys(tables(doc))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+    expect(Object.keys(tables(doc))).toEqual(CATALOG_IDS);
     expect(tables(doc)["claude-haiku-5.5"]?.extra_headers).toEqual({
       "Openai-Intent": "conversation-edits",
       "Copilot-Integration-Id": COPILOT_CLI_INTEGRATION_ID,

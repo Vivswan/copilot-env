@@ -2,8 +2,8 @@
 // the `gk` start, and the live start share it, so each arm is pinned once over hand-written files.
 // What would drift silently: a file we could not read classifying as "none" (which lets a live
 // prompt answer through grok's own provider), a selection the user pointed at their own model
-// reading as wired, a table grok would not route through our credential (an `api_key`, another
-// backend) reading as wired, a table posting to another host reading as this profile's route, or
+// reading as wired, a table grok would not route through our credential (an `api_key`, a backend
+// not ours) reading as wired, a table posting to another host reading as this profile's route, or
 // a rendering's absence hiding behind a wired config, a credential header or a disabled id on the
 // selected table reading as wired, or a `-m` judged by id alone while its table posts elsewhere.
 // A row's `selection` is the caller's effective model (a `-m`, a GROK_DEFAULT_MODEL); absent, the
@@ -334,16 +334,24 @@ const ROWS: Row[] = [
     status: { providerMode: "direct", wired: true },
   },
   {
-    name: "a managed table on another backend is other/table",
+    name: "a managed table on the responses backend is wired: grok posts <base_url>/responses, the route Copilot's responses-only models (grok-4.6) take",
     config: text(
-      directTable("claude-haiku-5.5").replace('"chat_completions"', '"responses"') +
+      directTable("grok-4.6").replace('"chat_completions"', '"responses"') + selection("grok-4.6"),
+    ),
+    env: ENV,
+    status: { providerMode: "direct", wired: true, selected: "grok-4.6", baseUrlMatches: true },
+  },
+  {
+    name: "a managed table on a backend that is not ours (grok's messages) is other/table, the two of ours named",
+    config: text(
+      directTable("claude-haiku-5.5").replace('"chat_completions"', '"messages"') +
         selection("claude-haiku-5.5"),
     ),
     env: ENV,
     status: {
       providerMode: "other",
       otherReason: "table",
-      issue: expect.stringContaining("responses"),
+      issue: 'api_backend is "messages", not "chat_completions" or "responses"',
     },
   },
   {

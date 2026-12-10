@@ -552,16 +552,20 @@ const CALLABLE_LISTS: Record<HarnessId, string[]> = {
     "     gpt-kappa-6       400K context",
     "     gpt-theta-6       400K context",
   ],
-  // grok posts to the same chat-completions route as agy, so its callable rows are agy's.
+  // grok posts on the chat-completions route and the responses route, so its callable rows are
+  // agy's plus the responses-only ids, limits or not (its picker reads none).
   grok: [
     "   Anthropic",
     "     claude-alpha-5",
     "   Google",
     "     gemini-zeta-4",
     "   OpenAI",
-    "     gpt-delta-6       400K context",
-    "     gpt-kappa-6       400K context",
-    "     gpt-theta-6       400K context",
+    "     gpt-delta-6        400K context",
+    "     gpt-gamma-6        400K context",
+    "     gpt-iota-6",
+    "     gpt-kappa-6        400K context",
+    "     gpt-kappa-6[1m]    1M context",
+    "     gpt-theta-6        400K context",
   ],
 };
 

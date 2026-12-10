@@ -1,12 +1,16 @@
 // The picker a harness renders is read from Copilot's catalog under THAT harness's identity
-// (Copilot keys the catalog on the client), narrowed to the chat-completions route, with the name
-// and context window each entry lists. Pinned here once for both harnesses that render one.
+// (Copilot keys the catalog on the client), narrowed to the wires the harness posts, each entry
+// on the first of them its endpoints list, with the name and context window each entry lists.
+// Pinned here once for both harnesses that render one.
 
+import { mock } from "bun:test";
 import { CODEX_EXEC_USER_AGENT } from "../../../src/copilot/integration_identity.ts";
 import { grokUserAgentFor } from "../../../src/harness/wiring/direct_user_agent.ts";
 import {
-  chatCompletionModels,
+  CHAT_WIRE,
   fetchPickerModels,
+  type PickerWire,
+  pickerModels,
   proxyCatalogAccess,
   resolvePicker,
 } from "../../../src/harness/wiring/picker.ts";
@@ -31,7 +35,10 @@ function pickerEntry(
   };
 }
 
-/** Hand-written in Copilot's /models shape: chat-completions ids among responses-only ones, one with a name and limits, a pickerless legacy id, an embeddings model. */
+/** Hand-written in Copilot's /models shape: chat-completions ids among responses-only ones (one
+ *  with the ws transport variant beside the route), one serving both with the responses route
+ *  listed first, one with a name and limits, one listing no endpoint at all, a pickerless legacy
+ *  id, an embeddings model. */
 const CATALOG = {
   data: [
     pickerEntry("claude-haiku-5.5", ["/v1/messages", "/chat/completions"], {
@@ -39,7 +46,9 @@ const CATALOG = {
       capabilities: { type: "chat", limits: { max_context_window_tokens: 200_000 } },
     }),
     pickerEntry("gpt-6-sol", ["/responses", "ws:/responses"]),
-    pickerEntry("mai-code-2", ["/chat/completions", "/responses"]),
+    pickerEntry("mai-code-2", ["/responses", "/chat/completions"]),
+    pickerEntry("grok-4.6", ["/responses"], { name: "Grok 4.6" }),
+    { id: "gpt-4o-pickable", model_picker_enabled: true, capabilities: { type: "chat" } },
     { id: "gpt-4o", model_picker_enabled: false, capabilities: { type: "chat" } },
     {
       id: "text-embedding-3-small",
@@ -50,14 +59,32 @@ const CATALOG = {
   ],
 };
 
-test("chatCompletionModels keeps the pickable chat ids serving /chat/completions, in catalog order, with the name and context window the entry lists, and refuses a body that is no catalog", () => {
-  expect(chatCompletionModels(CATALOG)).toEqual([
-    { id: "claude-haiku-5.5", name: "Claude Haiku 5.5", contextWindow: 200_000 },
-    { id: "mai-code-2", name: null, contextWindow: null },
-  ]);
-  expect(chatCompletionModels({ data: [] })).toEqual([]);
-  expect(() => chatCompletionModels({ models: [] })).toThrow(/no data array/);
-});
+const BOTH_WIRES: readonly PickerWire[] = ["chat", "responses"];
+
+// What would drift silently: agy's picker gaining a responses-only id its gateway cannot post to,
+// grok's losing them, a model serving both routes rendered on the responses wire (the harness's
+// wire order decides, never the catalog's endpoint order), or an entry listing no endpoint at all
+// (the shape of Copilot's legacy ids) rendered on a wire it never named.
+test(
+  "pickerModels keeps the pickable chat ids in catalog order, each on the first wire its endpoints " +
+    "list (none listed: out), with the name and context window the entry lists; the chat wire " +
+    "alone is agy's picker; a body that is no catalog is refused",
+  () => {
+    const haiku = { id: "claude-haiku-5.5", name: "Claude Haiku 5.5", contextWindow: 200_000 };
+    expect(pickerModels(CATALOG, CHAT_WIRE)).toEqual([
+      { ...haiku, wire: "chat" },
+      { id: "mai-code-2", wire: "chat", name: null, contextWindow: null },
+    ]);
+    expect(pickerModels(CATALOG, BOTH_WIRES)).toEqual([
+      { ...haiku, wire: "chat" },
+      { id: "gpt-6-sol", wire: "responses", name: null, contextWindow: null },
+      { id: "mai-code-2", wire: "chat", name: null, contextWindow: null },
+      { id: "grok-4.6", wire: "responses", name: "Grok 4.6", contextWindow: null },
+    ]);
+    expect(pickerModels({ data: [] }, BOTH_WIRES)).toEqual([]);
+    expect(() => pickerModels({ models: [] }, CHAT_WIRE)).toThrow(/no data array/);
+  },
+);
 
 // grok 1.0.106 sends `grok-shell/<version> (<os>; <arch>)` (the probe, 2026-12-09); the catalog it
 // drew was measured under that full form, so the picker's fetch spells it the same way.
@@ -84,11 +111,14 @@ test("fetchPickerModels asks the slot's host under the harness's own versioned U
     return Promise.resolve(Response.json(CATALOG));
   };
   const pair = { integrationId: "vscode-chat", apiBase: "https://copilot.example" };
-  expect((await fetchPickerModels("grok", "gho_x", pair, fetchImpl)).map((m) => m.id)).toEqual([
-    "claude-haiku-5.5",
-    "mai-code-2",
+  const fetched = await fetchPickerModels("grok", "gho_x", pair, BOTH_WIRES, fetchImpl);
+  expect(fetched.map((m) => `${m.id}:${m.wire}`)).toEqual([
+    "claude-haiku-5.5:chat",
+    "gpt-6-sol:responses",
+    "mai-code-2:chat",
+    "grok-4.6:responses",
   ]);
-  await fetchPickerModels("antigravity", "gho_x", pair, fetchImpl);
+  await fetchPickerModels("antigravity", "gho_x", pair, CHAT_WIRE, fetchImpl);
   expect(seen.map((request) => request.url)).toEqual([
     "https://copilot.example/models",
     "https://copilot.example/models",
@@ -103,17 +133,20 @@ test("fetchPickerModels asks the slot's host under the harness's own versioned U
   expect(seen[1]?.headers["user-agent"]).toBe("antigravity/cli");
   const denied = (): Promise<Response> =>
     Promise.resolve(new Response("", { status: 401, statusText: "Unauthorized" }));
-  await expect(fetchPickerModels("grok", "gho_x", pair, denied)).rejects.toThrow(
+  await expect(fetchPickerModels("grok", "gho_x", pair, BOTH_WIRES, denied)).rejects.toThrow(
     "GET https://copilot.example/models returned 401 Unauthorized",
   );
+  // A catalog with nothing on the harness's wires names them: a messages-only id is on neither.
   const bare = (): Promise<Response> =>
-    Promise.resolve(Response.json({ data: [pickerEntry("gpt-6-sol", ["/responses"])] }));
-  await expect(fetchPickerModels("grok", "gho_x", pair, bare)).rejects.toThrow(
-    "https://copilot.example/models lists 0 chat-completions models under grok-shell with vscode-chat (1 listed)",
+    Promise.resolve(Response.json({ data: [pickerEntry("claude-next", ["/v1/messages"])] }));
+  await expect(fetchPickerModels("grok", "gho_x", pair, BOTH_WIRES, bare)).rejects.toThrow(
+    "https://copilot.example/models lists 0 chat-completions or responses models under grok-shell with vscode-chat (1 listed)",
   );
   const bareNoId = { integrationId: null, apiBase: "https://copilot.example" };
-  await expect(fetchPickerModels("antigravity", "gho_x", bareNoId, bare)).rejects.toThrow(
-    "under antigravity/cli with no integration id (1 listed)",
+  await expect(
+    fetchPickerModels("antigravity", "gho_x", bareNoId, CHAT_WIRE, bare),
+  ).rejects.toThrow(
+    "lists 0 chat-completions models under antigravity/cli with no integration id (1 listed)",
   );
 });
 
@@ -136,6 +169,7 @@ test("resolvePicker fetches as the client the access names: the daemon's codex_e
       ...policy,
       access: () => Promise.resolve({ token: "gho_x", pair, client: "codex" }),
     });
+    // A policy naming no wires is agy's: the chat wire alone.
     expect(viaDaemon.map((model) => model.id)).toEqual(["claude-haiku-5.5", "mai-code-2"]);
     await resolvePicker({
       ...policy,
@@ -143,6 +177,41 @@ test("resolvePicker fetches as the client the access names: the daemon's codex_e
     });
     expect(agents[0]?.startsWith(`${CODEX_EXEC_USER_AGENT}/`)).toBe(true);
     expect(agents[1]?.startsWith("grok-shell/")).toBe(true);
+
+    // The key names the ids; the catalog gives each its wire, name, and limits on a refresh (a
+    // responses-only id named before any table of it exists is no chat table), the stored entry
+    // standing in for an id the catalog does not list or when the fetch fails (said), bare
+    // otherwise; no refresh fetches nothing.
+    const access = () => Promise.resolve({ token: "gho_x", pair, client: "grok" as const });
+    const stored = [{ id: "gpt-4o-mini", wire: "chat" as const, name: "Mini", contextWindow: 1 }];
+    const configured = {
+      configured: ["grok-4.6", "gpt-4o-mini", "claude-haiku-5.5"],
+      stored,
+      access,
+      wires: BOTH_WIRES,
+    };
+    const onFailure = mock((_message: string): void => {});
+    expect(await resolvePicker({ ...configured, refresh: true, fetchImpl, onFailure })).toEqual([
+      { id: "grok-4.6", wire: "responses", name: "Grok 4.6", contextWindow: null },
+      { id: "gpt-4o-mini", wire: "chat", name: "Mini", contextWindow: 1 },
+      { id: "claude-haiku-5.5", wire: "chat", name: "Claude Haiku 5.5", contextWindow: 200_000 },
+    ]);
+    const failing = (): Promise<Response> => Promise.resolve(new Response("", { status: 503 }));
+    expect(
+      await resolvePicker({ ...configured, refresh: true, fetchImpl: failing, onFailure }),
+    ).toEqual([
+      { id: "grok-4.6", wire: "chat", name: null, contextWindow: null },
+      { id: "gpt-4o-mini", wire: "chat", name: "Mini", contextWindow: 1 },
+      { id: "claude-haiku-5.5", wire: "chat", name: null, contextWindow: null },
+    ]);
+    expect(onFailure.mock.calls).toEqual([["GET https://copilot.example/models returned 503 "]]);
+    const before = agents.length;
+    expect(await resolvePicker({ ...configured, refresh: false, fetchImpl, onFailure })).toEqual([
+      { id: "grok-4.6", wire: "chat", name: null, contextWindow: null },
+      { id: "gpt-4o-mini", wire: "chat", name: "Mini", contextWindow: 1 },
+      { id: "claude-haiku-5.5", wire: "chat", name: null, contextWindow: null },
+    ]);
+    expect(agents.length).toBe(before);
 
     // The proxy access: the stored pair, the given token, the daemon as the client; no request.
     new CopilotEnvState().setProfileDirectPair(null, {

@@ -226,9 +226,9 @@ export async function runLaunch(action: LaunchAction, dryRun = false): Promise<v
     await runDryRun(async () => {
       const prepared = await prepare();
       if (prepared === null) return;
-      const { plan } = prepared;
+      const { plan, file } = prepared;
       printWrappedToStderr(
-        `Would launch ${[plan.command, ...plan.args].join(" ")} with ${
+        `Would launch ${[`${plan.command} (${file})`, ...plan.args].join(" ")} with ${
           Object.keys(plan.env).length
         } managed env var(s) set and ${plan.scrub.length} scrubbed.`,
       );

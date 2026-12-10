@@ -1,5 +1,5 @@
 // The agent CLIs copilot-env installs (`agent shell clis`), probes (`agent health`), and spawns:
-// the one PATH look every spawn site takes, and the host facts the vendors' installers read.
+// the look for an agent CLI, and the host facts the vendors' installers read.
 import { spawnSync } from "node:child_process";
 import { win32 } from "node:path";
 import { consola } from "consola";
@@ -38,6 +38,9 @@ const CLI_VERSION_TIMEOUT_MS = 15_000;
 /** One sysctl read answers at once; the bound is for a hung kernel call, never a wait. */
 const SYSCTL_TIMEOUT_MS = 5_000;
 
+/** The one CLI also looked for at its install dir (resolveAgentCli says why). */
+const OFF_PATH_CLI = "grok" satisfies CliCommand;
+
 export type VersionProof = { kind: "version"; line: string } | { kind: "failed"; detail: string };
 
 /** `command-script` is a `.cmd` or `.bat` on PATH (npm's shim, or any other), which no spawn of
@@ -65,14 +68,6 @@ export function classifyAgentCli(command: CliCommand, look: CommandLook): AgentC
       ? `${look.path} is a command script of ${command} this build cannot run; remove it, then agent shell clis`
       : `${look.path} is an npm-installed copy of ${command} this build cannot run; ${uninstall}, then agent shell clis`;
   return { kind: "command-script", path: look.path, note };
-}
-
-/** The one look every agent-CLI spawn site takes, over `searchPath`. */
-export function resolveAgentCli(
-  command: CliCommand,
-  searchPath: string = currentPath(),
-): AgentCliLook {
-  return classifyAgentCli(command, findCommand(command, searchPath));
 }
 
 export function installedBinaryPath(cli: AgentCli, host: InstallHost): string {
@@ -127,6 +122,21 @@ export function currentHost(): InstallHost {
     realpath: fs.realpath,
     isFile: fs.isFile,
   };
+}
+
+/** The look for an agent CLI: `searchPath`, then for grok alone (OFF_PATH_CLI) the same look over
+ *  its installer's bin dir, for a shell whose PATH lacks it. The Grok installer puts ~/.grok/bin on
+ *  PATH through the rc file $SHELL names, so a shell $SHELL does not name (zsh under a bash $SHELL)
+ *  can have the binary and not the entry. The path found is the one spawned. */
+export function resolveAgentCli(
+  command: CliCommand,
+  searchPath: string = currentPath(),
+): AgentCliLook {
+  let look = findCommand(command, searchPath);
+  if (look.kind === "absent" && command === OFF_PATH_CLI) {
+    look = findCommand(command, VENDORS[command].binDir(currentHost()));
+  }
+  return classifyAgentCli(command, look);
 }
 
 /** Exported for the installer smoke, which judges the same way. */

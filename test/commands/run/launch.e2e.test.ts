@@ -1,12 +1,13 @@
 import { afterEach } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   type LaunchAction,
   type LaunchFlags,
   parseLaunchAction,
   prepareLaunch,
+  runLaunch,
 } from "../../../src/commands/run/launch.ts";
 import {
   resetIntegrationIdentityCache,
@@ -27,6 +28,7 @@ import { parseProfileName } from "../../../src/store/profile.ts";
 import {
   writeClaudeSettings,
   writeCodexConfigToml,
+  writeGrokWiring,
   writeRunState,
 } from "../../helpers/agent_files.ts";
 import { dryRunChanges } from "../../helpers/dry_run.ts";
@@ -45,7 +47,7 @@ const WORK = parseProfileName("work");
 
 const skipWin = test.skipIf(process.platform === "win32");
 
-const restoreEnv = envSnapshot();
+const restoreEnv = envSnapshot(["PATH", "GROK_BIN_DIR", "GROK_DEFAULT_MODEL"]);
 let roots: string[] = [];
 afterEach(() => {
   setIntegrationProbeFetch(null);
@@ -365,6 +367,58 @@ test("copilot: the managed flag set verbatim, --relaxed adds --allow-all", async
     env: {},
     scrub: [],
   });
+});
+
+// --- the grok CLI at its install dir -------------------------------------------------
+
+/** The grok binary as its installer names it inside `dir`. */
+function grokBinary(dir: string): string {
+  return join(dir, process.platform === "win32" ? "grok.exe" : "grok");
+}
+
+/** An empty executable where a grok install would be; a dry run spawns nothing. */
+function stageGrokBinary(dir: string): string {
+  const binary = grokBinary(dir);
+  mkdirSync(dirname(binary), { recursive: true });
+  writeFileSync(binary, "", { mode: 0o755 });
+  return binary;
+}
+
+// The Grok installer links grok into ~/.grok/bin (GROK_BIN_DIR moves it) and puts ~/.grok/bin on
+// PATH through the rc file $SHELL names, so a shell $SHELL does not name (zsh under a bash $SHELL)
+// can have the binary and not the PATH entry: `gk` said grok was not installed and sent the user
+// to `agent shell clis`. The launch looks where the installer put it once PATH has nothing,
+// GROK_BIN_DIR first, and spawns what it found; with nothing there the message stands.
+test("grok: a PATH without grok resolves the binary at its install dir, GROK_BIN_DIR first; with nothing there the launch refuses as not installed", async () => {
+  const homes = scratchState();
+  seedDefault("direct");
+  writeGrokWiring(
+    homes.grokHome,
+    null,
+    { mode: "direct", baseUrl: DIRECT_BASE, integrationId: null },
+    ["claude-haiku-5.5"],
+    "tok",
+  );
+  const emptyBin = join(homes.dir, "empty-bin");
+  mkdirSync(emptyBin);
+  process.env.PATH = emptyBin;
+  // The runner's own grok knobs would move the install dir or pick a model outside the fixture.
+  delete process.env.GROK_BIN_DIR;
+  delete process.env.GROK_DEFAULT_MODEL;
+  const action: LaunchAction = { kind: "grok", profile: null, relaxed: false, args: ["--version"] };
+  const dryRunLine = async (): Promise<string> =>
+    (await captureChannels(() => runLaunch(action, true))).stderr;
+
+  await expect(captureChannels(() => runLaunch(action, true))).rejects.toThrow(
+    "'grok' is not installed. Run 'agent shell clis' to install the agent CLIs.",
+  );
+
+  const installed = stageGrokBinary(join(homes.dir, ".grok", "bin"));
+  expect(await dryRunLine()).toContain(`Would launch grok (${installed}) --version with `);
+
+  const moved = stageGrokBinary(join(homes.dir, "grok-bin"));
+  process.env.GROK_BIN_DIR = dirname(moved);
+  expect(await dryRunLine()).toContain(`Would launch grok (${moved}) --version with `);
 });
 
 // --- POSIX end-to-end against fake agent CLIs -------------------------------------

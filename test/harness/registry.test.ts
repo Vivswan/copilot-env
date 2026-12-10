@@ -48,3 +48,15 @@ test("every Direct-capable harness whose credential follows the `static-key` pre
     expect(staticKey.parse(adapter.id)).toBe(adapter.id);
   }
 });
+
+test("an always-static harness (its value is baked whatever the preference says) is REJECTED as a `static-key` scope", () => {
+  const staticKey = configKeyDef("static-key");
+  if (staticKey === undefined) throw new Error("the static-key config key is unregistered");
+  const alwaysStatic = managedAgents().filter(
+    (adapter) => adapter.directCapable && adapter.credentialPolicy.kind === "always-static",
+  );
+  expect(alwaysStatic.map((adapter) => adapter.id).sort()).toEqual(["antigravity", "grok"]);
+  for (const adapter of alwaysStatic) {
+    expect(() => staticKey.parse(adapter.id), adapter.id).toThrow(/expected one of/);
+  }
+});

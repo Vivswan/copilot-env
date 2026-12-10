@@ -8,12 +8,23 @@
 import { writeSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { GATEWAY_MODELS_ENV } from "../../src/harness/antigravity/env.ts";
+import { GROK_API_KEY_ENV } from "../../src/harness/grok/env.ts";
+import { GROK_HOME_ENV, grokProfileHome } from "../../src/harness/grok/paths.ts";
 import { pidLiveness } from "../../src/lib/os/pid.ts";
+import { ProxyConfig } from "../../src/proxy/proxy_config.ts";
 import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
 import { type Profile, parseProfileName } from "../../src/store/profile.ts";
-import { cli, cliOrExit, fail, requireDisposableHome, runnerOs } from "./smoke-support.ts";
+import {
+  cli,
+  cliOrExit,
+  fail,
+  redactFailuresWith,
+  requireDisposableHome,
+  runnerOs,
+} from "./smoke-support.ts";
 
 requireDisposableHome("lifecycle-smoke.ts", "mutates", "--lifecycle");
+redactFailuresWith(withoutKeys);
 
 /** The runner's label for the messages. */
 const os = runnerOs();
@@ -23,6 +34,9 @@ const PROFILE = parseProfileName("work");
 
 /** agy's picker, two ids, so the rendering proves the list and not one id's special case. */
 const AGY_MODELS = "claude-haiku-5.5,mai-code-2";
+
+/** grok's picker, the same two ids: the tables render from the key, no catalog fetch. */
+const GROK_MODELS = AGY_MODELS;
 
 function failOn(message: string): never {
   return fail(`${message} on ${os}`);
@@ -47,8 +61,38 @@ function assertAgyPicker(profile: Profile): void {
   const env = cliOrExit(args, { stdout: "piped" });
   const want = `export ${GATEWAY_MODELS_ENV}='${AGY_MODELS}'`;
   if (!env.split(/\r?\n/).includes(want)) {
-    writeSync(1, env);
+    writeSync(1, withoutKeys(env));
     failOn(`${args.join(" ")} did not export the configured agy picker (${want})`);
+  }
+}
+
+/** A diagnostic's copy of an env export with every `export <NAME>_API_KEY=...` line dropped,
+ *  whatever its quoting: the smoke's keys are a fake daemon's, and a log is still no place for one. */
+function withoutKeys(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !/^export [A-Za-z0-9_]*_API_KEY=/.test(line))
+    .join("\n");
+}
+
+/** The profile's `env` must export grok's credential variable with the profile daemon's own key
+ *  (compared, never printed: a failure names the variable and the line count alone) and, for a
+ *  named profile, its own GROK_HOME. */
+function assertGrokExports(profile: Profile): void {
+  const args = profile === null ? ["profile", "env"] : ["profile", profile, "env"];
+  const lines = cliOrExit(args, { stdout: "piped" }).split(/\r?\n/);
+  const expected = ProxyConfig.forProfile(profile).apiKey();
+  const want = `export ${GROK_API_KEY_ENV}='${expected}'`;
+  if (expected === null || !lines.includes(want)) {
+    failOn(
+      `${args.join(" ")} did not export ${GROK_API_KEY_ENV} with the daemon's key (${lines.length} lines printed)`,
+    );
+  }
+  if (profile === null) return;
+  const home = `export ${GROK_HOME_ENV}='${grokProfileHome(profile)}'`;
+  if (!lines.includes(home)) {
+    writeSync(1, withoutKeys(lines.join("\n")));
+    failOn(`${args.join(" ")} did not export the profile's home (${home})`);
   }
 }
 
@@ -69,6 +113,7 @@ cliOrExit(["health", "--scope", "runtime"]);
 // marker, an external contract of src/commands/run/start.ts, so the human wording is free to change.
 cliOrExit(["config", "set", "daemon.auto-start", "true"]);
 const pidBefore = readPid();
+
 const redundantStart = cliOrExit(["start"], { stdout: "piped" });
 writeSync(1, redundantStart);
 if (!redundantStart.includes("[start:noop]")) failOn("managed redundant start did not no-op");
@@ -87,9 +132,11 @@ cliOrExit(["config", "unset", "daemon.auto-start"]);
 // an empty picker is a red setup check by design. The key names the list outright (no fetch), the
 // global value is every profile's default, and the rendered export must be exactly what was set.
 cliOrExit(["config", "set", "antigravity.models", AGY_MODELS]);
+cliOrExit(["config", "set", "grok.models", GROK_MODELS]);
 cliOrExit(["init", "--proxy"]);
 cliOrExit(["health", "--scope", "setup"]);
 assertAgyPicker(null);
+assertGrokExports(null);
 console.log(`health OK while running on ${os}`);
 
 // Named-profile daemon BESIDE the default: `add` records the mode, `auth` lands the credential
@@ -104,6 +151,7 @@ cliOrExit(["profile", PROFILE, "set", "identity", "copilot-developer-cli"]);
 cliOrExit(["profile", PROFILE, "set", "host", "https://copilot.invalid"]);
 cliOrExit(["profile", PROFILE, "auth", "--set", "fake-profile-token"]);
 assertAgyPicker(PROFILE);
+assertGrokExports(PROFILE);
 if (!cliOrExit(["list"], { stdout: "piped" }).includes(PROFILE)) {
   failOn("agent list did not report the work profile");
 }

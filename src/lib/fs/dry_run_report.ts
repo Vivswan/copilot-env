@@ -13,6 +13,7 @@ import { extname, join, sep } from "node:path";
 import { diffArrays } from "diff";
 import { type Doc, dottedKey, parseJsonRecord } from "../text/json.ts";
 import { isTomlTable, parseToml } from "../text/toml.ts";
+import type { ShownValue } from "./disk.ts";
 import * as disk from "./disk.ts";
 import type { Overlay, OverlayEntry } from "./overlay.ts";
 
@@ -21,13 +22,14 @@ type FileVerdict = "create" | "rewrite" | "same" | "delete";
 type AttributeStatus = "set" | "change" | "same" | "remove";
 
 /** One leaf of one file. `current` and `next` are the values as the file holds them (undefined =
- *  absent); a `secret` value never prints. */
+ *  absent); a `secret` value never prints, a `shown` one prints through its function. */
 interface AttributeRow {
   key: string;
   status: AttributeStatus;
   current: unknown;
   next: unknown;
   secret: boolean;
+  shown: ShownValue | null;
 }
 
 export interface FileChange {
@@ -71,6 +73,7 @@ interface PlannedEntry {
   onDisk: Stats | null;
   replacesLink: boolean;
   secretKeys: ReadonlySet<string>;
+  shownKeys: ReadonlyMap<string, ShownValue>;
   secretFile: boolean;
 }
 
@@ -114,6 +117,7 @@ function keyChanges(overlay: Overlay, key: string, entry: OverlayEntry): FileCha
     onDisk,
     replacesLink: link,
     secretKeys: overlay.secretKeysOf(key),
+    shownKeys: overlay.shownKeysOf(key),
     secretFile: overlay.isSecretFile(key),
   });
   if (entry.kind === "dir" && entry.fresh && onDisk?.isDirectory()) {
@@ -158,17 +162,19 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
  *  change is a rewrite with no row, as a helper's executable-bit repair prints. A file declared
  *  secret as a whole has no rows and no text: nothing of it may print. */
 function entryChange(planned: PlannedEntry): FileChange {
-  const { key, name, entry, onDisk, secretKeys, secretFile } = planned;
+  const { key, name, entry, onDisk, secretKeys, shownKeys, secretFile } = planned;
   const directory = entry.kind === "dir";
   const sameKind = onDisk !== null && onDisk.isDirectory() === directory;
   const text = entry.kind === "file" ? entry.text : null;
   const before = sameKind && text !== null ? disk.readText(key) : null;
-  const rows = text === null || secretFile ? [] : docRows(key, before, text, secretKeys);
+  const rows = text === null || secretFile ? [] : docRows(key, before, text, secretKeys, shownKeys);
   const verdict = entryVerdict(planned, sameKind, before);
   const result: FileChange = { path: name, verdict, directory, attributes: rows };
-  // A line diff cannot redact a value inside a line, so a file with a declared secret prints its
+  // A line diff cannot redact a value inside a line, so a file with a declared secret or shown
+  // leaf (a path a doc parser does not take: a link to an extensionless target) prints its
   // verdict alone when it has no leaf rows.
-  if (text !== null && rows.length === 0 && secretKeys.size === 0 && !secretFile) {
+  const undeclared = secretKeys.size === 0 && shownKeys.size === 0 && !secretFile;
+  if (text !== null && rows.length === 0 && undeclared) {
     result.text = { before, after: text };
   }
   return result;
@@ -266,6 +272,7 @@ function docRows(
   beforeText: string | null,
   afterText: string,
   secretKeys: ReadonlySet<string>,
+  shownKeys: ReadonlyMap<string, ShownValue>,
 ): AttributeRow[] {
   const beforeDoc = parseDoc(path, beforeText);
   const afterDoc = parseDoc(path, afterText);
@@ -290,6 +297,7 @@ function docRows(
       current: before.get(key),
       next: after.get(key),
       secret: secretKeys.has(key),
+      shown: shownKeys.get(key) ?? null,
     });
   }
   return rows;
@@ -297,11 +305,12 @@ function docRows(
 
 // --- the print ------------------------------------------------------------------------------
 
-/** JSON, so a string is told from a number or a boolean; an absent leaf reads `(absent)`, and a
- *  secret never prints. */
-function renderValue(value: unknown, secret: boolean): string {
+/** JSON, so a string is told from a number or a boolean; an absent leaf reads `(absent)`, a
+ *  secret never prints, and a shown leaf prints what its function makes of the value. */
+function renderValue(row: AttributeRow, value: unknown): string {
   if (value === undefined) return "(absent)";
-  if (secret) return "<redacted>";
+  if (row.secret) return "<redacted>";
+  if (row.shown !== null) return row.shown(value);
   return JSON.stringify(value) ?? String(value);
 }
 
@@ -347,8 +356,7 @@ function fileLines(file: FileChange): string[] {
     for (const line of textDiffLines(file.text.before, file.text.after)) lines.push(`  ${line}`);
   }
   for (const row of changed) {
-    const from = renderValue(row.current, row.secret);
-    lines.push(`  ${row.key}  ${from} -> ${renderValue(row.next, row.secret)}`);
+    lines.push(`  ${row.key}  ${renderValue(row, row.current)} -> ${renderValue(row, row.next)}`);
   }
   return lines;
 }

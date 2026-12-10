@@ -33,7 +33,7 @@ import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { caught } from "../lib/terminal/message.ts";
 import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
 import { type AgentCliLook, type CliCommand, classifyAgentCli } from "./cli/clis.ts";
-import { harnesses } from "./registry.ts";
+import { harnessByCli } from "./registry.ts";
 
 // Narration goes to stderr, never stdout: the machine-readable `--check` / `env` paths stay clean.
 const logger = createStderrLogger();
@@ -78,12 +78,16 @@ export interface ProbeDescriptor {
 
   /** What the too-old refusal (CliTooOldError) tells the user to run. */
   updateCommand: string;
+
+  /** Before each hop's spawn: a CLI that reaches a model only through a table in its own config (grok) writes the hop's table here. */
+  prepareHop?: (home: string, model: string) => void;
 }
 
 /** Stripped from the probe child: a stray export cannot steer the test off the throwaway config.
- *  Every harness's families, read at spawn time (the registry imports this module's consumers). */
-function providerEnvPrefixes(): string[] {
-  return harnesses().flatMap((harness) => [...harness.providerEnvPrefixes]);
+ *  The PROBED harness's own families, read at spawn time (the registry imports this module's
+ *  consumers); another harness's variables are no steering of this child's. */
+function providerEnvPrefixes(cli: CliCommand): string[] {
+  return [...(harnessByCli(cli)?.providerEnvPrefixes ?? [])];
 }
 
 /** Copilot's too-old reply, by shape: the versions around the fixed phrase, never a literal. */
@@ -164,7 +168,12 @@ export function jsonOutputReason(line: string): string | null {
   if (!line.startsWith("{")) return null;
   const doc = parseJsonRecord(line);
   if (doc === null) return null;
-  const failed = doc.is_error === true || isRecord(doc.error) || doc.is_api_error_message === true;
+  // grok's failure record is `{"type":"error","message":...}`: no `is_error`, no nested error.
+  const failed =
+    doc.is_error === true ||
+    isRecord(doc.error) ||
+    doc.is_api_error_message === true ||
+    doc.type === "error";
   if (!failed) return null;
   const message = isRecord(doc.message) ? doc.message : null;
   const texts = Array.isArray(message?.content)
@@ -360,8 +369,8 @@ async function smokeThroughCli(
  *  credential) leaves nothing to smoke with, so it is the proxy. Any failure inside the temp home
  *  is caught as false; its removal is best effort (removeScratchDir reports a path left behind).
  *
- *  The child's environment: the harnesses' provider env families are dropped (an api key, an org, a
- *  base url, a config override) and the home var re-set after the clear; GH_ / GITHUB_ stay, so a
+ *  The child's environment: the probed harness's provider env families are dropped (an api key, an
+ *  org, a base url, a config override) and the home var re-set after the clear; GH_ / GITHUB_ stay, so a
  *  gh-cli credential still resolves through gh. The health probe (src/health/probe.ts) strips none
  *  of these; it tests the real environment, dropping only ANTHROPIC_BASE_URL for a named profile
  *  (claudeLiveOmitEnv). */
@@ -399,20 +408,22 @@ export async function probeDirectWorks(
     tmpHome = scratchDir(join(tmpdir(), `copilot-env-${descriptor.cli}-`));
     writeDirectConfig(tmpHome);
     const home: ScratchDir = tmpHome;
-    // Provider families stripped and gh's dir leading PATH: the doc above says why.
+    // The probed harness's families stripped and gh's dir leading PATH: the doc above says why.
+    const prefixes = providerEnvPrefixes(descriptor.cli);
     const probeEnv = childEnv({
       leadPath: ghDir === null ? [] : [ghDir],
       extra: { [descriptor.homeEnvVar]: tmpHome },
-      omit: (upper) => providerEnvPrefixes().some((prefix) => upper.startsWith(prefix)),
+      omit: (upper) => prefixes.some((prefix) => upper.startsWith(prefix)),
     });
-    return await smokeThroughCli(descriptor, smoke, first.model, (model) =>
-      runProbe(
+    return await smokeThroughCli(descriptor, smoke, first.model, (model) => {
+      descriptor.prepareHop?.(home, model);
+      return runProbe(
         cliPath,
         descriptor.args(PROBE_PROMPT, home, model),
         { ...probeEnv, ...descriptor.env?.(home, model) },
         home,
-      ),
-    );
+      );
+    });
   } catch (e) {
     if (e instanceof CliTooOldError) throw e;
     logger.log(

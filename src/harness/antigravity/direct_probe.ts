@@ -1,15 +1,14 @@
 // The Antigravity arm of the Direct probe: the isolated `agy -p` start under a throwaway home with
 // the Direct environment, and the endpoint smoke that judges the credential when no CLI is on the
 // machine.
-import { directSmoke, type EndpointSmoke } from "../../copilot/endpoint_smoke.ts";
-import { cheapestAvailableModel, parseAvailableModels } from "../../copilot/models/models.ts";
+import { directSmoke } from "../../copilot/endpoint_smoke.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "../live_probe.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
 import type { DirectWiring } from "../wiring/direct.ts";
+import { CHAT_COMPLETIONS_SMOKE } from "../wiring/picker.ts";
 import { MANAGED_SETTINGS } from "./config.ts";
 import { renderGatewayEnv } from "./env.ts";
-import { CHAT_COMPLETIONS_ENDPOINT } from "./models.ts";
 import { antigravityHome, antigravitySettingsPath } from "./paths.ts";
 
 /** The knob agy reads its home from: Go's os.UserHomeDir, HOME on POSIX and USERPROFILE on Windows. */
@@ -42,18 +41,6 @@ function antigravityProbe(direct: DirectWiring, token: string): ProbeDescriptor 
   };
 }
 
-/** Pings the cheapest model the catalog lists for the chat-completions route. */
-export const ANTIGRAVITY_ENDPOINT_SMOKE: EndpointSmoke = {
-  wire: "chat",
-  pickModel: (body) =>
-    cheapestAvailableModel(
-      parseAvailableModels(body).filter((model) =>
-        model.endpoints.includes(CHAT_COMPLETIONS_ENDPOINT),
-      ),
-      "any",
-    ),
-};
-
 /** The throwaway home's settings file: the managed keys as the wiring would set them, so the
  *  probe starts the agy a real wiring would; an empty table plants nothing, and the home stays
  *  empty (agy takes the whole wiring from the environment laid over the child). */
@@ -81,7 +68,7 @@ export function detectAntigravityDirect(
   return probeDirectWorks(
     antigravityProbe(direct, token),
     writeAntigravityProbeConfig,
-    directSmoke(ANTIGRAVITY_ENDPOINT_SMOKE, token, direct.directHeaders, direct.directBaseUrl, {
+    directSmoke(CHAT_COMPLETIONS_SMOKE, token, direct.directHeaders, direct.directBaseUrl, {
       fetchImpl: deps?.fetchImpl,
     }),
     deps,

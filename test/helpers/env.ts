@@ -1,6 +1,6 @@
 // The agent-state sandbox a test body sets up in THIS process: the env snapshot that restores
 // every key a test may poke, the temp homes the readers resolve, and the one spelling of the
-// five-key agent-home env a child or this process is pointed at.
+// six-key agent-home env a child or this process is pointed at.
 import { mkdirSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { forgetDiscoveryAnswers } from "../../src/copilot/models/discovery.ts";
@@ -15,6 +15,8 @@ const TEST_ENV_KEYS = [
   "USERPROFILE",
   "CODEX_HOME",
   "CLAUDE_CONFIG_DIR",
+  "GROK_HOME",
+  "COPILOT_ENV_GROK_API_KEY",
   "COPILOT_API_HOME",
   "COPILOT_ENV_CI_RC_DIR",
   "COPILOT_ENV_CI_PS_DOCUMENTS_DIR",
@@ -71,15 +73,19 @@ interface AgentHomeEnv {
 
   /** Where codex reads config.toml; `<home>/.codex` by default. */
   CODEX_HOME: string;
+
+  /** Where grok reads config.toml and keeps its sessions; `<home>/.grok` by default. */
+  GROK_HOME: string;
 }
 
 interface AgentHomeLayout {
   proxyHome?: string;
   claudeHome?: string;
   codexHome?: string;
+  grokHome?: string;
 }
 
-/** The five keys that point every agent-state reader at `home`, for this process or a child.
+/** The six keys that point every agent-state reader at `home`, for this process or a child.
  *  The defaults are a real user home's layout (the copilot-api home IS the home, the agent homes
  *  its dot-directories); a fixture with another layout names it. */
 export function agentHomeEnv(home: string, layout: AgentHomeLayout = {}): AgentHomeEnv {
@@ -89,6 +95,7 @@ export function agentHomeEnv(home: string, layout: AgentHomeLayout = {}): AgentH
     COPILOT_API_HOME: layout.proxyHome ?? home,
     CLAUDE_CONFIG_DIR: layout.claudeHome ?? join(home, ".claude"),
     CODEX_HOME: layout.codexHome ?? join(home, ".codex"),
+    GROK_HOME: layout.grokHome ?? join(home, ".grok"),
   };
 }
 
@@ -127,6 +134,7 @@ export interface AgentHomes {
   proxyHome: string;
   claudeHome: string;
   codexHome: string;
+  grokHome: string;
 }
 
 /** The caller removes homes.dir. */
@@ -137,12 +145,13 @@ export function isolateAgentHomes(prefix: string, opts: { mkdirs?: boolean } = {
     proxyHome: join(dir, "proxy-home"),
     claudeHome: join(dir, ".claude"),
     codexHome: join(dir, ".codex"),
+    grokHome: join(dir, ".grok"),
   };
   Object.assign(process.env, agentHomeEnv(dir, homes));
   freshMachine();
   if (opts.mkdirs) {
     try {
-      for (const d of [homes.proxyHome, homes.claudeHome, homes.codexHome]) {
+      for (const d of [homes.proxyHome, homes.claudeHome, homes.codexHome, homes.grokHome]) {
         mkdirSync(d, { recursive: true });
       }
     } catch (e) {

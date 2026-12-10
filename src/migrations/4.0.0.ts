@@ -14,7 +14,8 @@ import { resolveClaudeHome, settingsPathFor } from "../harness/claude/paths.ts";
 import { managedProxyProvider } from "../harness/codex/config.ts";
 import { knownCodexHomes } from "../harness/codex/home.ts";
 import { CODEX_PROVIDER_ID, codexConfigPath } from "../harness/codex/paths.ts";
-import { readCodexToml, saveCodexToml } from "../harness/codex/toml_io.ts";
+import { saveCodexToml } from "../harness/codex/toml_io.ts";
+import { readTomlConfig } from "../harness/toml_config.ts";
 import { isEnoent } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { caught } from "../lib/terminal/message.ts";
@@ -285,7 +286,7 @@ function rewriteCodexWiring(): void {
   for (const home of homes) {
     const configPath = codexConfigPath(home);
     try {
-      const read = readCodexToml(configPath);
+      const read = readTomlConfig(configPath);
       if (read.kind === "ok" && rewriteLegacyCodexTables(read.doc)) {
         saveCodexToml(configPath, read.doc, "pre-4.0.0 proxy wiring rewritten");
       }

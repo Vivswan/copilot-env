@@ -9,7 +9,6 @@
 //   <copilot-env home>/antigravity/<name>.env.json  the gateway variables (env.ts), the credential
 //                                                   value among them: agy has no command slot
 import * as path from "node:path";
-import { Credential } from "../../copilot/auth/credential.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   type IdentityAndHost,
@@ -17,29 +16,32 @@ import {
 import type { TextReadResult } from "../../lib/fs/facade.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
-import { liveLookupsDisabled } from "../../lib/os/live_lookups.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
-import { caught } from "../../lib/terminal/message.ts";
 import { parseJsonRecord, stableStringify } from "../../lib/text/json.ts";
 import { copilotApiResolvePort } from "../../proxy/port.ts";
 import { modelListIds } from "../../store/config_registry.ts";
 import { loadJsonForUpdate } from "../../store/json_store.ts";
 import { type OwnedArtifact, OwnershipLedger } from "../../store/ownership.ts";
-import { type Profile, profileLabel } from "../../store/profile.ts";
+import type { Profile } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, ManagedWriteFor } from "../adapter.ts";
 import { reservePlannedPort } from "../wiring/credential.ts";
-import { directWiringFor, renderDirectWiring } from "../wiring/direct.ts";
+import {
+  type CatalogAccess,
+  configuredPicker,
+  pickerOfIds,
+  proxyCatalogAccess,
+  resolvePicker,
+} from "../wiring/picker.ts";
+import { reportRendering } from "../wiring/rendering.ts";
 import {
   GATEWAY_MODELS_ENV,
   type GatewayEnv,
-  type GatewayEnvRead,
   type GatewayRoute,
   pickerReadiness,
   readGatewayEnv,
   renderGatewayEnv,
   writeGatewayEnv,
 } from "./env.ts";
-import { configuredAntigravityModels, fetchAntigravityModels } from "./models.ts";
 import { antigravityEnvPath, antigravitySettingsPath, antigravitySyncCommand } from "./paths.ts";
 
 // Narration goes to stderr; stdout is the `--check` report's.
@@ -179,17 +181,11 @@ export function reconcileAntigravitySettings(
   }
 }
 
-/** The credential and identity a catalog fetch runs under, resolved only when a fetch happens. */
-type CatalogAccess = () => Promise<{ token: string; pair: IdentityAndHost }>;
-
-/**
- * The picker, by one rule: the `antigravity.models` key outright; else, when the write is no
- * refresh (the launcher's hot path), the list the previous rendering carried, empty included (no
- * request there); else (a sync, an add, an import) Copilot's catalog under agy's identity, the
- * previous list standing in when the fetch fails (said on stderr). The live-lookup seam (the test
- * suite, CI) keeps the stored list: no test depends on the network. Whether the list is a picker
- * agy can serve is not decided here: the write owner runs the rendering through pickerReadiness.
- */
+/** The picker agy shows (AGY_LLM_GATEWAY_MODELS), through the shared rule (resolvePicker): the
+ *  `antigravity.models` key, else the previous rendering's list, else Copilot's catalog under agy's
+ *  identity; ids alone, since the rendering carries no metadata. Rendered at all because agy 1.5.25,
+ *  given no list, GETs <base>/v1/models, which under the Direct URL's `#` form lands on
+ *  /chat/completions (a 405) and ends the turn with "model not recognized". */
 async function antigravityModelList(
   profile: Profile,
   previous: GatewayEnv | null,
@@ -197,26 +193,20 @@ async function antigravityModelList(
   access: CatalogAccess,
   fetchImpl?: Fetch,
 ): Promise<string[]> {
-  const configured = configuredAntigravityModels(profile);
-  if (configured !== null) return configured;
   const stored = previous === null ? [] : modelListIds(previous[GATEWAY_MODELS_ENV]);
-  // A reuse never fetches, an empty stored picker included: a start is not a refresh.
-  if (!refresh) return stored;
-  if (liveLookupsDisabled()) return stored;
-  try {
-    const { token, pair } = await access();
-    return await fetchAntigravityModels(token, pair, fetchImpl);
-  } catch (e) {
-    logger.warn(
-      caught(
-        e,
-        (message) =>
-          `Could not refresh agy's picker from Copilot's catalog (${message}); the stored list ` +
+  const models = await resolvePicker({
+    configured: configuredPicker("antigravity.models", profile),
+    stored: pickerOfIds(stored),
+    refresh,
+    access,
+    fetchImpl,
+    onFailure: (message) =>
+      logger.warn(
+        `Could not refresh agy's picker from Copilot's catalog (${message}); the stored list ` +
           `stands until \`${antigravitySyncCommand(profile)}\`.`,
       ),
-    );
-    return stored;
-  }
+  });
+  return models.map((model) => model.id);
 }
 
 /** An always-static write (the adapter's policy), so the credential is the value by type. */
@@ -238,45 +228,6 @@ export interface AntigravityWriteOptions {
 
   /** Injection seam for tests: the catalog GET. */
   fetchImpl?: Fetch;
-}
-
-/** The GitHub credential a proxy rendering's catalog fetch runs under (its own token is the daemon
- *  key), and the slot's identity: the pair the daemon selects at its start, probed here when the
- *  slot holds none (never stored: a listing is not a landing). */
-function proxyCatalogAccess(
-  profile: Profile,
-  directToken: string | null | undefined,
-): CatalogAccess {
-  return async () => {
-    const token = directToken ?? new Credential(undefined, profile).resolve();
-    if (token === null) {
-      throw new Error(`no GitHub credential resolves for ${profileLabel(profile)}`);
-    }
-    const direct = renderDirectWiring(profile) ?? (await directWiringFor(profile, token, "probe"));
-    return {
-      token,
-      pair: { integrationId: direct.directIntegrationId, apiBase: direct.directBaseUrl },
-    };
-  };
-}
-
-/** The rendering sits inside copilot-env's own home, which the write ledger keeps quiet, so the
- *  write owner names it: what the user asked to render (init, add, sync) is said, created or
- *  rewritten or unchanged, under the agent's heading. A dry run's plan names it instead, and the
- *  launcher's reuse of a stored rendering says nothing before the start it precedes. */
-function reportRendering(
-  profile: Profile,
-  previous: GatewayEnvRead,
-  env: GatewayEnv,
-  mode: "direct" | "proxy",
-): void {
-  if (fs.dryRunActive()) return;
-  let verdict = "rewritten";
-  if (previous.kind === "absent") verdict = "created";
-  else if (previous.kind === "env" && stableStringify(previous.env) === stableStringify(env)) {
-    verdict = "unchanged";
-  }
-  logger.log(`  ${verdict} -> ${antigravityEnvPath(profile)} (Antigravity env, ${mode} mode)`);
 }
 
 /**
@@ -306,7 +257,7 @@ export async function configureAntigravityConfig(
             apiBase: request.direct.directBaseUrl,
           };
     route = { mode: "direct", baseUrl: pair.apiBase, integrationId: pair.integrationId };
-    access = () => Promise.resolve({ token, pair });
+    access = () => Promise.resolve({ token, pair, client: "antigravity" });
   } else {
     // PEEKED here, RESERVED right before the rendering lands (reservePlannedPort).
     plannedPort = copilotApiResolvePort(profile);
@@ -331,7 +282,13 @@ export async function configureAntigravityConfig(
   reconcileAntigravitySettings();
   if (plannedPort !== null) reservePlannedPort(profile, plannedPort);
   writeGatewayEnv(profile, env);
-  if (refresh) reportRendering(profile, previous, env, request.mode);
+  if (refresh) {
+    reportRendering(previous, env, {
+      path: antigravityEnvPath(profile),
+      label: "Antigravity",
+      mode: request.mode,
+    });
+  }
 }
 
 /** Read-only; the uninstall plan resolves this once and renders it both ways (dry run and live). */

@@ -43,12 +43,16 @@ export function observe(args: string[], scratch: ScratchHome): Observation {
 /** The picker every seeded home names by key (`antigravity.models`), so its rendering exports. */
 export const SEEDED_AGY_MODELS = "claude-haiku-5.5";
 
+/** grok's picker by key (`grok.models`), for the same reason: no scratch home reaches Copilot. */
+export const SEEDED_GROK_MODELS = "claude-haiku-5.5";
+
 /** A proxy default and a proxy profile `work`, each with a stored token. */
 export function seedProxyProfiles(scratch: ScratchHome): void {
   // The picker by key: the wiring would fetch Copilot's catalog, which no scratch home reaches,
   // and an empty picker exports nothing, so the rendering's shape could not be pinned.
   for (const args of [
     ["config", "set", "antigravity.models", SEEDED_AGY_MODELS],
+    ["config", "set", "grok.models", SEEDED_GROK_MODELS],
     ["auth", "--set", "ghu_test"],
     ["init", "--proxy"],
     ["profile", "work", "add", "--proxy", "--no-auth"],

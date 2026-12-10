@@ -14,8 +14,8 @@ import { CopilotEnvRunState } from "../../proxy/run_state.ts";
 import type { CodexHomePrefs } from "../../store/config_registry.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { resolveAgentCli } from "../cli/clis.ts";
+import { readTomlConfig } from "../toml_config.ts";
 import { CODEX_PROVIDER_ID, codexConfigPath, codexFarmHostsDir } from "./paths.ts";
-import { readCodexToml } from "./toml_io.ts";
 
 const logger = createStderrLogger();
 
@@ -74,7 +74,7 @@ export function probeCodexFarm(
     if (viaLink || (lexists(configPath) && isSymlinkPath(configPath))) {
       return { present: true, wired: false, probeError: null };
     }
-    const read = readCodexToml(configPath);
+    const read = readTomlConfig(configPath);
     const wired = read.kind === "ok" && read.doc.model_provider === CODEX_PROVIDER_ID;
     return { present: true, wired, probeError: null };
   } catch (e) {

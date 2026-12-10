@@ -73,11 +73,10 @@ const PROBE_TIMEOUT_MS = 5000;
 // (runClaude, applyCodexConfig, agent start) stay hermetic in tests without threading a dep through every one.
 let defaultProbeFetch: Fetch = defaultFetch;
 
-/** Test hook. Clears the memo so a new fetch is actually exercised. */
+/** Test hook. Clears the memos so a new fetch is actually exercised. */
 export function setIntegrationProbeFetch(fetchImpl: Fetch | null): void {
   defaultProbeFetch = fetchImpl ?? defaultFetch;
-  hostMemo.clear();
-  answerMemo.clear();
+  clearMemos();
 }
 
 export interface IntegrationIdentity {
@@ -98,19 +97,25 @@ export function directIdentity(userAgent: string, id: string): IntegrationIdenti
  * Claude ANTHROPIC_CUSTOM_HEADERS, the /responses web-search client, the daemon's client-headers
  * preload through daemonClientHeaders, src/proxy/launch_credential.ts) go through it, so the probe can never validate a header set
  * nothing actually sends. The id is omitted when null: that absence, beside the codex User-Agent, IS
- * the codex identity (the file header's catalog facts).
+ * the codex identity (the file header's catalog facts). A null User-Agent omits that header too, for
+ * a CLI that sends its own and takes no override (grok's `extra_headers`).
  */
 export function directClientHeaders(
-  userAgent: string,
+  userAgent: string | null,
   integrationId?: string | null,
 ): Record<string, string> {
-  const headers: Record<string, string> = {
-    "Openai-Intent": "conversation-edits",
-    "User-Agent": userAgent,
-  };
+  const headers: Record<string, string> = { "Openai-Intent": "conversation-edits" };
+  if (userAgent !== null) headers["User-Agent"] = userAgent;
   if (integrationId) headers[INTEGRATION_ID_HEADER] = integrationId;
   return headers;
 }
+
+/** The ids a `Copilot-Integration-Id` header forms, in probe order (identityCandidates says why). */
+const HEADER_FORMED_INTEGRATION_IDS: readonly [string, ...string[]] = [
+  COPILOT_CLI_INTEGRATION_ID,
+  COPILOT_SANDBOX_INTEGRATION_ID,
+  VSCODE_CHAT_INTEGRATION_ID,
+];
 
 /**
  * THE candidate list, one for every mode, in probe order: the codex identity (no id header) first,
@@ -127,10 +132,23 @@ export function identityCandidates(
 ): [IntegrationIdentity, ...IntegrationIdentity[]] {
   return [
     { name: CODEX_IDENTITY_NAME, headers: directClientHeaders(userAgent) },
-    directIdentity(userAgent, COPILOT_CLI_INTEGRATION_ID),
-    directIdentity(userAgent, COPILOT_SANDBOX_INTEGRATION_ID),
-    directIdentity(userAgent, VSCODE_CHAT_INTEGRATION_ID),
+    ...headerFormedIdentityCandidates(userAgent),
   ];
+}
+
+/**
+ * The candidates a header forms, under `userAgent`, in the same order: the list for a harness
+ * that sends a User-Agent of its own (grok's `grok-shell`), which the codex identity's set does
+ * not include, since that set IS the codex_exec User-Agent with no id and a CLI that cannot send
+ * that User-Agent cannot form it. Verified December 2026 on a seat gating the catalog on the pair:
+ *   grok-shell UA, no id               -> 7 models, none on /chat/completions
+ *   grok-shell UA, copilot-developer-cli -> 49 models, 12 on /chat/completions
+ */
+export function headerFormedIdentityCandidates(
+  userAgent: string,
+): [IntegrationIdentity, ...IntegrationIdentity[]] {
+  const [first, ...rest] = HEADER_FORMED_INTEGRATION_IDS;
+  return [directIdentity(userAgent, first), ...rest.map((id) => directIdentity(userAgent, id))];
 }
 
 /** What a pin of `id` sends, for the pin's pre-check: the one header set every mode sends. */
@@ -261,6 +279,20 @@ function genericHostBlockedBy(status: number): boolean {
 
 // One answer per (token, host, header set) for the process's life, so a table and a selection never disagree.
 const answerMemo = new Map<string, Promise<ModelCatalogOutcome>>();
+
+/** The memos derived from these answers elsewhere (a harness's resolved identity, src/harness/wiring/direct.ts), cleared with this module's own so a test that swaps the fetch starts them afresh too. */
+const DERIVED_MEMOS: (() => void)[] = [];
+
+/** Registers a memo derived from the probe's answers, cleared whenever this module's are. */
+export function registerProbeMemo(clear: () => void): void {
+  DERIVED_MEMOS.push(clear);
+}
+
+function clearMemos(): void {
+  hostMemo.clear();
+  answerMemo.clear();
+  for (const clear of DERIVED_MEMOS) clear();
+}
 
 /** THE key of one GET /models request: its bearer, its host, and its header set as THE builder
  *  spells it (directClientHeaders). The memo, a survey's answers, and discovery's read of them
@@ -575,8 +607,7 @@ async function resolveAutoHost(
 
 /** Test hook. */
 export function resetIntegrationIdentityCache(): void {
-  hostMemo.clear();
-  answerMemo.clear();
+  clearMemos();
 }
 
 function identityRejectionHints(): string[] {

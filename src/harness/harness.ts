@@ -12,7 +12,7 @@ import type { CliCommand } from "./cli/clis.ts";
 // Narration order (Claude first: per-agent output and failure lists come out in this order).
 
 /** The managed agents: the one list every id-keyed record and union derives from. */
-export const HARNESS_IDS = ["claude", "codex", "antigravity"] as const;
+export const HARNESS_IDS = ["claude", "codex", "antigravity", "grok"] as const;
 
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
@@ -51,8 +51,7 @@ export interface HarnessLaunch {
   /** A named profile's re-render failing right before the start: abort, or warn and start anyway. */
   namedRewireFailure: "abort" | "launch-anyway";
 
-  /** Runs after the wiring step and before `plan`: what a start must refresh first (Codex's
-   *  catalog on a direct default). Absent: nothing. */
+  /** After the wiring step and before `plan`: what a start must refresh first (Codex's catalog on a direct default). */
   beforePlan?(input: LaunchInput): Promise<void>;
 
   /** The plan for a profile whose wiring is already in place. Pure: reads state, writes nothing. */
@@ -130,34 +129,28 @@ export interface Harness {
   /** The home and the live start `agent health` asks of this harness. */
   readonly health: HarnessHealthSeam;
 
-  /** The uninstall step for this harness's default wiring; the profiles' files went with their
-   *  profiles, so `profiles` is what else a home may still carry. */
+  /** The uninstall step for the default wiring; `profiles` is what else a home may carry once theirs went. */
   uninstall(profiles: readonly ProfileName[]): UninstallPlan;
 
   /** The shell directives `agent profile env` prints for `profile`, by variable name. */
   env(profile: Profile): Record<string, ManagedEnvValue>;
 
-  /** The default selection's route, from a three-way read of its file: an unreadable config is
-   *  `other` (present but not ours to touch), never none. */
+  /** The default selection's route from a three-way read: an unreadable config is `other`, never none. */
   defaultRoute(opts: DefaultRouteOptions): DefaultRoute;
 
   /** Which listed ids this agent can call: its own wiring's parser, asked over `catalog`, its own. */
   callable(catalog: unknown): (id: string) => boolean;
 
-  /** `check --<id>` on a NAMED profile: its own file, read as the launcher reads it, printed with
-   *  the provider-mode exit code. */
+  /** `check --<id>` on a NAMED profile: its own file as the launcher reads it, with the provider-mode exit code. */
   checkNamed(name: ProfileName): void;
 
   /** After the default's re-render (Claude's Desktop reconcile covers the named profiles). */
   afterDefaultSync?(): Promise<void>;
 
-  /** After the quiet sweep of every named profile (the launcher's hook): cleanup only, no
-   *  discovery (Claude's quiet Desktop reconcile). */
+  /** After the quiet sweep of every named profile (the launcher's hook): cleanup only, no discovery. */
   afterNamedSweep?(): Promise<void>;
 
-  /** After an import landed a named profile's slot, whether or not an adapter wrote its files (a
-   *  re-auth with no mode, or a preference its derived surface bakes, writes none): that profile's
-   *  entry alone (Claude's one-entry Desktop reconcile). */
+  /** After an import landed a named slot, files written or not (a re-auth with no mode writes none): that entry alone. */
   afterNamedSync?(name: ProfileName): Promise<void>;
 
   /** Tails the default's `check --<id>` report (Claude's Desktop status). */

@@ -21,6 +21,7 @@ import type { Profile, ProfileName } from "../../store/profile.ts";
 import type { ManagedWrite } from "../adapter.ts";
 import { staticKeyDetail } from "../credential_detail.ts";
 import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../launcher.ts";
+import { readTomlConfig, type TomlConfigRead } from "../toml_config.ts";
 import { type CredentialWiring, reservePlannedPort } from "../wiring/credential.ts";
 import { codexUserAgent } from "../wiring/direct_user_agent.ts";
 import {
@@ -42,7 +43,7 @@ import {
   codexProfileConfigPath,
   codexProviderId,
 } from "./paths.ts";
-import { type CodexTomlRead, readCodexToml, saveCodexToml } from "./toml_io.ts";
+import { saveCodexToml } from "./toml_io.ts";
 
 // Warnings go to stderr.
 const logger = createStderrLogger();
@@ -199,7 +200,7 @@ export function defaultConfig(): Record<string, unknown> {
 
 function loadProfileConfig(codexHome: string, name: ProfileName): Record<string, unknown> {
   const profilePath = codexProfileConfigPath(codexHome, name);
-  const read = readCodexToml(profilePath);
+  const read = readTomlConfig(profilePath);
   switch (read.kind) {
     case "absent":
       return {};
@@ -215,9 +216,9 @@ function loadProfileConfig(codexHome: string, name: ProfileName): Record<string,
 /** The removal paths delete keys and write back, so a file that exists but cannot be read or parsed
  *  throws: they must never blind-write over a config they could not fully read. */
 function readConfigForRemoval(configPath: string): Record<string, unknown> | null {
-  let read: CodexTomlRead;
+  let read: TomlConfigRead;
   try {
-    read = readCodexToml(configPath);
+    read = readTomlConfig(configPath);
   } catch (e) {
     throw rethrown(e, (message) => `${configPath} is not readable/valid TOML: ${message}`);
   }
@@ -229,12 +230,12 @@ function readConfigForRemoval(configPath: string): Record<string, unknown> | nul
 }
 
 /** config.toml as the write starts from it: null when absent (a blank file is seeded like a missing
- *  one, since readCodexToml reads it as absent). A present-but-UNPARSEABLE file throws rather than
+ *  one, since readTomlConfig reads it as absent). A present-but-UNPARSEABLE file throws rather than
  *  letting the caller clobber a config it could not read: a hand-edit typo must never cost the user
  *  their whole config.toml (mcp_servers, custom providers, model pins). Other read errors (EISDIR,
  *  permission) propagate raw. */
 function loadHostConfig(hostConfig: string): Doc | null {
-  const read = readCodexToml(hostConfig);
+  const read = readTomlConfig(hostConfig);
   if (read.kind === "unparseable") {
     throw new Error(`${hostConfig} is not valid TOML; refusing to overwrite it (${read.error})`);
   }

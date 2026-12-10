@@ -191,7 +191,9 @@ test("the picker: the `antigravity.models` key outright; else the catalog under 
     const emptied = await captureChannels(() =>
       configureAntigravityConfig(write, { quiet: false, fetchImpl: bare }),
     );
-    expect(emptied.all).toContain("lists no chat-completions model");
+    expect(emptied.all).toContain(
+      "lists 0 chat-completions models under antigravity/cli with no integration id (0 listed)",
+    );
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
 
     // A failed fetch keeps the stored list and says so on stderr.

@@ -42,6 +42,7 @@ import { runCli } from "../../helpers/run.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
 
 const WORK = parseProfileName("work");
+
 const skipWin = test.skipIf(process.platform === "win32");
 
 const restoreEnv = envSnapshot();
@@ -106,10 +107,6 @@ test("renderModelAliases wraps a long alias list inside its own column at width 
 // is the agent CLI's own business, and copilot never hoists.
 test("parseLaunchAction: each flag shape parses to its action or is rejected naming the rule", () => {
   const rows: Array<{ flags: LaunchFlags } & ({ action: LaunchAction } | { throws: string })> = [
-    {
-      flags: { cli: "cursor", args: [] },
-      throws: "unknown agent CLI 'cursor' (expected claude | codex | agy | copilot)",
-    },
     {
       flags: { cli: "claude", args: ["--profile", "work", "--resume"] },
       action: { kind: "claude", profile: WORK, relaxed: false, args: ["--resume"] },

@@ -1,0 +1,161 @@
+// The picker a harness renders is read from Copilot's catalog under THAT harness's identity
+// (Copilot keys the catalog on the client), narrowed to the chat-completions route, with the name
+// and context window each entry lists. Pinned here once for both harnesses that render one.
+
+import { CODEX_EXEC_USER_AGENT } from "../../../src/copilot/integration_identity.ts";
+import { grokUserAgentFor } from "../../../src/harness/wiring/direct_user_agent.ts";
+import {
+  chatCompletionModels,
+  fetchPickerModels,
+  proxyCatalogAccess,
+  resolvePicker,
+} from "../../../src/harness/wiring/picker.ts";
+import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
+import { CopilotEnvState } from "../../../src/store/env_state.ts";
+import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
+import { expect, removeDir, test } from "../../helpers/testing.ts";
+
+function pickerEntry(
+  id: string,
+  endpoints: string[],
+  over: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    id,
+    model_picker_enabled: true,
+    model_picker_category: "lightweight",
+    policy: { state: "enabled", terms: "" },
+    capabilities: { type: "chat" },
+    supported_endpoints: endpoints,
+    ...over,
+  };
+}
+
+/** Hand-written in Copilot's /models shape: chat-completions ids among responses-only ones, one with a name and limits, a pickerless legacy id, an embeddings model. */
+const CATALOG = {
+  data: [
+    pickerEntry("claude-haiku-5.5", ["/v1/messages", "/chat/completions"], {
+      name: "Claude Haiku 5.5",
+      capabilities: { type: "chat", limits: { max_context_window_tokens: 200_000 } },
+    }),
+    pickerEntry("gpt-6-sol", ["/responses", "ws:/responses"]),
+    pickerEntry("mai-code-2", ["/chat/completions", "/responses"]),
+    { id: "gpt-4o", model_picker_enabled: false, capabilities: { type: "chat" } },
+    {
+      id: "text-embedding-3-small",
+      model_picker_enabled: true,
+      capabilities: { type: "embeddings" },
+      supported_endpoints: ["/embeddings"],
+    },
+  ],
+};
+
+test("chatCompletionModels keeps the pickable chat ids serving /chat/completions, in catalog order, with the name and context window the entry lists, and refuses a body that is no catalog", () => {
+  expect(chatCompletionModels(CATALOG)).toEqual([
+    { id: "claude-haiku-5.5", name: "Claude Haiku 5.5", contextWindow: 200_000 },
+    { id: "mai-code-2", name: null, contextWindow: null },
+  ]);
+  expect(chatCompletionModels({ data: [] })).toEqual([]);
+  expect(() => chatCompletionModels({ models: [] })).toThrow(/no data array/);
+});
+
+// grok 1.0.106 sends `grok-shell/<version> (<os>; <arch>)` (the probe, 2026-12-09); the catalog it
+// drew was measured under that full form, so the picker's fetch spells it the same way.
+test("grokUserAgentFor spells grok's full native User-Agent: the version, then the platform and the arch as grok names them", () => {
+  const rows: [string, string, string][] = [
+    ["linux", "x64", "grok-shell/1.0.106 (linux; x86_64)"],
+    ["darwin", "arm64", "grok-shell/1.0.106 (macos; aarch64)"],
+    ["win32", "x64", "grok-shell/1.0.106 (windows; x86_64)"],
+    ["freebsd", "ppc64", "grok-shell/1.0.106 (freebsd; ppc64)"],
+  ];
+  for (const [platform, arch, want] of rows) {
+    expect(grokUserAgentFor("1.0.106", platform, arch), `${platform}/${arch}`).toBe(want);
+  }
+});
+
+// What would drift silently: the catalog read under another client's identity (Copilot would
+// list models the harness's own requests cannot address), a bare family where the harness sends
+// a versioned User-Agent, or an empty route said without the pair it was read under (Copilot
+// keys the catalog on it: the live run's 0 tables came from grok-shell with no id).
+test("fetchPickerModels asks the slot's host under the harness's own versioned User-Agent with the slot's integration id, and names an HTTP failure and an empty route with the pair and the count", async () => {
+  const seen: { url: string; headers: Record<string, string> }[] = [];
+  const fetchImpl = (url: string, init?: RequestInit): Promise<Response> => {
+    seen.push({ url, headers: Object.fromEntries(new Headers(init?.headers).entries()) });
+    return Promise.resolve(Response.json(CATALOG));
+  };
+  const pair = { integrationId: "vscode-chat", apiBase: "https://copilot.example" };
+  expect((await fetchPickerModels("grok", "gho_x", pair, fetchImpl)).map((m) => m.id)).toEqual([
+    "claude-haiku-5.5",
+    "mai-code-2",
+  ]);
+  await fetchPickerModels("antigravity", "gho_x", pair, fetchImpl);
+  expect(seen.map((request) => request.url)).toEqual([
+    "https://copilot.example/models",
+    "https://copilot.example/models",
+  ]);
+  expect(seen[0]?.headers).toEqual({
+    authorization: "Bearer gho_x",
+    "openai-intent": "conversation-edits",
+    // grok's full form with the probed build's version under the live-lookup seam (no grok asked).
+    "user-agent": grokUserAgentFor("1.0.106", process.platform, process.arch),
+    "copilot-integration-id": "vscode-chat",
+  });
+  expect(seen[1]?.headers["user-agent"]).toBe("antigravity/cli");
+  const denied = (): Promise<Response> =>
+    Promise.resolve(new Response("", { status: 401, statusText: "Unauthorized" }));
+  await expect(fetchPickerModels("grok", "gho_x", pair, denied)).rejects.toThrow(
+    "GET https://copilot.example/models returned 401 Unauthorized",
+  );
+  const bare = (): Promise<Response> =>
+    Promise.resolve(Response.json({ data: [pickerEntry("gpt-6-sol", ["/responses"])] }));
+  await expect(fetchPickerModels("grok", "gho_x", pair, bare)).rejects.toThrow(
+    "https://copilot.example/models lists 0 chat-completions models under grok-shell with vscode-chat (1 listed)",
+  );
+  const bareNoId = { integrationId: null, apiBase: "https://copilot.example" };
+  await expect(fetchPickerModels("antigravity", "gho_x", bareNoId, bare)).rejects.toThrow(
+    "under antigravity/cli with no integration id (1 listed)",
+  );
+});
+
+// What would drift silently: the proxy route's picker fetched under the harness's own identity,
+// listing models the daemon (which speaks to Copilot as codex_exec) cannot serve, or the Direct
+// route fetched under the daemon's.
+test("resolvePicker fetches as the client the access names: the daemon's codex_exec on the proxy route, the harness itself on Direct; proxyCatalogAccess names the daemon with the profile's stored pair", async () => {
+  const restoreEnv = envSnapshot([CI_NO_LIVE_LOOKUPS_ENV]);
+  const dir = isolateProxyHome("copilot-picker-");
+  try {
+    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+    const agents: string[] = [];
+    const fetchImpl = (_url: string, init?: RequestInit): Promise<Response> => {
+      agents.push(new Headers(init?.headers).get("user-agent") ?? "");
+      return Promise.resolve(Response.json(CATALOG));
+    };
+    const pair = { integrationId: "vscode-chat", apiBase: "https://copilot.example" };
+    const policy = { configured: null, stored: [], refresh: true, fetchImpl, onFailure: () => {} };
+    const viaDaemon = await resolvePicker({
+      ...policy,
+      access: () => Promise.resolve({ token: "gho_x", pair, client: "codex" }),
+    });
+    expect(viaDaemon.map((model) => model.id)).toEqual(["claude-haiku-5.5", "mai-code-2"]);
+    await resolvePicker({
+      ...policy,
+      access: () => Promise.resolve({ token: "gho_x", pair, client: "grok" }),
+    });
+    expect(agents[0]?.startsWith(`${CODEX_EXEC_USER_AGENT}/`)).toBe(true);
+    expect(agents[1]?.startsWith("grok-shell/")).toBe(true);
+
+    // The proxy access: the stored pair, the given token, the daemon as the client; no request.
+    new CopilotEnvState().setProfileDirectPair(null, {
+      integrationId: "vscode-chat",
+      host: "https://copilot.example",
+    });
+    expect(await proxyCatalogAccess(null, "gho_x")()).toEqual({
+      token: "gho_x",
+      pair: { integrationId: "vscode-chat", apiBase: "https://copilot.example" },
+      client: "codex",
+    });
+  } finally {
+    restoreEnv();
+    removeDir(dir);
+  }
+});

@@ -6,6 +6,10 @@ import { dirname, join } from "node:path";
 import { GITHUB_GRAPHQL_URL, setGithubLoginFetch } from "../../src/copilot/auth/github_login.ts";
 import { type GatewayEnvInput, renderGatewayEnv } from "../../src/harness/antigravity/env.ts";
 import { antigravityEnvPath } from "../../src/harness/antigravity/paths.ts";
+import { type GrokRoute, managedGrokTable } from "../../src/harness/grok/config.ts";
+import { renderGrokEnv } from "../../src/harness/grok/env.ts";
+import { MODEL_TABLES_KEY, MODELS_KEY, MODELS_ROLES } from "../../src/harness/grok/inspect.ts";
+import { grokConfigPath, grokEnvPath } from "../../src/harness/grok/paths.ts";
 import { stringifyToml } from "../../src/lib/text/toml.ts";
 import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
 import type { Profile, ProfileName } from "../../src/store/profile.ts";
@@ -92,6 +96,33 @@ export function writeAntigravityEnv(profile: Profile, input: GatewayEnvInput): s
   mkdirSync(dirname(envPath), { recursive: true });
   writeFileSync(envPath, `${JSON.stringify(renderGatewayEnv(input), null, 2)}\n`);
   return envPath;
+}
+
+/** The grok wiring copilot-env's writer lands for `profile`: one managed table per model in
+ *  `home`'s config.toml (byte-identical to the writer's, managedGrokTable), the `[models]` roles
+ *  on the first, and the rendering with `token`. Returns the config path. */
+export function writeGrokWiring(
+  home: string,
+  profile: Profile,
+  route: GrokRoute,
+  models: readonly string[],
+  token: string,
+): string {
+  const tables = Object.fromEntries(
+    models.map((id) => [id, managedGrokTable({ id, name: null, contextWindow: null }, route)]),
+  );
+  const doc: Record<string, unknown> = { [MODEL_TABLES_KEY]: tables };
+  const first = models[0];
+  if (first !== undefined) {
+    doc[MODELS_KEY] = Object.fromEntries(MODELS_ROLES.map((role) => [role, first]));
+  }
+  mkdirSync(home, { recursive: true });
+  const configPath = grokConfigPath(home);
+  writeFileSync(configPath, stringifyToml(doc));
+  const envPath = grokEnvPath(profile);
+  mkdirSync(dirname(envPath), { recursive: true });
+  writeFileSync(envPath, `${JSON.stringify(renderGrokEnv(token), null, 2)}\n`);
+  return configPath;
 }
 
 export function writeRunState(

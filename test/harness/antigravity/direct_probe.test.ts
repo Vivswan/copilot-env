@@ -2,13 +2,11 @@
 // rendering in its environment (no file holds it), the picker pinned to the one model under test.
 // Pinned here against the engine's seams.
 import { DEFAULT_COPILOT_API_BASE } from "../../../src/copilot/integration_identity.ts";
-import {
-  ANTIGRAVITY_ENDPOINT_SMOKE,
-  detectAntigravityDirect,
-} from "../../../src/harness/antigravity/direct_probe.ts";
+import { detectAntigravityDirect } from "../../../src/harness/antigravity/direct_probe.ts";
 import { GATEWAY_URL_ENV } from "../../../src/harness/antigravity/env.ts";
 import { PROBE_PROMPT } from "../../../src/harness/live_probe.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
+import { CHAT_COMPLETIONS_SMOKE } from "../../../src/harness/wiring/picker.ts";
 import type { CommandLook } from "../../../src/lib/os/command.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
@@ -34,9 +32,9 @@ const CATALOG = {
 };
 
 test("the endpoint smoke picks the cheapest chat-completions model, never a responses-only one", () => {
-  expect(ANTIGRAVITY_ENDPOINT_SMOKE.pickModel(CATALOG)).toBe("claude-haiku-5.5");
+  expect(CHAT_COMPLETIONS_SMOKE.pickModel(CATALOG)).toBe("claude-haiku-5.5");
   expect(
-    ANTIGRAVITY_ENDPOINT_SMOKE.pickModel({
+    CHAT_COMPLETIONS_SMOKE.pickModel({
       data: [pickerEntry("gpt-6-luna", "lightweight", ["/responses"])],
     }),
   ).toBeNull();

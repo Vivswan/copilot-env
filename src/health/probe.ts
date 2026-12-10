@@ -10,7 +10,7 @@ import { AGENT_CLIS } from "../harness/cli/clis.ts";
 import { HARNESS_IDS, type HarnessId } from "../harness/harness.ts";
 import {
   type DirectWiring,
-  harnessDirectWiring,
+  harnessIntegrationId,
   renderDirectWiring,
 } from "../harness/wiring/direct.ts";
 import {
@@ -486,7 +486,7 @@ export class ProbeRun {
       identity: {
         kind: "judged",
         baked: baked(),
-        expected: harnessDirectWiring(rendered, harness).directIntegrationId,
+        expected: harnessIntegrationId(rendered, harness),
       },
     };
   }

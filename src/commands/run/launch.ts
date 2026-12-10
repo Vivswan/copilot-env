@@ -254,7 +254,7 @@ export function registerLaunchVerb({ rawProfile, verb }: ProfileVerbContext): vo
   verb(
     HELP_GROUPS.run,
     "launch",
-    `Run an agent CLI (${launchCliNames().join("|")})`,
+    "Run an agent CLI under this profile",
     `Run an agent CLI under this profile's wiring, as the ${launcherNames()} launchers do. ` +
       "Put the CLI's own arguments after --.",
   )

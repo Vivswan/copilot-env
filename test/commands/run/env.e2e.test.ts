@@ -353,20 +353,24 @@ test("env emits the launcher functions only when the launchers config key is on,
     'cl() { agent profile launch claude -- "$@"; }',
     'co() { agent profile launch copilot -- "$@"; }',
     'cx() { agent profile launch codex -- "$@"; }',
+    'gk() { agent profile launch grok -- "$@"; }',
     'agx() { agent profile launch agy --relaxed -- "$@"; }',
     'clx() { agent profile launch claude --relaxed -- "$@"; }',
     'cox() { agent profile launch copilot --relaxed -- "$@"; }',
     'cxx() { agent profile launch codex --relaxed -- "$@"; }',
+    'gkx() { agent profile launch grok --relaxed -- "$@"; }',
   ]);
   expect(envLines(undefined, "powershell")).toEqual([
     "function global:ag { agent profile launch agy '--' @args }",
     "function global:cl { agent profile launch claude '--' @args }",
     "function global:co { agent profile launch copilot '--' @args }",
     "function global:cx { agent profile launch codex '--' @args }",
+    "function global:gk { agent profile launch grok '--' @args }",
     "function global:agx { agent profile launch agy --relaxed '--' @args }",
     "function global:clx { agent profile launch claude --relaxed '--' @args }",
     "function global:cox { agent profile launch copilot --relaxed '--' @args }",
     "function global:cxx { agent profile launch codex --relaxed '--' @args }",
+    "function global:gkx { agent profile launch grok --relaxed '--' @args }",
   ]);
   new CopilotEnvConfig().set({ "shell.launchers": false });
   expect(envLines()).toEqual([]); // stored false stays off, same as unset

@@ -53,6 +53,7 @@ export interface ConfigValueTypes {
   "daemon.release-cooldown": number;
   "daemon.strict-port": boolean;
   "daemon.version": string;
+  "grok.models": string;
   host: string;
   identity: string;
   passthrough: PassthroughPref;
@@ -100,6 +101,7 @@ export const CONFIG_GROUPS = [
   "codex",
   "claude",
   "antigravity",
+  "grok",
   "probe",
   "shell",
   "update",
@@ -297,6 +299,7 @@ function domain<T extends ConfigValue>(
 }
 
 const TRUE_WORDS = new Set(["true", "1", "yes", "on", "enable", "enabled"]);
+
 const FALSE_WORDS = new Set(["false", "0", "no", "off", "disable", "disabled"]);
 
 const BOOL_DOMAIN: ConfigDomain<boolean> = domain(
@@ -365,7 +368,9 @@ function picklistDomain<const T extends string>(values: readonly T[]): ConfigDom
 }
 
 const PASSTHROUGH_DOMAIN = picklistDomain(PASSTHROUGH_VALUES);
+
 const STATIC_KEY_DOMAIN = picklistDomain(STATIC_KEY_SCOPES);
+
 const DESKTOP_EFFORT_DOMAIN = picklistDomain(DESKTOP_EFFORT_LEVELS);
 
 function nonEmptyDomain(type: string): ConfigDomain<string> {
@@ -387,8 +392,8 @@ export function modelListIds(value: string): string[] {
     .filter((id) => id !== "");
 }
 
-/** The `antigravity.models` value that leaves the list to the catalog. */
-const MODEL_LIST_AUTO = "auto";
+/** The model-list keys' value (`antigravity.models`, `grok.models`) that leaves the list to the catalog. */
+export const MODEL_LIST_AUTO = "auto";
 
 /** `auto`, or a comma list holding at least one id, normalized on the schema so a bundle import is held to it. */
 const MODEL_LIST_DOMAIN: ConfigDomain<string> = domain(
@@ -716,6 +721,14 @@ const CONFIG_REGISTRY_LITERAL = [
     ...PROXY_VERSION_DOMAIN,
   },
   {
+    key: "grok.models",
+    scope: "profile-default",
+    describe: "grok model list; auto=catalog",
+    ...MODEL_LIST_DOMAIN,
+    defaultValue: MODEL_LIST_AUTO,
+    applyHint: WIRING_HINT,
+  },
+  {
     key: "host",
     scope: "profile",
     describe: "Copilot API host; auto probes",
@@ -929,6 +942,7 @@ export type ProfileDefaultGroup = GroupOf<ProfileDefaultKey>;
 /** What reads a profile-default group's value for a profile (the config table's PROFILE heading note); total over the groups holding such a key, so a new one names its reader or does not compile. */
 export const PROFILE_DEFAULT_CONSUMERS: Record<ProfileDefaultGroup, string> = {
   antigravity: "this profile's Antigravity rendering",
+  grok: "this profile's Grok model tables",
   probe: "this profile's Direct probe",
   proxy: "this profile's daemon",
 };

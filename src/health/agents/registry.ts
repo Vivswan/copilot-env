@@ -10,15 +10,13 @@ import type { ProbeDeps } from "../probe_deps.ts";
 import type { CheckResult, HealthScope } from "../types.ts";
 
 export interface AgentHealth {
-  /** Its wiring facts into `facts`, under the agent's scopes (agentScopes); no request, no write.
-   *  `scope` lets an account-wide extra (Codex's host farm) keep to the setup scopes. */
+  /** Its wiring facts into `facts` under its scopes, no request, no write; `scope` keeps an account-wide extra to setup. */
   gather(run: ProbeRun, scope: HealthScope, facts: HealthFacts): Promise<void>;
 
   /** The agent's rows out of the facts gathered, in report order; absent facts earn no row. */
   checks(facts: HealthFacts, profile: Profile): CheckResult[];
 
-  /** `--live`'s facts once the seam answered (ProbeDeps.agents): the agent may name a failure
-   *  signature of its own wiring; absent, the facts stand. */
+  /** `--live`'s facts once the seam answered: the agent may name a failure signature of its own wiring; absent, they stand. */
   judgeLive?(facts: LiveProbeFacts, profile: Profile): LiveProbeFacts;
 }
 
@@ -32,13 +30,15 @@ export function harnessHomes(deps: ProbeDeps): Partial<Record<HarnessId, string>
 import { type AntigravityFacts, antigravityHealth } from "./antigravity.ts";
 import { type ClaudeFacts, claudeHealth } from "./claude.ts";
 import { type CodexFacts, codexHealth } from "./codex.ts";
+import { type GrokFacts, grokHealth } from "./grok.ts";
 
 /** Each agent's wiring facts under its id: HealthFacts derives its per-agent groups from this
  *  record, so a harness without a facts type is a compile error here, never a field in facts.ts. */
 export interface AgentFactsById {
-  codex: CodexFacts;
   claude: ClaudeFacts;
+  codex: CodexFacts;
   antigravity: AntigravityFacts;
+  grok: GrokFacts;
 }
 
 /** Narration order is the registry's (HARNESS_IDS); the record only has to be complete. */
@@ -46,4 +46,5 @@ export const AGENT_HEALTH: Record<HarnessId, AgentHealth> = {
   claude: claudeHealth,
   codex: codexHealth,
   antigravity: antigravityHealth,
+  grok: grokHealth,
 };

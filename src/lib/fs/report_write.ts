@@ -1,5 +1,6 @@
-// The stderr ledger of the fs seam: every file a command creates, rewrites, deletes, moves or links
-// outside copilot-env's own homes is named here, once per process. Raw stderr, not consola (a
+// The stderr ledger of the fs seam: every file a command creates, rewrites, deletes, moves, links,
+// or finds already holding its bytes (unchanged) outside copilot-env's own homes is named here,
+// once per process. Raw stderr, not consola (a
 // CONSOLA_LEVEL could silence it), so the machine-readable stdout contracts survive and the lines
 // cannot be turned off. The writes themselves are src/lib/fs/disk.ts's, reached through the
 // facade (src/lib/fs/facade.ts).
@@ -12,7 +13,7 @@ import { terminalWidth, wrapMessage } from "../terminal/wrap.ts";
 import { sleepSync } from "../time/time.ts";
 import type { ScratchDir } from "./disk.ts";
 
-type WriteKind = "created" | "rewritten" | "deleted" | "moved" | "linked";
+export type WriteKind = "created" | "rewritten" | "unchanged" | "deleted" | "moved" | "linked";
 
 /** The kinds already printed per path; a delete clears the path's set and so re-arms it. */
 const REPORTED = new Map<string, Set<WriteKind>>();
@@ -28,10 +29,10 @@ export function hideWritesUnder(root: () => string): void {
   INTERNAL_ROOTS.push(root);
 }
 
-/** The trailing separator is dropped so a filesystem root (`/`, `C:\`) prefixes correctly. On
- *  POSIX a backslash is a byte of the name; stripping it would fold a home onto a sibling's
- *  prefix. */
-function fold(path: string): string {
+/** One path as the platform compares it: resolved, the trailing separator dropped so a filesystem
+ *  root (`/`, `C:\`) prefixes correctly, lower-cased on Windows. On POSIX a backslash is a byte of
+ *  the name; stripping it would fold a home onto a sibling's prefix. The home comparisons share it. */
+export function foldPath(path: string): string {
   const trailing = process.platform === "win32" ? /[\\/]+$/ : /\/+$/;
   const folded = resolve(path).replace(trailing, "");
   return process.platform === "win32" ? folded.toLowerCase() : folded;
@@ -40,8 +41,8 @@ function fold(path: string): string {
 /** Whether `path` is one of copilot-env's own homes or lies inside one: a write there is
  *  bookkeeping, which the import's confirmation lists only when it overwrites. */
 export function underInternalRoot(path: string): boolean {
-  const target = fold(path);
-  return INTERNAL_ROOTS.map((root) => fold(root())).some(
+  const target = foldPath(path);
+  return INTERNAL_ROOTS.map((root) => foldPath(root())).some(
     (root) => target === root || target.startsWith(root + sep),
   );
 }
@@ -49,8 +50,8 @@ export function underInternalRoot(path: string): boolean {
 /** A home itself always prints, even nested inside another home (the data home under the install
  *  root), so the exact match is checked against every root before any prefix test. */
 function insideInternalRoot(path: string): boolean {
-  const target = fold(path);
-  return !INTERNAL_ROOTS.some((root) => fold(root()) === target) && underInternalRoot(path);
+  const target = foldPath(path);
+  return !INTERNAL_ROOTS.some((root) => foldPath(root()) === target) && underInternalRoot(path);
 }
 
 let deferred: string[] | null = null;
@@ -96,16 +97,30 @@ function emit(line: string): void {
   }
 }
 
+/** THE spelling of a ledger line, for the ledger itself and for a write owner that names a file
+ *  inside copilot-env's own home (reportRendering), so the two never drift. */
+export function writeReportLine(kind: WriteKind, path: string, detail?: string): string {
+  return `${kind} -> ${path}${detail === undefined ? "" : ` (${detail})`}`;
+}
+
+/** Whether a path's epoch already said as much: a save after a save (created, rewritten, or an
+ *  unchanged after either) adds nothing, an unchanged after an unchanged repeats it, and a
+ *  rewrite after an unchanged is news; every other kind prints once. */
+function alreadyNamed(kinds: ReadonlySet<WriteKind>, kind: WriteKind): boolean {
+  if (kind === "created" || kind === "rewritten" || kind === "unchanged") {
+    if (kinds.has("created") || kinds.has("rewritten")) return true;
+    return kind === "unchanged" && kinds.has("unchanged");
+  }
+  return kinds.has(kind);
+}
+
 /** The primitive for a writer whose mutation happens through another API (the tree a spawned
- *  `codex exec` leaves, src/harness/codex/host_farm.ts); everything else goes through the facade. */
+ *  `codex exec` leaves, src/harness/codex/host_farm.ts) or that found nothing to write (the TOML
+ *  saver's `unchanged`); everything else goes through the facade. */
 export function reportWrite(kind: WriteKind, path: string, detail?: string): void {
   if (underScratch(path) || insideInternalRoot(path)) return;
   const kinds = REPORTED.get(path) ?? new Set<WriteKind>();
-  if (kind === "created" || kind === "rewritten") {
-    if (kinds.has("created") || kinds.has("rewritten")) return;
-  } else if (kinds.has(kind)) {
-    return;
-  }
+  if (alreadyNamed(kinds, kind)) return;
   if (kind === "deleted") {
     kinds.clear();
     forgetBelow(path);
@@ -114,7 +129,7 @@ export function reportWrite(kind: WriteKind, path: string, detail?: string): voi
   }
   kinds.add(kind);
   REPORTED.set(path, kinds);
-  emit(`${kind} -> ${path}${detail === undefined ? "" : ` (${detail})`}`);
+  emit(writeReportLine(kind, path, detail));
 }
 
 /** A write to a value that is no file (the Windows User PATH, a registry value an installer

@@ -552,6 +552,17 @@ const CALLABLE_LISTS: Record<HarnessId, string[]> = {
     "     gpt-kappa-6       400K context",
     "     gpt-theta-6       400K context",
   ],
+  // grok posts to the same chat-completions route as agy, so its callable rows are agy's.
+  grok: [
+    "   Anthropic",
+    "     claude-alpha-5",
+    "   Google",
+    "     gemini-zeta-4",
+    "   OpenAI",
+    "     gpt-delta-6       400K context",
+    "     gpt-kappa-6       400K context",
+    "     gpt-theta-6       400K context",
+  ],
 };
 
 // What would drift silently: a list offering a model its agent's requests are refused for (a

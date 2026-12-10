@@ -4,6 +4,7 @@ import {
   COPILOT_SANDBOX_INTEGRATION_ID,
   DEFAULT_COPILOT_API_BASE,
   directClientHeaders,
+  headerFormedIdentityCandidates,
   type IdentitySurvey,
   type IdentityVerdict,
   INTEGRATION_ID_HEADER,
@@ -61,6 +62,27 @@ test("probeIntegrationIdentity: first accepted candidate wins, in the one order:
     COPILOT_SANDBOX_INTEGRATION_ID,
     VSCODE_CHAT_INTEGRATION_ID,
   ]);
+});
+
+// What would drift silently: a harness whose User-Agent cannot form the codex identity (grok's
+// grok-shell: that identity IS the codex_exec User-Agent with no id) probing the header-less set,
+// or the header-formed ids in another order than the profile-wide list's.
+test("headerFormedIdentityCandidates is identityCandidates without the codex set, in the same order, each built on the User-Agent given with its id as the header", () => {
+  const userAgent = "grok-shell/1.0.106 (linux; x86_64)";
+  const formed = headerFormedIdentityCandidates(userAgent);
+  expect(formed.map((c) => c.name)).toEqual([
+    COPILOT_CLI_INTEGRATION_ID,
+    COPILOT_SANDBOX_INTEGRATION_ID,
+    VSCODE_CHAT_INTEGRATION_ID,
+  ]);
+  expect(formed.map((c) => c.name)).toEqual(CANDIDATES.slice(1).map((c) => c.name));
+  for (const candidate of formed) {
+    expect(candidate.headers).toEqual({
+      "Openai-Intent": "conversation-edits",
+      "User-Agent": userAgent,
+      [INTEGRATION_ID_HEADER]: candidate.name,
+    });
+  }
 });
 
 const ENTERPRISE_API_BASE = "https://api.enterprise.githubcopilot.com";

@@ -24,6 +24,12 @@ function toSemver(v: string): SemVer | null {
   return tryParse(text) ?? null;
 }
 
+/** The first `x.y.z` (a prerelease or build suffix kept) in a CLI's version line, such as
+ *  `grok 1.0.106 (abc123)`; null when the line carries none. */
+export function versionIn(line: string): string | null {
+  return /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?/.exec(line)?.[0] ?? null;
+}
+
 export function sameVersion(a: string, b: string): boolean | null {
   const sa = toSemver(a);
   const sb = toSemver(b);

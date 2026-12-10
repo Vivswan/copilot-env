@@ -14,9 +14,10 @@ import { CopilotEnvConfig } from "../../../store/env_config.ts";
 import { CopilotEnvState } from "../../../store/env_state.ts";
 import { type OwnedArtifact, OwnershipLedger } from "../../../store/ownership.ts";
 import { CopilotApiPaths } from "../../../store/paths.ts";
+import { readTomlConfig } from "../../toml_config.ts";
 import { effectiveCodexHome, knownCodexHomes } from "../home.ts";
 import { CODEX_PROVIDER_ID, codexConfigPath } from "../paths.ts";
-import { codexBearerLeaves, readCodexToml, saveCodexToml } from "../toml_io.ts";
+import { codexBearerLeaves, saveCodexToml } from "../toml_io.ts";
 import {
   catalogBookkeepingAllowed,
   inspectCatalogFile,
@@ -64,7 +65,7 @@ export function syncCodexCatalogReference(): void {
       return;
     }
     const configPath = codexConfigPath(effectiveCodexHome());
-    const read = readCodexToml(configPath);
+    const read = readTomlConfig(configPath);
     // Absent (Codex never wired) or unparseable: the next full managed write owns both cases.
     if (read.kind !== "ok") return;
     const doc = read.doc;

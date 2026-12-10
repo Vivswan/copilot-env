@@ -407,24 +407,34 @@ test("probeDirectWorks walks the smoke's model hops on a MODEL rejection only: t
   ];
   for (const c of cases) {
     const models: string[] = [];
+    // Each hop's prepareHop runs right before its own spawn (grok writes the hop's table there).
+    const events: string[] = [];
     const smoke = fakeSmoke(undefined, true, {
       first: "haiku",
       next: { ok: true, model: "claude-fable-5" },
     });
     const ok = await probeDirectWorks(
-      FAKE_DESCRIPTOR,
+      {
+        ...FAKE_DESCRIPTOR,
+        prepareHop: (_home, model) => {
+          events.push(`prepare:${model}`);
+        },
+      },
       () => {},
       smoke,
       passingDeps((_cli, args) => {
-        models.push(args[args.indexOf("--model") + 1] ?? "");
+        const model = args[args.indexOf("--model") + 1] ?? "";
+        models.push(model);
+        events.push(`spawn:${model}`);
         const detail = c.details[models.length - 1];
         return detail === "" ? { ok: true } : { ok: false, detail };
       }),
     );
-    expect({ name: c.name, ok, models, fallbackAsks: smoke.fallbackAsks }).toEqual({
+    expect({ name: c.name, ok, models, events, fallbackAsks: smoke.fallbackAsks }).toEqual({
       name: c.name,
       ok: c.ok,
       models: c.models,
+      events: c.models.flatMap((model) => [`prepare:${model}`, `spawn:${model}`]),
       fallbackAsks: c.models.length === 2 ? 1 : 0,
     });
   }
@@ -573,11 +583,11 @@ test("probeDirectWorks anchors a relative CLI path to the caller's cwd before th
 
 // --- probeDirectWorks: env sanitization -------------------------------------
 
-test("the real probe child never sees a provider variable the parent shell exported", async () => {
-  // The env the probe builds omits the provider families (pinned by the test below), but what the
-  // runtime's spawn hands the child is its own semantics: a shell ANTHROPIC_BASE_URL at a running
-  // proxy would answer the Claude smoke prompt and mint a Direct verdict the proxy earned. Only a
-  // REAL child can see that.
+test("the real probe child never sees the probed harness's provider variable the parent shell exported", async () => {
+  // The env the probe builds omits the probed harness's families (pinned by the test below), but
+  // what the runtime's spawn hands the child is its own semantics: a shell ANTHROPIC_BASE_URL at a
+  // running proxy would answer the Claude smoke prompt and mint a Direct verdict the proxy earned.
+  // Only a REAL child can see that. Another harness's variable is not this probe's to drop.
   const restoreEnv = envSnapshot();
   process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:4141";
   process.env.OPENAI_BASE_URL = "http://127.0.0.1:4141/v1";
@@ -595,7 +605,7 @@ test("the real probe child never sees a provider variable the parent shell expor
       (home) =>
         writeFileSync(
           join(home, script),
-          'process.exit("ANTHROPIC_BASE_URL" in process.env || "OPENAI_BASE_URL" in process.env ? 3 : 0);\n',
+          'process.exit("ANTHROPIC_BASE_URL" in process.env || !("OPENAI_BASE_URL" in process.env) ? 3 : 0);\n',
         ),
       fakeSmoke(),
       { findCommand: () => ({ kind: "found", path: process.execPath }) },
@@ -606,13 +616,13 @@ test("the real probe child never sees a provider variable the parent shell expor
   }
 });
 
-test("probeDirectWorks strips provider/CLI env families but keeps gh auth", async () => {
-  const restoreEnv = envSnapshot(["CODEX_API_KEY", "CLAUDE_CODE_FOO", "openai_org"]);
+test("probeDirectWorks strips the probed harness's own env families, leaves another harness's, and keeps gh auth", async () => {
+  const restoreEnv = envSnapshot(["CODEX_API_KEY", "CLAUDE_CODE_FOO", "anthropic_org"]);
   process.env.ANTHROPIC_AUTH_TOKEN = "leaked-token";
-  process.env.OPENAI_BASE_URL = "http://proxy.local";
+  process.env.OPENAI_BASE_URL = "http://proxy.local"; // codex's family: not claude's probe to drop
   process.env.CODEX_API_KEY = "leaked-codex";
   process.env.CLAUDE_CODE_FOO = "leaked-claude";
-  process.env.openai_org = "leaked-lowercase"; // case-insensitive match (Windows)
+  process.env.anthropic_org = "leaked-lowercase"; // case-insensitive match (Windows)
   process.env.CLAUDE_CONFIG_DIR = "leaked-home"; // the home var: temp must override it
   process.env.GH_TOKEN = "keep-me"; // a gh-cli credential resolves through gh -- must survive
   try {
@@ -630,10 +640,10 @@ test("probeDirectWorks strips provider/CLI env families but keeps gh auth", asyn
     expect(seen).not.toBeNull();
     const env = seen as unknown as Record<string, string>;
     expect(env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
-    expect(env.OPENAI_BASE_URL).toBeUndefined();
-    expect(env.CODEX_API_KEY).toBeUndefined();
     expect(env.CLAUDE_CODE_FOO).toBeUndefined();
-    expect(env.openai_org).toBeUndefined();
+    expect(env.anthropic_org).toBeUndefined();
+    expect(env.OPENAI_BASE_URL).toBe("http://proxy.local");
+    expect(env.CODEX_API_KEY).toBe("leaked-codex");
     expect(env.GH_TOKEN).toBe("keep-me");
     expect(env.CLAUDE_CONFIG_DIR).toBeTruthy();
     expect(env.CLAUDE_CONFIG_DIR).not.toBe("leaked-home");

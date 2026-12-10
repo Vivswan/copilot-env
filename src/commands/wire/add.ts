@@ -31,6 +31,7 @@ import {
 import {
   type DirectWiring,
   directWiringFor,
+  heldDirectRefusal,
   renderDirectWiring,
 } from "../../harness/wiring/direct.ts";
 import { landNamedProfile } from "../../harness/wiring/named.ts";
@@ -248,40 +249,59 @@ function cliList(agents: readonly Harness[]): string {
   return list.format(agents.map((harness) => `\`${harness.cli}\``));
 }
 
-/** An always-static agent (the adapter's policy) has no file of its own to read: its whole wiring,
- *  credential included, is the environment the launchers compose for it. */
-function wiredByEnv(harness: Harness): boolean {
+/** An always-static agent (the adapter's policy) carries its credential in the environment the
+ *  launchers compose for it, so a bare start of its CLI needs the shell integration's exports. */
+function startsFromEnv(harness: Harness): boolean {
   return harness.adapter.directCapable && harness.adapter.credentialPolicy.kind === "always-static";
 }
 
-/** How an env-wired agent is started: its launchers, or its own CLI inside the shell integration. */
+/** How such an agent is started: its launchers, or its own CLI inside the shell integration. */
 function envStartLine(harness: Harness): string {
   const { plain, relaxed } = harness.launch.letters;
   return `run \`${plain}\` / \`${relaxed}\`, or \`${harness.cli}\` in a shell with the integration`;
 }
 
-/** One line per env-wired agent among `agents`: a bare start of its CLI would miss the wiring. */
-function envLines(agents: readonly Harness[]): string[] {
-  return agents
-    .filter(wiredByEnv)
-    .map(
-      (harness) =>
-        `\`${harness.cli}\` - reads its wiring from the environment: ${envStartLine(harness)}`,
-    );
+/** One line per such agent among `agents`: a bare start of its CLI would miss the credential. A
+ *  Direct landing that resolved no identity for the agent (heldDirectRefusal: this run's own
+ *  resolution) gets that reason and the proxy as the remedy; a wiring its own start would refuse
+ *  (the registry's start judgment: a picker with no model rendered) gets that refusal, which
+ *  names the repair; either in place of a launch hint. */
+function envLines(
+  agents: readonly Harness[],
+  modes: Readonly<Record<HarnessId, AgentProviderMode>>,
+): string[] {
+  return agents.filter(startsFromEnv).map((harness) => {
+    const refusal = modes[harness.id] === "direct" ? heldDirectRefusal(harness.id) : null;
+    if (refusal !== null) return `\`${harness.cli}\` - ${refusal}; run \`agent init --proxy\``;
+    const start = harness.health.liveStart(harness.health.home(), null);
+    if (start.kind === "refused") return `\`${harness.cli}\` - ${start.detail}`;
+    return `\`${harness.cli}\` - takes its credential from the environment: ${envStartLine(harness)}`;
+  });
 }
 
-/** The "run them" lines for `agents`: the file readers in one line, each env-wired one in its own. */
-function runLines(agents: readonly Harness[], tail: string): string[] {
-  const byFile = agents.filter((harness) => !wiredByEnv(harness));
+/** The "run them" lines for `agents`: the self-contained ones in one line, each env-started one in its own. */
+function runLines(
+  agents: readonly Harness[],
+  modes: Readonly<Record<HarnessId, AgentProviderMode>>,
+  tail: string,
+): string[] {
+  const byFile = agents.filter((harness) => !startsFromEnv(harness));
   const lines =
     byFile.length === 0
       ? []
       : [`${cliList(byFile)} - read their own files; run them directly${tail}`];
-  return [...lines, ...envLines(agents)];
+  return [...lines, ...envLines(agents, modes)];
 }
 
 /** What configureDefaultAgents landed, as the closing box reads it. */
 type Landed = Awaited<ReturnType<typeof configureDefaultAgents>>;
+
+/** The all-Direct verdict line: "no local proxy needed" only while no agent of this landing
+ *  resolved to no identity (heldDirectRefusal), since that agent needs the proxy after all. */
+function directVerdict(scope: string, judged: readonly Harness[], tail: string): string {
+  const refused = judged.some((harness) => heldDirectRefusal(harness.id) !== null);
+  return `${scope} uses GitHub Copilot Direct${refused ? "" : " - no local proxy needed"}${tail}`;
+}
 
 /** The box the default's `add` closes with: what each agent was wired to and the next steps;
  *  `repair` is this run's own command, re-run once a failed write's cause is fixed. */
@@ -338,14 +358,14 @@ function printGuidance(
         "shell.launchers",
         "true",
       )}\` - ${launcherList()} then auto-start it for you`,
-      ...envLines(wired),
+      ...envLines(wired, modes),
       "`agent cost` - report proxy usage",
     ]);
   } else if (allDirect) {
     const tail = usedToken ? " (using your GitHub token - no `gh` CLI needed)." : ".";
-    lines.push("", `${scope} uses GitHub Copilot Direct - no local proxy needed${tail}`);
+    lines.push("", directVerdict(scope, judged, tail));
     section("Run the agents", [
-      ...runLines(judged, ", no `agent start` / `agent stop`"),
+      ...runLines(judged, modes, ", no `agent start` / `agent stop`"),
       `\`${configSetCommand("shell.launchers", "true")}\` - optional ${launcherList("", true)} shortcuts`,
     ]);
     section("Good to know", [
@@ -355,7 +375,7 @@ function printGuidance(
   } else {
     lines.push("", "Mixed setup - the agents aren't configured the same way.");
     const direct = judged.filter((harness) => modes[harness.id] === "direct");
-    const steps: string[] = runLines(direct, " (a Direct agent needs no proxy)");
+    const steps: string[] = runLines(direct, modes, " (a Direct agent needs no proxy)");
     steps.push("Anything unconfigured? Re-run `agent init` or check `agent health`");
     section("Next steps", steps);
   }

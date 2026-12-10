@@ -9,6 +9,7 @@ order: 2
 Every file copilot-env leaves outside its own homes (`~/.copilot-env`, `~/.local/share/copilot-env`), in both directions: what creates or rewrites it, and what removes it. Every command prints the files it touched.
 
 ```text
+~/.grok                     = $GROK_HOME when set
 ~/.codex                    = $CODEX_HOME when set
                             = the active per-host home while codex.host is on
                               (the farm itself always sits under the real ~/.codex/hosts)
@@ -129,6 +130,36 @@ When each is written and removed:
 - **`<name>.env.json`:** written by every Antigravity wiring pass, one rendering per profile. `agent profile <name> del` and `agent uninstall` remove it.
 
 The writers: `agent profile [<name>] add` / `sync`, `agent sync`, `ag` / `ag --profile` (the proxy or unwired default, and every named profile), `agent settings import`, `agent profile [<name>] settings import`. The explicit passes name the rendering they wrote, created or rewritten or unchanged; the launchers' reuse of a stored rendering is quiet.
+
+## Grok
+
+| File                                      | Written by           | Removed by |
+| ----------------------------------------- | -------------------- | ---------- |
+| `~/.grok/config.toml`                     | a wiring pass, below | below      |
+| `<copilot-env home>/grok/<name>/`         | a named wiring pass  | below      |
+| `<copilot-env home>/grok/<name>.env.json` | every wiring pass    | below      |
+
+What each holds:
+
+- **`config.toml`:** the default profile's `[model.<id>]` tables, one per picker model, and the `[models]` roles that select the first ([Grok](../agents/grok.md#how-grok-is-wired)). Your own tables and keys stay; grok's own additions too. Two signals mark what copilot-env wrote: the entry in its own `state.json` (`ownership`) and the table's `env_key = "COPILOT_ENV_GROK_API_KEY"`; a later pass removes exactly those tables and roles.
+- **`<name>/`:** a named profile's whole `GROK_HOME`: its `config.toml` with that profile's tables, and what grok writes there (sessions, logs, `auth.json`). A shell `GROK_HOME` naming one of these never redirects the default profile's wiring: the default keeps `~/.grok`.
+- **`<name>.env.json`:** the rendering `agent profile env` exports and `gk` composes: the credential value the tables read; `default.env.json` for the default credential.
+- **Who reads them:** `gk` / `gk --profile <name>`, `agent profile [<name>] env`, `agent profile [<name>] check --grok`, and `agent health`.
+- **The Direct autodetect** (`agent init` with no mode flag, or `agent profile <name> add --auto`) runs one `grok -p` against a temporary `config.toml` holding the catalog's pick as its one table, in a scratch home it removes again; with no `grok` on the machine the credential is judged by one minimal request to the Copilot endpoint instead, and grok is not run.
+
+When each is written and removed:
+
+- **`config.toml`:** written by every default Grok wiring pass. `agent uninstall` removes the tables and roles copilot-env set, nothing else; the file is written back from its parsed values, so a comment in it does not survive the strip (nor a wiring pass).
+- **`<name>/`:** written by every named Grok wiring pass. `agent profile <name> del` and `agent uninstall` remove it whole.
+- **`<name>.env.json`:** written by every Grok wiring pass, one rendering per profile. `agent profile <name> del` and `agent uninstall` remove it.
+
+The writers:
+
+- `agent profile [<name>] add` / `sync`, `agent sync`, and `agent profile <name> auth` (the named rendering).
+- `gk` / `gk --profile` (the proxy or unwired default, and every named profile), and a named launch of any other harness (`cl --profile <name>`, say, re-renders every harness's wiring for that profile).
+- `agent profile [<name>] set identity` (the Direct resync), `agent settings import`, `agent profile [<name>] settings import`.
+
+The explicit passes name the rendering they wrote, created or rewritten or unchanged; the launchers' reuse of a stored wiring is quiet.
 
 ## Shell profiles
 

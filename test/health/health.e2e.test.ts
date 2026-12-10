@@ -54,6 +54,7 @@ import {
   writeAntigravityEnv,
   writeClaudeSettings,
   writeCodexConfigToml,
+  writeGrokWiring,
   writeRunState,
 } from "../helpers/agent_files.ts";
 import { withColumns } from "../helpers/columns.ts";
@@ -417,7 +418,9 @@ test("gatherFacts probes the proxy at 127.0.0.1, never localhost (Windows IPv6 s
 });
 
 const DOWN = { reachable: false, trackedPid: null, pidTracked: false };
+
 const AUTO_START = { ...defaultTarget().watchdog, autoStart: true };
+
 const ON_DEMAND = {
   status: "ok",
   detail: "starts on demand (daemon.auto-start on)",
@@ -811,6 +814,17 @@ function writeAntigravityDirect(): void {
   });
 }
 
+/** The default's Direct grok wiring: the one table in `grokHome`'s config.toml and the rendering. */
+function writeGrokDirect(grokHome: string): void {
+  writeGrokWiring(
+    grokHome,
+    null,
+    { mode: "direct", baseUrl: DIRECT_HOST, integrationId: null },
+    ["gpt-4o-mini"],
+    "x",
+  );
+}
+
 interface IdentityRow {
   name: string;
   scope: HealthScope;
@@ -915,9 +929,13 @@ async function assertIdentityRow(row: IdentityRow): Promise<void> {
     const claudeHome = join(root, "claude-home");
     if (row.claude) writeClaudeSettings(claudeHome, row.claude);
     const agyHome = join(root, "agy-home");
-    if (row.antigravityDirect) writeAntigravityDirect();
+    const grokHome = join(root, "grok-home");
+    if (row.antigravityDirect) {
+      writeAntigravityDirect();
+      writeGrokDirect(grokHome);
+    }
     const homes = {
-      ...agentDeps({ codex: codexHome, claude: claudeHome, antigravity: agyHome }),
+      ...agentDeps({ codex: codexHome, claude: claudeHome, antigravity: agyHome, grok: grokHome }),
     };
     let identityCalls = 0;
     const facts = await gatherFacts(
@@ -1061,10 +1079,12 @@ test("gatherFacts derives proxy.floatSkips from the float's own predicate", asyn
 
     const agyHome = join(root, "agy-home");
     writeAntigravityDirect();
+    const grokHome = join(root, "grok-home");
+    writeGrokDirect(grokHome);
 
     const overrides = {
       reach: async () => false,
-      ...agentDeps({ codex: codexHome, claude: claudeHome, antigravity: agyHome }),
+      ...agentDeps({ codex: codexHome, claude: claudeHome, antigravity: agyHome, grok: grokHome }),
     };
     const direct = await gatherFacts("proxy", {}, overrides);
     expect(direct.proxy?.floatSkips).toBe(true);
@@ -1547,6 +1567,8 @@ describe("proxyFloatSkips", () => {
     process.env.COPILOT_API_HOME = join(dir, "api-home"); // the Antigravity rendering lands here
     const agyHome = join(dir, "agy-home");
     writeAntigravityDirect();
+    const grokHome = join(dir, "grok-home");
+    writeGrokDirect(grokHome);
     try {
       const codexHome = join(dir, "codex-home");
       mkdirSync(codexHome, { recursive: true });
@@ -1560,7 +1582,7 @@ describe("proxyFloatSkips", () => {
           env: { ANTHROPIC_BASE_URL: "https://api.githubcopilot.com" },
         }),
       );
-      const homes = { codex: codexHome, claude: claudeHome, antigravity: agyHome };
+      const homes = { codex: codexHome, claude: claudeHome, antigravity: agyHome, grok: grokHome };
       expect(proxyFloatSkips(homes)).toBe(true);
       // An env pin is per-invocation intent: the float must run (and health's
       // bounds exemption must not fire) even on a direct-only machine.

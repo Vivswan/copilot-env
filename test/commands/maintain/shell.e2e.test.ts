@@ -395,32 +395,37 @@ const BINARY_PATH_ROWS: Array<[string, AgentCli, InstallHost, string]> = [
 // The install paths the vendors' scripts resolve (the same sources as above, read in their
 // install.sh / install.ps1): where an install is proven when this process's PATH predates the
 // installer's PATH edit, and what the disclosure names.
-test("installedBinaryPath follows each vendor's script: ~/.local/bin by default, CODEX_INSTALL_DIR and PREFIX when set, /usr/local for a root Copilot install, the Windows dirs, winget's package directory for the Copilot CLI, and ~/.grok/bin (GROK_BIN_DIR) for the Grok CLI on every platform", () => {
-  for (const [name, cli, at, path] of BINARY_PATH_ROWS) {
-    expect(installedBinaryPath(cli, at), name).toBe(path);
-  }
-  // The Codex POSIX installer symlinks codex (and on macOS codex-code-mode-host) into the release
-  // its `current` link selects.
-  const plan = planCliInstall(CODEX, null, host("darwin", { env: { SHELL: "/bin/zsh" } }), false);
-  expect(plan.kind === "run" ? plan.command.writes : []).toEqual([
-    {
-      kind: "link",
-      path: "/home/user/.local/bin/codex",
-      target: "/home/user/.codex/packages/standalone/current/bin/codex",
-    },
-    {
-      kind: "link",
-      path: "/home/user/.local/bin/codex-code-mode-host",
-      target: "/home/user/.codex/packages/standalone/current/bin/codex-code-mode-host",
-    },
-    { kind: "file", path: "/home/user/.codex/packages/standalone/" },
-    {
-      kind: "file",
-      path: "/home/user/.zprofile",
-      detail: "a PATH block it appends when its directory is not on PATH",
-    },
-  ]);
-});
+test(
+  "installedBinaryPath follows each vendor's script: ~/.local/bin by default, CODEX_INSTALL_DIR " +
+    "and PREFIX when set, /usr/local for a root Copilot install, the Windows dirs, winget's package " +
+    "directory for the Copilot CLI, and ~/.grok/bin (GROK_BIN_DIR) for the Grok CLI on every platform",
+  () => {
+    for (const [name, cli, at, path] of BINARY_PATH_ROWS) {
+      expect(installedBinaryPath(cli, at), name).toBe(path);
+    }
+    // The Codex POSIX installer symlinks codex (and on macOS codex-code-mode-host) into the release
+    // its `current` link selects.
+    const plan = planCliInstall(CODEX, null, host("darwin", { env: { SHELL: "/bin/zsh" } }), false);
+    expect(plan.kind === "run" ? plan.command.writes : []).toEqual([
+      {
+        kind: "link",
+        path: "/home/user/.local/bin/codex",
+        target: "/home/user/.codex/packages/standalone/current/bin/codex",
+      },
+      {
+        kind: "link",
+        path: "/home/user/.local/bin/codex-code-mode-host",
+        target: "/home/user/.codex/packages/standalone/current/bin/codex-code-mode-host",
+      },
+      { kind: "file", path: "/home/user/.codex/packages/standalone/" },
+      {
+        kind: "file",
+        path: "/home/user/.zprofile",
+        detail: "a PATH block it appends when its directory is not on PATH",
+      },
+    ]);
+  },
+);
 
 // The Claude installer's writes as its vendor lists them (its install troubleshooting page, read
 // 2026-10-17): the launcher is a symlink into the data home's versions/; XDG_DATA_HOME,
@@ -580,83 +585,97 @@ test("the Grok plan leads the child's PATH with the bin dir spelled as the scrip
 // The script follows the rc file's symlinks before it writes, dangling or not, and writes the
 // macOS login profile through its own link: the copy, the staging file, and the block land at
 // the target; a dry run's conditional copy names the file an earlier installer may create.
-test("the Grok rc rows follow the rc file's symlinks to the file the script writes, keep the .bak and staging rows to a file that exists, write the macOS login line through its link, name a dry run's conditional copy, and stage a re-run's config rewrite beside the deployment files", () => {
-  // An existing rc file: its .bak copy, the re-run's staging file, then the block.
-  const existing = host("linux", {
-    env: { SHELL: "/bin/bash" },
-    exists: (path) => path === "/home/user/.bashrc",
-    entry: entriesOf(["/home/user/.bashrc"]),
-  });
-  expect(grokTail(existing, 3)).toEqual([
-    "/home/user/.bashrc.bak.<timestamp>",
-    "/home/user/.bashrc.tmp.<pid>",
-    "/home/user/.bashrc",
-  ]);
-  // A symlinked rc file with a relative target: every row lands at the target.
-  const linked = host("linux", {
-    env: { SHELL: "/usr/bin/zsh" },
-    exists: (path) => path === "/home/user/.zshrc",
-    entry: entriesOf([], { "/home/user/.zshrc": "dotfiles/zshrc" }),
-  });
-  expect(grokTail(linked, 3)).toEqual([
-    "/home/user/dotfiles/zshrc.bak.<timestamp>",
-    "/home/user/dotfiles/zshrc.tmp.<pid>",
-    "/home/user/dotfiles/zshrc",
-  ]);
-  // A dangling one: the script follows it too and creates the target; nothing exists to copy.
-  const dangling = host("linux", {
-    env: { SHELL: "/usr/bin/zsh" },
-    entry: entriesOf([], { "/home/user/.zshrc": "/srv/dotfiles/zshrc" }),
-  });
-  expect(grokTail(dangling, 2)).toEqual(["/home/user/.grok/config.toml", "/srv/dotfiles/zshrc"]);
-  // macOS bash: the line sourcing ~/.bashrc goes into a ~/.bash_profile that exists, through its
-  // own symlink, before the block.
-  const macBash = host("darwin", {
-    env: { SHELL: "/bin/bash" },
-    exists: (path) => path === "/home/user/.bash_profile",
-    entry: entriesOf([], { "/home/user/.bash_profile": "/home/user/dotfiles/bash_profile" }),
-  });
-  expect(grokPlan(macBash).writes.slice(-2)).toEqual([
-    {
-      kind: "file",
-      path: "/home/user/dotfiles/bash_profile",
-      detail: "a line sourcing ~/.bashrc, when it has none",
-    },
-    { kind: "file", path: "/home/user/.bashrc", detail: "a PATH and completions block it appends" },
-  ]);
-  // A dry run after Codex's plan may see ~/.bashrc created first: the .bak copy is conditional,
-  // and a file another installer creates holds no block to stage a rewrite of.
-  const planned = host("linux", {
-    env: { SHELL: "/bin/bash" },
-    planned: new Set(["/home/user/.bashrc"]),
-  });
-  expect(grokPlan(planned).writes.slice(-2)).toEqual([
-    {
-      kind: "file",
-      path: "/home/user/.bashrc.bak.<timestamp>",
-      detail: "a copy it keeps before its first block, once the earlier installer creates the file",
-    },
-    { kind: "file", path: "/home/user/.bashrc", detail: "a PATH and completions block it appends" },
-  ]);
-  // An existing config.toml gets the re-run's staging file; GROK_DEPLOYMENT_KEY the deployment's
-  // two files and the header file in the OS temp scratch; macOS names mktemp's own pick.
-  const rerun = host("linux", {
-    env: { GROK_DEPLOYMENT_KEY: "k" },
-    exists: (path) => path === "/home/user/.grok/config.toml",
-  });
-  expect(grokTail(rerun, 4)).toEqual([
-    "/home/user/.grok/config.toml.tmp.<pid>",
-    "/home/user/.grok/config.toml",
-    "/home/user/.grok/managed_config.toml",
-    "/home/user/.grok/requirements.toml",
-  ]);
-  expect(grokPlan(rerun).writes[0]?.detail).toContain(
-    "the authorization header file GROK_DEPLOYMENT_KEY is sent through",
-  );
-  expect(grokPlan(host("darwin")).writes[0]?.detail).toContain(
-    "the per-user temp dir mktemp picks",
-  );
-});
+test(
+  "the Grok rc rows follow the rc file's symlinks to the file the script writes, keep the .bak and " +
+    "staging rows to a file that exists, write the macOS login line through its link, name a dry " +
+    "run's conditional copy, and stage a re-run's config rewrite beside the deployment files",
+  () => {
+    // An existing rc file: its .bak copy, the re-run's staging file, then the block.
+    const existing = host("linux", {
+      env: { SHELL: "/bin/bash" },
+      exists: (path) => path === "/home/user/.bashrc",
+      entry: entriesOf(["/home/user/.bashrc"]),
+    });
+    expect(grokTail(existing, 3)).toEqual([
+      "/home/user/.bashrc.bak.<timestamp>",
+      "/home/user/.bashrc.tmp.<pid>",
+      "/home/user/.bashrc",
+    ]);
+    // A symlinked rc file with a relative target: every row lands at the target.
+    const linked = host("linux", {
+      env: { SHELL: "/usr/bin/zsh" },
+      exists: (path) => path === "/home/user/.zshrc",
+      entry: entriesOf([], { "/home/user/.zshrc": "dotfiles/zshrc" }),
+    });
+    expect(grokTail(linked, 3)).toEqual([
+      "/home/user/dotfiles/zshrc.bak.<timestamp>",
+      "/home/user/dotfiles/zshrc.tmp.<pid>",
+      "/home/user/dotfiles/zshrc",
+    ]);
+    // A dangling one: the script follows it too and creates the target; nothing exists to copy.
+    const dangling = host("linux", {
+      env: { SHELL: "/usr/bin/zsh" },
+      entry: entriesOf([], { "/home/user/.zshrc": "/srv/dotfiles/zshrc" }),
+    });
+    expect(grokTail(dangling, 2)).toEqual(["/home/user/.grok/config.toml", "/srv/dotfiles/zshrc"]);
+    // macOS bash: the line sourcing ~/.bashrc goes into a ~/.bash_profile that exists, through its
+    // own symlink, before the block.
+    const macBash = host("darwin", {
+      env: { SHELL: "/bin/bash" },
+      exists: (path) => path === "/home/user/.bash_profile",
+      entry: entriesOf([], { "/home/user/.bash_profile": "/home/user/dotfiles/bash_profile" }),
+    });
+    expect(grokPlan(macBash).writes.slice(-2)).toEqual([
+      {
+        kind: "file",
+        path: "/home/user/dotfiles/bash_profile",
+        detail: "a line sourcing ~/.bashrc, when it has none",
+      },
+      {
+        kind: "file",
+        path: "/home/user/.bashrc",
+        detail: "a PATH and completions block it appends",
+      },
+    ]);
+    // A dry run after Codex's plan may see ~/.bashrc created first: the .bak copy is conditional,
+    // and a file another installer creates holds no block to stage a rewrite of.
+    const planned = host("linux", {
+      env: { SHELL: "/bin/bash" },
+      planned: new Set(["/home/user/.bashrc"]),
+    });
+    expect(grokPlan(planned).writes.slice(-2)).toEqual([
+      {
+        kind: "file",
+        path: "/home/user/.bashrc.bak.<timestamp>",
+        detail:
+          "a copy it keeps before its first block, once the earlier installer creates the file",
+      },
+      {
+        kind: "file",
+        path: "/home/user/.bashrc",
+        detail: "a PATH and completions block it appends",
+      },
+    ]);
+    // An existing config.toml gets the re-run's staging file; GROK_DEPLOYMENT_KEY the deployment's
+    // two files and the header file in the OS temp scratch; macOS names mktemp's own pick.
+    const rerun = host("linux", {
+      env: { GROK_DEPLOYMENT_KEY: "k" },
+      exists: (path) => path === "/home/user/.grok/config.toml",
+    });
+    expect(grokTail(rerun, 4)).toEqual([
+      "/home/user/.grok/config.toml.tmp.<pid>",
+      "/home/user/.grok/config.toml",
+      "/home/user/.grok/managed_config.toml",
+      "/home/user/.grok/requirements.toml",
+    ]);
+    expect(grokPlan(rerun).writes[0]?.detail).toContain(
+      "the authorization header file GROK_DEPLOYMENT_KEY is sent through",
+    );
+    expect(grokPlan(host("darwin")).writes[0]?.detail).toContain(
+      "the per-user temp dir mktemp picks",
+    );
+  },
+);
 
 /** A Linux host with GROK_BIN_DIR at ~/.local/bin whose `agent` lstat reads as `entry`, reaching
  *  `target` through realpath (a regular file when `file`), or nothing when `target` is null. */
@@ -687,39 +706,49 @@ function refusalOf(at: InstallHost): string | null {
 // refuses as much as a launcher. On Windows the installer copies agent.exe and gork.exe over
 // whatever is there, and a Grok install always has grok.exe beside them, so an alias with no
 // grok.exe is another tool's.
-test("a GROK_BIN_DIR holding an agent that is not Grok's own link (a launcher, a dangling link, a link elsewhere, an unreadable entry) refuses the plan with the path and the override named; Grok's own link there runs; on Windows an agent.exe with no grok.exe beside it refuses", () => {
-  const named =
-    "/home/user/.local/bin/agent is not Grok's, and its installer would replace it with a link to its download (GROK_BIN_DIR=/home/user/.local/bin)";
-  const download = "/home/user/.grok/downloads/grok-linux-x86_64";
-  expect(refusalOf(launcherDir({ kind: "other" }))).toContain(named);
-  expect(
-    refusalOf(launcherDir({ kind: "symlink", target: "../../.grok/downloads/grok-linux-x86_64" })),
-  ).toContain(named);
-  expect(refusalOf(launcherDir({ kind: "unreadable" }))).toContain(named);
-  expect(
-    refusalOf(launcherDir({ kind: "symlink", target: "/elsewhere/agent" }, "/elsewhere/agent")),
-  ).toContain(named);
-  expect(refusalOf(launcherDir({ kind: "symlink", target: download }, download, false))).toContain(
-    named,
-  );
-  expect(
-    refusalOf(
-      launcherDir({ kind: "symlink", target: "../../.grok/downloads/grok-linux-x86_64" }, download),
-    ),
-  ).toBeNull();
-  expect(refusalOf(launcherDir({ kind: "absent" }))).toBeNull();
-  const windows = (present: readonly string[]): InstallHost =>
-    host("win32", { env: { GROK_BIN_DIR: "D:\\tools" }, entry: entriesOf(present) });
-  expect(refusalOf(windows(["D:\\tools\\agent.exe"]))).toContain(
-    "D:\\tools\\agent.exe is not Grok's, and its installer would replace it with a copy of its download (GROK_BIN_DIR=D:\\tools)",
-  );
-  expect(refusalOf(windows(["D:\\tools\\agent.exe"]))).toContain("Remove-Item Env:GROK_BIN_DIR");
-  expect(refusalOf(windows(["D:\\tools\\gork.exe"]))).toContain(
-    "D:\\tools\\gork.exe is not Grok's",
-  );
-  expect(refusalOf(windows(["D:\\tools\\agent.exe", "D:\\tools\\grok.exe"]))).toBeNull();
-  expect(refusalOf(windows([]))).toBeNull();
-});
+test(
+  "a GROK_BIN_DIR holding an agent that is not Grok's own link (a launcher, a dangling link, a link " +
+    "elsewhere, an unreadable entry) refuses the plan with the path and the override named; Grok's " +
+    "own link there runs; on Windows an agent.exe with no grok.exe beside it refuses",
+  () => {
+    const named =
+      "/home/user/.local/bin/agent is not Grok's, and its installer would replace it with a link to its download (GROK_BIN_DIR=/home/user/.local/bin)";
+    const download = "/home/user/.grok/downloads/grok-linux-x86_64";
+    expect(refusalOf(launcherDir({ kind: "other" }))).toContain(named);
+    expect(
+      refusalOf(
+        launcherDir({ kind: "symlink", target: "../../.grok/downloads/grok-linux-x86_64" }),
+      ),
+    ).toContain(named);
+    expect(refusalOf(launcherDir({ kind: "unreadable" }))).toContain(named);
+    expect(
+      refusalOf(launcherDir({ kind: "symlink", target: "/elsewhere/agent" }, "/elsewhere/agent")),
+    ).toContain(named);
+    expect(
+      refusalOf(launcherDir({ kind: "symlink", target: download }, download, false)),
+    ).toContain(named);
+    expect(
+      refusalOf(
+        launcherDir(
+          { kind: "symlink", target: "../../.grok/downloads/grok-linux-x86_64" },
+          download,
+        ),
+      ),
+    ).toBeNull();
+    expect(refusalOf(launcherDir({ kind: "absent" }))).toBeNull();
+    const windows = (present: readonly string[]): InstallHost =>
+      host("win32", { env: { GROK_BIN_DIR: "D:\\tools" }, entry: entriesOf(present) });
+    expect(refusalOf(windows(["D:\\tools\\agent.exe"]))).toContain(
+      "D:\\tools\\agent.exe is not Grok's, and its installer would replace it with a copy of its download (GROK_BIN_DIR=D:\\tools)",
+    );
+    expect(refusalOf(windows(["D:\\tools\\agent.exe"]))).toContain("Remove-Item Env:GROK_BIN_DIR");
+    expect(refusalOf(windows(["D:\\tools\\gork.exe"]))).toContain(
+      "D:\\tools\\gork.exe is not Grok's",
+    );
+    expect(refusalOf(windows(["D:\\tools\\agent.exe", "D:\\tools\\grok.exe"]))).toBeNull();
+    expect(refusalOf(windows([]))).toBeNull();
+  },
+);
 
 /** The PATH edit a vendor's script discloses: the last write of its plan. */
 function pathEdit(cli: AgentCli, at: InstallHost): VendorWrite | undefined {
@@ -1024,8 +1053,7 @@ interface Fixture {
 /** The unit `release` ages a published_at by. */
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The vendor knobs the planners read, cleared per fixture so every write lands under the fixture
- *  HOME: an inherited GROK_BIN_DIR would send the fake grok into a developer's real install. */
+/** The vendor knobs the planners read, cleared per fixture so every write lands under the fixture HOME: an inherited GROK_BIN_DIR would send the fake grok into a developer's real install. */
 const VENDOR_KNOBS = [
   "XDG_DATA_HOME",
   "XDG_STATE_HOME",
@@ -1103,14 +1131,16 @@ function grokPackument(): object {
 /** The npm answers an aged row's fixture gives: the Grok packument above. */
 const GROK_NPM = { "@xai-official/grok": grokPackument() };
 
-/** The download the Grok pick must have on the fixture's host: this OS, the arch the fixture pins
- *  (x64, whatever the real probe would find under Rosetta or on Apple Silicon). */
+/** The download the Grok pick must have on the fixture's host: this OS, the arch the fixture pins (x64, whatever the real probe would find under Rosetta or on Apple Silicon). */
 const GROK_BUILD = `grok-2.3.9-${process.platform === "darwin" ? "macos" : "linux"}-x86_64`;
 
+/** The base the Grok installer reads its channel pointer and downloads from first. */
 const XAI = "https://x.ai/cli";
 
 /** What a bare `agent shell clis` takes where no shell variable pins Grok. */
 const TAKE_LATEST = "take the vendor's latest instead";
+
+/** The base the installer falls back to for both when the x.ai pointer fails. */
 const GCS = "https://storage.googleapis.com/grok-build-public-artifacts/cli";
 
 /** What a fake answers a URL with: a status (a 2xx carrying a version body, a 204 none), a thrown
@@ -1132,13 +1162,13 @@ function responseFor(answer: Answer): Promise<Response> {
  *  `METHOD url` in order. */
 function webFetch(
   npm: Record<string, object | number>,
-  answer: (url: string) => Answer = () => 200,
+  answer: (url: URL) => Answer = () => 200,
   asked: string[] = [],
 ): CliInstallDeps["fetch"] {
   return (input, init) => {
     const url = new URL(input);
     asked.push(`${init?.method ?? "GET"} ${url.href}`);
-    if (url.hostname !== "registry.npmjs.org") return responseFor(answer(url.href));
+    if (url.hostname !== "registry.npmjs.org") return responseFor(answer(url));
     const packument = npm[decodeURIComponent(url.pathname.slice(1))] ?? 404;
     return typeof packument === "number"
       ? responseFor(packument)
@@ -1146,9 +1176,16 @@ function webFetch(
   };
 }
 
-/** The requests a fake saw beyond the registry read. */
+/** The requests a fake saw beyond the registry read; each line is `METHOD url`. */
 function beyondRegistry(asked: readonly string[]): string[] {
-  return asked.filter((line) => !line.includes("registry.npmjs.org"));
+  return asked.filter(
+    (line) => new URL(line.slice(line.indexOf(" ") + 1)).hostname !== "registry.npmjs.org",
+  );
+}
+
+/** Whether a request went to the GCS fallback rather than x.ai. */
+function atGcs(url: URL): boolean {
+  return url.hostname === new URL(GCS).hostname;
 }
 
 /** A look answering zstd found and gzip absent, anything else as PATH does. */
@@ -1167,65 +1204,71 @@ function zstdOnly(command: string, path: string): CommandLook {
 // host, then each extension the host can decode is asked with a HEAD in the script's order, GCS
 // only when the pointer fails. A 404 on every extension is no build; a 5xx or a dropped request
 // leaves the question open and says so.
-test("resolvePin carries an inherited GROK_VERSION on Windows as the pin the proof compares with while the line stays bare, lets --cooldown override it with the newest npm version old enough whose build x.ai serves this host, ignores it on POSIX, and skips grok with the reason when npm has no version that old or cannot be read", async () => {
-  const asked: string[] = [];
-  const deps = { ...defaultCliInstallDeps(), fetch: webFetch(GROK_NPM, () => 200, asked) };
-  const inherited = host("win32", { env: { GROK_VERSION: "2.3.4" } });
-  const fromEnv = await resolvePin(GROK, null, deps, inherited);
-  expect(fromEnv).toEqual({
-    kind: "version",
-    value: "2.3.4",
-    source: "env",
-    label: "GROK_VERSION=2.3.4 in this shell",
-  });
-  // The command: the headline carries the label, the line stays the vendor's plain one.
-  const spelled = fromEnv.kind === "skipped" ? null : spelledPin(fromEnv);
-  expect(spelled).toBeNull();
-  const plan = planCliInstall(GROK, spelled, inherited, false);
-  expect(plan.kind === "run" ? plan.command.line : null).toBe(`irm ${GROK_PS1} | iex`);
-  const picked = await resolvePin(GROK, 7, deps, inherited);
-  expect(picked).toEqual({
-    kind: "version",
-    value: "2.3.9",
-    source: "cooldown",
-    label: "2.3.9, the newest version at least 7 days old",
-  });
-  expect(picked.kind === "skipped" ? null : spelledPin(picked)).toBe("2.3.9");
-  // Windows: the pointer's GET at x.ai, then the .exe HEAD; nothing at GCS while x.ai answers.
-  expect(beyondRegistry(asked)).toEqual([
-    `GET ${XAI}/stable`,
-    `HEAD ${XAI}/grok-2.3.9-windows-x86_64.exe`,
-  ]);
-  expect(await resolvePin(GROK, 0, deps, inherited)).toEqual({
-    kind: "version",
-    value: "2.4.0",
-    source: "cooldown",
-    label: "2.4.0, the newest version at least 0 days old",
-  });
-  const latest = { kind: "latest", label: "latest" };
-  expect(await resolvePin(GROK, null, deps, host("win32"))).toEqual(latest);
-  expect(
-    await resolvePin(GROK, null, deps, host("linux", { env: { GROK_VERSION: "2.3.4" } })),
-  ).toEqual(latest);
-  expect(await resolvePin(GROK, 30, deps, host("linux"))).toEqual({
-    kind: "skipped",
-    fallback: TAKE_LATEST,
-    headline: "No @xai-official/grok version on npm is at least 30 days old; skipping Grok CLI.",
-  });
-  // Where GROK_VERSION pins the bare run, the advice says so instead of promising latest.
-  expect(await resolvePin(GROK, 30, deps, inherited)).toEqual({
-    kind: "skipped",
-    fallback: "take GROK_VERSION=2.3.4 from this shell instead",
-    headline: "No @xai-official/grok version on npm is at least 30 days old; skipping Grok CLI.",
-  });
-  const unread = { ...deps, fetch: webFetch({ "@xai-official/grok": 404 }) };
-  expect(await resolvePin(GROK, 7, unread, host("linux"))).toEqual({
-    kind: "skipped",
-    fallback: TAKE_LATEST,
-    headline:
-      "Could not read @xai-official/grok's versions on npm to pick one at least 7 days old; skipping Grok CLI.",
-  });
-});
+test(
+  "resolvePin carries an inherited GROK_VERSION on Windows as the pin the proof compares with while " +
+    "the line stays bare, lets --cooldown override it with the newest npm version old enough whose " +
+    "build x.ai serves this host, ignores it on POSIX, and skips grok with the reason when npm has " +
+    "no version that old or cannot be read",
+  async () => {
+    const asked: string[] = [];
+    const deps = { ...defaultCliInstallDeps(), fetch: webFetch(GROK_NPM, () => 200, asked) };
+    const inherited = host("win32", { env: { GROK_VERSION: "2.3.4" } });
+    const fromEnv = await resolvePin(GROK, null, deps, inherited);
+    expect(fromEnv).toEqual({
+      kind: "version",
+      value: "2.3.4",
+      source: "env",
+      label: "GROK_VERSION=2.3.4 in this shell",
+    });
+    // The command: the headline carries the label, the line stays the vendor's plain one.
+    const spelled = fromEnv.kind === "skipped" ? null : spelledPin(fromEnv);
+    expect(spelled).toBeNull();
+    const plan = planCliInstall(GROK, spelled, inherited, false);
+    expect(plan.kind === "run" ? plan.command.line : null).toBe(`irm ${GROK_PS1} | iex`);
+    const picked = await resolvePin(GROK, 7, deps, inherited);
+    expect(picked).toEqual({
+      kind: "version",
+      value: "2.3.9",
+      source: "cooldown",
+      label: "2.3.9, the newest version at least 7 days old",
+    });
+    expect(picked.kind === "skipped" ? null : spelledPin(picked)).toBe("2.3.9");
+    // Windows: the pointer's GET at x.ai, then the .exe HEAD; nothing at GCS while x.ai answers.
+    expect(beyondRegistry(asked)).toEqual([
+      `GET ${XAI}/stable`,
+      `HEAD ${XAI}/grok-2.3.9-windows-x86_64.exe`,
+    ]);
+    expect(await resolvePin(GROK, 0, deps, inherited)).toEqual({
+      kind: "version",
+      value: "2.4.0",
+      source: "cooldown",
+      label: "2.4.0, the newest version at least 0 days old",
+    });
+    const latest = { kind: "latest", label: "latest" };
+    expect(await resolvePin(GROK, null, deps, host("win32"))).toEqual(latest);
+    expect(
+      await resolvePin(GROK, null, deps, host("linux", { env: { GROK_VERSION: "2.3.4" } })),
+    ).toEqual(latest);
+    expect(await resolvePin(GROK, 30, deps, host("linux"))).toEqual({
+      kind: "skipped",
+      fallback: TAKE_LATEST,
+      headline: "No @xai-official/grok version on npm is at least 30 days old; skipping Grok CLI.",
+    });
+    // Where GROK_VERSION pins the bare run, the advice says so instead of promising latest.
+    expect(await resolvePin(GROK, 30, deps, inherited)).toEqual({
+      kind: "skipped",
+      fallback: "take GROK_VERSION=2.3.4 from this shell instead",
+      headline: "No @xai-official/grok version on npm is at least 30 days old; skipping Grok CLI.",
+    });
+    const unread = { ...deps, fetch: webFetch({ "@xai-official/grok": 404 }) };
+    expect(await resolvePin(GROK, 7, unread, host("linux"))).toEqual({
+      kind: "skipped",
+      fallback: TAKE_LATEST,
+      headline:
+        "Could not read @xai-official/grok's versions on npm to pick one at least 7 days old; skipping Grok CLI.",
+    });
+  },
+);
 
 // The build is found the way the installer finds it: the channel pointer's GET at x.ai decides
 // the host, then each extension the host can decode is asked with a HEAD in the script's order,
@@ -1249,7 +1292,7 @@ test("the Grok build check asks the pointer's GET then HEADs in the host's decod
     ...deps,
     fetch: webFetch(
       GROK_NPM,
-      (url) => (url.startsWith(GCS) || url.endsWith("/stable") ? 200 : 404),
+      (url) => (atGcs(url) || url.pathname.endsWith("/stable") ? 200 : 404),
       gone,
     ),
   };
@@ -1269,7 +1312,7 @@ test("the Grok build check asks the pointer's GET then HEADs in the host's decod
     "Could not check that grok-2.3.9-windows-aarch64 is there to download for Grok CLI (2.3.9, the newest version at least 7 days old); skipping Grok CLI.";
   const flaky = {
     ...deps,
-    fetch: webFetch(GROK_NPM, (url) => (url.endsWith("/stable") ? 200 : 503)),
+    fetch: webFetch(GROK_NPM, (url) => (url.pathname.endsWith("/stable") ? 200 : 503)),
   };
   expect(await resolvePin(GROK, 7, flaky, windowsArm)).toEqual({
     kind: "skipped",
@@ -1279,7 +1322,7 @@ test("the Grok build check asks the pointer's GET then HEADs in the host's decod
   const dropped = {
     ...deps,
     fetch: webFetch(GROK_NPM, (url) =>
-      url.endsWith("/stable") || url.startsWith(GCS) ? 200 : "throw",
+      url.pathname.endsWith("/stable") || atGcs(url) ? 200 : "throw",
     ),
   };
   expect(await resolvePin(GROK, 7, dropped, windowsArm)).toEqual({
@@ -1291,7 +1334,7 @@ test("the Grok build check asks the pointer's GET then HEADs in the host's decod
   const fallback: string[] = [];
   const viaGcs = {
     ...deps,
-    fetch: webFetch(GROK_NPM, (url) => (url.startsWith(GCS) ? 200 : "throw"), fallback),
+    fetch: webFetch(GROK_NPM, (url) => (atGcs(url) ? 200 : "throw"), fallback),
   };
   expect((await resolvePin(GROK, 7, viaGcs, host("win32"))).kind).toBe("version");
   expect(beyondRegistry(fallback)).toEqual([
@@ -1301,10 +1344,10 @@ test("the Grok build check asks the pointer's GET then HEADs in the host's decod
 });
 
 /** An answer that gives the x.ai pointer `nothing`, serves every GCS URL, and 404s the rest. */
-function pointerSays(nothing: Answer): (url: string) => Answer {
+function pointerSays(nothing: Answer): (url: URL) => Answer {
   return (url) => {
-    if (url.endsWith("/stable")) return nothing;
-    return url.startsWith(GCS) ? 200 : 404;
+    if (url.pathname.endsWith("/stable")) return nothing;
+    return atGcs(url) ? 200 : 404;
   };
 }
 
@@ -1359,7 +1402,7 @@ test("the Grok build check tests the pointer's body per platform (POSIX strips t
   const ordered: string[] = [];
   const bothDecoders = {
     ...deps,
-    fetch: webFetch(GROK_NPM, (url) => (url.endsWith(".zst") ? 404 : 200), ordered),
+    fetch: webFetch(GROK_NPM, (url) => (url.pathname.endsWith(".zst") ? 404 : 200), ordered),
     look: (command: string, path: string): CommandLook =>
       command === "zstd" || command === "gzip"
         ? { kind: "found", path: `/usr/bin/${command}` }
@@ -1536,7 +1579,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `linked -> ${join(f.grokBin, "gork")} (to ${join(f.home, ".grok", "downloads", "grok-<platform>")}, its third name, from a build that knows it, by the Grok CLI installer)`,
       `created -> ${join(f.home, ".grok", "completions")}/ (its bash and zsh completions, by the Grok CLI installer)`,
       `created -> ${join(f.home, ".config", "fish", "completions", "grok.fish")} (its fish completions, gork.fish beside it, by the Grok CLI installer)`,
-      `created -> ${join(f.home, ".grok", "config.toml")} (the [cli] block it owns: installer and channel, by the Grok CLI installer)`,
+      `created -> ${join(f.home, ".grok", "config.toml")} (the [cli] block it owns: the installer, and the channel when it is alpha or enterprise, by the Grok CLI installer)`,
       // The ledger names a path once: on Linux Codex's row named ~/.bashrc first; on macOS Codex
       // picks ~/.bash_profile, so grok's line is the first for ~/.bashrc.
       ...(process.platform === "darwin"

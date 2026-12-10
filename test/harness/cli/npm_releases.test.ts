@@ -9,6 +9,7 @@ const NOW = Date.UTC(2026, 11, 9);
 /** A publish instant `msAgo` before NOW, as npm prints it. */
 const at = (msAgo: number): string => new Date(NOW - msAgo).toISOString();
 
+/** An age of `n` days in milliseconds, the unit the rows below are written in. */
 const days = (n: number): number => n * MILLISECONDS_PER_DAY;
 
 /** A hand-written packument in the registry's shape: `latest` is the stable channel's pointer and

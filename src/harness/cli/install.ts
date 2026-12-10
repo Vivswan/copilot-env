@@ -105,8 +105,7 @@ export interface CliInstallDeps {
   /** Runs one installer for the user on inherited stdio. */
   run(command: InstallerCommand): InstallerResult;
 
-  /** The reads behind `--cooldown`: GitHub Releases, the npm registry, and a HEAD at a vendor's
-   *  download URL before a pin is announced. */
+  /** The reads behind `--cooldown`: GitHub Releases, the npm registry, and a HEAD at a vendor's download URL before a pin is announced. */
   fetch: Fetch;
 
   /** The PATH walk over `path`, the PATH an installer may just have changed. */

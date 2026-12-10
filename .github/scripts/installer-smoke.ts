@@ -293,7 +293,9 @@ function assertFallbackArmed(dir: string, binDir: string): void {
   }
   if (!onPath || !writableDir || !binOff) {
     console.error(
-      `::error::before agent shell clis ${dir} must be a writable directory on PATH and ${binDir} must be off it, or the Grok installer links nowhere and the absence check proves nothing (fallback on PATH: ${onPath}, writable dir: ${writableDir}, bin dir off PATH: ${binOff})`,
+      `::error::before agent shell clis ${dir} must be a writable directory on PATH and ${binDir} ` +
+        "must be off it, or the Grok installer links nowhere and the absence check proves nothing " +
+        `(fallback on PATH: ${onPath}, writable dir: ${writableDir}, bin dir off PATH: ${binOff})`,
     );
     process.exit(1);
   }

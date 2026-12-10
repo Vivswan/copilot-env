@@ -15,6 +15,7 @@ import { COPILOT_ENV_USER_AGENT } from "../../lib/net/user_agent.ts";
 import { toSemverString, versionLessThan } from "../../lib/text/semver.ts";
 import { MILLISECONDS_PER_DAY } from "../../lib/time/time.ts";
 
+/** The full packument: npm's abbreviated form (install-v1+json) has no `time` map to date versions by. */
 const NPM_HEADERS = { Accept: "application/json", "User-Agent": COPILOT_ENV_USER_AGENT } as const;
 
 /** The document as the registry serves it: JSON text, validated whole. */

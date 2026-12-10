@@ -21,8 +21,7 @@ const MANIFEST_SCHEMA = v.looseObject({
   hasInstallScript: v.optional(v.boolean()),
 });
 
-/** The members both readers use. `time` dates every version ever published, unpublished ones
- *  included, so `versions` says which still exist. */
+/** The members both readers use. `time` dates every version ever published, unpublished ones included, so `versions` says which still exist. */
 export const PACKUMENT_SCHEMA = v.object({
   "dist-tags": v.optional(v.record(v.string(), v.string()), {}),
   versions: v.record(v.string(), MANIFEST_SCHEMA),

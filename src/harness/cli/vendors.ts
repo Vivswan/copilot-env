@@ -57,12 +57,10 @@ const GROK_INSTALL_SH = "https://x.ai/cli/install.sh";
 /** The Windows twin; `$env:GROK_VERSION` set before the line pins it. */
 const GROK_INSTALL_PS1 = "https://x.ai/cli/install.ps1";
 
-/** The npm package the Grok CLI's builds are also published as: its `time` map dates each version
- *  for `--cooldown`, and its `latest` tag is the installer's `stable` pointer. */
+/** The npm package the Grok CLI's builds are also published as: its `time` map dates each version for `--cooldown`, and its `latest` tag is the installer's `stable` pointer. */
 const GROK_NPM_PACKAGE = "@xai-official/grok";
 
-/** Where the Grok installer downloads `grok-<version>-<os>-<arch>` from: x.ai, then the GCS
- *  fallback it takes when x.ai cannot be reached. */
+/** Where the Grok installer downloads `grok-<version>-<os>-<arch>` from: x.ai, then the GCS fallback it takes when x.ai cannot be reached. */
 const GROK_ARTIFACT_BASES = [
   "https://x.ai/cli",
   "https://storage.googleapis.com/grok-build-public-artifacts/cli",
@@ -71,8 +69,7 @@ const GROK_ARTIFACT_BASES = [
 /** The installer's `os` word per platform; anything else is `linux`. */
 const GROK_OS: Partial<Record<NodeJS.Platform, string>> = { darwin: "macos", win32: "windows" };
 
-/** The names the Grok installer gives one download in its bin dir (grok 1.0.106): `agent` collides
- *  with copilot-env's launcher wherever that dir leads PATH. */
+/** The names the Grok installer gives one download in its bin dir (grok 1.0.106): `agent` collides with copilot-env's launcher wherever that dir leads PATH. */
 export const GROK_LINK_NAMES = ["grok", "agent", "gork"] as const;
 
 /** The lines the Grok POSIX installer fences its rc block with; a re-run replaces the block. */
@@ -827,7 +824,8 @@ export const VENDORS = {
       const config: VendorWrite = {
         kind: "file",
         path: path.join(grokHome, "config.toml"),
-        detail: "the [cli] block it owns: installer and channel",
+        detail:
+          "the [cli] block it owns: the installer, and the channel when it is alpha or enterprise",
       };
       const deployment = grokDeploymentWrites(host, grokHome);
       if (host.platform === "win32") {

@@ -38,13 +38,24 @@ type EnvDirective = { key: string; value: string } | { key: string; unset: true 
  * is `agent profile work launch claude`.
  *   '--' quoted   -> unquoted it is PowerShell's own end-of-parameters token and would be swallowed
  *   global: scope -> agents.ps1 evals these inside a function; unscoped, they die with the call
+ *   unalias first -> an alias of the name (oh-my-zsh's git plugin aliases `gk`) would expand into
+ *                    the definition when the evaled output is parsed, and in zsh outrank the
+ *                    function at call time
+ *   quoted name   -> a zsh global alias (`alias -g`) expands in any position, the operand included
+ *   || true       -> no alias is the usual case, and the output carries no failing command
+ *   its own eval  -> the definition is parsed only after the unalias ran, so no alias reaches it
+ * The guarantee, for the bash and zsh line: a launcher takes its name over an alias of the same
+ * name. A function or an external command of that name is redefined or shadowed as before,
+ * nothing else is guarded.
  */
 export function launcherFunctionLines(powershell: boolean): string[] {
   return launchers().map(({ name, cli, relaxed }) => {
     const flag = relaxed ? " --relaxed" : "";
-    return powershell
-      ? `function global:${name} { agent profile launch ${cli}${flag} '--' @args }`
-      : `${name}() { agent profile launch ${cli}${flag} -- "$@"; }`;
+    if (powershell) {
+      return `function global:${name} { agent profile launch ${cli}${flag} '--' @args }`;
+    }
+    const definition = `${name}() { agent profile launch ${cli}${flag} -- "$@"; }`;
+    return `unalias ${quotePosix(name)} 2>/dev/null || true; eval ${quotePosix(definition)}`;
   });
 }
 

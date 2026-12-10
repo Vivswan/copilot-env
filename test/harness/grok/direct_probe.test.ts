@@ -141,7 +141,5 @@ test("detectGrokDirect with nothing resolved runs nothing and asks nothing; with
     expect(verdict).toBe(false);
   });
   expect(runs).toEqual([]);
-  expect(stderr).toContain(
-    "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity → using the local proxy",
-  );
+  expect(stderr).toContain("no identity accepted under its User-Agent → using the local proxy");
 });

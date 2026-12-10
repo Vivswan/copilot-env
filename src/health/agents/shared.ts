@@ -1,19 +1,31 @@
 // The evaluator vocabulary every agent's wiring check shares: the Direct-auth verdict (both
 // Direct-capable agents mint the bearer via `gh auth token`), the baked-credential clause, the
-// mode-mismatch line, and the `--live` row. The per-agent evaluators live beside their gatherers
-// in <id>.ts; registry.ts registers them. No I/O, like checks.ts.
+// mode-mismatch line, the identity row of an own-User-Agent harness (agy, grok), and the `--live`
+// row. The per-agent evaluators live beside their gatherers in <id>.ts; registry.ts registers
+// them. No I/O, like checks.ts.
 import type { HarnessId } from "../../harness/harness.ts";
+import { harnessFor } from "../../harness/registry.ts";
+import {
+  credentialRefusalRemedy,
+  type DirectIdentityRefusal,
+} from "../../harness/wiring/direct.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { CODEX_IDENTITY_NAME } from "../../store/config_registry.ts";
 import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
-import { agentAuthCommand, agentProfileVerbCommand, type Profile } from "../../store/profile.ts";
+import {
+  agentAddCommand,
+  agentAuthCommand,
+  agentProfileVerbCommand,
+  type Profile,
+} from "../../store/profile.ts";
 import type {
   BakedCredentialFreshness,
   BakedIdentity,
   DirectAuthFacts,
   LiveProbeFacts,
+  OwnIdentity,
 } from "../facts.ts";
-import { type CheckResult, meta, profileAddFix } from "../types.ts";
+import { type CheckOutcome, type CheckResult, meta, profileAddFix } from "../types.ts";
 
 /** The one could-not-check line for every gh-cli verdict (the default, a named profile, both
  *  agents' Direct checks). `detail` is the look's own account of what happened: the completed
@@ -93,6 +105,16 @@ export interface DirectAuthJson {
   ghActiveLogin?: string | null;
 }
 
+/** The JSON `directAuth` of `harness`'s row: null for a harness whose credential is always the
+ *  value in its rendering (the registry's always-static policy: agy, grok), since it runs no
+ *  command slot, so there is no gh verdict to report and the static shape's unprobed row would
+ *  read `authenticated: false` beside an ok status; the verdict row for every other harness. */
+export function directAuthJsonFor(harness: HarnessId, a: DirectAuthFacts): DirectAuthJson | null {
+  const { adapter } = harnessFor(harness);
+  const noCommandSlot = adapter.directCapable && adapter.credentialPolicy.kind === "always-static";
+  return noCommandSlot ? null : directAuthJson(a);
+}
+
 export function directAuthJson(a: DirectAuthFacts): DirectAuthJson {
   const ghUser = a.ghUser === undefined ? {} : { ghUser: a.ghUser };
   const ghActiveLogin = a.ghActiveLogin === undefined ? {} : { ghActiveLogin: a.ghActiveLogin };
@@ -165,6 +187,74 @@ export function bakedIdentityLine(
   return {
     line: `identity: ${name(identity.baked)}, the slot says ${name(identity.expected)} (stale rendering)`,
     fix: `${agentProfileVerbCommand(profile, "sync")} --${harness}`,
+  };
+}
+
+/** The identity row of an own-User-Agent harness's Direct outcome (agy, grok): the id the file
+ *  sends, and, when a conclusive re-render would resolve another under the harness's User-Agent,
+ *  the sync that re-renders it; the id alone, marked, when Copilot could not be asked; null while
+ *  unjudged. A file with no id sends none (such a harness cannot form the codex identity), so the
+ *  row says so rather than naming that identity. */
+export function ownIdentityLine(
+  identity: OwnIdentity,
+  harness: HarnessId,
+  profile: Profile,
+): { line: string; fix: string | null } | null {
+  if (identity.kind === "unjudged") return null;
+  const name = (id: string | null): string => id ?? "no integration id";
+  if (identity.kind === "unverified") {
+    return {
+      line: `identity: ${name(identity.baked)} (not verified: Copilot unreachable)`,
+      fix: null,
+    };
+  }
+  if (identity.baked === identity.expected) {
+    return { line: `identity: ${name(identity.baked)}`, fix: null };
+  }
+  return {
+    line: `identity: ${name(identity.baked)}, the credential now accepts ${name(identity.expected)} under ${harness}'s User-Agent (stale rendering)`,
+    fix: `${agentProfileVerbCommand(profile, "sync")} --${harness}`,
+  };
+}
+
+/** The proxy landing, the remedy when no identity accepts a harness's User-Agent on this credential. */
+function proxyFix(profile: Profile): string {
+  return `${agentAddCommand(profile)} --proxy`;
+}
+
+/** What a refusal's remedy is spelled with. */
+interface RefusalRemedy {
+  /** The profile the commands are spelled for. */
+  profile: Profile;
+
+  /** The harness's own re-render (`agent [profile <name>] sync --<id>`). */
+  sync: string;
+
+  /** Whether the file's baked credential is what a rewire would bake now (bakedCredentialFacts); absent for the command shape. */
+  bakedCredential?: BakedCredentialFreshness;
+}
+
+/** The fix a refusal names. No id accepted: the proxy landing. The credential refused: the
+ *  harness's `sync` alone when the store already holds a newer credential (`stale`: a landing
+ *  since re-rendered another harness and left this file with the old token), else the credential
+ *  landing then the `sync`. */
+function refusalFix(refusal: DirectIdentityRefusal, remedy: RefusalRemedy): string {
+  if (refusal.kind === "identity") return proxyFix(remedy.profile);
+  if (remedy.bakedCredential === "stale") return remedy.sync;
+  return credentialRefusalRemedy(remedy.profile, remedy.sync);
+}
+
+/** No identity for this credential under the harness's own User-Agent is a wiring that cannot
+ *  serve a prompt: red, with the fix the refusal names (refusalFix). */
+export function directRefusalOutcome(
+  detail: string,
+  refusal: DirectIdentityRefusal,
+  remedy: RefusalRemedy,
+): CheckOutcome {
+  return {
+    status: "fail",
+    detail: `${detail}\n${refusal.reason}`,
+    fix: refusalFix(refusal, remedy),
   };
 }
 

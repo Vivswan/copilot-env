@@ -1,6 +1,8 @@
 // The Direct half of a wiring: the branded pair every writer bakes, the one probe that selects it
-// (directWiringFor), the slot's rendering of it for a re-render, and the one harness's view of it
-// (harnessDirectWiring): each harness bakes its own identity pin over the profile's.
+// (directWiringFor), the slot's rendering of it for a re-render, the one harness's view of it
+// (harnessDirectWiring): each harness bakes its own identity pin over the profile's, and the
+// identity a harness with a User-Agent of its own resolves and renders (resolveHarnessDirectWiring,
+// directWriteIdentity).
 import { consola } from "consola";
 import { Credential } from "../../copilot/auth/credential.ts";
 import {
@@ -18,8 +20,14 @@ import {
 } from "../../copilot/integration_identity.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
-import { CopilotEnvState, type HarnessIdentities } from "../../store/env_state.ts";
-import { agentAuthCommand, type Profile, profileLabel } from "../../store/profile.ts";
+import { AUTH_PROVIDERS, CopilotEnvState, type HarnessIdentities } from "../../store/env_state.ts";
+import {
+  agentAddCommand,
+  agentAuthCommand,
+  agentProfileVerbCommand,
+  type Profile,
+  profileLabel,
+} from "../../store/profile.ts";
 import { HARNESS_IDS, type HarnessId } from "../harness.ts";
 import {
   codexUserAgent,
@@ -119,19 +127,32 @@ export function harnessDirectWiring(wiring: DirectWiring, harness: HarnessId): D
   return harnessView(wiring, harness, wiring.directIdentities[harness]);
 }
 
+/** Why a harness has no Direct identity on this credential (resolveHarnessDirectWiring): the fact a command's line says, and the account health's detail says. */
+export interface DirectIdentityRefusal {
+  /** `identity`: no header-formed id is accepted under the harness's own User-Agent (the proxy route is the remedy); `credential`: Copilot refused the credential itself, a 401 or 403 on the first candidate (a credential landing is). */
+  kind: "identity" | "credential";
+
+  /** The longer account, for health's detail; the remedy a reporter adds is its own (credentialRefusalRemedy, the proxy landing). */
+  reason: string;
+
+  /** The fact alone, for a command's line (refusalLine): `no identity accepted under its User-Agent`, `credential refused (401)`. */
+  fact: string;
+}
+
 /** What a harness's Direct identity resolved to (resolveHarnessDirectWiring). */
 type HarnessDirectResolution =
   /** The wiring as the harness sends it: the slot's identity, its pin, or the id a conclusive probe accepted. */
   | { kind: "wiring"; wiring: DirectWiring }
-  /** An inconclusive probe (Copilot unreachable, a transient status): the first candidate kept as the default, unverified. */
+  /** An inconclusive probe (Copilot unreachable, a transient status): the caller's rendered id kept, else the first candidate, unverified. */
   | { kind: "fallback"; wiring: DirectWiring }
-  /** No header-formed id is accepted under the harness's own User-Agent: it has no Direct identity on this credential; `reason` is the one line every report says. */
-  | { kind: "none"; reason: string };
+  /** No identity on this credential: none accepted under the harness's own User-Agent, or the credential itself refused. */
+  | { kind: "refused"; refusal: DirectIdentityRefusal };
 
 /** The probe's verdict under a harness's own User-Agent, as the memo holds it: what every caller on one (harness, token, host) shares, before its own `keeps` is applied. */
 type OwnIdentityVerdict =
   | { kind: "accepted"; id: string }
   | { kind: "none" }
+  | { kind: "credential"; status: string; why: string }
   | { kind: "inconclusive"; why: string };
 
 /** One own-User-Agent probe a process ran: its harness, the promise the callers share, its verdict once settled, and whether its inconclusive warning was said. */
@@ -152,21 +173,58 @@ function noDirectIdentityReason(harness: HarnessId): string {
   return `no Copilot identity accepts ${harness}'s User-Agent on this credential; the proxy route carries ${harness} through the daemon's identity`;
 }
 
+/** The one line a report says when Copilot refused the credential itself under a harness's own User-Agent: the identity was never in question. */
+function credentialRefusedReason(harness: HarnessId, why: string): string {
+  return `Copilot refused this credential under ${harness}'s User-Agent (${why}): the credential is the problem, not ${harness}'s identity`;
+}
+
+/** The remedy a credential refusal names, for `profile`: the credential landing in its explicit
+ *  form (`--provider`: bare `agent auth` keeps a token that still resolves, a revoked one included,
+ *  and says "Already authenticated."), which clears the pair and re-renders nothing by itself, then
+ *  the harness's own re-render (`sync`); the two commands, plain. */
+export function credentialRefusalRemedy(profile: Profile, sync: string): string {
+  return `${agentAuthCommand(profile)} --provider <${AUTH_PROVIDERS.join("|")}>, then ${sync}`;
+}
+
+/** The line a command says for a refusal: the harness, the fact, the command, nothing more (the
+ *  explanation is the docs' and health's detail).
+ *    <harness>: no identity accepted under its User-Agent; proxy route: agent init --proxy
+ *    <harness>: credential refused (401); run agent auth --provider <...>, then agent profile sync --<harness> */
+export function refusalLine(
+  harness: HarnessId,
+  refusal: DirectIdentityRefusal,
+  profile: Profile,
+): string {
+  const sync = `${agentProfileVerbCommand(profile, "sync")} --${harness}`;
+  const command =
+    refusal.kind === "identity"
+      ? `proxy route: ${agentAddCommand(profile)} --proxy`
+      : `run ${credentialRefusalRemedy(profile, sync)}`;
+  return `${harness}: ${refusal.fact}; ${command}`;
+}
+
 /** What a resolution runs with beside the wiring, the harness, and the token. */
 interface ResolveOptions {
+  /** The id the caller's rendering already sends (null: none, or no rendering), kept when the probe is inconclusive; the first candidate stands in for none. Every reader states it, so the writer, the auto probe, the listing, and health keep one id. */
+  keeps: string | null;
+
   /** The test seam; given, the memo is bypassed. */
   fetchImpl?: Fetch;
-
-  /** The id the caller's file already sends (a writer's stored tables), kept when the probe is inconclusive; absent, the first candidate stands in. */
-  keeps?: string | null;
 
   /** A read-only caller (the identity view) renders nothing, so it never says the inconclusive line and leaves the one saying to a writer. */
   quiet?: boolean;
 }
 
+/** The first candidate's answer as the probe spells a rejection (`<status> <body snippet>`): a 401 or 403 there is the credential's answer, not an identity's. */
+const CREDENTIAL_REFUSAL_RE = /^(40[13])\b/;
+
+/** The identity refusal's fact, as a command's line says it (refusalLine, the init box). */
+const NO_IDENTITY_FACT = "no identity accepted under its User-Agent";
+
 /** The probe under `harness`'s own User-Agent on the wiring's host: the first header-formed
- *  candidate accepted wins; every one refused is none; a chain no candidate answered
- *  definitively is inconclusive, with the probe's own account of the first failure. */
+ *  candidate accepted wins; a 401 or 403 on the first candidate is the credential refused; every
+ *  one refused is none; a chain no candidate answered definitively is inconclusive, with the
+ *  probe's own account of the first failure. */
 async function probeOwnIdentity(
   wiring: DirectWiring,
   harness: HarnessId,
@@ -179,8 +237,11 @@ async function probeOwnIdentity(
     fetchImpl,
   });
   if (probe.identity !== null) return { kind: "accepted", id: probe.identity.name };
+  const first = probe.outcomes[0]?.detail ?? "transient error";
+  const status = CREDENTIAL_REFUSAL_RE.exec(first)?.[1];
+  if (status !== undefined) return { kind: "credential", status, why: first };
   if (probe.conclusive) return { kind: "none" };
-  return { kind: "inconclusive", why: probe.outcomes[0]?.detail ?? "transient error" };
+  return { kind: "inconclusive", why: first };
 }
 
 /** One caller's resolution from the shared verdict: an inconclusive probe keeps the id that
@@ -198,7 +259,23 @@ function applyVerdict(
     case "accepted":
       return { kind: "wiring", wiring: harnessView(wiring, harness, verdict.id) };
     case "none":
-      return { kind: "none", reason: noDirectIdentityReason(harness) };
+      return {
+        kind: "refused",
+        refusal: {
+          kind: "identity",
+          reason: noDirectIdentityReason(harness),
+          fact: NO_IDENTITY_FACT,
+        },
+      };
+    case "credential":
+      return {
+        kind: "refused",
+        refusal: {
+          kind: "credential",
+          reason: credentialRefusedReason(harness, verdict.why),
+          fact: `credential refused (${verdict.status})`,
+        },
+      };
     case "inconclusive": {
       const fallback = headerFormedIdentityCandidates(harnessUserAgent(harness))[0].name;
       const stands = keeps === null ? `using ${fallback}` : `keeping ${keeps}`;
@@ -225,13 +302,13 @@ export async function resolveHarnessDirectWiring(
   wiring: DirectWiring,
   harness: HarnessId,
   token: string,
-  options: ResolveOptions = {},
+  options: ResolveOptions,
 ): Promise<HarnessDirectResolution> {
   const pinned = wiring.directPins[harness] !== undefined;
   if (pinned || harnessIdentitySource(harness) === "slot") {
     return { kind: "wiring", wiring: harnessDirectWiring(wiring, harness) };
   }
-  const keeps = options.keeps ?? null;
+  const { keeps } = options;
   const quiet = options.quiet === true;
   if (options.fetchImpl !== undefined) {
     const verdict = await probeOwnIdentity(wiring, harness, token, options.fetchImpl);
@@ -254,13 +331,74 @@ export async function resolveHarnessDirectWiring(
   return applyVerdict(wiring, harness, held.verdict, keeps, say);
 }
 
-/** The refusal this process resolved for `harness` (its identity none), for a reader that runs
- *  after the landing in the same process (the init box); null while nothing resolved so. */
+/** What a Direct write renders of its harness's identity on one pass (directWriteIdentity). */
+export interface DirectWriteIdentity {
+  /** The id the rendering sends; null sends none. */
+  integrationId: string | null;
+
+  /** The picker this pass renders: the shared rule with its fetch (`picker`); the rule unfetched (`stored`: the credential was refused); no model (`none`: no identity accepted, or the quiet reuse of a rendering left empty). */
+  picker: "picker" | "stored" | "none";
+
+  /** The refusal this pass met, said in place of the picker's line (unfilledPickerLine); null when the identity resolved. */
+  refusal: DirectIdentityRefusal | null;
+}
+
+/** What a write's pass knows of the rendering it starts from. */
+export interface DirectWritePass {
+  /** An explicit pass (`init`, `add`, `sync`) resolves the identity; the quiet reuse (a launch's re-render) keeps the rendering's. */
+  refresh: boolean;
+
+  /** The id the rendering already sends; null for none, or no rendering. */
+  rendered: string | null;
+
+  /** Whether the rendering holds no model. */
+  empty: boolean;
+
+  /** The test seam; given, the memo is bypassed. */
+  fetchImpl?: Fetch;
+}
+
+/** The identity a Direct write of `harness` renders, by the one rule its writers share (agy's
+ *  env, grok's tables). An explicit pass resolves it on the slot's host
+ *  (resolveHarnessDirectWiring), the pair the picker fetch, the file's headers, health, and
+ *  `--check` then share; a probe Copilot did not answer conclusively keeps the id the file
+ *  already sends, and a credential Copilot refused outright keeps the whole rendering, nothing
+ *  fetched. The quiet reuse probes nothing and creates nothing: a start never waits on Copilot,
+ *  so it re-renders the picker with the file's own id, and a file the explicit pass left empty
+ *  (no identity accepted, an empty catalog) stays so, whatever the harness's `models` key names,
+ *  so the start meets the empty picker's refusal instead of a model Copilot refuses. A write with
+ *  no pair (`direct` null) sends no id on the generic host, as before any probe. */
+export async function directWriteIdentity(
+  harness: HarnessId,
+  direct: DirectWiring | null,
+  token: string,
+  pass: DirectWritePass,
+): Promise<DirectWriteIdentity> {
+  if (direct === null) return { integrationId: null, picker: "picker", refusal: null };
+  if (!pass.refresh) {
+    const picker = pass.empty ? "none" : "picker";
+    return { integrationId: pass.rendered, picker, refusal: null };
+  }
+  const resolved = await resolveHarnessDirectWiring(direct, harness, token, {
+    keeps: pass.rendered,
+    fetchImpl: pass.fetchImpl,
+  });
+  if (resolved.kind === "refused" && resolved.refusal.kind === "identity") {
+    return { integrationId: null, picker: "none", refusal: resolved.refusal };
+  }
+  if (resolved.kind === "refused") {
+    return { integrationId: pass.rendered, picker: "stored", refusal: resolved.refusal };
+  }
+  return { integrationId: resolved.wiring.directIntegrationId, picker: "picker", refusal: null };
+}
+
+/** The identity refusal this process resolved for `harness` (none accepted under its User-Agent),
+ *  as the fact alone, for a reader that runs after the landing in the same process (the init box,
+ *  which adds the proxy landing); null while nothing resolved so. A refused credential is the
+ *  slot's landing's to refuse, before any write. */
 export function heldDirectRefusal(harness: HarnessId): string | null {
   for (const held of RESOLUTIONS.values()) {
-    if (held.harness === harness && held.verdict?.kind === "none") {
-      return noDirectIdentityReason(harness);
-    }
+    if (held.harness === harness && held.verdict?.kind === "none") return NO_IDENTITY_FACT;
   }
   return null;
 }

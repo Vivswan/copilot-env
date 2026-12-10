@@ -26,17 +26,23 @@ import type { Profile } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, ManagedWriteFor } from "../adapter.ts";
 import { reservePlannedPort } from "../wiring/credential.ts";
 import {
+  type DirectIdentityRefusal,
+  type DirectWriteIdentity,
+  directWriteIdentity,
+} from "../wiring/direct.ts";
+import {
   type CatalogAccess,
   configuredPicker,
   pickerOfIds,
   proxyCatalogAccess,
   resolvePicker,
 } from "../wiring/picker.ts";
-import { reportRendering } from "../wiring/rendering.ts";
+import { reportRendering, unfilledPickerLine } from "../wiring/rendering.ts";
 import {
   GATEWAY_MODELS_ENV,
   type GatewayEnv,
   type GatewayRoute,
+  gatewayIntegrationId,
   pickerReadiness,
   readGatewayEnv,
   renderGatewayEnv,
@@ -181,22 +187,31 @@ export function reconcileAntigravitySettings(
   }
 }
 
-/** The picker agy shows (AGY_LLM_GATEWAY_MODELS), through the shared rule (resolvePicker): the
- *  `antigravity.models` key, else the previous rendering's list, else Copilot's catalog under agy's
- *  identity; ids alone, since the rendering carries no metadata. Rendered at all because agy 1.5.25,
- *  given no list, GETs <base>/v1/models, which under the Direct URL's `#` form lands on
- *  /chat/completions (a 405) and ends the turn with "model not recognized". */
+/** The picker the previous rendering holds; none with no rendering. */
+function storedPicker(previous: GatewayEnv | null): string[] {
+  return previous === null ? [] : modelListIds(previous[GATEWAY_MODELS_ENV]);
+}
+
+/** The picker agy shows (AGY_LLM_GATEWAY_MODELS) for one pass: none; the previous rendering's
+ *  list exactly as it is (a refused credential: nothing to fetch with, and the `antigravity.models`
+ *  preference lands on the next pass Copilot answers); else the shared rule (resolvePicker): the
+ *  key, else the previous list, else Copilot's catalog under agy's identity on a refresh; ids
+ *  alone, since the rendering carries no metadata. Rendered at all because agy 1.5.25, given no
+ *  list, GETs <base>/v1/models, which under the Direct URL's `#` form lands on /chat/completions
+ *  (a 405) and ends the turn with "model not recognized". */
 async function antigravityModelList(
+  pass: DirectWriteIdentity["picker"],
   profile: Profile,
   previous: GatewayEnv | null,
   refresh: boolean,
   access: CatalogAccess,
   fetchImpl?: Fetch,
 ): Promise<string[]> {
-  const stored = previous === null ? [] : modelListIds(previous[GATEWAY_MODELS_ENV]);
+  if (pass === "none") return [];
+  if (pass === "stored") return storedPicker(previous);
   const models = await resolvePicker({
     configured: configuredPicker("antigravity.models", profile),
-    stored: pickerOfIds(stored),
+    stored: pickerOfIds(storedPicker(previous)),
     refresh,
     access,
     fetchImpl,
@@ -226,15 +241,81 @@ export interface AntigravityWriteOptions {
   /** The default writers' already-resolved GitHub credential, so gh-cli is never spawned twice. */
   directToken?: string | null;
 
-  /** Injection seam for tests: the catalog GET. */
+  /** Injection seam for tests: the catalog GET and, on Direct, agy's identity probe. */
   fetchImpl?: Fetch;
 }
 
+/** What a write's mode decides. */
+interface WriteRoute {
+  /** Where the rendering sends agy. */
+  route: GatewayRoute;
+
+  /** The credential, identity, and client the picker fetch runs as. */
+  access: CatalogAccess;
+
+  /** A proxy write's port, PEEKED here and reserved right before the rendering lands (reservePlannedPort). */
+  plannedPort: string | null;
+
+  /** The picker this pass renders (directWriteIdentity): the shared rule, the rendering's list as it is, or none. */
+  picker: DirectWriteIdentity["picker"];
+
+  /** Direct, and no identity for this credential under agy's own User-Agent: said in place of the picker's line. */
+  refusal: DirectIdentityRefusal | null;
+}
+
+/** What a route needs beside the request: whether this pass is an explicit refresh or the quiet
+ *  reuse, the rendering the reuse reads its id from, and the write's options. */
+interface RouteOptions extends Pick<AntigravityWriteOptions, "directToken" | "fetchImpl"> {
+  refresh: boolean;
+  previous: GatewayEnv | null;
+}
+
+/** The Direct route as agy sends it: the slot's host under the id this pass resolves under agy's
+ *  own User-Agent (directWriteIdentity: resolved on an explicit pass, the rendering's on the quiet
+ *  reuse, none when nothing is accepted), the pair the picker fetch and the headers then share. */
+async function directRoute(
+  request: AntigravityWriteRequest & { mode: "direct" },
+  options: RouteOptions,
+): Promise<WriteRoute> {
+  const token = request.credential.token;
+  const apiBase = request.direct?.directBaseUrl ?? DEFAULT_COPILOT_API_BASE;
+  const identity = await directWriteIdentity("antigravity", request.direct, token, {
+    refresh: options.refresh,
+    rendered: options.previous === null ? null : gatewayIntegrationId(options.previous),
+    empty: storedPicker(options.previous).length === 0,
+    fetchImpl: options.fetchImpl,
+  });
+  const pair: IdentityAndHost = { integrationId: identity.integrationId, apiBase };
+  return {
+    route: { mode: "direct", baseUrl: apiBase, integrationId: identity.integrationId },
+    access: () => Promise.resolve({ token, pair, client: "antigravity" }),
+    plannedPort: null,
+    picker: identity.picker,
+    refusal: identity.refusal,
+  };
+}
+
+function routeOf(
+  request: AntigravityWriteRequest,
+  profile: Profile,
+  options: RouteOptions,
+): Promise<WriteRoute> {
+  if (request.mode === "direct") return directRoute(request, options);
+  const plannedPort = copilotApiResolvePort(profile);
+  return Promise.resolve({
+    route: { mode: "proxy", port: plannedPort },
+    access: proxyCatalogAccess(profile, options.directToken),
+    plannedPort,
+    picker: "picker",
+    refusal: null,
+  });
+}
+
 /**
- * The write: the picker resolved first (a failed fetch renders it empty, said), then the settings
- * file brought to the table (nothing today), then the rendering. The credential is the value (agy
- * carries it in its env): the adapter's always-static policy types the request so, and resolves
- * it before any write.
+ * The write: the route (on Direct, agy's identity) and the picker resolved first (a failed fetch
+ * renders the stored list, said), then the settings file brought to the table (nothing today),
+ * then the rendering. The credential is the value (agy carries it in its env): the adapter's
+ * always-static policy types the request so, and resolves it before any write.
  */
 export async function configureAntigravityConfig(
   request: AntigravityWriteRequest,
@@ -244,28 +325,21 @@ export async function configureAntigravityConfig(
   const token = request.credential.token;
   const previous = readGatewayEnv(profile);
   const previousEnv = previous.kind === "env" ? previous.env : null;
-
-  let route: GatewayRoute;
-  let access: CatalogAccess;
-  let plannedPort: string | null = null;
-  if (request.mode === "direct") {
-    const pair: IdentityAndHost =
-      request.direct === null
-        ? { integrationId: null, apiBase: DEFAULT_COPILOT_API_BASE }
-        : {
-            integrationId: request.direct.directIntegrationId,
-            apiBase: request.direct.directBaseUrl,
-          };
-    route = { mode: "direct", baseUrl: pair.apiBase, integrationId: pair.integrationId };
-    access = () => Promise.resolve({ token, pair, client: "antigravity" });
-  } else {
-    // PEEKED here, RESERVED right before the rendering lands (reservePlannedPort).
-    plannedPort = copilotApiResolvePort(profile);
-    route = { mode: "proxy", port: plannedPort };
-    access = proxyCatalogAccess(profile, options.directToken);
-  }
   const refresh = options.refresh ?? !options.quiet;
+  const {
+    route,
+    access,
+    plannedPort,
+    picker: pass,
+    refusal,
+  } = await routeOf(request, profile, {
+    refresh,
+    previous: previousEnv,
+    directToken: options.directToken,
+    fetchImpl: options.fetchImpl,
+  });
   const models = await antigravityModelList(
+    pass,
     profile,
     previousEnv,
     refresh,
@@ -274,10 +348,19 @@ export async function configureAntigravityConfig(
   );
   const env = renderGatewayEnv({ route, token, models });
   // The one classifier, said at every write that could have filled the picker (the fetch, the
-  // live-lookup seam, a failed fetch with nothing stored alike); a reuse re-renders a picker said
-  // at its own write, and the start that asked for it refuses with the same repair.
+  // live-lookup seam, a failed fetch with nothing stored alike); the start that asked for it
+  // refuses with the same repair.
   const picker = pickerReadiness(env, profile);
-  if (picker.kind === "empty" && refresh) logger.warn(`${picker.line}.`);
+  const unfilled = unfilledPickerLine(picker, {
+    refresh,
+    refusal,
+    profile,
+    harness: "antigravity",
+  });
+  if (unfilled !== null) logger.warn(unfilled);
+  // A credential Copilot refused writes nothing on this pass: the rendering stands, its token
+  // included, and the line above names the credential landing.
+  if (refusal?.kind === "credential") return;
 
   reconcileAntigravitySettings();
   if (plannedPort !== null) reservePlannedPort(profile, plannedPort);

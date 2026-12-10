@@ -249,17 +249,17 @@ const NOBODY = ["-", "-", "-", "-"];
 /** An identity row's harness cells when a probe put every harness on it: the slot's, and Grok's own under its User-Agent. */
 const EVERY_AUTO = ["auto", "auto", "auto", "auto"];
 
-/** An identity row's harness cells when the slot's probe put every harness reading the slot on it and Grok's own put Grok elsewhere. */
-const SLOT_AUTO = ["auto", "auto", "auto", "-"];
+/** An identity row's harness cells when the slot's probe put every harness reading the slot on it and the own-User-Agent probes (agy's, Grok's) put them elsewhere. */
+const SLOT_AUTO = ["auto", "auto", "-", "-"];
 
-/** An identity row's harness cells when Grok's own probe alone put it there. */
-const GROK_AUTO = ["-", "-", "-", "auto"];
+/** An identity row's harness cells when the own-User-Agent probes alone (agy's, Grok's) put them there. */
+const OWN_AUTO = ["-", "-", "auto", "auto"];
 
-/** An identity row's harness cells when the profile's pin put every harness reading the slot on it; Grok never follows the profile's pin. */
-const SLOT_PINNED = ["pinned", "pinned", "pinned", "-"];
+/** An identity row's harness cells when the profile's pin put every harness reading the slot on it; agy and Grok never follow the profile's pin. */
+const SLOT_PINNED = ["pinned", "pinned", "-", "-"];
 
-/** An identity row's harness cells when it is the next landing's pick for every harness reading the slot; Grok probes under its own User-Agent at that landing, so no pick is previewed for it. */
-const SLOT_NEXT = ["next", "next", "next", "-"];
+/** An identity row's harness cells when it is the next landing's pick for every harness reading the slot; agy and Grok probe under their own User-Agent at that landing, so no pick is previewed for them. */
+const SLOT_NEXT = ["next", "next", "-", "-"];
 
 /** The key's host headers, in column order: the header's cells after `identity` and the harnesses. */
 function hostHeadersOf(view: string): string[] {
@@ -368,7 +368,7 @@ async function expectFreshView(): Promise<void> {
 }
 
 /** A pin without a stored pair shows on its row: every harness reading the slot follows the
- *  profile, so each is `pinned` there (Grok, which never does, stays unmarked), no pick is
+ *  profile, so each is `pinned` there (agy and Grok, which never do, stay unmarked), no pick is
  *  previewed (no `next`), and the host is still the probe's to find. */
 async function expectPinWithoutPairShowsThePin(): Promise<void> {
   new CopilotEnvConfig().setProfile(null, { identity: COPILOT_CLI_INTEGRATION_ID });
@@ -485,11 +485,11 @@ async function expectAgentFileIgnored(claudeHome: string, stored: string): Promi
 }
 
 /** A pin overlays the stored identity: every harness reading the slot moves to it as `pinned`,
- *  Grok stays on the id its own probe accepts, and the note names the overlay. */
+ *  agy and Grok stay on the id their own probes accept, and the note names the overlay. */
 async function expectPinOverlaysStored(): Promise<void> {
   await setIdentityFlag(COPILOT_SANDBOX_INTEGRATION_ID);
   expect(keyOf(await identityView())).toEqual([
-    ...patRowsWithHint(GROK_AUTO, SLOT_PINNED),
+    ...patRowsWithHint(OWN_AUTO, SLOT_PINNED),
     [
       "Slot: the probed identity is copilot-developer-cli; the pin overlays it at every " +
         "re-render and daemon start.",
@@ -556,10 +556,12 @@ async function expectEachCatalogAskedOnce(run: () => Promise<void>): Promise<voi
   const catalogs = [GENERIC_HOST, ENTERPRISE_HOST].flatMap((host) =>
     identities.map((identity) => `${host}/models ${identity} ${CODEX_EXEC_USER_AGENT}`),
   );
-  // Grok's own probe is one more read, under its User-Agent on the host in use: Copilot keys the
-  // catalog on the pair, so the survey's read of the same id stands in for nothing.
+  // agy's and Grok's own probes are one more read each, under their User-Agents on the host in
+  // use: Copilot keys the catalog on the pair, so the survey's read of the same id stands in for
+  // nothing.
+  const agyProbe = `${GENERIC_HOST}/models ${COPILOT_CLI_INTEGRATION_ID} ${ANTIGRAVITY_USER_AGENT}`;
   const grokProbe = `${GENERIC_HOST}/models ${COPILOT_CLI_INTEGRATION_ID} ${GROK_USER_AGENT}`;
-  expect(requests.sort()).toEqual([...catalogs, grokProbe].sort());
+  expect(requests.sort()).toEqual([...catalogs, agyProbe, grokProbe].sort());
 }
 
 /** A pin that is not a built-in candidate is still probed and gets a row and a slot letter of
@@ -580,7 +582,7 @@ async function expectForeignIdentityRows(): Promise<void> {
   ];
   new CopilotEnvConfig().setProfile(null, { identity: FOREIGN_ID });
   expect(keyOf(await identityView())).toEqual([
-    ...patRows(GROK_AUTO),
+    ...patRows(OWN_AUTO),
     foreignRow(SLOT_PINNED),
     SWITCH_HINT,
     [
@@ -597,7 +599,7 @@ async function expectForeignIdentityRows(): Promise<void> {
     host: GENERIC_HOST,
   });
   expect(keyOf(await identityView())).toEqual([
-    ...patRows(GROK_AUTO),
+    ...patRows(OWN_AUTO),
     foreignRow(SLOT_AUTO),
     SWITCH_HINT,
     ...PAT_REJECTIONS,
@@ -663,10 +665,15 @@ test("identity view: one key row per identity with a cell per harness and a verd
 const NO_GROK_IDENTITY =
   "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity";
 
+/** The same line for agy, whose own probe this seat refuses on every header-formed id. */
+const NO_AGY_IDENTITY =
+  "no Copilot identity accepts antigravity's User-Agent on this credential; the proxy route carries antigravity through the daemon's identity";
+
 /** The probe answers for a seat accepting the codex identity (no id header) under the codex
  *  User-Agent and rejecting every header-formed id there, the account served on the generic host;
  *  a request under grok's own User-Agent answers as `grok` says, so a case states what Copilot
- *  accepts under grok-shell apart from the slot. */
+ *  accepts under grok-shell apart from the slot. agy's own probe meets the slot's answers: every
+ *  header-formed id refused, so on Direct agy sends none. */
 function stubCodexSlotSurvey(grok: (id: string | null) => Response): void {
   installSurveyFetch((input, init) => {
     const url = requestUrl(input);
@@ -685,20 +692,23 @@ function stubCodexSlotSurvey(grok: (id: string | null) => Response): void {
   });
 }
 
-/** Grok's cells on the codex row and the CLI row of codexSlotKey. */
-interface GrokCells {
+/** One own-User-Agent harness's cells on the codex row and the CLI row of codexSlotKey. */
+interface OwnCells {
   codex: string;
   cli: string;
 }
 
-/** The key of the codex slot stubCodexSlotSurvey serves: Claude, Codex, and Antigravity on the
- *  codex row, Grok's cells as the case says, the notes, then the rejections. */
-function codexSlotKey(grok: GrokCells, notes: string[][]): string[][] {
+/** agy's cells on a Direct profile of stubCodexSlotSurvey: none accepted under its User-Agent, so no row. */
+const AGY_NONE: OwnCells = { codex: "-", cli: "-" };
+
+/** The key of the codex slot stubCodexSlotSurvey serves: Claude and Codex on the codex row,
+ *  agy's and Grok's cells as the case says, the notes, then the rejections. */
+function codexSlotKey(agy: OwnCells, grok: OwnCells, notes: string[][]): string[][] {
   const rejected = "rejected (400)";
   return [
     ["identity", ...HARNESS_LABELS, "api.githubcopilot.com (1, in use)"],
-    ["c", "codex", "auto", "auto", "auto", grok.codex, "3 models"],
-    ["d", "copilot-developer-cli", "-", "-", "-", grok.cli, rejected],
+    ["c", "codex", "auto", "auto", agy.codex, grok.codex, "3 models"],
+    ["d", "copilot-developer-cli", "-", "-", agy.cli, grok.cli, rejected],
     ["s", "copilot-developer-sandbox", ...NOBODY, rejected],
     ["v", "vscode-chat", ...NOBODY, rejected],
     SWITCH_HINT,
@@ -709,7 +719,7 @@ function codexSlotKey(grok: GrokCells, notes: string[][]): string[][] {
   ];
 }
 
-/** One case per state of Grok's own probe on a Direct profile, and the proxy profile that runs none: the mode, what Copilot answers under grok-shell, Grok's cells, the note, and the two `--json` lists. */
+/** One case per state of Grok's own probe on a Direct profile (agy's meets the slot's refusals there: none) and the proxy profile that runs none: the mode, Copilot's answers under grok-shell, both harnesses' cells, the notes, the two `--json` lists. */
 const OWN_IDENTITY_CASES = [
   {
     fact: "the id Copilot accepts under grok-shell (copilot-developer-cli) puts Grok on that row as auto while the slot is codex",
@@ -718,33 +728,37 @@ const OWN_IDENTITY_CASES = [
       id === COPILOT_CLI_INTEGRATION_ID
         ? catalogResponse(2)
         : new Response("refused", { status: 400 }),
+    agy: AGY_NONE,
     cells: { codex: "-", cli: "auto" },
-    notes: [] as string[][],
+    notes: [["Antigravity: none"]] as string[][],
     notVerified: [] as string[],
-    sendsNone: {} as Record<string, string>,
+    sendsNone: { antigravity: NO_AGY_IDENTITY } as Record<string, string>,
   },
   {
     fact: "a 503 to every id under grok-shell puts Grok on no row (its rendering keeps an id the view cannot read), one word under the key",
     mode: "direct" as const,
     grok: (): Response => new Response("upstream", { status: 503 }),
+    agy: AGY_NONE,
     cells: { codex: "-", cli: "-" },
-    notes: [["Grok: unverified"]],
+    notes: [["Antigravity: none"], ["Grok: unverified"]],
     notVerified: ["grok"],
-    sendsNone: {},
+    sendsNone: { antigravity: NO_AGY_IDENTITY },
   },
   {
     fact: "every id refused under grok-shell puts Grok on no row: none, one word under the key, the resolver's line in --json alone",
     mode: "direct" as const,
     grok: (): Response => new Response("refused", { status: 400 }),
+    agy: AGY_NONE,
     cells: { codex: "-", cli: "-" },
-    notes: [["Grok: none"]],
+    notes: [["Antigravity: none"], ["Grok: none"]],
     notVerified: [],
-    sendsNone: { grok: NO_GROK_IDENTITY },
+    sendsNone: { antigravity: NO_AGY_IDENTITY, grok: NO_GROK_IDENTITY },
   },
   {
     fact: "a proxy profile runs no probe of Grok's own: it sits with the other harnesses on the slot's row though grok-shell would be refused, with no note",
     mode: "proxy" as const,
     grok: (): Response => new Response("refused", { status: 400 }),
+    agy: { codex: "auto", cli: "-" },
     cells: { codex: "auto", cli: "-" },
     notes: [],
     notVerified: [],
@@ -768,7 +782,7 @@ for (const own of OWN_IDENTITY_CASES) {
     try {
       await withColumns(200, async () => {
         const { stdout, stderr } = await captureChannels(() => listingAction({}, null));
-        expect(keyOf(stdout)).toEqual(codexSlotKey(own.cells, own.notes));
+        expect(keyOf(stdout)).toEqual(codexSlotKey(own.agy, own.cells, own.notes));
         // The view renders nothing, so the writer's "unverified" line is not its to say.
         expect(stderr).not.toContain("Could not verify the Copilot integration identity");
       });
@@ -778,7 +792,7 @@ for (const own of OWN_IDENTITY_CASES) {
         sendsNone: unknown;
       };
       const reader = (id: string): { id: string; pinned: boolean } => ({ id, pinned: false });
-      const onCodex = ["claude", "codex", "antigravity", ...(own.mode === "proxy" ? ["grok"] : [])];
+      const onCodex = ["claude", "codex", ...(own.mode === "proxy" ? ["antigravity", "grok"] : [])];
       expect(json.identities.map(({ identity, harnesses }) => [identity, harnesses])).toEqual([
         [CODEX_IDENTITY_NAME, onCodex.map(reader)],
         [COPILOT_CLI_INTEGRATION_ID, own.cells.cli === "auto" ? [reader("grok")] : []],
@@ -1307,7 +1321,7 @@ test("identity view: the hosts are the generic host, the account's when it diffe
       expect(keyOf(three).slice(0, 3)).toEqual([
         ["identity", ...HARNESS_LABELS, ...threeHosts],
         ["c", "codex", ...SLOT_AUTO, "9 models", "rejected (400)", "rejected (400)"],
-        ["d", "copilot-developer-cli", ...GROK_AUTO, "9 models", "5 models", "37 models"],
+        ["d", "copilot-developer-cli", ...OWN_AUTO, "9 models", "5 models", "37 models"],
       ]);
 
       // Under `auto` the stored host is the host in use: a host of its own when the account
@@ -1424,7 +1438,7 @@ test("identity view: at 120 columns the key is a table whose host headers break 
         "  identity: copilot-developer-cli",
         "  Claude: next",
         "  Codex: next",
-        "  Antigravity: next",
+        "  Antigravity: -",
         "  Grok: -",
         "  api.githubcopilot.com (1, in use): 5 models",
         "  api.enterprise.githubcopilot.com (2, account): 37 models",
@@ -1720,7 +1734,7 @@ async function expectHarnessPinRendersThatHarnessAlone(agyEnvPath: string): Prom
   );
   expect(said).toContain(
     `identity = ${COPILOT_SANDBOX_INTEGRATION_ID} for Antigravity (pinned; ` +
-      "`agent profile set identity auto --antigravity` returns it to the profile's).",
+      "`agent profile set identity auto --antigravity` returns it to resolving under its own User-Agent at each sync).",
   );
   expect(said).toContain("Re-rendered the Direct files of Antigravity.");
   expect(new CopilotEnvState().readHarnessIdentities(null)).toEqual({

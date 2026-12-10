@@ -10,6 +10,9 @@ import * as fs from "../../lib/fs/facade.ts";
 import { type WriteKind, writeReportLine } from "../../lib/fs/report_write.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { parseJsonRecord, stableStringify } from "../../lib/text/json.ts";
+import type { Profile } from "../../store/profile.ts";
+import type { HarnessId } from "../harness.ts";
+import { type DirectIdentityRefusal, refusalLine } from "./direct.ts";
 
 // Narration goes to stderr; a command's stdout is its report's or the shell's to eval.
 const logger = createStderrLogger();
@@ -97,4 +100,29 @@ export function pickerReadiness(models: readonly string[], words: PickerWords): 
     repair: words.repair,
     alternative: words.alternative,
   };
+}
+
+/** What a write's pass met, for the line it says (unfilledPickerLine). */
+export interface PickerPass {
+  /** An explicit pass; the quiet reuse says nothing of a picker said at its own write. */
+  refresh: boolean;
+
+  /** The refusal the identity resolution met, or null. */
+  refusal: DirectIdentityRefusal | null;
+
+  /** The profile and the harness, which the refusal's line names with its command. */
+  profile: Profile;
+
+  /** The harness whose rendering this pass writes. */
+  harness: HarnessId;
+}
+
+/** The line a write says for a picker it could not fill, once per write: a refusal's line (the
+ *  harness, the fact, the command: refusalLine), else the empty picker on an explicit pass (the
+ *  quiet reuse re-renders a picker said at its own write, and the start that asks for it refuses
+ *  with the same repair); null when nothing is due. */
+export function unfilledPickerLine(picker: PickerReadiness, pass: PickerPass): string | null {
+  if (pass.refusal !== null) return refusalLine(pass.harness, pass.refusal, pass.profile);
+  if (picker.kind === "empty" && pass.refresh) return `${picker.line}.`;
+  return null;
 }

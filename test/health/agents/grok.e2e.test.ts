@@ -117,7 +117,7 @@ test("the gatherer reads each profile's own home: the seam's for the default, th
       models: ["gpt-4o-mini"],
       expectedMode: "direct",
       identity: { kind: "unjudged" },
-      identityRefusal: null,
+      refusal: null,
     });
 
     // The slot's pair stored (the codex identity) beside a table baking no id: the expectation
@@ -139,7 +139,7 @@ test("the gatherer reads each profile's own home: the seam's for the default, th
     const judged = await gatherFacts("grok", { profile: WORK }, deps);
     expect(judged.grok).toMatchObject({
       identity: { kind: "judged", baked: null, expected: COPILOT_CLI_INTEGRATION_ID },
-      identityRefusal: null,
+      refusal: null,
     });
     expect(agents.length).toBeGreaterThan(0);
     expect(agents.every((agent) => agent.startsWith("grok-shell/"))).toBe(true);
@@ -147,15 +147,18 @@ test("the gatherer reads each profile's own home: the seam's for the default, th
     const refused = await gatherFacts("grok", { profile: WORK }, deps);
     expect(refused.grok).toMatchObject({
       identity: { kind: "unjudged" },
-      identityRefusal:
-        "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity",
+      refusal: {
+        kind: "identity",
+        reason:
+          "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity",
+      },
     });
     // Copilot unreachable: the baked id stands unverified, nothing prescribed.
     setIntegrationProbeFetch(() => Promise.resolve(new Response("", { status: 503 })));
     const unreachable = await gatherFacts("grok", { profile: WORK }, deps);
     expect(unreachable.grok).toMatchObject({
       identity: { kind: "unverified", baked: null },
-      identityRefusal: null,
+      refusal: null,
     });
   } finally {
     setIntegrationProbeFetch(null);
@@ -186,7 +189,7 @@ const WIRED = {
   directAuth: { kind: "absent", command: null },
   directUsesToken: true,
   identity: { kind: "unjudged" },
-  identityRefusal: null,
+  refusal: null,
   bakedCredential: "fresh",
 } satisfies GrokFacts;
 
@@ -285,11 +288,22 @@ test("the wiring row: the identity line names the id the table sends and, when i
 
   const reason =
     "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity";
-  const refused = checkGrok({ ...WIRED, identityRefusal: reason }, WORK);
+  const refused = checkGrok(
+    {
+      ...WIRED,
+      refusal: { kind: "identity", reason, fact: "no identity accepted under its User-Agent" },
+    },
+    WORK,
+  );
   expect(refused).toMatchObject({ status: "fail", fix: "agent profile work add --proxy" });
   expect(refused.detail).toContain(reason);
   const unwired = checkGrok(
-    { ...UNWIRED, models: [], directUsesToken: false, identityRefusal: reason },
+    {
+      ...UNWIRED,
+      models: [],
+      directUsesToken: false,
+      refusal: { kind: "identity", reason, fact: "no identity accepted under its User-Agent" },
+    },
     null,
   );
   expect(unwired).toMatchObject({ status: "fail", fix: "agent init --proxy" });

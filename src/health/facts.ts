@@ -5,6 +5,7 @@
 import type { AutoupdateData } from "../autoupdate/state.ts";
 import type { ClaudeDesktopStatus } from "../harness/claude/desktop/status.ts";
 import type { HarnessId } from "../harness/harness.ts";
+import type { DirectIdentityRefusal } from "../harness/wiring/direct.ts";
 import type { CommandLook } from "../lib/os/command.ts";
 import type { ProxyVersionStatus } from "../proxy/float/version.ts";
 import type { AuthProvider, ProfileMode } from "../store/env_state.ts";
@@ -445,6 +446,24 @@ export type AuthFacts = {
 export type BakedIdentity =
   | { kind: "unjudged" }
   | { kind: "judged"; baked: string | null; expected: string | null };
+
+/** One own-User-Agent harness's Direct file (agy's rendering, grok's selected table) against what
+ *  a re-render resolves under that User-Agent (ProbeRun.ownIdentityFacts): judged when a
+ *  conclusive probe answered; `unverified` when it did not (Copilot unreachable, a transient
+ *  status), so the baked id stands with nothing to judge it by. */
+export type OwnIdentity =
+  | { kind: "unjudged" }
+  | { kind: "judged"; baked: string | null; expected: string | null }
+  | { kind: "unverified"; baked: string | null };
+
+/** The identity facts such a harness's row reads. */
+export interface OwnIdentityFacts {
+  /** The file's baked id against what a re-render resolves under the harness's own User-Agent; unjudged off Direct. */
+  identity: OwnIdentity;
+
+  /** Direct, and this credential drew no identity under the harness's own User-Agent now (none accepted, or the credential itself refused): the one line every report says; null otherwise. */
+  refusal: DirectIdentityRefusal | null;
+}
 
 /** The credential shape a wiring carries, as the agent inspectors classify it. */
 export type WiringCredential = "command" | "static" | "none";

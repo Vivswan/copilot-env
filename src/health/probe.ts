@@ -12,6 +12,7 @@ import {
   type DirectWiring,
   harnessIntegrationId,
   renderDirectWiring,
+  resolveHarnessDirectWiring,
 } from "../harness/wiring/direct.ts";
 import {
   defaultSetupNeedsProxy,
@@ -64,6 +65,7 @@ import {
   type DirectAuthFacts,
   type HealthFacts,
   type NamedRuntimeTarget,
+  type OwnIdentityFacts,
   type ProfileAuthFacts,
   type ProfileSlotFacts,
   type ProxyFacts,
@@ -488,6 +490,39 @@ export class ProbeRun {
         baked: baked(),
         expected: harnessIntegrationId(rendered, harness),
       },
+    };
+  }
+
+  /** What a re-render would resolve as an own-User-Agent harness's identity
+   *  (resolveHarnessDirectWiring: the first header-formed id the credential accepts under that
+   *  User-Agent, on the slot's rendered pair), probed with the file's own `token` and keeping the
+   *  id it bakes when Copilot does not answer, against that id. Judged when `direct` (the wiring
+   *  is Direct, or a Direct record left no table); unjudged with no token to probe with, no
+   *  rendered pair (a slot never probed), or a store this static wiring cannot read
+   *  (bakedFreshness's tolerance). */
+  async ownIdentityFacts(
+    harness: HarnessId,
+    direct: boolean,
+    token: string | null,
+    baked: string | null,
+  ): Promise<OwnIdentityFacts> {
+    const unjudged: OwnIdentityFacts = { identity: { kind: "unjudged" }, refusal: null };
+    if (!direct || token === null) return unjudged;
+    let rendered: DirectWiring | null;
+    try {
+      rendered = renderDirectWiring(this.profile);
+    } catch {
+      return unjudged;
+    }
+    if (rendered === null) return unjudged;
+    const resolved = await resolveHarnessDirectWiring(rendered, harness, token, { keeps: baked });
+    if (resolved.kind === "refused") return { ...unjudged, refusal: resolved.refusal };
+    if (resolved.kind === "fallback") {
+      return { identity: { kind: "unverified", baked }, refusal: null };
+    }
+    return {
+      identity: { kind: "judged", baked, expected: resolved.wiring.directIntegrationId },
+      refusal: null,
     };
   }
 

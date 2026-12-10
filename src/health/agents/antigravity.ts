@@ -28,48 +28,47 @@ import { assertNever } from "../../lib/errors/assert.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
 import { agentStartCommand, type Profile } from "../../store/profile.ts";
-import type { BakedCredentialFreshness, BakedIdentity, DirectAuthFacts } from "../facts.ts";
+import type { BakedCredentialFreshness, DirectAuthFacts, OwnIdentityFacts } from "../facts.ts";
 import { authShapeOf, type HealthFacts, type LiveProbeFacts } from "../facts.ts";
 import type { ProbeRun } from "../probe.ts";
 import { type CheckOutcome, type CheckResult, meta, profileAddFix } from "../types.ts";
 import type { AgentHealth } from "./registry.ts";
 import {
   bakedCredentialClause,
-  bakedIdentityLine,
   checkAgentLive,
-  directAuthJson,
+  directAuthJsonFor,
   directAuthVerdict,
+  directRefusalOutcome,
   modeMismatch,
+  ownIdentityLine,
 } from "./shared.ts";
 
 /** The wiring plus the store facts the check frames a credential miss with; the credential is
  *  always the value in the rendering, so `provider` is omitted as for every static wiring and
  *  `bakedCredential` compares that value with what a rewire would bake now. */
-export type AntigravityFacts = AntigravityWiringStatus & {
-  /** The shared settings file, under the home the ProbeDeps seam answers. */
-  settingsPath: string;
+export type AntigravityFacts = AntigravityWiringStatus &
+  OwnIdentityFacts & {
+    /** The shared settings file, under the home the ProbeDeps seam answers. */
+    settingsPath: string;
 
-  /** The profile's rendered env file in copilot-env's home. */
-  envPath: string;
+    /** The profile's rendered env file in copilot-env's home. */
+    envPath: string;
 
-  /** directAuthFor's verdict; a static shape gets the unprobed row. */
-  directAuth: DirectAuthFacts;
+    /** directAuthFor's verdict; a static shape gets the unprobed row. */
+    directAuth: DirectAuthFacts;
 
-  /** Direct, and the value sits in the rendering, so no gh is needed. */
-  directUsesToken: boolean;
+    /** Direct, and the value sits in the rendering, so no gh is needed. */
+    directUsesToken: boolean;
 
-  /** The slot's provider, framing a credential miss; omitted for the static shape it always is. */
-  provider?: AuthProvider | null;
+    /** The slot's provider, framing a credential miss; omitted for the static shape it always is. */
+    provider?: AuthProvider | null;
 
-  /** Named runs only: the store slot's recorded mode, which the rendering's mode must match. */
-  expectedMode?: ProfileMode | null;
+    /** Named runs only: the store slot's recorded mode, which the rendering's mode must match. */
+    expectedMode?: ProfileMode | null;
 
-  /** Whether the baked value still equals what a rewire would bake now. */
-  bakedCredential?: BakedCredentialFreshness;
-
-  /** The file's baked integration id against the slot's (judgeBakedIdentity); unjudged off Direct. */
-  identity: BakedIdentity;
-};
+    /** Whether the baked value still equals what a rewire would bake now. */
+    bakedCredential?: BakedCredentialFreshness;
+  };
 
 async function gatherAntigravity(run: ProbeRun, facts: HealthFacts): Promise<void> {
   const profile = run.profile;
@@ -91,7 +90,14 @@ async function gatherAntigravity(run: ProbeRun, facts: HealthFacts): Promise<voi
     ...wiring,
     ...run.storeFacts(wiring.credential),
     ...run.bakedCredentialFacts(wiring, () => bakedAntigravityToken(wiring)),
-    ...run.bakedIdentityFacts("antigravity", wiring, () => bakedAntigravityIntegrationId(wiring)),
+    // The rendering's id against what a re-render resolves under agy's own User-Agent, probed
+    // with the rendering's own token (a landing nothing accepted still renders, so Direct alone).
+    ...(await run.ownIdentityFacts(
+      "antigravity",
+      wiring.providerMode === "direct",
+      bakedAntigravityToken(wiring),
+      bakedAntigravityIntegrationId(wiring),
+    )),
   };
 }
 
@@ -153,7 +159,7 @@ function antigravityDirectOutcome(
   const verdict = directAuthVerdict(f, baseOk, directFix, profile);
   // The shared verdict's line credits the `static-key` preference; agy's value is always baked.
   const baked = bakedCredentialClause(f.bakedCredential, directFix);
-  const identity = bakedIdentityLine(f.identity, "antigravity", profile);
+  const identity = ownIdentityLine(f.identity, "antigravity", profile);
   const detail = [
     "provider: direct",
     ...settingsLine(f),
@@ -163,6 +169,13 @@ function antigravityDirectOutcome(
     modelsLine(picker),
     `auth: GitHub token in the rendering (agy has no command slot${baked.clause})`,
   ].join("\n");
+  if (f.refusal !== null) {
+    return directRefusalOutcome(detail, f.refusal, {
+      profile,
+      sync: antigravitySyncCommand(profile),
+      bakedCredential: f.bakedCredential,
+    });
+  }
   if (picker.kind === "empty") return emptyPicker(detail, picker);
   // A stale rendering outranks a clean credential: the file sends what the slot no longer says.
   if (identity?.fix) return { status: "warn", detail, fix: identity.fix };
@@ -262,7 +275,7 @@ export function checkAntigravity(f: AntigravityFacts, profile: Profile): CheckRe
       otherReason: f.otherReason,
       baseUrl: f.baseUrl,
       models: f.models,
-      directAuth: directAuthJson(f.directAuth),
+      directAuth: directAuthJsonFor("antigravity", f.directAuth),
       directUsesToken: f.directUsesToken,
     },
   };

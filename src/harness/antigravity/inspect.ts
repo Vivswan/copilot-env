@@ -3,7 +3,6 @@
 // classification. Two files make the wiring: agy's shared settings.json, judged against the
 // managed-keys table (empty today, so the file is unmanaged and never decides), and the profile's
 // rendered env (env.ts), which says where agy is sent.
-import { INTEGRATION_ID_HEADER } from "../../copilot/integration_identity.ts";
 import type { TextReadResult } from "../../lib/fs/facade.ts";
 import { parseJsonRecord, stableStringify } from "../../lib/text/json.ts";
 import { matchesProxyOrigin, parseLoopbackProxyUrl } from "../../proxy/port.ts";
@@ -12,11 +11,11 @@ import { MANAGED_SETTINGS } from "./config.ts";
 import {
   directGatewayOrigin,
   GATEWAY_API_KEY_ENV,
-  GATEWAY_HEADERS_ENV,
   GATEWAY_MODELS_ENV,
   GATEWAY_URL_ENV,
   type GatewayEnv,
   type GatewayEnvRead,
+  gatewayIntegrationId,
   parseGatewayEnv,
 } from "./env.ts";
 
@@ -196,12 +195,8 @@ export function bakedAntigravityToken(status: AntigravityWiringStatus): string |
   return token === "" ? null : token;
 }
 
-/** The `Copilot-Integration-Id` the rendering's Direct headers carry (null: none, or no
- *  headers), for the health compare against the slot. */
+/** The `Copilot-Integration-Id` a wired rendering's Direct headers carry (null: none, or no
+ *  headers), for the health compare and the `--check` row. */
 export function bakedAntigravityIntegrationId(status: AntigravityWiringStatus): string | null {
-  if (!status.wired) return null;
-  const headers = status.env[GATEWAY_HEADERS_ENV];
-  const parsed = headers === undefined ? null : parseJsonRecord(headers);
-  const id = parsed?.[INTEGRATION_ID_HEADER];
-  return typeof id === "string" && id !== "" ? id : null;
+  return status.wired ? gatewayIntegrationId(status.env) : null;
 }

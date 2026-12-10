@@ -412,7 +412,7 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
     const refusing = (): Promise<Response> =>
       Promise.resolve(new Response("bad request", { status: 400 }));
     const reason =
-      "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity";
+      "grok: no identity accepted under its User-Agent; proxy route: agent init --proxy";
     const refused = await captureChannels(
       () => configureGrokConfig(write, { quiet: false, fetchImpl: refusing }),
       { writeReports: true },
@@ -421,7 +421,7 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
     expect(refused.all.split(reason).length - 1).toBe(1);
     expect(refused.all).not.toContain("the Grok picker is empty");
     expect(refused.all).toContain(
-      `created -> ${grokConfigPath(defaultGrokHome())} (Grok config, direct mode: 0 model table(s); no identity accepted under grok's User-Agent)`,
+      `created -> ${grokConfigPath(defaultGrokHome())} (Grok config, direct mode: 0 model table(s))`,
     );
     expect(token()).toBe("gho_baked");
 
@@ -468,6 +468,52 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
     if (!("refused" in start)) throw new Error("expected the start refused");
     expect(start.refused).toContain("the default profile's Grok picker is empty");
     expect(start.refused).toContain("agent profile sync --grok");
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: a sync under a credential Copilot refuses baking it over the token
+// the tables still serve with (the store switched to a seat Copilot refuses).
+test("a Direct write under a credential Copilot refuses outright writes nothing: the tables and the token stand, nothing is fetched, and the one line names the credential landing, never the proxy", async () => {
+  isolate();
+  try {
+    new CopilotEnvConfig().del("grok.models");
+    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+    pinGrokVersion("1.0.106");
+    const direct = directWiring(null, DEFAULT_COPILOT_API_BASE);
+    const serving = (): Promise<Response> => Promise.resolve(Response.json(CATALOG));
+    await configureGrokConfig(
+      { mode: "direct", direct, credential: STATIC },
+      { quiet: false, fetchImpl: serving },
+    );
+    const served = config();
+    expect(token()).toBe("gho_baked");
+
+    let revokedCalls = 0;
+    const revoked = (): Promise<Response> => {
+      revokedCalls++;
+      return Promise.resolve(new Response("bad credentials", { status: 401 }));
+    };
+    const switched = {
+      mode: "direct",
+      direct,
+      credential: { kind: "static", token: "gho_switched" },
+    } as const;
+    const refused = await captureChannels(
+      () => configureGrokConfig(switched, { quiet: false, fetchImpl: revoked }),
+      { writeReports: true },
+    );
+    expect(revokedCalls).toBe(3);
+    expect(config()).toEqual(served);
+    expect(token()).toBe("gho_baked");
+    const line = refused.all.split("\n").find((row) => row.includes("credential refused"));
+    expect(line).toContain(
+      "grok: credential refused (401); run agent auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile sync --grok",
+    );
+    expect(line).not.toContain("--proxy");
+    expect(refused.all).not.toContain("Grok config, direct mode");
+    expect(refused.all).not.toContain("Grok env, direct mode");
   } finally {
     cleanup();
   }

@@ -5,12 +5,13 @@
 // own API key on the proxy.
 import * as v from "valibot";
 import {
-  CODEX_EXEC_USER_AGENT,
   directClientHeaders,
+  INTEGRATION_ID_HEADER,
   isDirectBaseUrl,
 } from "../../copilot/integration_identity.ts";
 import type { TextReadResult } from "../../lib/fs/facade.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
+import { parseJsonRecord } from "../../lib/text/json.ts";
 import { parseLoopbackProxyUrl, proxyLoopbackOrigin } from "../../proxy/port.ts";
 import { modelListIds } from "../../store/config_registry.ts";
 import { configSetCommand } from "../../store/env_config.ts";
@@ -80,15 +81,31 @@ export function directGatewayOrigin(url: string): string | null {
   return isDirectBaseUrl(origin) ? origin : null;
 }
 
-/** The Direct client headers as agy takes them: THE header builder every Direct writer uses, minus
- *  the User-Agent, which agy sends as its own (ANTIGRAVITY_USER_AGENT, wiring/direct_user_agent.ts). */
+/** The Direct client headers as agy takes them: THE header builder every Direct writer uses,
+ *  without the User-Agent, which agy sends as its own (ANTIGRAVITY_USER_AGENT,
+ *  wiring/direct_user_agent.ts names it at request time). */
 function directGatewayHeaders(integrationId: string | null): string {
-  const headers: Record<string, string> = directClientHeaders(CODEX_EXEC_USER_AGENT, integrationId);
-  delete headers["User-Agent"];
-  return JSON.stringify(headers);
+  return JSON.stringify(directClientHeaders(null, integrationId));
 }
 
-/** Where a rendering sends agy: the Copilot host under the slot's identity, or the profile's daemon. */
+/** The `Copilot-Integration-Id` a rendering's Direct headers carry: null for none, or no headers
+ *  (a proxy rendering). The writer's quiet reuse re-renders with it, an explicit pass whose probe
+ *  was inconclusive keeps it, and health judges it. */
+export function gatewayIntegrationId(env: GatewayEnv): string | null {
+  const headers = env[GATEWAY_HEADERS_ENV];
+  const parsed = headers === undefined ? null : parseJsonRecord(headers);
+  const id = parsed?.[INTEGRATION_ID_HEADER];
+  return typeof id === "string" && id !== "" ? id : null;
+}
+
+/** The id `profile`'s stored rendering sends (null: none, or no rendering): what every reader of
+ *  agy's identity keeps when Copilot does not answer (resolveHarnessDirectWiring's `keeps`). */
+export function renderedAntigravityIntegrationId(profile: Profile): string | null {
+  const read = readGatewayEnv(profile);
+  return read.kind === "env" ? gatewayIntegrationId(read.env) : null;
+}
+
+/** Where a rendering sends agy: the Copilot host under the id the write resolved (directWriteIdentity), or the profile's daemon. */
 export type GatewayRoute =
   | { mode: "direct"; baseUrl: string; integrationId: string | null }
   | { mode: "proxy"; port: string };

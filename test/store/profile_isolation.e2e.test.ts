@@ -793,22 +793,23 @@ test("a direct profile probes ONCE and bakes the accepted identity into BOTH age
   const claudeHome = tmpClaudeHome();
   const codexHome = tmpCodexHome();
   // Only copilot-developer-cli is accepted -- the PAT case this feature exists for. The slot's
-  // probe (the codex_exec User-Agent) and grok's own (grok-shell, resolved at every explicit pass
-  // and never stored) are counted apart: the invariant is the slot's.
-  const probes = { slot: 0, grok: 0 };
+  // probe (the codex_exec User-Agent) and the own-User-Agent probes (agy's antigravity/cli and
+  // grok's grok-shell, resolved at every explicit pass and never stored) are counted apart: the
+  // invariant is the slot's.
+  const probes = { slot: 0, own: 0 };
   const counted =
     (inner: Fetch): Fetch =>
     (input, init) => {
       if (!requestUrl(input).includes("/copilot_internal/user")) {
         const agent = new Headers(init?.headers).get("user-agent") ?? "";
-        if (agent.startsWith("grok-shell/")) probes.grok++;
+        if (agent.startsWith("grok-shell/") || agent.startsWith("antigravity/cli")) probes.own++;
         else probes.slot++;
       }
       return inner(input, init);
     };
   const reset = (): void => {
     probes.slot = 0;
-    probes.grok = 0;
+    probes.own = 0;
   };
   setIntegrationProbeFetch(counted(acceptOnly(() => "copilot-developer-cli")));
   const baked = (): BakedDirectPair => bakedDirectPair(claudeHome, codexHome);
@@ -821,17 +822,17 @@ test("a direct profile probes ONCE and bakes the accepted identity into BOTH age
 
   // the `cl --profile` launcher and `agent sync` re-render what the files already bake: no slot
   // request, same bytes. The stub now rejects everything, so a probe would both count and change
-  // the verdict. The launcher's quiet pass asks nothing for grok either; the explicit sync
-  // resolves grok's own identity afresh, which touches no baked pair.
+  // the verdict. The launcher's quiet pass asks nothing for agy or grok either; the explicit sync
+  // resolves their own identities afresh, which touches no baked pair.
   reset();
   setIntegrationProbeFetch(
     counted(() => Promise.resolve(new Response("PATs not supported", { status: 400 }))),
   );
   await launcherHook();
-  expect(probes).toEqual({ slot: 0, grok: 0 });
+  expect(probes).toEqual({ slot: 0, own: 0 });
   await syncNamed();
   expect(probes.slot).toBe(0);
-  expect(probes.grok).toBeGreaterThan(0);
+  expect(probes.own).toBeGreaterThan(0);
   expect(baked()).toEqual(first);
 
   // A re-add is a probing wiring (the credential may have changed): the files are overwritten

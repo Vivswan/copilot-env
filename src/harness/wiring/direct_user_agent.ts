@@ -68,7 +68,7 @@ const DIRECT_USER_AGENTS: Record<HarnessId, () => string> = {
 const DIRECT_IDENTITY_SOURCES: Record<HarnessId, "slot" | "own-user-agent"> = {
   claude: "slot",
   codex: "slot",
-  antigravity: "slot",
+  antigravity: "own-user-agent",
   grok: "own-user-agent",
 };
 
@@ -81,8 +81,7 @@ export function harnessUserAgent(harness: HarnessId): string {
  *  (Claude and Codex send codex_exec, the User-Agent the slot's identity was selected under).
  *  `own-user-agent`: the first header-formed id the credential accepts under the harness's own
  *  User-Agent on the slot's host, probed where it is rendered and never stored, since that
- *  User-Agent cannot form the slot's codex identity. agy's User-Agent is its own too and still
- *  reads the slot: its move to `own-user-agent` is its own change. */
+ *  User-Agent cannot form the slot's codex identity (agy and grok). */
 export function harnessIdentitySource(harness: HarnessId): "slot" | "own-user-agent" {
   return DIRECT_IDENTITY_SOURCES[harness];
 }

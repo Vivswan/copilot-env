@@ -17,7 +17,10 @@ import {
   resolveDirectWiring,
   resolveHarnessDirectWiring,
 } from "../../../src/harness/wiring/direct.ts";
-import { harnessClientHeaders } from "../../../src/harness/wiring/direct_user_agent.ts";
+import {
+  ANTIGRAVITY_USER_AGENT,
+  harnessClientHeaders,
+} from "../../../src/harness/wiring/direct_user_agent.ts";
 import type { Fetch } from "../../../src/lib/net/fetch.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
@@ -114,50 +117,85 @@ interface SeenRequest {
   id: string | null;
 }
 
-/** A catalog host answering 2xx for the ids `accept` names and `status` for every other. */
+/** A catalog host answering 2xx for the (id, User-Agent) pairs `accept` names and `status` for every other. */
 function identityStub(
   seen: SeenRequest[],
-  accept: (id: string | null) => boolean,
+  accept: (id: string | null, userAgent: string) => boolean,
   status = 400,
 ): Fetch {
   return (input, init) => {
     const headers = new Headers(init?.headers);
     const id = headers.get(INTEGRATION_ID_HEADER);
-    seen.push({ url: requestUrl(input), userAgent: headers.get("user-agent") ?? "", id });
+    const userAgent = headers.get("user-agent") ?? "";
+    seen.push({ url: requestUrl(input), userAgent, id });
     return Promise.resolve(
-      accept(id) ? Response.json({ data: [] }) : new Response("refused", { status }),
+      accept(id, userAgent) ? Response.json({ data: [] }) : new Response("refused", { status }),
     );
   };
 }
 
-// What would drift silently: grok baking the slot's identity (seen live on a seat gating the
-// catalog on the pair: the slot `codex`, grok's tables carrying `Openai-Intent` alone, every
-// request answering 400), a pin probed and overridden, or Claude's view touched by the rule.
-test("resolveHarnessDirectWiring: a slot or pinned harness sends its view with no request; grok probes the header-formed ids in order under its own User-Agent on the host: first accepted wins, none is the refusal, 503s keep the first", async () => {
+// What would drift silently: a slot harness probed, or a pin probed and overridden, by the rule
+// that forms agy's and grok's identities.
+test("resolveHarnessDirectWiring: a slot or pinned harness sends its view with no request", async () => {
   isolateProxyHome("copilot-harness-resolve-");
   const host = "https://copilot.example";
-  const wiring = directWiring(null, host, { antigravity: PIN });
+  const wiring = directWiring(null, host);
   const seen: SeenRequest[] = [];
   const refuseAll = identityStub(seen, () => false);
 
-  // Claude's view is the slot's (the codex identity), with no request; so is a pinned grok's.
+  // Claude's view is the slot's (the codex identity), with no request; so is a pinned agy's or grok's.
   const claude = await resolveHarnessDirectWiring(wiring, "claude", "gho_x", {
+    keeps: null,
     fetchImpl: refuseAll,
   });
   expect(claude).toEqual({ kind: "wiring", wiring: harnessDirectWiring(wiring, "claude") });
-  const pinnedGrok = directWiring(null, host, { grok: VSCODE_CHAT_INTEGRATION_ID });
-  const pinned = await resolveHarnessDirectWiring(pinnedGrok, "grok", "gho_x", {
-    fetchImpl: refuseAll,
-  });
-  expect(pinned).toMatchObject({
-    kind: "wiring",
-    wiring: { directIntegrationId: VSCODE_CHAT_INTEGRATION_ID },
-  });
+  const pins = directWiring(null, host, { antigravity: PIN, grok: VSCODE_CHAT_INTEGRATION_ID });
+  for (const [harness, id] of [
+    ["antigravity", PIN],
+    ["grok", VSCODE_CHAT_INTEGRATION_ID],
+  ] as const) {
+    const pinned = await resolveHarnessDirectWiring(pins, harness, "gho_x", {
+      keeps: null,
+      fetchImpl: refuseAll,
+    });
+    expect(pinned).toMatchObject({ kind: "wiring", wiring: { directIntegrationId: id } });
+  }
   expect(seen).toEqual([]);
+});
+
+// What would drift silently: agy or grok baking the slot's identity (seen live on a seat gating
+// the catalog on the pair: the slot `codex`, the harness's headers carrying `Openai-Intent` alone,
+// every request answering 400).
+test("resolveHarnessDirectWiring: an own-User-Agent harness probes the header-formed ids in order under its own User-Agent on the host, the first accepted winning: agy's CLI id at once, grok's sandbox id once the CLI id was refused", async () => {
+  isolateProxyHome("copilot-harness-own-");
+  const host = "https://copilot.example";
+  const wiring = directWiring(null, host);
+  const seen: SeenRequest[] = [];
+
+  // agy: the CLI id accepted at once under antigravity/cli on the wiring's host, where the slot's
+  // codex_exec probe had no id accepted (the seat the rule exists for): one request, that pair.
+  const agy = await resolveHarnessDirectWiring(wiring, "antigravity", "gho_x", {
+    keeps: null,
+    fetchImpl: identityStub(
+      seen,
+      (id, userAgent) => userAgent === ANTIGRAVITY_USER_AGENT && id === COPILOT_CLI_INTEGRATION_ID,
+    ),
+  });
+  if (agy.kind !== "wiring") throw new Error("expected a wiring");
+  expect(agy.wiring.directIntegrationId).toBe(COPILOT_CLI_INTEGRATION_ID);
+  expect(agy.wiring.directHeaders).toEqual(
+    harnessClientHeaders("antigravity", COPILOT_CLI_INTEGRATION_ID),
+  );
+  expect(seen).toEqual([
+    { url: `${host}/models`, userAgent: ANTIGRAVITY_USER_AGENT, id: COPILOT_CLI_INTEGRATION_ID },
+  ]);
+
+  seen.length = 0;
 
   // grok: the CLI id refused, the sandbox id accepted; both asked under grok-shell on the
   // wiring's host, the vscode-chat id never reached.
   const sandbox = await resolveHarnessDirectWiring(wiring, "grok", "gho_x", {
+    keeps: null,
     fetchImpl: identityStub(seen, (id) => id === COPILOT_SANDBOX_INTEGRATION_ID),
   });
   if (sandbox.kind !== "wiring") throw new Error("expected a wiring");
@@ -172,15 +210,30 @@ test("resolveHarnessDirectWiring: a slot or pinned harness sends its view with n
   ]);
   expect(seen.every((r) => r.userAgent.startsWith("grok-shell/"))).toBe(true);
   expect(seen.every((r) => r.url === `${host}/models`)).toBe(true);
+});
 
-  // Every id refused definitively: none, with the line every report says.
-  seen.length = 0;
+// What would drift silently: a refused chain read as a fallback, or a 503 chain dropping the id the
+// caller's file sends for the first candidate.
+test("resolveHarnessDirectWiring: every id refused definitively is the identity refusal; a chain of 503s keeps the id the caller sends, as a fallback, said", async () => {
+  isolateProxyHome("copilot-harness-refusal-");
+  const wiring = directWiring(null, "https://copilot.example");
+  const seen: SeenRequest[] = [];
+  const refuseAll = identityStub(seen, () => false);
+
+  // Every id refused definitively: the identity refusal, with the line every report says.
   expect(
-    await resolveHarnessDirectWiring(wiring, "grok", "gho_x", { fetchImpl: refuseAll }),
+    await resolveHarnessDirectWiring(wiring, "grok", "gho_x", {
+      keeps: null,
+      fetchImpl: refuseAll,
+    }),
   ).toEqual({
-    kind: "none",
-    reason:
-      "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity",
+    kind: "refused",
+    refusal: {
+      kind: "identity",
+      reason:
+        "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity",
+      fact: "no identity accepted under its User-Agent",
+    },
   });
   expect(seen.map((r) => r.id)).toEqual([
     COPILOT_CLI_INTEGRATION_ID,
@@ -204,6 +257,36 @@ test("resolveHarnessDirectWiring: a slot or pinned harness sends its view with n
   );
 });
 
+// What would drift silently: a revoked or rotated token (401 for every candidate) read as "no
+// identity accepts the User-Agent", with the proxy prescribed for a credential problem.
+test("resolveHarnessDirectWiring: a 401 or 403 on the first candidate is the credential refused, whatever follows: no identity judged, the kept id and the proxy both out of the line; an id accepted later still wins", async () => {
+  isolateProxyHome("copilot-harness-credential-");
+  const wiring = directWiring(null, "https://copilot.example");
+  const seen: SeenRequest[] = [];
+  for (const status of [401, 403]) {
+    const revoked = await resolveHarnessDirectWiring(wiring, "antigravity", "gho_x", {
+      keeps: VSCODE_CHAT_INTEGRATION_ID,
+      fetchImpl: identityStub(seen, () => false, status),
+    });
+    expect(revoked).toEqual({
+      kind: "refused",
+      refusal: {
+        kind: "credential",
+        reason: `Copilot refused this credential under antigravity's User-Agent (${status} refused): the credential is the problem, not antigravity's identity`,
+        fact: `credential refused (${status})`,
+      },
+    });
+  }
+  const second = await resolveHarnessDirectWiring(wiring, "grok", "gho_x", {
+    keeps: null,
+    fetchImpl: identityStub(seen, (id) => id === COPILOT_SANDBOX_INTEGRATION_ID, 401),
+  });
+  expect(second).toMatchObject({
+    kind: "wiring",
+    wiring: { directIntegrationId: COPILOT_SANDBOX_INTEGRATION_ID },
+  });
+});
+
 // What would drift silently: the fallback warning said at every pass of one command (the default
 // sync passes the grok writer twice), or a resolution outliving a swapped probe fetch.
 test("resolveHarnessDirectWiring through the module's probe fetch probes once per (harness, token, host): one chain and one warning for three callers, each keeping its own id; heldDirectRefusal holds a none until the memos clear", async () => {
@@ -219,9 +302,9 @@ test("resolveHarnessDirectWiring through the module's probe fetch probes once pe
       resolveHarnessDirectWiring(wiring, "grok", "gho_x", {
         keeps: COPILOT_SANDBOX_INTEGRATION_ID,
       }),
-      resolveHarnessDirectWiring(wiring, "grok", "gho_x"),
+      resolveHarnessDirectWiring(wiring, "grok", "gho_x", { keeps: null }),
     ]);
-    expect(kept.map((r) => (r.kind === "none" ? null : r.wiring.directIntegrationId))).toEqual([
+    expect(kept.map((r) => (r.kind === "refused" ? null : r.wiring.directIntegrationId))).toEqual([
       VSCODE_CHAT_INTEGRATION_ID,
       COPILOT_SANDBOX_INTEGRATION_ID,
       COPILOT_CLI_INTEGRATION_ID,
@@ -235,11 +318,19 @@ test("resolveHarnessDirectWiring through the module's probe fetch probes once pe
   expect(seen).toHaveLength(3);
   expect(heldDirectRefusal("grok")).toBeNull();
 
-  // Every id refused: the refusal is held for this process until the memos clear.
+  // Every id refused: the identity refusal is held for this process until the memos clear.
   setIntegrationProbeFetch(identityStub(seen, () => false));
-  expect((await resolveHarnessDirectWiring(wiring, "grok", "gho_x")).kind).toBe("none");
-  expect(heldDirectRefusal("grok")).toContain("no Copilot identity accepts grok's User-Agent");
+  const none = await resolveHarnessDirectWiring(wiring, "grok", "gho_x", { keeps: null });
+  expect(none).toMatchObject({ kind: "refused", refusal: { kind: "identity" } });
+  expect(heldDirectRefusal("grok")).toBe("no identity accepted under its User-Agent");
   expect(heldDirectRefusal("claude")).toBeNull();
   resetIntegrationIdentityCache();
+  expect(heldDirectRefusal("grok")).toBeNull();
+
+  // A refused credential is no identity refusal: nothing is held for the init box, whose slot
+  // landing refused the credential before any write.
+  setIntegrationProbeFetch(identityStub(seen, () => false, 401));
+  const revoked = await resolveHarnessDirectWiring(wiring, "grok", "gho_x", { keeps: null });
+  expect(revoked).toMatchObject({ kind: "refused", refusal: { kind: "credential" } });
   expect(heldDirectRefusal("grok")).toBeNull();
 });

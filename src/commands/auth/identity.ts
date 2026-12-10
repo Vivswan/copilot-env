@@ -27,7 +27,11 @@ import {
   withExtraCandidates,
 } from "../../copilot/integration_identity.ts";
 import { type ModelListEntry, parseModelList } from "../../copilot/models/model_list.ts";
-import { type DirectModelListing, directModels } from "../../harness/direct_models.ts";
+import {
+  type DirectModelListing,
+  DirectRefusedError,
+  directModels,
+} from "../../harness/direct_models.ts";
 import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
 import {
   type IdentityView,
@@ -112,17 +116,24 @@ export function parseIdentityChoice(raw: string): IdentityChoice {
 }
 
 /** `harness`'s identity as its own probe resolves it (resolveHarnessDirectWiring: the writer's
- *  memoized probe, under this credential on this host), in the view's three states. A fallback
- *  names no id: the writer keeps the id its file sends, which the view never reads. The accepted
- *  id is named as every row is (CODEX_IDENTITY_NAME for the header-less set). */
+ *  memoized probe, under this credential on this host), in the view's three states. The view
+ *  renders nothing and claims no id, so it keeps none; a fallback, or a credential Copilot refused,
+ *  names no id (the writer keeps the id its file sends, which the view never reads; health names
+ *  the credential). The accepted id is named as every row is (CODEX_IDENTITY_NAME for the
+ *  header-less set). */
 async function ownIdentity(
   wiring: DirectWiring,
   harness: HarnessId,
   token: string,
 ): Promise<OwnIdentity> {
-  const resolved = await resolveHarnessDirectWiring(wiring, harness, token, { quiet: true });
-  if (resolved.kind === "none") return { kind: "none", reason: resolved.reason };
-  if (resolved.kind === "fallback") return { kind: "unverified" };
+  const resolved = await resolveHarnessDirectWiring(wiring, harness, token, {
+    keeps: null,
+    quiet: true,
+  });
+  if (resolved.kind === "refused" && resolved.refusal.kind === "identity") {
+    return { kind: "none", reason: resolved.refusal.reason };
+  }
+  if (resolved.kind === "refused" || resolved.kind === "fallback") return { kind: "unverified" };
 
   return { kind: "accepted", name: resolved.wiring.directIntegrationId ?? CODEX_IDENTITY_NAME };
 }
@@ -299,6 +310,7 @@ export async function printHarnessModels(
   try {
     listing = await directModels(profile, harness);
   } catch (e) {
+    if (e instanceof DirectRefusedError) throw e;
     const hint = `see \`${agentAuthCommand(profile)} --check\``;
     throw rethrown(e, (message) => `could not list models ${via}: ${message}; ${hint}`);
   }

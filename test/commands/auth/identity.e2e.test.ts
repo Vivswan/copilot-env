@@ -227,7 +227,7 @@ function modelRowsOf(view: string): string[][] {
 }
 
 /** The key's harness columns, in registry order. */
-const HARNESS_LABELS = ["Claude", "Codex", "Antigravity"];
+const HARNESS_LABELS = ["Claude", "Codex", "Antigravity", "Grok"];
 
 /** The key's host headers with the generic host in use and the account's host second. */
 const PAT_HOST_HEADERS = [
@@ -236,16 +236,16 @@ const PAT_HOST_HEADERS = [
 ];
 
 /** An identity row's harness cells when no harness sends it. */
-const NOBODY = ["-", "-", "-"];
+const NOBODY = ["-", "-", "-", "-"];
 
 /** An identity row's harness cells when the probe put every harness on it. */
-const EVERY_AUTO = ["auto", "auto", "auto"];
+const EVERY_AUTO = ["auto", "auto", "auto", "auto"];
 
 /** An identity row's harness cells when the profile's pin put every harness on it. */
-const EVERY_PINNED = ["pinned", "pinned", "pinned"];
+const EVERY_PINNED = ["pinned", "pinned", "pinned", "pinned"];
 
 /** An identity row's harness cells when it is the next landing's pick for every harness. */
-const EVERY_NEXT = ["next", "next", "next"];
+const EVERY_NEXT = ["next", "next", "next", "next"];
 
 /** The key's host headers, in column order: the header's cells after `identity` and the harnesses. */
 function hostHeadersOf(view: string): string[] {
@@ -404,7 +404,7 @@ async function expectHarnessPinNamedOnHalfStoredSlot(): Promise<void> {
   new CopilotEnvState().setHarnessIdentity(null, "antigravity", COPILOT_SANDBOX_INTEGRATION_ID);
   expect(keyOf(await identityView()).slice(2, 4)).toEqual([
     ["d", "copilot-developer-cli", ...NOBODY, "37 models", "5 models"],
-    ["s", "copilot-developer-sandbox", "-", "-", "pinned", "rejected (400)", "2 models"],
+    ["s", "copilot-developer-sandbox", "-", "-", "pinned", "-", "rejected (400)", "2 models"],
   ]);
   new CopilotEnvState().setHarnessIdentity(null, "antigravity", null);
 }
@@ -700,6 +700,7 @@ const PAINTED_SOURCES: ViewSources = {
     claude: COPILOT_CLI_INTEGRATION_ID,
     codex: COPILOT_CLI_INTEGRATION_ID,
     antigravity: COPILOT_CLI_INTEGRATION_ID,
+    grok: COPILOT_CLI_INTEGRATION_ID,
   },
   pinned: new Set(),
   unlisted: {
@@ -741,12 +742,12 @@ const ESC = "\x1b";
 
 /** PAINTED_VIEW in plain text: the key, then the model rows, the two no harness can run last. */
 const PAINTED_LINES = [
-  "   identity                   Claude  Codex  Antigravity  api.githubcopilot.com (1,\u00a0in\u00a0use)  api.enterprise.githubcopilot.com (2,\u00a0account)",
-  "-  -------------------------  ------  -----  -----------  ---------------------------------  ---------------------------------------------",
-  "c  codex                      -       -      -            rejected (400)                     rejected (400)",
-  "d  copilot-developer-cli      auto    auto   auto         1 model                            3 models",
-  "s  copilot-developer-sandbox  -       -      -            1 model                            unclear (network error)",
-  "v  vscode-chat                -       -      -            unclear (503)                      accepted",
+  "   identity                   Claude  Codex  Antigravity  Grok  api.githubcopilot.com (1,\u00a0in\u00a0use)  api.enterprise.githubcopilot.com (2,\u00a0account)",
+  "-  -------------------------  ------  -----  -----------  ----  ---------------------------------  ---------------------------------------------",
+  "c  codex                      -       -      -            -     rejected (400)                     rejected (400)",
+  "d  copilot-developer-cli      auto    auto   auto         auto  1 model                            3 models",
+  "s  copilot-developer-sandbox  -       -      -            -     1 model                            unclear (network error)",
+  "v  vscode-chat                -       -      -            -     unclear (503)                      accepted",
   "To switch: agent identity --set <id>",
   DAEMON_NOTE,
   `  codex on api.githubcopilot.com: ${PAT_REJECTION}`,
@@ -874,8 +875,17 @@ test("identityViewLines: a harness pinned apart is not shown as taking the next 
   };
   await withColumns(160, () => {
     expect(keyOf(identityViewLines(page).join("\n")).slice(2, 4)).toEqual([
-      ["d", "copilot-developer-cli", "next", "next", "-", "1 model", "3 models"],
-      ["s", "copilot-developer-sandbox", "-", "-", "pinned", "1 model", "unclear (network error)"],
+      ["d", "copilot-developer-cli", "next", "next", "-", "next", "1 model", "3 models"],
+      [
+        "s",
+        "copilot-developer-sandbox",
+        "-",
+        "-",
+        "pinned",
+        "-",
+        "1 model",
+        "unclear (network error)",
+      ],
     ]);
   });
 });
@@ -888,8 +898,8 @@ test("identityViewLines: a profile pin no harness sends is named in a note, sinc
     ...PAINTED_VIEW,
     view: buildIdentityView({
       ...PAINTED_SOURCES,
-      sent: { claude: sandbox, codex: sandbox, antigravity: sandbox },
-      pinned: new Set(["claude", "codex", "antigravity"] as const),
+      sent: { claude: sandbox, codex: sandbox, antigravity: sandbox, grok: sandbox },
+      pinned: new Set(["claude", "codex", "antigravity", "grok"] as const),
     }),
     pinned: COPILOT_CLI_INTEGRATION_ID,
   };
@@ -976,8 +986,8 @@ test("identityViewLines: two custom identities take a slot letter each, the same
     const lines = identityViewLines({ ...PAINTED_VIEW, view }).join("\n");
     expect(modelRowsOf(lines)).toEqual([["Acme"], ["first", "p."], ["second", ".q"]]);
     expect(keyOf(lines).slice(1, 3)).toEqual([
-      ["p", "work-bot", "auto", "auto", "-", "1 model"],
-      ["q", "example-user", "-", "-", "auto", "1 model"],
+      ["p", "work-bot", "auto", "auto", "-", "-", "1 model"],
+      ["q", "example-user", "-", "-", "auto", "-", "1 model"],
     ]);
   });
 });
@@ -1005,6 +1015,7 @@ test("identityViewJson: each model's identities are grouped per host in the host
           { id: "claude", pinned: false },
           { id: "codex", pinned: false },
           { id: "antigravity", pinned: false },
+          { id: "grok", pinned: false },
         ],
         hosts: [
           { kind: "accepted", models: 1 },
@@ -1178,12 +1189,13 @@ test("identity view: at 120 columns the key is a table whose host headers break 
       const lines = (await identityView()).split("\n");
       expect(lines.filter((line) => stringWidth(line) > 100)).toEqual([]);
       const block = lines.indexOf("d");
-      expect(lines.slice(block, block + 7).map((line) => line.replaceAll("\u00a0", " "))).toEqual([
+      expect(lines.slice(block, block + 8).map((line) => line.replaceAll("\u00a0", " "))).toEqual([
         "d",
         "  identity: copilot-developer-cli",
         "  Claude: next",
         "  Codex: next",
         "  Antigravity: next",
+        "  Grok: next",
         "  api.githubcopilot.com (1, in use): 5 models",
         "  api.enterprise.githubcopilot.com (2, account): 37 models",
       ]);
@@ -1512,7 +1524,7 @@ async function expectHarnessPinRendersThatHarnessAlone(agyEnvPath: string): Prom
  *  sits on its own, `pinned`. */
 async function expectHarnessesInTheKey(): Promise<void> {
   expect(keyOf(await identityView())).toEqual([
-    ...patRowsWithHint(["auto", "auto", "-"], ["-", "-", "pinned"]),
+    ...patRowsWithHint(["auto", "auto", "-", "auto"], ["-", "-", "pinned", "-"]),
     ...PAT_REJECTIONS,
   ]);
 }
@@ -1539,7 +1551,7 @@ async function expectModelsUnderTheHarnessIdentity(): Promise<void> {
 async function expectProfileWideFormClearsHarnessPins(): Promise<void> {
   const said = await captureStderr(() => setIdentityFlag("auto"));
   expect(said).toContain("identity = auto for every harness");
-  expect(said).toContain("Re-rendered the Direct files of Claude, Codex, Antigravity.");
+  expect(said).toContain("Re-rendered the Direct files of Claude, Codex, Antigravity, Grok.");
   expect(new CopilotEnvState().readHarnessIdentities(null)).toEqual({});
   expect(antigravityHeaderId()).toBe(COPILOT_CLI_INTEGRATION_ID);
 }

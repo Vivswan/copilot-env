@@ -72,12 +72,21 @@ export function cli(args: string[], io: { stdout?: Stream; stderr?: Stream } = {
   };
 }
 
+/** What a failing command's piped output passes through before it prints: a smoke whose commands
+ *  can echo a credential (an env export) installs its redactor here. */
+let failureRedactor: (text: string) => string = (text) => text;
+
+export function redactFailuresWith(redact: (text: string) => string): void {
+  failureRedactor = redact;
+}
+
 /** `cli` with `set -e` semantics: a nonzero exit ends the smoke with that code, after
- *  echoing whatever was piped so the failure is not silent. Returns the piped stdout. */
+ *  echoing whatever was piped (through the failure redactor) so the failure is not silent.
+ *  Returns the piped stdout. */
 export function cliOrExit(args: string[], io: { stdout?: Stream } = {}): string {
   const result = cli(args, io);
   if (result.code !== 0) {
-    writeSync(1, result.stdout);
+    writeSync(1, failureRedactor(result.stdout));
     process.exit(result.code);
   }
   return result.stdout;

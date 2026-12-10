@@ -27,8 +27,7 @@ export interface TranscriptSource {
   /** The roots the reader walks; a test injects its own through SessionRootDiscovery instead. */
   discoverRoots(): string[];
 
-  /** One report over `roots`, as the reader's module exposes it; `onCounted` feeds the proxy
-   *  overlap pass; `timeZone` cuts the days (a test's pin; the command leaves it to the process). */
+  /** One report over `roots`; `onCounted` feeds the proxy overlap pass; `timeZone` cuts the days (a test's pin). */
   read(
     roots: string[],
     sinceMs: number | undefined,
@@ -40,7 +39,6 @@ export interface TranscriptSource {
 
 /** Every harness's entry: its reader, or null (Codex keeps its per-provider path in cost.ts; a harness not read yet). */
 const SOURCE_TABLE = {
-  codex: null,
   claude: {
     label: "Claude",
     sourceLine: "Claude transcripts: Claude's full traffic, Direct included",
@@ -50,6 +48,7 @@ const SOURCE_TABLE = {
     read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
       readClaudeSessions(roots, sinceMs, timeZone, reconcile, onCounted),
   },
+  codex: null,
   antigravity: {
     label: "Antigravity",
     sourceLine: "Antigravity transcripts: agy's full traffic, Direct included",
@@ -59,6 +58,7 @@ const SOURCE_TABLE = {
     read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
       readAntigravitySessions(roots, sinceMs, timeZone, reconcile, onCounted),
   },
+  grok: null,
 } satisfies Record<HarnessId, TranscriptSource | null>;
 
 /** The harnesses whose entry holds a reader, derived from the table: never a list by name. */

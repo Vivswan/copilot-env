@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/Vivswan/copilot-env/actions/workflows/ci.yml/badge.svg)](https://github.com/Vivswan/copilot-env/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE.md)
 
-Point the Codex, Claude, and Antigravity CLIs at GitHub Copilot: through a local [`@jeffreycao/copilot-api`](https://www.npmjs.com/package/@jeffreycao/copilot-api) proxy that copilot-env manages, or straight to Copilot Direct.
+Point the Codex, Claude, Antigravity, and Grok CLIs at GitHub Copilot: through a local [`@jeffreycao/copilot-api`](https://www.npmjs.com/package/@jeffreycao/copilot-api) proxy that copilot-env manages, or straight to Copilot Direct.
 
 TypeScript port of the original Python `copilot-api` helper. Runs on Linux, macOS, and Windows.
 
 ## What it does
 
-- **Codex + Claude + Antigravity wiring**: every CLI points at the proxy or at Copilot Direct, with `~/.codex` / `~/.claude` and agy's environment written for you.
+- **Codex + Claude + Antigravity + Grok wiring**: every CLI points at the proxy or at Copilot Direct, with `~/.codex` / `~/.claude` / `~/.grok` and agy's environment written for you.
 - **Lifecycle**: `start` / `stop` the proxy yourself, or let `daemon.auto-start` run it on demand and stop it when idle.
 - **Zero setup**: one self-contained binary, no runtime or package manager first. The proxy is fetched on first use, never installed globally.
 - **One credential per setup**: `agent profile auth` holds the GitHub Copilot token (device flow, `gh` CLI, or a stored PAT), plus one slot per profile.
@@ -40,7 +40,7 @@ Then, in a new shell:
 
 ```bash
 agent shell clis     # install the Claude, Codex, Copilot, Antigravity, and Grok CLIs (the add probes Direct through the wired ones, or at the endpoint without them)
-agent profile add    # wire Codex, Claude, and Antigravity to GitHub Copilot
+agent profile add    # wire Codex, Claude, Antigravity, and Grok to GitHub Copilot
 agent start          # run the local proxy (only if the add picked it)
 ```
 

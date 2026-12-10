@@ -9,7 +9,6 @@ import {
   directGatewayOrigin,
   EMPTY_PICKER_EVIDENCE,
   GATEWAY_URL_ENV,
-  type PickerReadiness,
   pickerReadiness,
   readGatewayEnv,
 } from "../../harness/antigravity/env.ts";
@@ -24,6 +23,7 @@ import {
   antigravitySettingsPath,
   antigravitySyncCommand,
 } from "../../harness/antigravity/paths.ts";
+import type { PickerReadiness } from "../../harness/wiring/rendering.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";

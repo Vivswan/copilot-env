@@ -61,7 +61,7 @@ test("a ManagedWrite carries a Direct pair only as the branded DirectWiring, nev
       directBaseUrl: HOST,
       directUserAgent: "codex_exec/0",
       directHeaders: { "User-Agent": "codex_exec/0" },
-      directIdentities: { claude: "x", codex: "x", antigravity: "x" },
+      directIdentities: { claude: "x", codex: "x", antigravity: "x", grok: "x" },
     },
     credential: COMMAND,
   };
@@ -127,7 +127,9 @@ function fakeAdapter(
 }
 
 const PAT_ID = "copilot-developer-cli";
+
 const accepted = () => Promise.resolve(PAT_ID);
+
 const rejected = () => Promise.reject(new Error("rejected under every known client identity"));
 
 const CASES: {

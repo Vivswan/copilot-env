@@ -3,7 +3,6 @@
 // and health: the readers resolve nothing and request nothing. agy has no credential command slot,
 // so the value itself rides here under every mode: the GitHub credential on Direct, the daemon's
 // own API key on the proxy.
-import { dirname } from "node:path";
 import * as v from "valibot";
 import {
   CODEX_EXEC_USER_AGENT,
@@ -11,14 +10,20 @@ import {
   isDirectBaseUrl,
 } from "../../copilot/integration_identity.ts";
 import type { TextReadResult } from "../../lib/fs/facade.ts";
-import * as fs from "../../lib/fs/facade.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
-import { parseJsonRecord } from "../../lib/text/json.ts";
 import { parseLoopbackProxyUrl, proxyLoopbackOrigin } from "../../proxy/port.ts";
 import { modelListIds } from "../../store/config_registry.ts";
 import { configSetCommand } from "../../store/env_config.ts";
 import type { Profile } from "../../store/profile.ts";
 import type { ManagedEnvValue } from "../harness.ts";
+import {
+  type PickerReadiness,
+  parseRendering,
+  type RenderingRead,
+  pickerReadiness as readiness,
+  readRendering,
+  writeRendering,
+} from "../wiring/rendering.ts";
 import { antigravityEnvPath, antigravitySyncCommand } from "./paths.ts";
 
 /** The gateway base; agy string-appends `/v1/chat/completions` to it, whatever it carries. */
@@ -111,35 +116,20 @@ export function renderGatewayEnv({ route, token, models }: GatewayEnvInput): Gat
   };
 }
 
-/** The env file three-way, as the inspector and the readers classify it. */
-export type GatewayEnvRead =
-  | { kind: "env"; env: GatewayEnv }
-  | { kind: "absent" }
-  | { kind: "malformed" }
-  | { kind: "unreadable" };
+/** The env file three-way, as the inspector and the readers classify it (the shared rendering). */
+export type GatewayEnvRead = RenderingRead<GatewayEnv>;
 
 export function parseGatewayEnv(read: TextReadResult): GatewayEnvRead {
-  if (read.kind === "unreadable") return { kind: "unreadable" };
-  if (read.kind === "absent") return { kind: "absent" };
-  const doc = parseJsonRecord(read.text);
-  if (doc === null) return { kind: "malformed" };
-  const parsed = v.safeParse(GATEWAY_ENV_SCHEMA, doc);
-  return parsed.success ? { kind: "env", env: parsed.output } : { kind: "malformed" };
+  return parseRendering(read, GATEWAY_ENV_SCHEMA);
 }
 
 /** The rendering stored for `profile`, read through the facade (a dry run's plan answers). */
 export function readGatewayEnv(profile: Profile): GatewayEnvRead {
-  return parseGatewayEnv(fs.readTextResult(antigravityEnvPath(profile)));
+  return readRendering(antigravityEnvPath(profile), GATEWAY_ENV_SCHEMA);
 }
 
-/** Owner-only, as the store files are: the credential value sits in it. */
 export function writeGatewayEnv(profile: Profile, env: GatewayEnv): void {
-  const path = antigravityEnvPath(profile);
-  fs.mkdir(dirname(path));
-  fs.writeText(path, `${JSON.stringify(env, null, 2)}\n`, {
-    mode: 0o600,
-    secretKeys: [GATEWAY_API_KEY_ENV],
-  });
+  writeRendering(antigravityEnvPath(profile), env, [GATEWAY_API_KEY_ENV]);
 }
 
 /** Ours by shape, for the clear: the daemon's loopback origin, or the Direct URL's `#` form; nothing
@@ -155,23 +145,14 @@ const logger = createStderrLogger();
 export const EMPTY_PICKER_EVIDENCE =
   "agy would discover a model itself and fail the first prompt (model not recognized)";
 
-/** A rendering's picker, decided ONCE for every path that hands agy a rendering (the `ag` start,
- *  the live probe, `agent profile env`, the health row, `--check`): ready with its ids, or empty
- *  with the fetch that fills it and the key that names it. */
-export type PickerReadiness =
-  | { kind: "ready"; models: string[] }
-  | { kind: "empty"; line: string; repair: string; alternative: string };
-
+/** The shared picker verdict (../wiring/rendering.ts) in agy's words, over the rendering's list. */
 export function pickerReadiness(env: GatewayEnv, profile: Profile): PickerReadiness {
-  const models = modelListIds(env[GATEWAY_MODELS_ENV]);
-  if (models.length > 0) return { kind: "ready", models };
-  const repair = antigravitySyncCommand(profile);
-  return {
-    kind: "empty",
-    line: `the Antigravity picker is empty: ${EMPTY_PICKER_EVIDENCE}; run \`${repair}\``,
-    repair,
+  return readiness(modelListIds(env[GATEWAY_MODELS_ENV]), {
+    label: "Antigravity",
+    evidence: EMPTY_PICKER_EVIDENCE,
+    repair: antigravitySyncCommand(profile),
     alternative: configSetCommand("antigravity.models", "<id,...>", profile),
-  };
+  });
 }
 
 /** The `agent profile env` directives: the rendering's values while a READY one is stored (an

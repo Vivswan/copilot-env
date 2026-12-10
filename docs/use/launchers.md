@@ -6,7 +6,7 @@ order: 2
 
 # Shell integration and launchers
 
-The installer wires the `agent` wrapper into your shell and exports the proxy env; the `ag` / `cl` / `co` / `cx` launchers are opt-in shell functions over `agent profile launch`.
+The installer wires the `agent` wrapper into your shell and exports the proxy env; the `ag` / `cl` / `co` / `cx` / `gk` launchers are opt-in shell functions over `agent profile launch`.
 
 ## Shell integration
 
@@ -34,10 +34,12 @@ cl  = agent profile launch claude    reads the configured Claude provider; a pro
 cx  = agent profile launch codex     reads the configured Codex provider; a proxy-backed or
                                       unconfigured setup starts the proxy first, re-syncing port and token
 co  = agent profile launch copilot   runs Copilot
+gk  = agent profile launch grok      pins grok's home and credential from the profile's wiring; a
+                                      proxy-backed or unconfigured setup starts the proxy first
 ```
 
-- **Named profiles:** `ag --profile <name>` / `cl --profile <name>` / `cx --profile <name>` launch under a [named profile](profiles.md#named-profiles) instead, the same as `agent profile <name> launch agy` / `claude` / `codex`. Leading arguments only; the default setup is untouched.
-- **Without the shell functions:** `agent profile [<name>] launch <claude|codex|agy|copilot> [--relaxed] -- <args...>` works directly too.
+- **Named profiles:** `ag --profile <name>` / `cl --profile <name>` / `cx --profile <name>` / `gk --profile <name>` launch under a [named profile](profiles.md#named-profiles) instead, the same as `agent profile <name> launch agy` / `claude` / `codex` / `grok`. Leading arguments only; the default setup is untouched.
+- **Without the shell functions:** `agent profile launch <claude|codex|agy|grok|copilot> [--relaxed] -- <args...>` works directly too, and `agent profile <name> launch <claude|codex|agy|grok>` for a named profile (`copilot` takes no profile).
 
 Each has a more-permissive variant that adds the agent's most-relaxed flag (`agent profile launch ... --relaxed`):
 
@@ -47,5 +49,6 @@ Each has a more-permissive variant that adds the agent's most-relaxed flag (`age
 | `clx`    | `--dangerously-skip-permissions` |
 | `cox`    | `--allow-all`                    |
 | `cxx`    | two bypass flags, below          |
+| `gkx`    | `--always-approve`               |
 
 - **`cxx`** adds `--dangerously-bypass-approvals-and-sandbox` and `--dangerously-bypass-hook-trust`.

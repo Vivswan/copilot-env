@@ -150,6 +150,7 @@ export function writeText(path: string, text: string, options: disk.WriteOptions
     mode: options.mode,
     replace: options.atomic !== false,
     secretKeys: options.secretKeys,
+    shownKeys: options.shownKeys,
     secret: options.secret,
   });
 }

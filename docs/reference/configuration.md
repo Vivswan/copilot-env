@@ -77,7 +77,7 @@ A state key is refused by `set` and `unset` by name, naming the command that own
 | `static-key`  | `profile` | `none`                        | Which configs bake the token   |
 
 - **`passthrough`:** a PAT cannot do the proxy's token exchange, so `agent start` sends it as the bearer itself. `auto` detects a PAT; `on` / `off` force it.
-- **`static-key`:** which agents' configs carry the credential value in place of a helper command: `none`, `claude`, `codex`, or `all`. Antigravity's rendering always carries it ([how agy is wired](../agents/antigravity.md#how-agy-is-wired)).
+- **`static-key`:** which agents' configs carry the credential value in place of a helper command: `none`, `claude`, `codex`, or `all`. Antigravity's and Grok's renderings always carry it ([how agy is wired](../agents/antigravity.md#how-agy-is-wired), [how grok is wired](../agents/grok.md#how-grok-is-wired)).
 - **A baked value does not follow `agent auth`** on the default profile: re-run `agent init` after it.
 
 ## daemon
@@ -146,6 +146,14 @@ A state key is refused by `set` and `unset` by name, naming the command that own
 | `antigravity.models` | `profile-default` | `auto`  | agy's model list; auto=catalog |
 
 `antigravity.models` is the picker agy shows, the [Antigravity page](../agents/antigravity.md) says why it is rendered at all: `auto` lists Copilot's chat-completions models, a comma list replaces the whole picker.
+
+## grok
+
+| Key           | Scope             | Default | Effect                        |
+| ------------- | ----------------- | ------- | ----------------------------- |
+| `grok.models` | `profile-default` | `auto`  | grok model list; auto=catalog |
+
+`grok.models` is the set of Copilot tables grok's picker gains, the [Grok page](../agents/grok.md#the-model-picker) says why they are rendered at all: `auto` lists Copilot's chat-completions models, a comma list names the tables (grok's built-ins stay in its picker).
 
 ## probe
 

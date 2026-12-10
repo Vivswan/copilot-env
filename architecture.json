@@ -6,6 +6,7 @@
     "claude": ["src/harness/claude/"],
     "codex": ["src/harness/codex/"],
     "antigravity": ["src/harness/antigravity/"],
+    "grok": ["src/harness/grok/"],
     "copilot": ["src/copilot/"],
     "proxy": ["src/proxy/"],
     "proxy_preload": ["src/proxy/preload/"],
@@ -38,7 +39,17 @@
       "usage",
       "lib"
     ],
-    "harness": ["antigravity", "claude", "codex", "copilot", "install", "proxy", "store", "lib"],
+    "harness": [
+      "antigravity",
+      "claude",
+      "codex",
+      "copilot",
+      "grok",
+      "install",
+      "proxy",
+      "store",
+      "lib"
+    ],
     "claude": ["copilot", "harness", "mcp", "proxy", "store", "lib"],
     "codex": ["copilot", "harness", "proxy", "store", "lib"],
     "copilot": ["store", "lib"],
@@ -51,6 +62,7 @@
       "claude",
       "codex",
       "copilot",
+      "grok",
       "harness",
       "proxy",
       "shell",
@@ -73,6 +85,7 @@
       "store",
       "lib"
     ],
-    "antigravity": ["copilot", "harness", "proxy", "store", "lib"]
+    "antigravity": ["copilot", "harness", "proxy", "store", "lib"],
+    "grok": ["copilot", "harness", "proxy", "store", "lib"]
   }
 }

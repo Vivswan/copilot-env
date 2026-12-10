@@ -16,6 +16,7 @@ import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
 const WORK = parseProfileName("work");
+
 const PIN = "copilot-developer-cli";
 
 const restoreEnv = envSnapshot();
@@ -73,7 +74,12 @@ test("a harness pin is the harness's own view: directWiring keys every harness, 
   // The codex identity (no header) is accepted first, so that is the profile's.
   const landed = await directWiringFor(WORK, "ghp_work", "land");
   expect(landed.directIntegrationId).toBeNull();
-  expect(landed.directIdentities).toEqual({ claude: null, codex: null, antigravity: PIN });
+  expect(landed.directIdentities).toEqual({
+    claude: null,
+    codex: null,
+    antigravity: PIN,
+    grok: null,
+  });
   expect(new CopilotEnvState().readProfileDirectPair(WORK)).toEqual({
     integrationId: null,
     host: DEFAULT_COPILOT_API_BASE,

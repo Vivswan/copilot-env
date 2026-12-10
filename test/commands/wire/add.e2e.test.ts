@@ -27,6 +27,7 @@ import {
   observe,
   type ScratchHome,
   SEEDED_AGY_MODELS,
+  SEEDED_GROK_MODELS,
   scratchHome as scratchHomeOf,
 } from "./scratch_home.ts";
 
@@ -46,13 +47,16 @@ function files(scratch: ScratchHome) {
     claude: join(scratch.home, ".claude", "settings.json"),
     codex: join(scratch.home, ".codex", "config.toml"),
     antigravity: join(scratch.home, "antigravity", "default.env.json"),
+    grok: join(scratch.home, ".grok", "config.toml"),
+    grokEnv: join(scratch.home, "grok", "default.env.json"),
   };
 }
 
-/** A stored token and the Antigravity picker by key, so every wiring runs offline. */
+/** A stored token and the Antigravity and Grok pickers by key, so every wiring runs offline. */
 function seedCredential(scratch: ScratchHome): void {
   for (const args of [
     ["config", "set", "antigravity.models", SEEDED_AGY_MODELS],
+    ["config", "set", "grok.models", SEEDED_GROK_MODELS],
     ["auth", "--set", "ghu_test"],
   ]) {
     expect(observe(args, scratch).exitCode, args.join(" ")).toBe(0);
@@ -72,7 +76,10 @@ function directHomes(prefix: string): AgentHomes {
     provider: "gh-token",
     token: "ghu_test",
   });
-  new CopilotEnvConfig().set({ "antigravity.models": SEEDED_AGY_MODELS });
+  new CopilotEnvConfig().set({
+    "antigravity.models": SEEDED_AGY_MODELS,
+    "grok.models": SEEDED_GROK_MODELS,
+  });
   return homes;
 }
 
@@ -90,7 +97,7 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
   const desktop = join(seam.home, "claude-desktop");
   mkdirSync(join(desktop, "configLibrary"), { recursive: true });
   const scratch = { ...seam, env: { ...seam.env, [CLAUDE_DESKTOP_DIR_ENV]: desktop } };
-  const { store, claude, codex, antigravity } = files(scratch);
+  const { store, claude, codex, antigravity, grok, grokEnv } = files(scratch);
   seedCredential(scratch);
   const twin = scratchHome();
   seedCredential(twin);
@@ -102,19 +109,28 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
     { args: ["profile", "add", "--codex", "--proxy"], scratch: twin },
   );
   expect(first.exitCode).toBe(0);
-  expect([existsSync(codex), existsSync(claude), existsSync(antigravity)]).toEqual([
-    true,
-    false,
-    false,
-  ]);
+  expect([
+    existsSync(codex),
+    existsSync(claude),
+    existsSync(antigravity),
+    existsSync(grok),
+  ]).toEqual([true, false, false, false]);
   expect(first.stderr).toContain("Claude       →  unchanged (not selected)");
   expect(first.stderr).toContain("Antigravity  →  unchanged (not selected)");
+  expect(first.stderr).toContain("Grok         →  unchanged (not selected)");
   expect(first.stderr).toContain("Codex        →  the local proxy");
   expect(observe(["profile", "check"], scratch).exitCode).toBe(2);
 
   // The rest, one at a time, under the record; the Claude pass writes the Desktop entry.
-  expect(observe(["init", "--claude", "--antigravity", "--proxy"], scratch).exitCode).toBe(0);
-  expect([existsSync(claude), existsSync(antigravity)]).toEqual([true, true]);
+  expect(
+    observe(["init", "--claude", "--antigravity", "--grok", "--proxy"], scratch).exitCode,
+  ).toBe(0);
+  expect([
+    existsSync(claude),
+    existsSync(antigravity),
+    existsSync(grok),
+    existsSync(grokEnv),
+  ]).toEqual([true, true, true, true]);
   const desktopEntries = contentTree(desktop);
   expect([...desktopEntries.values()].some((entry) => entry !== "d")).toBe(true);
 
@@ -130,7 +146,7 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
     ],
     [
       ["init", "--proxy", "--dry-run"],
-      [store, claude, codex, antigravity],
+      [store, claude, codex, antigravity, grok, grokEnv],
     ],
   ];
   for (const [args, named] of rows) {
@@ -141,9 +157,10 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
 
   // A real selected write leaves the others byte for byte, Claude Desktop's entry included: no
   // Claude pass runs, so neither its write nor its reconcile touches the library.
-  const before = [readFileSync(claude, "utf8"), readFileSync(antigravity, "utf8")];
+  const others = [claude, antigravity, grok, grokEnv];
+  const before = others.map((file) => readFileSync(file, "utf8"));
   expect(observe(["init", "--codex", "--proxy"], scratch).exitCode).toBe(0);
-  expect([readFileSync(claude, "utf8"), readFileSync(antigravity, "utf8")]).toEqual(before);
+  expect(others.map((file) => readFileSync(file, "utf8"))).toEqual(before);
   expect(contentTree(desktop)).toEqual(desktopEntries);
   // Twelve cold CLI spawns; generous headroom for loaded Windows CI runners.
 }, 300_000);

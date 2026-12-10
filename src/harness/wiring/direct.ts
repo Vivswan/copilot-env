@@ -95,6 +95,12 @@ export function harnessDirectWiring(wiring: DirectWiring, harness: HarnessId): D
   };
 }
 
+/** The id alone that `harness` bakes under `wiring`, for a reader that sends nothing (health's
+ *  baked-identity compare): no header set is built, so no CLI is asked for its version. */
+export function harnessIntegrationId(wiring: DirectWiring, harness: HarnessId): string | null {
+  return wiring.directIdentities[harness];
+}
+
 /** The identity NAME each harness is under, for a listing's legend and the health lines:
  *  CODEX_IDENTITY_NAME stands for the header-less set. */
 export function harnessIdentityNames(

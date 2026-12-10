@@ -43,6 +43,7 @@ afterEach(() => {
 });
 
 const ENTERPRISE = "https://api.enterprise.githubcopilot.com";
+
 const GHE = "https://copilot-api.ghe.example";
 
 /** Every /models answers `generic` on the generic host and 200 elsewhere; the account lookup names
@@ -209,7 +210,7 @@ test("a Direct wiring bakes the copilot-host into both agents' base URLs; detect
   seen.length = 0;
   stubHosts(200, seen);
   const landing = await configureDefaultAgents(
-    { codex: "direct", claude: "direct", antigravity: "direct", ghToken: "ghu_x" },
+    { codex: "direct", claude: "direct", antigravity: "direct", grok: "direct", ghToken: "ghu_x" },
     [codexAdapter(), claudeAdapter()],
   );
   expect(landing.failures).toEqual([]);

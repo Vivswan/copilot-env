@@ -27,6 +27,9 @@ import {
   configKeyDef,
   isProxyProjected,
   OPENROUTER_MODELS_URL,
+  PROFILE_DEFAULT_CONSUMERS,
+  type ProfileDefaultGroup,
+  profileDefaultGroups,
   registryEntry,
 } from "../../src/store/config_registry.ts";
 import {
@@ -653,6 +656,7 @@ const ABS_CODEX_HOME = resolve("/srv/codex");
 // One valid `set` string per registry key; typed over ConfigKey, so a key without an entry here is a compile error.
 const ROUND_TRIP_RAW: Record<ConfigKey, string> = {
   "antigravity.models": "gpt-4.1,gpt-4o-mini",
+  "grok.models": "gpt-4.1,gpt-4o-mini",
   "claude.desktop": "false",
   "claude.desktop-effort": "medium",
   "claude.wire-mcp": "false",
@@ -1141,22 +1145,14 @@ const PROFILE_VIEW_KEYS = [
 const GLOBAL_VIEW_KEYS = keysByGroup("global");
 
 /** Every group a profile-default key belongs to. */
-const PROFILE_DEFAULT_GROUPS = [
-  ...new Set(
-    CONFIG_REGISTRY.filter((d) => d.scope === "profile-default").map((d) => configGroup(d.key)),
-  ),
-];
+const PROFILE_DEFAULT_GROUPS = profileDefaultGroups();
 
-/** Each profile-default group's PROFILE heading names what reads the value for the profile. */
-const HEADING_NOTE: Record<string, string> = {
-  antigravity: "this profile's Antigravity rendering",
-  probe: "this profile's Direct probe",
-  proxy: "this profile's daemon",
-};
-
-function headingRe(group: string): RegExp {
+/** Each profile-default group's PROFILE heading names what reads the value for the profile: the
+ *  registry's consumer note (PROFILE_DEFAULT_CONSUMERS), so the heading and the registry cannot
+ *  drift apart. */
+function headingRe(group: ProfileDefaultGroup): RegExp {
   return new RegExp(
-    `^  ${group}: +\\(${HEADING_NOTE[group]}; the shared default is agent config's\\)$`,
+    `^  ${group}: +\\(${RegExp.escape(PROFILE_DEFAULT_CONSUMERS[group])}; the shared default is agent config's\\)$`,
     "m",
   );
 }

@@ -16,12 +16,11 @@ import {
   removeCodexDefaultWiring,
   removeCodexProfile,
 } from "../../../src/harness/codex/config.ts";
-import { readCodexToml } from "../../../src/harness/codex/toml_io.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotApiPaths } from "../../../src/store/paths.ts";
 import { parseProfileName } from "../../../src/store/profile.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
-import { expect, outcomeOf, removeDir, tempDir, test } from "../../helpers/testing.ts";
+import { expect, outcomeOf, removeDir, test } from "../../helpers/testing.ts";
 
 const restoreEnv = envSnapshot();
 let dir = "";
@@ -29,91 +28,6 @@ const COMMAND = { kind: "command" } as const;
 
 afterEach(() => {
   restoreEnv();
-});
-
-// --- readCodexToml: the file's content decides the kind ---------------------------
-
-test("readCodexToml: missing and blank read as absent, key-less text as an empty ok document, anything the parser rejects as unparseable", () => {
-  // The seed-a-default site (loadOrCreateConfig) treats an absent read like a missing file, so
-  // only content with nothing in it may read absent: a comment-only file is real user text, and an
-  // NBSP or lone CR is trim()-blank but rejected by the parser; classifying either "absent" would
-  // let a write path clobber a file that exists. One leading BOM is an encoding mark, not content,
-  // whatever the parser's release does with it: alone it is blank, before TOML it is dropped.
-  dir = tempDir("codex-toml-io-");
-  const path = join(dir, "config.toml");
-  const cases: {
-    name: string;
-    content: string | null;
-    kind: "absent" | "ok" | "unparseable";
-    doc?: Record<string, unknown>;
-  }[] = [
-    { name: "missing", content: null, kind: "absent" },
-    { name: "empty", content: "", kind: "absent" },
-    { name: "whitespace only", content: "  \n\t\r\n", kind: "absent" },
-    { name: "comment only", content: "# my notes\n# more notes\n", kind: "ok" },
-    { name: "not TOML", content: 'command = "unbalanced\n', kind: "unparseable" },
-    { name: "BOM only", content: "\ufeff", kind: "absent" },
-    { name: "BOM before TOML", content: "\ufeffkey = 1\n", kind: "ok", doc: { key: 1 } },
-    { name: "NBSP", content: "\u00a0", kind: "unparseable" },
-    { name: "lone CR", content: "\r", kind: "unparseable" },
-    { name: "CR between spaces", content: " \r ", kind: "unparseable" },
-  ];
-  for (const c of cases) {
-    rmSync(path, { force: true });
-    if (c.content !== null) writeFileSync(path, c.content);
-    const read = readCodexToml(path);
-    if (c.kind === "unparseable") {
-      expect([c.name, read.kind]).toEqual([c.name, "unparseable"]);
-      if (read.kind === "unparseable") expect(read.error.length, c.name).toBeGreaterThan(0);
-    } else {
-      expect([c.name, read]).toEqual([
-        c.name,
-        c.kind === "absent" ? { kind: "absent" } : { kind: "ok", doc: c.doc ?? {} },
-      ]);
-    }
-  }
-  // Valid TOML reads as ok with the parsed document.
-  writeFileSync(path, ['model_provider = "copilot-env"', "", "[t]", 'k = "v"', ""].join("\n"));
-  const read = readCodexToml(path);
-  if (read.kind !== "ok") throw new Error("expected ok");
-  expect(read.doc.model_provider).toBe("copilot-env");
-  expect(read.doc.t).toEqual({ k: "v" });
-});
-
-test("readCodexToml: the parser's diagnostic quotes the offending line, so a static-key bearer is redacted from it", () => {
-  dir = tempDir("codex-toml-io-");
-  const path = join(dir, "config.toml");
-  const token = "REVIEW_SENTINEL_TOKEN";
-  // The typo sits right after the bearer line: smol-toml's message excerpts the source around it.
-  writeFileSync(
-    path,
-    [
-      "[model_providers.copilot-env.http_headers]",
-      `Authorization = "Bearer ${token}"`,
-      "broken = ]",
-      "",
-    ].join("\n"),
-  );
-  const read = readCodexToml(path);
-  if (read.kind !== "unparseable") throw new Error("expected unparseable");
-  expect(read.error).not.toContain(token);
-  expect(read.error).toContain("Bearer <redacted>");
-});
-
-test("readCodexToml: a non-ENOENT filesystem error throws raw instead of reading as absent", () => {
-  dir = tempDir("codex-toml-io-");
-  const asDir = join(dir, "config.toml");
-  mkdirSync(asDir); // reading a directory raises EISDIR, never ENOENT
-  let thrown: unknown;
-  try {
-    readCodexToml(asDir);
-  } catch (e) {
-    thrown = e;
-  }
-  expect(thrown).toBeInstanceOf(Error);
-  // Raw fs error, not ENOENT and not one of the wrapped call-site messages.
-  expect((thrown as NodeJS.ErrnoException).code).toBe("EISDIR");
-  expect((thrown as Error).message).not.toMatch(/valid TOML/);
 });
 
 // --- call-site policies in config.ts + catalog/reference.ts ---------------

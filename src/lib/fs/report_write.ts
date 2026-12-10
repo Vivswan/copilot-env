@@ -28,10 +28,10 @@ export function hideWritesUnder(root: () => string): void {
   INTERNAL_ROOTS.push(root);
 }
 
-/** The trailing separator is dropped so a filesystem root (`/`, `C:\`) prefixes correctly. On
- *  POSIX a backslash is a byte of the name; stripping it would fold a home onto a sibling's
- *  prefix. */
-function fold(path: string): string {
+/** One path as the platform compares it: resolved, the trailing separator dropped so a filesystem
+ *  root (`/`, `C:\`) prefixes correctly, lower-cased on Windows. On POSIX a backslash is a byte of
+ *  the name; stripping it would fold a home onto a sibling's prefix. The home comparisons share it. */
+export function foldPath(path: string): string {
   const trailing = process.platform === "win32" ? /[\\/]+$/ : /\/+$/;
   const folded = resolve(path).replace(trailing, "");
   return process.platform === "win32" ? folded.toLowerCase() : folded;
@@ -40,8 +40,8 @@ function fold(path: string): string {
 /** Whether `path` is one of copilot-env's own homes or lies inside one: a write there is
  *  bookkeeping, which the import's confirmation lists only when it overwrites. */
 export function underInternalRoot(path: string): boolean {
-  const target = fold(path);
-  return INTERNAL_ROOTS.map((root) => fold(root())).some(
+  const target = foldPath(path);
+  return INTERNAL_ROOTS.map((root) => foldPath(root())).some(
     (root) => target === root || target.startsWith(root + sep),
   );
 }
@@ -49,8 +49,8 @@ export function underInternalRoot(path: string): boolean {
 /** A home itself always prints, even nested inside another home (the data home under the install
  *  root), so the exact match is checked against every root before any prefix test. */
 function insideInternalRoot(path: string): boolean {
-  const target = fold(path);
-  return !INTERNAL_ROOTS.some((root) => fold(root()) === target) && underInternalRoot(path);
+  const target = foldPath(path);
+  return !INTERNAL_ROOTS.some((root) => foldPath(root()) === target) && underInternalRoot(path);
 }
 
 let deferred: string[] | null = null;

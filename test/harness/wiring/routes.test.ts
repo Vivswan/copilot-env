@@ -17,6 +17,8 @@ import { resolveClaudeHome, settingsPathFor } from "../../../src/harness/claude/
 import { getHostLocalCodexHome } from "../../../src/harness/codex/host_farm.ts";
 import { inspectCodexWiring } from "../../../src/harness/codex/inspect.ts";
 import { codexConfigPath } from "../../../src/harness/codex/paths.ts";
+import { inspectGrokProfile } from "../../../src/harness/grok/inspect.ts";
+import { defaultGrokHome } from "../../../src/harness/grok/paths.ts";
 import {
   type AgentWiringOptions,
   defaultSetupNeedsProxy,
@@ -29,6 +31,7 @@ import {
   writeAntigravityEnv,
   writeClaudeSettings,
   writeCodexConfigToml,
+  writeGrokWiring,
 } from "../../helpers/agent_files.ts";
 import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
 import { expect, test } from "../../helpers/testing.ts";
@@ -47,10 +50,15 @@ function readAgentModes(opts: AgentWiringOptions = {}) {
     readTextResult(antigravityEnvPath(null)),
     port,
   );
+  const grok = inspectGrokProfile(opts.homes?.grok ?? defaultGrokHome(), null, {
+    port,
+    directBaseUrl: null,
+  }).status;
   return {
     codex: codex.providerMode,
     claude: claude.providerMode,
     antigravity: antigravity.providerMode,
+    grok: grok.providerMode,
   };
 }
 
@@ -66,7 +74,9 @@ afterEach(() => {
 });
 
 const DIRECT_BASE = "https://api.githubcopilot.com";
+
 const PROXY_CODEX_BASE = "http://127.0.0.1:4141/v1";
+
 const PROXY_CLAUDE_BASE = "http://127.0.0.1:4141";
 
 type WiredMode = "direct" | "proxy" | "none";
@@ -116,37 +126,72 @@ function makeAntigravityHome(mode: WiredMode): string {
   return home;
 }
 
+/** grok's home with the default's tables, where the writer puts them (the config in the home,
+ *  the rendering in the isolated copilot-api home); `none` leaves both out. */
+function makeGrokHome(mode: WiredMode): string {
+  const home = join(dir, "grok-home");
+  mkdirSync(home, { recursive: true });
+  if (mode === "none") return home;
+  writeGrokWiring(
+    home,
+    null,
+    mode === "direct"
+      ? { mode: "direct", baseUrl: DIRECT_BASE, integrationId: null }
+      : { mode: "proxy", port: "4141" },
+    ["gpt-4o-mini"],
+    "x",
+  );
+  return home;
+}
+
 /** Only proxy wiring or `agent profile <name> start` creates a profile's daemon home, so its presence
  *  means a local proxy is in use. */
 function addProfileHome(): void {
   mkdirSync(join(dir, "profiles", "work"), { recursive: true });
 }
 
-describe("mode matrix: codex x claude x antigravity x profile home", () => {
-  // Health once misdiagnosed the direct/direct/profileHome=true row: the DEFAULT setup needs no
+describe("the route decisions: all Direct, one harness on the proxy or unwired, a named daemon", () => {
+  // Health once misdiagnosed the all-direct/profileHome=true row: the DEFAULT setup needs no
   // proxy, yet the profile's own daemon still runs on the package, so the float must keep floating.
-  const MODES: WiredMode[] = ["direct", "proxy", "none"];
-  for (const codex of MODES) {
-    for (const claude of MODES) {
-      for (const antigravity of MODES) {
-        for (const profilePresent of [false, true]) {
-          const allDirect = codex === "direct" && claude === "direct" && antigravity === "direct";
-          test(`codex=${codex} claude=${claude} antigravity=${antigravity} profileHome=${profilePresent}`, () => {
-            const opts = {
-              homes: {
-                codex: makeCodexHome(codex),
-                claude: makeClaudeHome(claude),
-                antigravity: makeAntigravityHome(antigravity),
-              },
-            };
-            if (profilePresent) addProfileHome();
-            expect(readAgentModes(opts)).toEqual({ codex, claude, antigravity });
-            expect(defaultSetupNeedsProxy(opts)).toBe(!allDirect);
-            expect(proxyUnusedEverywhere(opts)).toBe(allDirect && !profilePresent);
-          });
-        }
-      }
+  // Each harness is the sole non-Direct route in turn: one is enough to need the proxy and to
+  // keep the float; the Cartesian product of modes adds no decision to these.
+  const HARNESSES = ["codex", "claude", "antigravity", "grok"] as const;
+  type Modes = Record<(typeof HARNESSES)[number], WiredMode>;
+  const allDirect: Modes = {
+    codex: "direct",
+    claude: "direct",
+    antigravity: "direct",
+    grok: "direct",
+  };
+  const rows: { name: string; modes: Modes; profilePresent: boolean }[] = [
+    { name: "all direct, no profile home", modes: allDirect, profilePresent: false },
+    { name: "all direct, a named daemon home", modes: allDirect, profilePresent: true },
+  ];
+  for (const harness of HARNESSES) {
+    for (const mode of ["proxy", "none"] as const) {
+      rows.push({
+        name: `${harness} alone ${mode}`,
+        modes: { ...allDirect, [harness]: mode },
+        profilePresent: false,
+      });
     }
+  }
+  for (const { name, modes, profilePresent } of rows) {
+    const everyDirect = Object.values(modes).every((mode) => mode === "direct");
+    test(name, () => {
+      const opts = {
+        homes: {
+          codex: makeCodexHome(modes.codex),
+          claude: makeClaudeHome(modes.claude),
+          antigravity: makeAntigravityHome(modes.antigravity),
+          grok: makeGrokHome(modes.grok),
+        },
+      };
+      if (profilePresent) addProfileHome();
+      expect(readAgentModes(opts)).toEqual(modes);
+      expect(defaultSetupNeedsProxy(opts)).toBe(!everyDirect);
+      expect(proxyUnusedEverywhere(opts)).toBe(everyDirect && !profilePresent);
+    });
   }
 });
 
@@ -257,12 +302,18 @@ describe("Claude's base URL against its helper: the route decides, not the mode 
         ...(c.baseUrl === undefined ? {} : { baseUrl: c.baseUrl }),
       });
       const opts = {
-        homes: { codex: codexHome, claude: claudeHome, antigravity: makeAntigravityHome("direct") },
+        homes: {
+          codex: codexHome,
+          claude: claudeHome,
+          antigravity: makeAntigravityHome("direct"),
+          grok: makeGrokHome("direct"),
+        },
       };
       expect(readAgentModes(opts)).toEqual({
         codex: c.codex,
         claude: c.claudeMode,
         antigravity: "direct",
+        grok: "direct",
       });
       expect(defaultSetupNeedsProxy(opts)).toBe(c.needsProxy);
       expect(proxyUnusedEverywhere(opts)).toBe(c.unused);
@@ -307,12 +358,14 @@ describe("a config that cannot be read as ours reads 'other', never unconfigured
           codex: c.codex === "direct" ? makeCodexHome("direct") : breakCodex(c.codex),
           claude: c.claude === "direct" ? makeClaudeHome("direct") : breakClaude(c.claude),
           antigravity: makeAntigravityHome("direct"),
+          grok: makeGrokHome("direct"),
         },
       };
       expect(readAgentModes(opts)).toEqual({
         codex: c.codex === "direct" ? "direct" : "other",
         claude: c.claude === "direct" ? "direct" : "other",
         antigravity: "direct",
+        grok: "direct",
       });
       expect(defaultSetupNeedsProxy(opts)).toBe(true);
       expect(proxyUnusedEverywhere(opts)).toBe(false);
@@ -347,10 +400,20 @@ describe("default home resolution", () => {
         models: ["gpt-4o-mini"],
       });
 
+      // grok's wiring is its own home's config.toml (the suite's scratch HOME) and its rendering.
+      writeGrokWiring(
+        defaultGrokHome(),
+        null,
+        { mode: "direct", baseUrl: DIRECT_BASE, integrationId: null },
+        ["gpt-4o-mini"],
+        "x",
+      );
+
       expect(readAgentModes()).toEqual({
         codex: "direct",
         claude: "direct",
         antigravity: "direct",
+        grok: "direct",
       });
       expect(defaultSetupNeedsProxy()).toBe(false);
       expect(proxyUnusedEverywhere()).toBe(true);

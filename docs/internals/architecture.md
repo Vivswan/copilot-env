@@ -261,6 +261,8 @@ flowchart LR
   registry["src/harness/registry.ts<br>harnesses() harnessFor() harnessByCli() managedAgents() launchers()"]
   claude["src/harness/claude/harness.ts<br>claudeHarness()"]
   codex["src/harness/codex/harness.ts<br>codexHarness()"]
+  antigravity["src/harness/antigravity/harness.ts<br>antigravityHarness()"]
+  grok["src/harness/grok/harness.ts<br>grokHarness()"]
   wire["src/harness/wiring/named.ts<br>wireManagedAgents()"]
   defaults["src/harness/landing.ts<br>configureDefaultAgents() runAgentConfig()"]
   wiring["src/harness/wiring/routes.ts<br>defaultSetupNeedsProxy() proxyUnusedEverywhere()"]
@@ -273,6 +275,8 @@ flowchart LR
   ids -->|"one id per harness; every id-keyed record derives from it"| registry
   claude --> registry
   codex --> registry
+  antigravity --> registry
+  grok --> registry
   registry -->|"every adapter"| wire
   registry -->|"every adapter"| defaults
   registry -->|"each default route"| wiring
@@ -285,10 +289,10 @@ flowchart LR
 ```
 
 - **A harness is its own folder plus one id and one entry per id-keyed record:** `src/harness/<id>/harness.ts` describes it once (adapter, launch, env, flags, uninstall, default route), `HARNESS_IDS` names it, and `registry.ts` maps the id to the factory.
-- **The other records are the health and usage ones** (`AGENT_HEALTH`, `TRANSCRIPT_SOURCES` with its contribution type), each `Record<HarnessId, ...>` or keyed by it, so an id without an entry is a compile error, never a silent gap.
+- **The other records are keyed by the same id:** the Direct User-Agent each harness sends (`DIRECT_USER_AGENTS`, `src/harness/wiring/direct_user_agent.ts`), the health module per agent (`AGENT_HEALTH`), and the transcript reader per agent (`SOURCE_TABLE` in `src/usage/transcripts/sources.ts`, a reader or `null`; `TRANSCRIPT_SOURCES` holds the readers alone), each `Record<HarnessId, ...>` or `satisfies` it, so an id without an entry is a compile error, never a silent gap.
 - **No cross-cutting site names an agent:** the wiring, the launchers, the shell env, the profile verbs, the uninstall steps, the health rows and scopes, and the cost report iterate the registry. Narration order is `HARNESS_IDS` order; launcher functions sort alphabetically so the shell's order never depends on it.
 - **The Copilot CLI is a launch row, not a harness:** it is installed and launched (`co`), but nothing is wired or profiled for it, so it sits beside the registry as `COPILOT_LAUNCHER`.
-- **The contract the compiler cannot check** (a harness answering under its own id, unique launcher letters across the registry and the Copilot CLI, a `static-key` value per Direct-capable harness) is pinned by one test.
+- **The contract the compiler cannot check** (a harness answering under its own id, unique launcher letters across the registry and the Copilot CLI, a `static-key` value per Direct-capable harness whose credential follows the preference; an always-static harness such as agy or grok is outside that scope) is pinned by one test.
 
 Demonstrated by: [test/harness/registry.test.ts](../../test/harness/registry.test.ts), [test/commands/run/env.e2e.test.ts](../../test/commands/run/env.e2e.test.ts), [test/commands/maintain/uninstall.e2e.test.ts](../../test/commands/maintain/uninstall.e2e.test.ts).
 
@@ -369,6 +373,7 @@ graph TD
   claude["src/harness/claude/"]
   codex["src/harness/codex/"]
   antigravity["src/harness/antigravity/"]
+  grok["src/harness/grok/"]
   copilot["src/copilot/"]
   proxy["src/proxy/"]
   proxy_preload["src/proxy/preload/"]
@@ -401,6 +406,7 @@ graph TD
   harness --> claude
   harness --> codex
   harness --> copilot
+  harness --> grok
   harness --> install
   harness --> proxy
   harness --> store
@@ -429,6 +435,7 @@ graph TD
   health --> claude
   health --> codex
   health --> copilot
+  health --> grok
   health --> harness
   health --> proxy
   health --> shell
@@ -465,6 +472,11 @@ graph TD
   antigravity --> proxy
   antigravity --> store
   antigravity --> lib
+  grok --> copilot
+  grok --> harness
+  grok --> proxy
+  grok --> store
+  grok --> lib
 ```
 
 <!-- END GENERATED: architecture-map -->

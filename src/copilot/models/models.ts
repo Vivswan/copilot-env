@@ -12,6 +12,9 @@ export const ONE_M_SUFFIX = "[1m]";
 /** The `supported_endpoints` marker of Codex's only wire, which a web-search model must serve; upstream contract. */
 export const RESPONSES_ENDPOINT = "/responses";
 
+/** The `supported_endpoints` marker of the OpenAI chat-completions wire (grok's only wire to Copilot); upstream contract. */
+export const CHAT_COMPLETIONS_ENDPOINT = "/chat/completions";
+
 /** The context window that marks a 1M entry whose id carries no suffix. */
 const ONE_M_TOKENS = 1_000_000;
 

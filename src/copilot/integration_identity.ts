@@ -98,16 +98,15 @@ export function directIdentity(userAgent: string, id: string): IntegrationIdenti
  * Claude ANTHROPIC_CUSTOM_HEADERS, the /responses web-search client, the daemon's client-headers
  * preload through daemonClientHeaders, src/proxy/launch_credential.ts) go through it, so the probe can never validate a header set
  * nothing actually sends. The id is omitted when null: that absence, beside the codex User-Agent, IS
- * the codex identity (the file header's catalog facts).
+ * the codex identity (the file header's catalog facts). A null User-Agent omits that header too, for
+ * a CLI that sends its own and takes no override (grok's `extra_headers`).
  */
 export function directClientHeaders(
-  userAgent: string,
+  userAgent: string | null,
   integrationId?: string | null,
 ): Record<string, string> {
-  const headers: Record<string, string> = {
-    "Openai-Intent": "conversation-edits",
-    "User-Agent": userAgent,
-  };
+  const headers: Record<string, string> = { "Openai-Intent": "conversation-edits" };
+  if (userAgent !== null) headers["User-Agent"] = userAgent;
   if (integrationId) headers[INTEGRATION_ID_HEADER] = integrationId;
   return headers;
 }

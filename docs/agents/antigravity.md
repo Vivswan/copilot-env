@@ -42,7 +42,7 @@ This is an undocumented concatenation quirk, verified on agy 1.5.25. An agy that
 
 With `AGY_LLM_GATEWAY_MODELS` set, agy makes no model request of its own. Unset, agy 1.5.25 GETs `<base>/v1/models`, which under the `#` form lands on `/chat/completions` (a 405) and ends the turn with "model not recognized". So the wiring renders the list:
 
-- **`auto` (the default):** Copilot's catalog as agy's own requests see it, narrowed to the ids that serve `/chat/completions`, in catalog order.
+- **`auto` (the default):** Copilot's catalog narrowed to the ids that serve `/chat/completions`, in catalog order: on Direct as agy's own requests see it, on the proxy as the daemon fetches it (`codex_exec`).
 - **A comma list:** `agent config set antigravity.models claude-sonnet-5.5,gpt-4o-mini` replaces the whole picker at the next wiring pass.
 - **A failed catalog fetch** keeps the previous list and says so; with none to keep, the picker is rendered empty and said so (agy would discover and fail on it), so no agent's wiring waits on Copilot. `agent profile [<name>] sync --antigravity` fetches again; a plain start never does.
 - **An empty picker is decided once** (`pickerReadiness`) and consumed by every path that hands agy a rendering: `ag` / `agx` refuse, naming the sync and the key; the health `--live` probe refuses, naming the sync; `agent profile env` exports none of agy's variables and says so on stderr (the wrappers silence startup stderr); health is red.

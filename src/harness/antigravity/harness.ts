@@ -19,6 +19,7 @@ import type {
 import { providerModeDetail, providerModeExitCode } from "../provider_mode.ts";
 import { withPlannedWrite } from "../wiring/credential.ts";
 import { directWiringFor } from "../wiring/direct.ts";
+import { pickerCallable } from "../wiring/picker.ts";
 import {
   ANTIGRAVITY_SETTINGS_CLAIM,
   antigravityProfileArtifacts,
@@ -39,7 +40,6 @@ import {
 } from "./env.ts";
 import { type AntigravityWiringStatus, inspectAntigravityWiring } from "./inspect.ts";
 import { antigravityLaunch, antigravityLiveLaunch } from "./launch.ts";
-import { antigravityCallable } from "./models.ts";
 import { antigravityEnvPath, antigravityHome, antigravitySettingsPath } from "./paths.ts";
 
 /** The two files a profile's wiring is read from, three-way each; the settings file only when a
@@ -167,7 +167,7 @@ export function antigravityHarness(): Harness {
     uninstall: antigravityUninstall,
     env: managedAntigravityEnv,
     defaultRoute: antigravityDefaultRoute,
-    callable: antigravityCallable,
+    callable: pickerCallable,
     checkNamed: (name: ProfileName) => printAntigravityCheck(name),
   };
 }

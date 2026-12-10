@@ -1,0 +1,674 @@
+// The writer is the one place grok's wiring is rendered: the managed tables and the `[models]`
+// roles in grok's own config.toml, the rest of that file preserved (grok edits it too), the
+// credential value in a rendering of ours, and the proxy port reserved before the files land.
+// Each fact here is one a reader (env, launch, health) relies on and the source does not state
+// twice.
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, join } from "node:path";
+import { DEFAULT_COPILOT_API_BASE } from "../../../src/copilot/integration_identity.ts";
+import {
+  configureGrokConfig,
+  GROK_MODELS_CLAIM,
+  GROK_TABLES_CLAIM,
+  grokProfileArtifacts,
+  grokSecretLeaves,
+  removeGrokDefaultWiring,
+  removeGrokProfile,
+  roleClaimPath,
+  stripGrokWiring,
+  tableClaimPath,
+} from "../../../src/harness/grok/config.ts";
+import { readGrokEnv } from "../../../src/harness/grok/env.ts";
+import {
+  defaultGrokHome,
+  grokConfigPath,
+  grokEnvPath,
+  grokProfileHome,
+  plainGrokHome,
+} from "../../../src/harness/grok/paths.ts";
+import { pinGrokVersion } from "../../../src/harness/grok/version.ts";
+import { directWiring } from "../../../src/harness/wiring/direct.ts";
+import { grokUserAgentFor } from "../../../src/harness/wiring/direct_user_agent.ts";
+import { withDryRun } from "../../../src/lib/fs/dry_run.ts";
+import { renderDryRun } from "../../../src/lib/fs/dry_run_report.ts";
+import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
+import { parseToml } from "../../../src/lib/text/toml.ts";
+import { copilotApiResolvePort } from "../../../src/proxy/port.ts";
+import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
+import { OwnershipLedger } from "../../../src/store/ownership.ts";
+import { type Profile, parseProfileName } from "../../../src/store/profile.ts";
+import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
+import { captureChannels } from "../../helpers/output.ts";
+import { expect, removeDir, test } from "../../helpers/testing.ts";
+
+const restoreEnv = envSnapshot([CI_NO_LIVE_LOOKUPS_ENV]);
+let dir = "";
+
+/** The named profile the own-home cases use. */
+const WORK = parseProfileName("work");
+
+/** The static shape every grok write takes; its token is what the rendering must carry. */
+const STATIC = { kind: "static", token: "gho_baked" } as const;
+
+/** A loud write (the sync's): the picker is fetched, under the suite's seam the stored one stands. */
+const LOUD = { quiet: false };
+
+const DIRECT = directWiring("vscode-chat", DEFAULT_COPILOT_API_BASE);
+
+const WRITE = { mode: "direct", direct: DIRECT, credential: STATIC } as const;
+
+/** A hand-written catalog: two chat-completions ids (one with a name and limits) beside a responses-only one. */
+const CATALOG = {
+  data: [
+    {
+      id: "gpt-6-luna",
+      model_picker_enabled: true,
+      model_picker_category: "lightweight",
+      policy: { state: "enabled", terms: "" },
+      capabilities: { type: "chat" },
+      supported_endpoints: ["/responses"],
+    },
+    {
+      id: "claude-haiku-5.5",
+      name: "Claude Haiku 5.5",
+      model_picker_enabled: true,
+      model_picker_category: "lightweight",
+      policy: { state: "enabled", terms: "" },
+      capabilities: { type: "chat", limits: { max_context_window_tokens: 200000 } },
+      supported_endpoints: ["/v1/messages", "/chat/completions"],
+    },
+    {
+      id: "gpt-4o-mini",
+      model_picker_enabled: true,
+      model_picker_category: "lightweight",
+      policy: { state: "enabled", terms: "" },
+      capabilities: { type: "chat" },
+      supported_endpoints: ["/chat/completions"],
+    },
+  ],
+};
+
+function config(profile: Profile = null): Record<string, unknown> {
+  const home = profile === null ? defaultGrokHome() : grokProfileHome(profile);
+  return parseToml(readFileSync(grokConfigPath(home), "utf8"));
+}
+
+function tables(doc: Record<string, unknown>): Record<string, Record<string, unknown>> {
+  return (doc.model as Record<string, Record<string, unknown>> | undefined) ?? {};
+}
+
+function token(profile: Profile = null): string | null {
+  const read = readGrokEnv(profile);
+  return read.kind === "env" ? read.env.COPILOT_ENV_GROK_API_KEY : null;
+}
+
+function setPicker(ids: string): void {
+  new CopilotEnvConfig().set({ "grok.models": ids });
+}
+
+function isolate(): void {
+  dir = isolateAgentHomes("copilot-grok-config-").dir;
+  setPicker("claude-haiku-5.5,gpt-4o-mini");
+}
+
+function cleanup(): void {
+  restoreEnv();
+  pinGrokVersion(undefined);
+  dir = removeDir(dir);
+}
+
+test("a proxy write renders one table per picker id on the daemon's /v1 base reading our env var, selects the first for the turn and the title, keeps the user's keys, and renders the daemon's key into an owner-only file it names", async () => {
+  isolate();
+  try {
+    const home = defaultGrokHome();
+    mkdirSync(home, { recursive: true });
+    const configPath = grokConfigPath(home);
+    writeFileSync(
+      configPath,
+      '[cli]\ninstaller = "internal"\n\n[model.mine]\nmodel = "grok-4.6"\napi_key = "xai-k"\n',
+    );
+    const first = await captureChannels(() =>
+      configureGrokConfig({ mode: "proxy", credential: STATIC }, LOUD),
+    );
+    const port = copilotApiResolvePort();
+    expect(config()).toEqual({
+      cli: { installer: "internal" },
+      model: {
+        mine: { model: "grok-4.6", api_key: "xai-k" },
+        "claude-haiku-5.5": {
+          model: "claude-haiku-5.5",
+          base_url: `http://127.0.0.1:${port}/v1`,
+          api_backend: "chat_completions",
+          env_key: "COPILOT_ENV_GROK_API_KEY",
+        },
+        "gpt-4o-mini": {
+          model: "gpt-4o-mini",
+          base_url: `http://127.0.0.1:${port}/v1`,
+          api_backend: "chat_completions",
+          env_key: "COPILOT_ENV_GROK_API_KEY",
+        },
+      },
+      models: { default: "claude-haiku-5.5", session_summary: "claude-haiku-5.5" },
+    });
+    expect(readFileSync(configPath, "utf8")).not.toContain("gho_baked");
+    expect(token()).toBe("gho_baked");
+    if (process.platform !== "win32") {
+      expect(statSync(grokEnvPath(null)).mode & 0o777).toBe(0o600);
+    }
+    expect(grokProfileArtifacts(null)).toEqual([grokEnvPath(null)]);
+    expect(first.all).toContain(`created -> ${grokEnvPath(null)} (Grok env, proxy mode)`);
+    const ledger = new OwnershipLedger();
+    expect(ledger.owns(GROK_TABLES_CLAIM, tableClaimPath(configPath, "claude-haiku-5.5"))).toBe(
+      true,
+    );
+    expect(ledger.owns(GROK_TABLES_CLAIM, tableClaimPath(configPath, "mine"))).toBe(false);
+    expect(
+      ledger.owns(GROK_MODELS_CLAIM, roleClaimPath(configPath, "default", "claude-haiku-5.5")),
+    ).toBe(true);
+
+    // The same write again: said as unchanged, never silently.
+    const again = await captureChannels(() =>
+      configureGrokConfig({ mode: "proxy", credential: STATIC }, LOUD),
+    );
+    expect(again.all).toContain(`unchanged -> ${grokEnvPath(null)} (Grok env, proxy mode)`);
+
+    // A move to Direct re-renders every table for the slot's host with the identity's headers
+    // minus the User-Agent grok sends as its own (config.toml's rewrite is the write ledger's
+    // line); the rendering holds the same value and is said unchanged under the new mode; the
+    // launcher's quiet reuse says nothing.
+    const moved = await captureChannels(() => configureGrokConfig(WRITE, LOUD));
+    expect(moved.all).toContain(`unchanged -> ${grokEnvPath(null)} (Grok env, direct mode)`);
+    expect(tables(config())["gpt-4o-mini"]).toEqual({
+      model: "gpt-4o-mini",
+      base_url: DEFAULT_COPILOT_API_BASE,
+      api_backend: "chat_completions",
+      env_key: "COPILOT_ENV_GROK_API_KEY",
+      extra_headers: {
+        "Openai-Intent": "conversation-edits",
+        "Copilot-Integration-Id": "vscode-chat",
+      },
+    });
+    const reused = await captureChannels(() => configureGrokConfig(WRITE, { quiet: true }));
+    expect(reused.all).not.toContain(grokEnvPath(null));
+  } finally {
+    cleanup();
+  }
+});
+
+test("a named profile's write lands in its own home under copilot-env's root, with its own rendering, and the default's files stay untouched; its removal takes the home whole", async () => {
+  isolate();
+  try {
+    await configureGrokConfig({ ...WRITE, profile: WORK }, LOUD);
+    expect(Object.keys(tables(config(WORK)))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+    expect(token(WORK)).toBe("gho_baked");
+    expect(existsSync(grokConfigPath(defaultGrokHome()))).toBe(false);
+    expect(existsSync(grokEnvPath(null))).toBe(false);
+    expect(grokProfileArtifacts(WORK)).toEqual([grokEnvPath(WORK), grokProfileHome(WORK)]);
+
+    // A refused removal (a directory where the rendering should be) removes nothing and keeps
+    // the claims with the config, so the next sync still reads the roles as ours.
+    rmSync(grokEnvPath(WORK));
+    mkdirSync(grokEnvPath(WORK));
+    expect(() => removeGrokProfile(WORK)).toThrow();
+    expect(existsSync(grokConfigPath(grokProfileHome(WORK)))).toBe(true);
+    expect(new OwnershipLedger().ownedPaths(GROK_MODELS_CLAIM)).toHaveLength(2);
+    rmSync(grokEnvPath(WORK), { recursive: true });
+    writeFileSync(grokEnvPath(WORK), '{"COPILOT_ENV_GROK_API_KEY":"gho_baked"}\n');
+
+    // The removal takes the home whole (grok's sessions with it, as the profile's daemon home
+    // goes) and the rendering, and releases the claims.
+    mkdirSync(`${grokProfileHome(WORK)}/sessions`, { recursive: true });
+    removeGrokProfile(WORK);
+    expect(existsSync(grokProfileHome(WORK))).toBe(false);
+    expect(existsSync(grokEnvPath(WORK))).toBe(false);
+    expect(new OwnershipLedger().ownedPaths(GROK_TABLES_CLAIM)).toEqual([]);
+    expect(new OwnershipLedger().ownedPaths(GROK_MODELS_CLAIM)).toEqual([]);
+  } finally {
+    cleanup();
+  }
+});
+
+test("the picker: the `grok.models` key outright, the roles following its first id; else the catalog under grok's identity with each entry's name and limits; the stored tables stand in (said) when the fetch fails; reused on the quiet path", async () => {
+  isolate();
+  try {
+    await configureGrokConfig(WRITE, LOUD);
+    expect(Object.keys(tables(config()))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+
+    // A reorder of the key reorders the tables and re-pins the roles to the new first id.
+    setPicker("gpt-4o-mini,claude-haiku-5.5");
+    await configureGrokConfig(WRITE, LOUD);
+    expect(Object.keys(tables(config()))).toEqual(["gpt-4o-mini", "claude-haiku-5.5"]);
+    expect(config().models).toEqual({ default: "gpt-4o-mini", session_summary: "gpt-4o-mini" });
+
+    // Live lookups on: the catalog is fetched under grok's full User-Agent (the version pinned
+    // here, never the machine's grok), and the tables carry what the catalog lists for each id; a
+    // `[marketplace]` grok appends DURING the fetch survives (the writer merges into the file as
+    // it stands after the await).
+    new CopilotEnvConfig().del("grok.models");
+    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+    pinGrokVersion("1.0.106");
+    const configPath = grokConfigPath(defaultGrokHome());
+    const agents: string[] = [];
+    const served = (_url: string, init?: RequestInit): Promise<Response> => {
+      agents.push(new Headers(init?.headers).get("user-agent") ?? "");
+      writeFileSync(
+        configPath,
+        `${readFileSync(configPath, "utf8")}\n[marketplace]\npurged = true\n`,
+      );
+      return Promise.resolve(Response.json(CATALOG));
+    };
+    await configureGrokConfig(WRITE, { quiet: false, fetchImpl: served });
+    expect(agents).toEqual([grokUserAgentFor("1.0.106", process.platform, process.arch)]);
+    const fetched = tables(config());
+    expect(Object.keys(fetched)).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+    expect(fetched["claude-haiku-5.5"]).toMatchObject({
+      name: "Claude Haiku 5.5",
+      context_window: 200000,
+    });
+    expect(fetched["gpt-4o-mini"]?.context_window).toBeUndefined();
+    expect(config().marketplace).toEqual({ purged: true });
+
+    // A failed fetch keeps the stored tables and says so on stderr.
+    const failing = (): Promise<Response> => Promise.resolve(new Response("", { status: 503 }));
+    const { all } = await captureChannels(() =>
+      configureGrokConfig(WRITE, { quiet: false, fetchImpl: failing }),
+    );
+    expect(all).toContain("Could not refresh grok's picker from Copilot's catalog");
+    expect(all).toContain("agent profile sync --grok");
+    expect(Object.keys(tables(config()))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+
+    // The quiet hot path never fetches while tables are stored.
+    let fetches = 0;
+    const counting = (): Promise<Response> => {
+      fetches++;
+      return Promise.resolve(Response.json(CATALOG));
+    };
+    await configureGrokConfig(WRITE, { quiet: true, fetchImpl: counting });
+    expect(fetches).toBe(0);
+
+    // The key narrows the picker: the dropped table goes, the kept one keeps the limits the
+    // catalog gave it, and the roles we wrote follow the new first id.
+    setPicker("gpt-4o-mini");
+    await configureGrokConfig(WRITE, LOUD);
+    expect(Object.keys(tables(config()))).toEqual(["gpt-4o-mini"]);
+    expect(config().models).toEqual({ default: "gpt-4o-mini", session_summary: "gpt-4o-mini" });
+
+    // With nothing stored and nothing fetched, no table lands, the roles we wrote go, and the
+    // empty picker is said: the other agents' wiring never waits on Copilot.
+    new CopilotEnvConfig().del("grok.models");
+    removeGrokDefaultWiring();
+    const blank = await captureChannels(() =>
+      configureGrokConfig(WRITE, { quiet: false, fetchImpl: failing }),
+    );
+    expect(blank.all).toContain("the Grok picker is empty");
+    expect(blank.all).toContain("agent profile sync --grok");
+    expect(config().model).toBeUndefined();
+    expect(config().models).toBeUndefined();
+    expect(token()).toBe("gho_baked");
+    // `agent sync`'s named sweep is quiet (no Desktop discovery) yet a refresh: it fetches.
+    fetches = 0;
+    await configureGrokConfig(WRITE, { quiet: true, refresh: true, fetchImpl: counting });
+    expect(fetches).toBe(1);
+    expect(Object.keys(tables(config()))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: a sync undoing a selection the user made, a user's table or field
+// rewritten, or the uninstall taking a key we never wrote.
+test("a key we do not own is never touched: a user's field or header inside our table survives a re-render, a table of theirs named __proto__ stays one, a [models] default the user changed stays theirs (a stale one of ours follows)", async () => {
+  isolate();
+  try {
+    const home = defaultGrokHome();
+    mkdirSync(home, { recursive: true });
+    const configPath = grokConfigPath(home);
+    await configureGrokConfig(WRITE, LOUD);
+
+    // The user adds a field inside our table and points the default at their own model: the
+    // field survives the re-render (managed fields merged, not the table replaced), the default
+    // stays theirs and is said, session_summary (still ours) is left too since it names a table.
+    const edited = readFileSync(configPath, "utf8")
+      .replace('model = "gpt-4o-mini"\n', 'model = "gpt-4o-mini"\ntemperature = 0.25\n')
+      .replace(
+        "[model.gpt-4o-mini.extra_headers]\n",
+        '[model.gpt-4o-mini.extra_headers]\nX-Request-Tags = "team"\n',
+      )
+      .replace('default = "claude-haiku-5.5"', 'default = "grok-4.6"');
+    writeFileSync(
+      configPath,
+      `${edited}\n[model."grok-4.6"]\nmodel = "grok-4.6"\napi_key = "xai-k"\n\n[model."__proto__"]\nmodel = "proto"\napi_key = "p"\n`,
+    );
+    const said = await captureChannels(() => configureGrokConfig(WRITE, LOUD));
+    expect(said.all).toContain('[models] default = "grok-4.6"');
+    expect(said.all).toContain("names no Copilot table");
+    const doc = config();
+    expect(tables(doc)["gpt-4o-mini"]?.temperature).toBe(0.25);
+    // A header of the user's inside our table rides beside ours (merged by name, not replaced).
+    expect(tables(doc)["gpt-4o-mini"]?.extra_headers).toEqual({
+      "X-Request-Tags": "team",
+      "Openai-Intent": "conversation-edits",
+      "Copilot-Integration-Id": "vscode-chat",
+    });
+    expect(doc.models).toEqual({ default: "grok-4.6", session_summary: "claude-haiku-5.5" });
+    // A table of the user's named `__proto__` is a table, kept as one.
+    expect(Object.hasOwn(tables(doc), "__proto__")).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(tables(doc), "__proto__")?.value).toEqual({
+      model: "proto",
+      api_key: "p",
+    });
+    writeFileSync(
+      configPath,
+      readFileSync(configPath, "utf8").replace(
+        '[model."__proto__"]\nmodel = "proto"\napi_key = "p"\n',
+        "",
+      ),
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: a dangling title role kept (grok would title with its built-in), a
+// user's own title table re-pinned, or a default the user moved to another of our tables undone.
+test("the [models] roles by ownership: a dangling session_summary is re-pinned by the sync, one naming the user's own table stays, and a default the user moved to another of our tables stays theirs", async () => {
+  isolate();
+  try {
+    const home = defaultGrokHome();
+    mkdirSync(home, { recursive: true });
+    const configPath = grokConfigPath(home);
+    await configureGrokConfig(WRITE, LOUD);
+    // The user's own table beside ours.
+    appendFileSync(configPath, '\n[model."grok-4.6"]\nmodel = "grok-4.6"\napi_key = "xai-k"\n');
+    // A title role naming no table of anyone's protects nothing (grok would title with its
+    // built-in): the sync re-pins it; one naming the user's own table is theirs and stays.
+    writeFileSync(
+      configPath,
+      readFileSync(configPath, "utf8").replace(
+        'session_summary = "claude-haiku-5.5"',
+        'session_summary = "gone"',
+      ),
+    );
+    await configureGrokConfig(WRITE, LOUD);
+    expect(config().models).toMatchObject({ session_summary: "claude-haiku-5.5" });
+    writeFileSync(
+      configPath,
+      readFileSync(configPath, "utf8").replace(
+        'session_summary = "claude-haiku-5.5"',
+        'session_summary = "grok-4.6"',
+      ),
+    );
+    await configureGrokConfig(WRITE, LOUD);
+    expect(config().models).toMatchObject({ session_summary: "grok-4.6" });
+    writeFileSync(
+      configPath,
+      readFileSync(configPath, "utf8").replace(
+        'session_summary = "grok-4.6"',
+        'session_summary = "claude-haiku-5.5"',
+      ),
+    );
+
+    // The user picks another of our models: ours by value no more, so a picker change leaves it.
+    writeFileSync(
+      configPath,
+      readFileSync(configPath, "utf8").replace(
+        'default = "claude-haiku-5.5"',
+        'default = "gpt-4o-mini"',
+      ),
+    );
+    setPicker("claude-haiku-5.5,gpt-4o-mini,gpt-6-luna");
+    await configureGrokConfig(WRITE, LOUD);
+    const doc = config();
+    expect(doc.models).toEqual({ default: "gpt-4o-mini", session_summary: "claude-haiku-5.5" });
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: a user's table under a picker id rewritten as ours, or the uninstall
+// taking a key we never wrote or warning about a role that needs nothing of ours.
+test("a user's table under a picker id is left as parsed and out of our picker; the strip takes only what we wrote and says a user's default only when it names a table the strip takes", async () => {
+  isolate();
+  try {
+    const home = defaultGrokHome();
+    mkdirSync(home, { recursive: true });
+    const configPath = grokConfigPath(home);
+    await configureGrokConfig(WRITE, LOUD);
+    // The user's own table beside ours, and the default pointed at another of our models: theirs
+    // by value from here on.
+    writeFileSync(
+      configPath,
+      `${readFileSync(configPath, "utf8").replace('default = "claude-haiku-5.5"', 'default = "gpt-4o-mini"')}\n[model."grok-4.6"]\nmodel = "grok-4.6"\napi_key = "xai-k"\n`,
+    );
+    await configureGrokConfig(WRITE, LOUD);
+    let doc = config();
+    expect(doc.models).toEqual({ default: "gpt-4o-mini", session_summary: "claude-haiku-5.5" });
+
+    // A user's table under a picker id is theirs: left as parsed, the id out of our picker.
+    writeFileSync(
+      configPath,
+      `${readFileSync(configPath, "utf8")}\n[model."mai-code-2"]\nmodel = "mai-code-2"\nbase_url = "https://gateway.example/v1"\napi_key = "k"\n`,
+    );
+    setPicker("mai-code-2,claude-haiku-5.5");
+    const skipped = await captureChannels(() => configureGrokConfig(WRITE, LOUD));
+    expect(skipped.all).toContain("[model.mai-code-2] in");
+    expect(skipped.all).toContain("is yours; left alone and out of the Copilot picker");
+    doc = config();
+    expect(tables(doc)["mai-code-2"]).toEqual({
+      model: "mai-code-2",
+      base_url: "https://gateway.example/v1",
+      api_key: "k",
+    });
+    expect(Object.keys(tables(doc))).toEqual(["grok-4.6", "mai-code-2", "claude-haiku-5.5"]);
+    // The user's default named the table this pass removed: dangling, it protects nothing (grok
+    // would run its built-in), so the pass re-pins it to the picker's first id.
+    expect(doc.models).toEqual({
+      default: "claude-haiku-5.5",
+      session_summary: "claude-haiku-5.5",
+    });
+
+    // The strip removes our tables and the role we wrote, leaves the user's tables and default;
+    // a user's default pointing at another table of ours is said when the strip takes that table.
+    setPicker("claude-haiku-5.5,gpt-4o-mini");
+    await configureGrokConfig(WRITE, LOUD);
+    writeFileSync(
+      configPath,
+      readFileSync(configPath, "utf8").replace(
+        'default = "claude-haiku-5.5"',
+        'default = "gpt-4o-mini"',
+      ),
+    );
+    const stripped = await captureChannels(() => stripGrokWiring(configPath));
+    expect(stripped.all).toContain('[models] default = "gpt-4o-mini"');
+    expect(stripped.all).toContain("names a table that is gone");
+    expect(config()).toEqual({
+      model: {
+        "grok-4.6": { model: "grok-4.6", api_key: "xai-k" },
+        "mai-code-2": { model: "mai-code-2", base_url: "https://gateway.example/v1", api_key: "k" },
+      },
+      models: { default: "gpt-4o-mini" },
+    });
+    expect(new OwnershipLedger().ownedPaths(GROK_TABLES_CLAIM)).toEqual([]);
+    expect(new OwnershipLedger().ownedPaths(GROK_MODELS_CLAIM)).toEqual([]);
+  } finally {
+    cleanup();
+  }
+});
+
+test("the take-back: the uninstall strip removes every table and role we wrote and the two tables when emptied, releases the claims, removes the rendering, and refuses a config it cannot parse without quoting a credential", async () => {
+  isolate();
+  try {
+    const home = defaultGrokHome();
+    mkdirSync(home, { recursive: true });
+    const configPath = grokConfigPath(home);
+    writeFileSync(configPath, '[cli]\ninstaller = "internal"\n');
+    await configureGrokConfig({ mode: "proxy", credential: STATIC }, LOUD);
+    // grok appends state of its own between passes: it survives the strip.
+    writeFileSync(
+      configPath,
+      `${readFileSync(configPath, "utf8")}\n[marketplace]\ndefault_skills_installs_purged = true\n`,
+    );
+    // The take-back through another spelling of the same file (a raw `..` and back, which no
+    // join resolves) releases the claims the write recorded: claim paths are keyed by the path
+    // as the filesystem reaches it.
+    removeGrokDefaultWiring(`${home}/../${basename(home)}/config.toml`);
+    expect(readFileSync(configPath, "utf8")).toBe(
+      '[cli]\ninstaller = "internal"\n\n[marketplace]\ndefault_skills_installs_purged = true\n',
+    );
+    expect(existsSync(grokEnvPath(null))).toBe(false);
+    const ledger = new OwnershipLedger();
+    expect(ledger.ownedPaths(GROK_TABLES_CLAIM)).toEqual([]);
+    expect(ledger.ownedPaths(GROK_MODELS_CLAIM)).toEqual([]);
+
+    // A directory where the default's rendering should be refuses the take-back before the strip
+    // touches the config or its claims.
+    await configureGrokConfig({ mode: "proxy", credential: STATIC }, LOUD);
+    rmSync(grokEnvPath(null));
+    mkdirSync(grokEnvPath(null));
+    expect(() => removeGrokDefaultWiring()).toThrow();
+    expect(Object.keys(tables(config()))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+    expect(new OwnershipLedger().ownedPaths(GROK_MODELS_CLAIM)).toHaveLength(2);
+    rmSync(grokEnvPath(null), { recursive: true });
+    writeFileSync(grokEnvPath(null), '{"COPILOT_ENV_GROK_API_KEY":"k"}\n');
+    removeGrokDefaultWiring();
+    expect(new OwnershipLedger().ownedPaths(GROK_MODELS_CLAIM)).toEqual([]);
+
+    // A default of the user's naming a built-in, with nothing of ours in the file: the strip has
+    // nothing to say and nothing to write.
+    writeFileSync(configPath, '[models]\ndefault = "grok-4.5"\n');
+    const builtIn = await captureChannels(() => stripGrokWiring(configPath));
+    expect(builtIn.all).not.toContain("is yours and names");
+    expect(readFileSync(configPath, "utf8")).toBe('[models]\ndefault = "grok-4.5"\n');
+
+    // A config that is not TOML refuses both the write and the strip, the file untouched and the
+    // credential on the offending line never quoted back.
+    writeFileSync(configPath, '[model.x]\napi_key = "xai-SECRET-VALUE"\nbroken = ]\n');
+    const write = await captureChannels(async () => {
+      try {
+        await configureGrokConfig({ mode: "proxy", credential: STATIC }, LOUD);
+      } catch (e) {
+        expect(String(e)).toContain("is not valid TOML; refusing to overwrite it");
+        expect(String(e)).not.toContain("xai-SECRET-VALUE");
+        return;
+      }
+      throw new Error("expected the write to refuse");
+    });
+    expect(write.all).not.toContain("xai-SECRET-VALUE");
+    expect(() => removeGrokDefaultWiring()).toThrow("is not readable/valid TOML");
+    expect(readFileSync(configPath, "utf8")).toBe(
+      '[model.x]\napi_key = "xai-SECRET-VALUE"\nbroken = ]\n',
+    );
+    rmSync(configPath);
+  } finally {
+    cleanup();
+  }
+});
+
+test("grokSecretLeaves names a table's inline api_key and every header value under extra_headers or env_http_headers but the names copilot-env writes, per table and under the global [models] table, for the user's tables and ours alike", () => {
+  expect(
+    grokSecretLeaves({
+      model: {
+        mine: {
+          api_key: "k",
+          extra_headers: {
+            authorization: "Bearer k",
+            "X-Tenant-Token": "t",
+            "Openai-Intent": "conversation-edits",
+            "copilot-integration-id": "x",
+          },
+        },
+        "claude-haiku-5.5": { env_http_headers: { "X-Token": "MY_VAR" } },
+        plain: { model: "x" },
+      },
+      models: { default: "mine", extra_headers: { Authorization: "Bearer g", "X-Trace": "1" } },
+    }),
+  ).toEqual([
+    "model.mine.api_key",
+    "model.mine.extra_headers.authorization",
+    "model.mine.extra_headers.X-Tenant-Token",
+    'model."claude-haiku-5.5".env_http_headers.X-Token',
+    "models.extra_headers.Authorization",
+    "models.extra_headers.X-Trace",
+  ]);
+});
+
+// What would drift silently: a symlink alias of a named home read as the user's own GROK_HOME
+// (a default sync would then rewrite the named profile's tables), or claims keyed by the spelling
+// the write used, so a take-back through the real path leaves them behind.
+test.skipIf(process.platform === "win32")(
+  "a symlink alias of a named home never redirects the default write, and a wiring through an alias is released by a take-back through the target",
+  async () => {
+    isolate();
+    try {
+      const alias = join(dir, "alias-home");
+      symlinkSync(grokProfileHome(WORK), alias);
+      mkdirSync(grokProfileHome(WORK), { recursive: true });
+      process.env.GROK_HOME = alias;
+      expect(defaultGrokHome()).toBe(plainGrokHome());
+      await configureGrokConfig(WRITE, LOUD);
+      expect(existsSync(grokConfigPath(plainGrokHome()))).toBe(true);
+      expect(existsSync(grokConfigPath(grokProfileHome(WORK)))).toBe(false);
+      removeGrokDefaultWiring();
+
+      // The default wired through an alias of a home of the user's own, taken back through the target.
+      const target = join(dir, "real-home");
+      mkdirSync(target, { recursive: true });
+      const viaAlias = join(dir, "home-alias");
+      symlinkSync(target, viaAlias);
+      process.env.GROK_HOME = viaAlias;
+      await configureGrokConfig(WRITE, LOUD);
+      expect(Object.keys(tables(config()))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+      removeGrokDefaultWiring(grokConfigPath(target));
+      expect(config().model).toBeUndefined();
+      expect(new OwnershipLedger().ownedPaths(GROK_TABLES_CLAIM)).toEqual([]);
+      expect(new OwnershipLedger().ownedPaths(GROK_MODELS_CLAIM)).toEqual([]);
+    } finally {
+      cleanup();
+    }
+  },
+);
+
+// What would drift silently: a dry run printing a base_url's raw text (a credential in its query
+// or authority) in a change row; the row shows the destination by host and path, both sides.
+test("a dry run's change row shows a base_url by host and path alone on both sides, parseable or not", async () => {
+  isolate();
+  try {
+    const home = defaultGrokHome();
+    mkdirSync(home, { recursive: true });
+    const configPath = grokConfigPath(home);
+    await configureGrokConfig({ mode: "proxy", credential: STATIC }, LOUD);
+    // The user edits our tables' base_url: one with a credential in its query, one no parser takes.
+    writeFileSync(
+      configPath,
+      readFileSync(configPath, "utf8")
+        .replace(
+          '[model."claude-haiku-5.5"]\nmodel = "claude-haiku-5.5"\nbase_url = "http://127.0.0.1:4141/v1"',
+          '[model."claude-haiku-5.5"]\nmodel = "claude-haiku-5.5"\nbase_url = "http://127.0.0.1:4141/v1?api-key=SECRET-VALUE"',
+        )
+        .replace(
+          '[model.gpt-4o-mini]\nmodel = "gpt-4o-mini"\nbase_url = "http://127.0.0.1:4141/v1"',
+          '[model.gpt-4o-mini]\nmodel = "gpt-4o-mini"\nbase_url = "//user:SECRET-VALUE@host.example/v1?k=v"',
+        ),
+    );
+    const run = await withDryRun(() =>
+      configureGrokConfig({ mode: "proxy", credential: STATIC }, LOUD),
+    );
+    if (run.status === "failed") throw run.error;
+    const rendered = renderDryRun(run.changes).join("\n");
+    expect(rendered).toContain("base_url  http://127.0.0.1:4141/v1 -> http://127.0.0.1:4141/v1");
+    expect(rendered).toContain("base_url  <unparseable base_url> -> http://127.0.0.1:4141/v1");
+    expect(rendered).not.toContain("SECRET-VALUE");
+    expect(rendered).not.toContain("api-key");
+  } finally {
+    cleanup();
+  }
+});

@@ -19,6 +19,7 @@ import {
   observe,
   type ScratchHome,
   SEEDED_AGY_MODELS,
+  SEEDED_GROK_MODELS,
   scratchHome as scratchHomeOf,
   seedProxyProfiles,
   treeContents,
@@ -232,16 +233,25 @@ test("a wiring verb's dry run names the files its scope would touch and no other
   const store = join(scratch.home, "state.json");
   const rendering = join(scratch.home, "antigravity", "default.env.json");
   const workRendering = join(scratch.home, "antigravity", "work.env.json");
+  const grokConfig = join(scratch.home, ".grok", "config.toml");
+  const grokRendering = join(scratch.home, "grok", "default.env.json");
+  const workGrokConfig = join(scratch.home, "grok", "work", "config.toml");
+  const workGrokRendering = join(scratch.home, "grok", "work.env.json");
   // A named profile's codex wiring is its own toml AND its selection into config.toml; its
-  // Claude wiring is its own settings file alone; its Antigravity wiring is its own rendering.
+  // Claude wiring is its own settings file alone; its Antigravity wiring is its own rendering;
+  // its Grok wiring is the config.toml of its own home and its rendering, the tables claimed in
+  // the store (every Grok pass records its claims, so the store is in every plan that has one).
+  const grokDefault = [grokConfig, grokRendering, store];
+  const grokWork = [workGrokConfig, workGrokRendering, store];
   const rows: [string[], string[]][] = [
     [
       ["profile", "sync", "--dry-run"],
-      [settings, config, rendering],
+      [settings, config, rendering, ...grokDefault],
     ],
     [["profile", "sync", "--claude", "--dry-run"], [settings]],
     [["profile", "sync", "--codex", "--dry-run"], [config]],
     [["profile", "sync", "--antigravity", "--dry-run"], [rendering]],
+    [["profile", "sync", "--grok", "--dry-run"], grokDefault],
     // Several flags select several, one family with `init`'s.
     [
       ["profile", "sync", "--claude", "--codex", "--dry-run"],
@@ -249,19 +259,29 @@ test("a wiring verb's dry run names the files its scope would touch and no other
     ],
     [
       ["profile", "work", "sync", "--dry-run"],
-      [workSettings, config, workConfig, workRendering],
+      [workSettings, config, workConfig, workRendering, ...grokWork],
     ],
     [
       ["sync", "--dry-run"],
-      [settings, config, workSettings, workConfig, rendering, workRendering],
+      [
+        settings,
+        config,
+        workSettings,
+        workConfig,
+        rendering,
+        workRendering,
+        ...grokDefault,
+        workGrokConfig,
+        workGrokRendering,
+      ],
     ],
     [
       ["profile", "work", "add", "--proxy", "--dry-run"],
-      [store, workSettings, config, workConfig, workRendering],
+      [store, workSettings, config, workConfig, workRendering, workGrokConfig, workGrokRendering],
     ],
     [
       ["profile", "add", "--proxy", "--dry-run"],
-      [store, settings, config, rendering],
+      [store, settings, config, rendering, grokConfig, grokRendering],
     ],
   ];
   const before = treeContents(scratch.home);
@@ -276,8 +296,8 @@ test("a wiring verb's dry run names the files its scope would touch and no other
   expect(init.exitCode).toBe(0);
   expect(init.stdout).toBe(observe(["profile", "add", "--proxy", "--dry-run"], scratch).stdout);
   expect(treeContents(scratch.home)).toEqual(before);
-  // Thirteen cold CLI spawns; generous headroom for loaded Windows CI runners.
-}, 240_000);
+  // Fourteen cold CLI spawns; generous headroom for loaded Windows CI runners.
+}, 260_000);
 
 test("a named profile's verbs read that profile's slot and files, never the default's: check, auth, get, show, and the agent-flag sync", () => {
   const scratch = scratchHome();
@@ -405,6 +425,7 @@ test("add and del ask before a change: a script without --yes is refused, --yes 
       "  ag --profile work         launch Antigravity",
       "  cl --profile work         launch Claude",
       "  cx --profile work         launch Codex",
+      "  gk --profile work         launch Grok",
       "  agent profile work start  start its proxy daemon by hand",
       "  agent profile work stop   stop it",
     ].join("\n"),
@@ -679,6 +700,11 @@ function proxyDirectives(
     ) as { AGY_LLM_GATEWAY_API_KEY: string }
   ).AGY_LLM_GATEWAY_API_KEY;
   const origin = `http://127.0.0.1:${port}`;
+  const grokKey = (
+    JSON.parse(readFileSync(join(scratch.home, "grok", `${profileDir}.env.json`), "utf8")) as {
+      COPILOT_ENV_GROK_API_KEY: string;
+    }
+  ).COPILOT_ENV_GROK_API_KEY;
   const rows: [string, string | null][] = [
     ["ANTHROPIC_BASE_URL", origin],
     ["AGY_LLM_GATEWAY_URL", origin],
@@ -687,6 +713,21 @@ function proxyDirectives(
     ["AGY_LLM_GATEWAY_HEADERS", null],
     ["AGY_LLM_GATEWAY_MODELS", SEEDED_AGY_MODELS],
   ];
+  // A named profile's start pins its own GROK_HOME; the default keeps grok's own home and exports none.
+  if (profileDir !== "default") rows.push(["GROK_HOME", join(scratch.home, "grok", profileDir)]);
+  rows.push(["COPILOT_ENV_GROK_API_KEY", grokKey]);
+  // Every other grok credential or route override is unset, so the profile's wiring is the one grok reads.
+  for (const name of [
+    "XAI_API_KEY",
+    "GROK_CODE_XAI_API_KEY",
+    "GROK_CONFIG",
+    "GROK_CONFIG_PATH",
+    "GROK_MODELS_BASE_URL",
+    "GROK_MODELS_LIST_URL",
+    "GROK_AUTH_PROVIDER_COMMAND",
+  ]) {
+    rows.push([name, null]);
+  }
   const line = ([name, value]: [string, string | null]): string => {
     if (format === "posix") return value === null ? `unset ${name}` : `export ${name}='${value}'`;
     return value === null
@@ -855,7 +896,7 @@ function expectScopedExports(scratch: ScratchHome): string {
   expect(named.credential).toEqual({ githubToken: null, authProvider: null, ghUser: null });
   expect(Object.keys(named.profiles)).toEqual(["work"]);
   expect(named.profiles.work).toMatchObject({ mode: "proxy", authProvider: "gh-token" });
-  expect(named.modes).toEqual({ codex: "none", claude: "none", antigravity: "none" });
+  expect(named.modes).toEqual({ codex: "none", claude: "none", antigravity: "none", grok: "none" });
 
   const byDefault = JSON.parse(
     observe(["profile", "settings", "export"], scratch).stdout,
@@ -864,17 +905,24 @@ function expectScopedExports(scratch: ScratchHome): string {
   // machine keys never do.
   expect(byDefault.config.global).toEqual({
     "antigravity.models": SEEDED_AGY_MODELS,
+    "grok.models": SEEDED_GROK_MODELS,
     "proxy.small-model": "gpt-x",
   });
   expect(Object.keys(byDefault.config.profiles).filter((k) => k !== "default")).toEqual([]);
   expect(byDefault.credential).toMatchObject({ authProvider: "gh-token" });
   expect(byDefault.profiles).toEqual({});
-  expect(byDefault.modes).toEqual({ codex: "proxy", claude: "proxy", antigravity: "proxy" });
+  expect(byDefault.modes).toEqual({
+    codex: "proxy",
+    claude: "proxy",
+    antigravity: "proxy",
+    grok: "proxy",
+  });
 
   const whole = observe(["settings", "export"], scratch).stdout;
   const wholeBundle = JSON.parse(whole) as Bundle;
   expect(wholeBundle.config.global).toEqual({
     "antigravity.models": SEEDED_AGY_MODELS,
+    "grok.models": SEEDED_GROK_MODELS,
     "daemon.port": PORT,
     "daemon.strict-port": true,
     "proxy.small-model": "gpt-x",
@@ -911,7 +959,12 @@ function expectNamedImportLandsAlone(scratch: ScratchHome, twin: ScratchHome): s
     authProvider: "gh-token",
     githubToken: "ghu_twin",
   });
-  expect(twinStore.modes).toEqual({ codex: "none", claude: "none", antigravity: "none" });
+  expect(twinStore.modes).toEqual({
+    codex: "none",
+    claude: "none",
+    antigravity: "none",
+    grok: "none",
+  });
   return bundleFile;
 }
 
@@ -1007,7 +1060,7 @@ function expectSlotlessBundlesRefused(twin: ScratchHome): void {
       config: { global: {}, profiles: {} },
       credential: { githubToken: null, authProvider: null, ghUser: null },
       profiles: {},
-      modes: { codex: "none", claude: "none", antigravity: "none" },
+      modes: { codex: "none", claude: "none", antigravity: "none", grok: "none" },
     }),
   );
   const beforeEmpty = observe(["settings", "export"], twin).stdout;

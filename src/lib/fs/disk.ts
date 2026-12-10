@@ -281,9 +281,15 @@ export interface WriteOptions {
   /** Dotted keys of this file whose values a dry run prints as `<redacted>`. */
   secretKeys?: Iterable<string>;
 
+  /** Dotted keys a dry run prints through the given function on both sides of a change row (a URL by host and path). */
+  shownKeys?: Readonly<Record<string, ShownValue>>;
+
   /** The whole file holds secrets (a settings bundle): a dry run prints its verdict alone. */
   secret?: boolean;
 }
+
+/** How a dry run prints one leaf's value: the text the row shows for it. */
+export type ShownValue = (value: unknown) => string;
 
 export function writeText(path: string, text: string, options: WriteOptions = {}): void {
   if (options.atomic === false) writeInPlace(path, text, options);

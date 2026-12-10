@@ -27,6 +27,7 @@
 import type { Stats } from "node:fs";
 import { basename, dirname, join, parse, resolve, sep } from "node:path";
 import type { Volume } from "memfs";
+import type { ShownValue } from "./disk.ts";
 import * as disk from "./disk.ts";
 import { type DirEntry, type EntryStats, errno, rmDirectoryRefused } from "./disk.ts";
 import { RenameRefusedError } from "./errno.ts";
@@ -49,6 +50,9 @@ interface OverlayWrite {
 
   /** Dotted keys the report prints as `<redacted>`; once declared for a path, kept for the run. */
   secretKeys?: Iterable<string>;
+
+  /** Dotted keys the report prints through a function of the value; kept for the run likewise. */
+  shownKeys?: Readonly<Record<string, ShownValue>>;
 
   /** The whole file holds secrets (a settings bundle): the report prints its verdict alone. */
   secret?: boolean;
@@ -213,6 +217,7 @@ export class Overlay {
 
   /** Per key, every attribute any write declared secret; omitting it later changes nothing. */
   private readonly secrets = new Map<string, Set<string>>();
+  private readonly shown = new Map<string, Map<string, ShownValue>>();
 
   /** Keys declared secret as a whole: the report prints their verdict alone. */
   private readonly secretFiles = new Set<string>();
@@ -311,6 +316,10 @@ export class Overlay {
 
   secretKeysOf(key: string): ReadonlySet<string> {
     return this.secrets.get(key) ?? new Set();
+  }
+
+  shownKeysOf(key: string): ReadonlyMap<string, ShownValue> {
+    return this.shown.get(key) ?? new Map();
   }
 
   isSecretFile(key: string): boolean {
@@ -648,7 +657,7 @@ export class Overlay {
     this.land(to, bytes, seen.kind === "own" && this.texts.has(src), {
       mode: seen.stats.mode & 0o777,
     });
-    this.carrySecrets(src, this.key(to, "copyfile"));
+    this.carryDeclarations(src, this.key(to, "copyfile"));
   }
 
   private land(path: string, bytes: Uint8Array, text: boolean, write: OverlayWrite): void {
@@ -678,6 +687,11 @@ export class Overlay {
       const declared = this.secrets.get(key) ?? new Set<string>();
       for (const k of write.secretKeys) declared.add(k);
       this.secrets.set(key, declared);
+    }
+    if (write.shownKeys !== undefined) {
+      const declared = this.shown.get(key) ?? new Map<string, ShownValue>();
+      for (const [k, show] of Object.entries(write.shownKeys)) declared.set(k, show);
+      this.shown.set(key, declared);
     }
     if (write.secret) this.secretFiles.add(key);
   }
@@ -882,7 +896,7 @@ export class Overlay {
     else this.modes.set(key, entry.mode);
     // What a path declared secret travels with its content, so the report at the new path
     // redacts the same values.
-    this.carrySecrets(was, key);
+    this.carryDeclarations(was, key);
   }
 
   /** Every volume entry at and below `key`, in the order the report lists a moved tree: each
@@ -905,12 +919,18 @@ export class Overlay {
   }
 
   /** A moved or copied file keeps its redaction. */
-  private carrySecrets(from: string, to: string): void {
+  private carryDeclarations(from: string, to: string): void {
     const keys = this.secrets.get(from);
     if (keys !== undefined) {
       const declared = this.secrets.get(to) ?? new Set<string>();
       for (const k of keys) declared.add(k);
       this.secrets.set(to, declared);
+    }
+    const shown = this.shown.get(from);
+    if (shown !== undefined) {
+      const declared = this.shown.get(to) ?? new Map<string, ShownValue>();
+      for (const [k, show] of shown) declared.set(k, show);
+      this.shown.set(to, declared);
     }
     if (this.secretFiles.has(from)) this.secretFiles.add(to);
   }

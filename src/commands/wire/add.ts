@@ -248,31 +248,31 @@ function cliList(agents: readonly Harness[]): string {
   return list.format(agents.map((harness) => `\`${harness.cli}\``));
 }
 
-/** An always-static agent (the adapter's policy) has no file of its own to read: its whole wiring,
- *  credential included, is the environment the launchers compose for it. */
-function wiredByEnv(harness: Harness): boolean {
+/** An always-static agent (the adapter's policy) carries its credential in the environment the
+ *  launchers compose for it, so a bare start of its CLI needs the shell integration's exports. */
+function startsFromEnv(harness: Harness): boolean {
   return harness.adapter.directCapable && harness.adapter.credentialPolicy.kind === "always-static";
 }
 
-/** How an env-wired agent is started: its launchers, or its own CLI inside the shell integration. */
+/** How such an agent is started: its launchers, or its own CLI inside the shell integration. */
 function envStartLine(harness: Harness): string {
   const { plain, relaxed } = harness.launch.letters;
   return `run \`${plain}\` / \`${relaxed}\`, or \`${harness.cli}\` in a shell with the integration`;
 }
 
-/** One line per env-wired agent among `agents`: a bare start of its CLI would miss the wiring. */
+/** One line per such agent among `agents`: a bare start of its CLI would miss the credential. */
 function envLines(agents: readonly Harness[]): string[] {
   return agents
-    .filter(wiredByEnv)
+    .filter(startsFromEnv)
     .map(
       (harness) =>
-        `\`${harness.cli}\` - reads its wiring from the environment: ${envStartLine(harness)}`,
+        `\`${harness.cli}\` - takes its credential from the environment: ${envStartLine(harness)}`,
     );
 }
 
-/** The "run them" lines for `agents`: the file readers in one line, each env-wired one in its own. */
+/** The "run them" lines for `agents`: the self-contained ones in one line, each env-started one in its own. */
 function runLines(agents: readonly Harness[], tail: string): string[] {
-  const byFile = agents.filter((harness) => !wiredByEnv(harness));
+  const byFile = agents.filter((harness) => !startsFromEnv(harness));
   const lines =
     byFile.length === 0
       ? []

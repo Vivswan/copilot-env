@@ -641,12 +641,19 @@ test("a path's secret declarations travel with a rename and a copy, so the repor
   const copy = join(dir, "copy.json");
   const bundle = join(dir, "bundle.json");
   const bundleCopy = join(dir, "bundle-copy.json");
+  const shownStaged = join(dir, "shown-staged.json");
+  const shownLive = join(dir, "shown-live.json");
   const lines = await dryRun(() => {
     facade.writeText(staged, '{"token":"t"}', { secretKeys: ["token"] });
     facade.rename(staged, live);
     facade.copyFile(live, copy);
     facade.writeText(bundle, '{"token":"t"}', { secret: true });
     facade.copyFile(bundle, bundleCopy);
+    // A shown key travels too: the row at the new path prints through the function.
+    facade.writeText(shownStaged, '{"url":"http://user:pw@host.example/v1?k=v#f"}', {
+      shownKeys: { url: (value) => `shown(${String(value).length})` },
+    });
+    facade.rename(shownStaged, shownLive);
   });
   expect(lines).toEqual([
     `create ${live}`,
@@ -655,8 +662,42 @@ test("a path's secret declarations travel with a rename and a copy, so the repor
     `  token  (absent) -> <redacted>`,
     `create ${bundle}`,
     `create ${bundleCopy}`,
+    `create ${shownLive}`,
+    `  url  (absent) -> shown(36)`,
   ]);
 });
+
+// What would drift silently: a shown leaf's raw value (a URL with a password and a query) in the
+// line-diff fallback, which runs when the path a parser would read is a link to a target with no
+// extension; a declared file prints its verdict alone there, as a secret one does.
+// Creating a file symlink needs a privilege Windows does not grant by default.
+test.skipIf(WINDOWS)(
+  "a shown leaf never prints raw through the line-diff fallback: a .toml link to an extensionless target prints its verdict alone, created or rewritten",
+  async () => {
+    dir = tempDir("copilot-facade-");
+    const target = join(dir, "config-target");
+    const link = join(dir, "config.toml");
+    const url = "http://user:pw@host.example/v1?key=SECRET-VALUE#f";
+    const shown = { "model.a.base_url": (value: unknown) => String(value).split("?")[0] ?? "" };
+    symlinkSync(target, link);
+    const created = await dryRun(() => {
+      facade.writeText(link, `[model.a]\nbase_url = "${url}"\n`, {
+        shownKeys: shown,
+        atomic: false,
+      });
+    });
+    expect(created).toEqual([`create ${link}`]);
+    writeFileSync(target, `[model.a]\nbase_url = "${url}"\n`);
+    const rewritten = await dryRun(() => {
+      facade.writeText(link, '[model.a]\nbase_url = "http://127.0.0.1:4141/v1"\n', {
+        shownKeys: shown,
+        atomic: false,
+      });
+    });
+    expect(rewritten).toEqual([`rewrite ${link}`]);
+    expect(`${created.join("\n")}${rewritten.join("\n")}`).not.toContain("SECRET-VALUE");
+  },
+);
 
 test("a copy out of scratch survives the scratch dir's removal, and a byte write keeps its own copy of the buffer", async () => {
   dir = tempDir("copilot-facade-");

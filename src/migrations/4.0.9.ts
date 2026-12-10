@@ -43,7 +43,7 @@ import {
   codexProfileConfigPath,
   codexProviderId,
 } from "../harness/codex/paths.ts";
-import { readCodexToml, saveCodexToml } from "../harness/codex/toml_io.ts";
+import { saveCodexToml } from "../harness/codex/toml_io.ts";
 import { runAgentConfig } from "../harness/landing.ts";
 import {
   agentAuthGetArgs,
@@ -52,6 +52,7 @@ import {
   proxyTokenCommand,
 } from "../harness/launcher.ts";
 import { harnesses } from "../harness/registry.ts";
+import { readTomlConfig } from "../harness/toml_config.ts";
 import { wireManagedAgents } from "../harness/wiring/named.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../lib/fs/errno.ts";
@@ -129,7 +130,7 @@ function moveCodexProfileTable(
   profile: ProfileName,
   table: Record<string, unknown>,
 ): boolean {
-  const existing = readCodexToml(profilePath);
+  const existing = readTomlConfig(profilePath);
   if (existing.kind === "unparseable") {
     consola.warn(
       `  left [profiles.${profile}] in ${configPath}: ${profilePath} is not valid TOML ` +
@@ -156,7 +157,7 @@ function moveCodexProfileTable(
  *  command removes a legacy table. Exported for the migration test. */
 export function moveCodexProfileTables(codexHome: string): void {
   const configPath = codexConfigPath(codexHome);
-  const read = readCodexToml(configPath);
+  const read = readTomlConfig(configPath);
   if (read.kind === "absent") return;
   if (read.kind === "unparseable") {
     throw new Error(`${configPath} is not valid TOML (${read.error})`);
@@ -1027,7 +1028,7 @@ function retargetedAuthArgs(
 /** The provider table of `from` in one config.toml: its `auth` line retargeted and, for a rename,
  *  the table re-keyed under the new id with its `name`. Returns whether the file changed. */
 function retargetCodexProviderTable(configPath: string, move: ProfileMove): boolean {
-  const read = readCodexToml(configPath);
+  const read = readTomlConfig(configPath);
   if (read.kind === "unparseable") {
     throw new Error(`${configPath} is not valid TOML (${read.error})`);
   }
@@ -1066,7 +1067,7 @@ function renameCodexProfileFile(
 ): boolean {
   const oldFile = codexProfileConfigPath(codexHome, rename.from);
   const newFile = codexProfileConfigPath(codexHome, rename.to);
-  const fileRead = readCodexToml(oldFile);
+  const fileRead = readTomlConfig(oldFile);
   if (fileRead.kind === "unparseable") {
     throw new Error(`${oldFile} is not valid TOML (${fileRead.error})`);
   }
@@ -1229,7 +1230,7 @@ function assertMovable(
   }
   for (const home of codexHomes) {
     for (const path of [codexConfigPath(home), codexProfileConfigPath(home, move.from)]) {
-      const read = readCodexToml(path);
+      const read = readTomlConfig(path);
       if (read.kind === "unparseable") throw new Error(`${path} is not valid TOML (${read.error})`);
     }
   }
@@ -1325,7 +1326,7 @@ export async function moveProfilesToVerbTree(): Promise<void> {
     fs.exists(settingsPathFor(claudeHome, parseProfileName(candidate))) ||
     codexHomes.some((home) => {
       if (fs.exists(codexProfileConfigPath(home, parseProfileName(candidate)))) return true;
-      const read = readCodexToml(codexConfigPath(home));
+      const read = readTomlConfig(codexConfigPath(home));
       return (
         read.kind === "ok" &&
         isRecord(read.doc.model_providers) &&

@@ -5,6 +5,8 @@
 // exit code is a contract for scripts that branch on it (src/health/aggregate.ts, exitCodeFor).
 
 import { type Command, Option } from "commander";
+import { HARNESS_IDS } from "../../harness/harness.ts";
+import { harnesses } from "../../harness/registry.ts";
 import {
   buildHealthJson,
   exitCodeFor,
@@ -15,7 +17,7 @@ import { evaluateAll } from "../../health/checks.ts";
 import { gatherFacts } from "../../health/probe.ts";
 import { renderReport } from "../../health/report.ts";
 import type { CheckResult } from "../../health/types.ts";
-import { HEALTH_SCOPES, type HealthScope } from "../../health/types.ts";
+import { agentLiveScopes, HEALTH_SCOPES, type HealthScope } from "../../health/types.ts";
 import { allProfileNames, knownProfile, type ProfileMode } from "../../store/env_state.ts";
 import type { Profile } from "../../store/profile.ts";
 import { HELP_GROUPS, type Opts, valueList } from "../registration.ts";
@@ -81,6 +83,11 @@ async function runHealthEverywhere(args: Omit<HealthArgs, "profile">): Promise<v
 
 // --- the flags the every-profile command and the verb share, in one wording -----------------------
 
+/** The scopes `--live` runs in, from the registry: the ones some agent's live row renders under. */
+function liveScopeList(): string {
+  return [...new Set(HARNESS_IDS.flatMap((id) => agentLiveScopes(id)))].join(", ");
+}
+
 function addHealthOptions(cmd: Command): Command {
   return cmd
     .addOption(
@@ -92,13 +99,15 @@ function addHealthOptions(cmd: Command): Command {
           ["proxy", "bootstrap, proxy, runtime"],
           ["setup", "shell, CLIs, the agents' wiring"],
           ["auth", "the GitHub credential"],
-          ["codex", "Codex wiring"],
-          ["claude", "Claude wiring"],
+          ...harnesses().map((harness): [string, string] => [
+            harness.id,
+            `${harness.label} wiring`,
+          ]),
         ]),
       ).choices([...HEALTH_SCOPES]),
     )
     .option("--json", "Print the report as JSON.")
-    .option("--live", "Also run a live prompt (full, codex, claude scopes).");
+    .option("--live", `Also run a live prompt (${liveScopeList()} scopes).`);
 }
 
 function healthFlags(opts: Opts): { scope: HealthScope; json: boolean; live: boolean } {

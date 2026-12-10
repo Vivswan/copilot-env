@@ -211,7 +211,7 @@ test("the gatherer judges the rendering's id against what a re-render resolves u
 // What would drift silently: the identity row naming the slot's identity, a stale rendering
 // reading green, a refused identity prescribing the sync that would refuse again, or a revoked
 // token prescribing the proxy.
-test("the wiring row: the identity line names the id the rendering sends and, when it differs, the accepted one with the sync, or unverified with nothing prescribed; no identity is red with the proxy, a refused credential red with the re-auth", () => {
+test("the wiring row: the identity line names the rendering's id, else the accepted one with the sync, or unverified; no identity is red with the proxy, a refused credential with the re-auth, or the sync alone once a newer credential is stored", () => {
   const same = checkAntigravity(
     {
       ...WIRED,
@@ -263,6 +263,11 @@ test("the wiring row: the identity line names the id the rendering sends and, wh
   expect(checkAntigravity({ ...WIRED, refusal: REVOKED }, null).fix).toBe(
     "`agent auth --provider <copilot|gh-cli|gh-token|gh-env>`, then `agent profile sync --antigravity`",
   );
+  // The store already holds a newer credential (a landing since re-rendered another harness and
+  // left this rendering with the old token): the harness's own sync alone re-renders it.
+  const renewed = checkAntigravity({ ...WIRED, refusal: REVOKED, bakedCredential: "stale" }, WORK);
+  expect(renewed).toMatchObject({ status: "fail", fix: "agent profile work sync --antigravity" });
+  expect(renewed.detail).toContain(REVOKED.reason);
 });
 
 // An empty picker cannot serve a prompt (agy discovers and fails), so the setup row is red with the

@@ -187,7 +187,11 @@ function grokDirectOutcome(
     modelsLine(picker),
   ].join("\n");
   if (f.refusal !== null) {
-    return directRefusalOutcome(detail, f.refusal, profile, grokSyncCommand(profile));
+    return directRefusalOutcome(detail, f.refusal, {
+      profile,
+      sync: grokSyncCommand(profile),
+      bakedCredential: f.bakedCredential,
+    });
   }
   if (picker.kind === "empty") return emptyPicker(detail, picker);
   if (f.credential === "none") return missingRendering(f, detail, directFix);
@@ -247,8 +251,10 @@ function grokUnconfiguredOutcome(
   const rewire = profile === null ? grokSyncCommand(null) : profileAddFix(profile);
   const base = ["provider: none", ...fileLines(f)];
   if (f.refusal !== null) {
+    // No Direct rendering to judge the baked credential against here (the freshness fact of this
+    // arm compares the GitHub token with the proxy key), so the remedy is the credential landing.
     const detail = [...base, modelsLine(picker)].join("\n");
-    return directRefusalOutcome(detail, f.refusal, profile, grokSyncCommand(profile));
+    return directRefusalOutcome(detail, f.refusal, { profile, sync: grokSyncCommand(profile) });
   }
   if (f.credential === "static" && picker.kind === "empty") {
     return emptyPicker([...base, modelsLine(picker)].join("\n"), picker);

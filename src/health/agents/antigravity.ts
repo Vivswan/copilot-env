@@ -170,7 +170,11 @@ function antigravityDirectOutcome(
     `auth: GitHub token in the rendering (agy has no command slot${baked.clause})`,
   ].join("\n");
   if (f.refusal !== null) {
-    return directRefusalOutcome(detail, f.refusal, profile, antigravitySyncCommand(profile));
+    return directRefusalOutcome(detail, f.refusal, {
+      profile,
+      sync: antigravitySyncCommand(profile),
+      bakedCredential: f.bakedCredential,
+    });
   }
   if (picker.kind === "empty") return emptyPicker(detail, picker);
   // A stale rendering outranks a clean credential: the file sends what the slot no longer says.

@@ -211,18 +211,40 @@ function proxyFix(profile: Profile): string {
   return `${agentAddCommand(profile)} --proxy`;
 }
 
+/** What a refusal's remedy is spelled with. */
+interface RefusalRemedy {
+  /** The profile the commands are spelled for. */
+  profile: Profile;
+
+  /** The harness's own re-render (`agent [profile <name>] sync --<id>`). */
+  sync: string;
+
+  /** Whether the file's baked credential is what a rewire would bake now (bakedCredentialFacts); absent for the command shape. */
+  bakedCredential?: BakedCredentialFreshness;
+}
+
+/** The fix a refusal names. No id accepted: the proxy landing. The credential refused: the
+ *  harness's `sync` alone when the store already holds a newer credential (`stale`: a landing
+ *  since re-rendered another harness and left this file with the old token), else the credential
+ *  landing then the `sync`. */
+function refusalFix(refusal: DirectIdentityRefusal, remedy: RefusalRemedy): string {
+  if (refusal.kind === "identity") return proxyFix(remedy.profile);
+  if (remedy.bakedCredential === "stale") return remedy.sync;
+  return credentialRefusalRemedy(remedy.profile, remedy.sync);
+}
+
 /** No identity for this credential under the harness's own User-Agent is a wiring that cannot
- *  serve a prompt: red, with the remedy the refusal's kind names: the proxy landing when no id is
- *  accepted, a credential landing then the harness's `sync` when the credential itself was. */
+ *  serve a prompt: red, with the fix the refusal names (refusalFix). */
 export function directRefusalOutcome(
   detail: string,
   refusal: DirectIdentityRefusal,
-  profile: Profile,
-  sync: string,
+  remedy: RefusalRemedy,
 ): CheckOutcome {
-  const fix =
-    refusal.kind === "identity" ? proxyFix(profile) : credentialRefusalRemedy(profile, sync);
-  return { status: "fail", detail: `${detail}\n${refusal.reason}`, fix };
+  return {
+    status: "fail",
+    detail: `${detail}\n${refusal.reason}`,
+    fix: refusalFix(refusal, remedy),
+  };
 }
 
 /** The identical decision (static value -> stored token -> gh-cli -> nothing resolves) for

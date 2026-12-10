@@ -26,10 +26,10 @@ irm https://antigravity.google/cli/install.ps1 | iex                            
 irm https://x.ai/cli/install.ps1 | iex                                           # Grok CLI
 ```
 
-- **No Node.js or npm is involved.** An older `npm install -g` copy stays until you remove it yourself:
+- **No Node.js or npm is needed.** The Claude installer removes an older `npm install -g @anthropic-ai/claude-code` itself when npm is on PATH; the other vendors' npm copies stay until you remove them:
 
 ```bash
-npm uninstall -g @anthropic-ai/claude-code @github/copilot @openai/codex @xai-official/grok
+npm uninstall -g @github/copilot @openai/codex @xai-official/grok
 ```
 
 - **Every run prints** the installer line it runs and names every file that installer writes outside copilot-env's homes, the shell profile it may add a PATH line to included.
@@ -67,8 +67,13 @@ Linux / macOS (or the XDG_* homes you set)
 |-- share/claude/
 `-- state/claude/
 ~/.cache/claude/
-~/.cache/antigravity/staging/     a download agy's installer removes again
+~/.cache/antigravity/staging/    a download agy's installer removes again
+~/.claude/                       CLAUDE_CONFIG_DIR if set, downloads/ excepted
+|-- downloads/                   a download the Claude installer removes again
+|-- sessions/
+`-- backups/                     a copy of ~/.claude.json before each rewrite
 ~/.claude.json                   the Claude install record (under CLAUDE_CONFIG_DIR if set)
+~/.npm/_logs/                    npm's log of the global uninstall the Claude installer runs
 ~/.codex/packages/standalone/
 ~/.grok/
 |-- bin/
@@ -87,8 +92,9 @@ Windows
 %USERPROFILE%\.local\
 |-- bin\claude.exe
 `-- share\claude\
+%USERPROFILE%\.claude\downloads\     a download the Claude installer removes again
 %LOCALAPPDATA%\
-|-- Programs\OpenAI\Codex\bin\      a junction into %USERPROFILE%\.codex\packages\standalone\
+|-- Programs\OpenAI\Codex\bin\       a junction into %USERPROFILE%\.codex\packages\standalone\
 |                                    (codex.exe and rg.exe)
 |-- Microsoft\WinGet\
 |   |-- Packages\                    the Copilot CLI's winget package
@@ -106,8 +112,12 @@ Windows
 
 Beside the files:
 
+- **The Claude installer runs `npm uninstall --global @anthropic-ai/claude-code`** when npm is on PATH; npm logs the run under `~/.npm/_logs/` and, when its daily update check is due, touches `~/.npm/_update-notifier-last-checked`.
+- **Only when npm holds a global copy:** that uninstall deletes `/<npm prefix>/lib/node_modules/@anthropic-ai/claude-code/` and `/<npm prefix>/bin/claude` (`npm prefix -g` prints the prefix).
+- **Only when `~/.claude.json` does not record the install method yet:** the Claude installer rewrites it and keeps the old file under `~/.claude/backups/`.
 - **On Linux / macOS, the Codex and Copilot installers** may add `~/.local/bin` to your shell profile.
 - **The Antigravity installer appends a PATH line** to each of `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`, `~/.zprofile`, and `~/.config/fish/config.fish` that exists; it creates none.
+- **An `agy` already at `~/.local/bin/agy`** (`%LOCALAPPDATA%\agy\bin\agy.exe`) ends its installer before any write; agy updates itself.
 - **The Grok installer appends a block** fenced by `# >>> grok installer >>>` and `# <<< grok installer <<<` to the rc file `SHELL` names: `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/config.fish`, at the target of a symlinked one. A re-run replaces the block.
 - **A bare `agent` runs Grok** when two things hold: `~/.grok/bin` (`%USERPROFILE%\.grok\bin`) comes first on PATH, and copilot-env's shell integration is not loaded (loaded, its `agent` function wins).
 - **Grok's rc block prepends the default `~/.grok/bin`** for bash and zsh, whatever `GROK_BIN_DIR` says (a custom bin dir needs your own PATH entry); fish's `fish_add_path` leaves an existing entry where it is, and so does an existing Windows User Path entry.

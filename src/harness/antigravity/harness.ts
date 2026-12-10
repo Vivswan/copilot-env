@@ -38,7 +38,11 @@ import {
   managedAntigravityEnv,
   pickerReadiness,
 } from "./env.ts";
-import { type AntigravityWiringStatus, inspectAntigravityWiring } from "./inspect.ts";
+import {
+  type AntigravityWiringStatus,
+  bakedAntigravityIntegrationId,
+  inspectAntigravityWiring,
+} from "./inspect.ts";
 import { antigravityLaunch, antigravityLiveLaunch } from "./launch.ts";
 import { antigravityEnvPath, antigravityHome, antigravitySettingsPath } from "./paths.ts";
 
@@ -113,6 +117,10 @@ function printAntigravityCheck(profile: Profile): void {
   printKeyValue("env file", envPath);
   if (status.wired) {
     printKeyValue(GATEWAY_URL_ENV, status.baseUrl);
+    // What the rendering sends as its identity: the id its headers carry.
+    if (status.providerMode === "direct") {
+      printKeyValue("identity", bakedAntigravityIntegrationId(status) ?? "(no integration id)");
+    }
     const picker = pickerReadiness(status.env, profile);
     printKeyValue(
       GATEWAY_MODELS_ENV,

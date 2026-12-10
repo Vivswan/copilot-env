@@ -48,7 +48,7 @@ const ENTERPRISE = "https://api.enterprise.githubcopilot.com";
 const GHE = "https://copilot-api.ghe.example";
 
 /** One GET /models as the stub saw it: its host, its identity header, and the User-Agent family
- *  it came under (the slot's probes send codex_exec; grok's own send grok-shell). */
+ *  it came under (the slot's probes send codex_exec; agy's and grok's own send their own). */
 interface SeenProbe {
   host: string;
   id: string | null;
@@ -165,12 +165,14 @@ test("a Direct wiring bakes the copilot-host into both agents' base URLs; detect
 
   // A literal: the identity is probed ON the literal (the codex identity accepted first: one
   // request, shared by both adapters), the host itself never; both configs carry it. The first
-  // landing wires every harness, so grok's own identity is probed on the literal too, under its
-  // own User-Agent (the CLI id accepted first, one request), and never stored.
+  // landing wires every harness, so agy's and grok's own identities are probed on the literal
+  // too, each under its own User-Agent (the CLI id accepted first, one request each), and never
+  // stored.
   new CopilotEnvConfig().setProfile(null, { host: GHE });
   await wire();
   expect(seen).toEqual([
     { host: GHE, id: null, agent: "codex_exec" },
+    { host: GHE, id: COPILOT_CLI_INTEGRATION_ID, agent: "antigravity/cli" },
     { host: GHE, id: COPILOT_CLI_INTEGRATION_ID, agent: "grok-shell" },
   ]);
   expect(codexBaseUrl(homes.codexHome)).toBe(GHE);
@@ -190,7 +192,8 @@ test("a Direct wiring bakes the copilot-host into both agents' base URLs; detect
   // answer 403, inconclusive, so the codex identity stands for the host rule), the host moves to
   // the account's, the selection re-runs there and the codex identity is accepted; then that host
   // lands in both configs and reads as Direct. The second adapter's pass is answered by the memo.
-  // grok's own probe runs on the host the selection moved to, under grok-shell.
+  // agy's and grok's own probes run on the host the selection moved to, each under its own
+  // User-Agent.
   seen.length = 0;
   await wire();
   expect(seen).toEqual([
@@ -199,6 +202,7 @@ test("a Direct wiring bakes the copilot-host into both agents' base URLs; detect
     { host: DEFAULT_COPILOT_API_BASE, id: COPILOT_SANDBOX_INTEGRATION_ID, agent: "codex_exec" },
     { host: DEFAULT_COPILOT_API_BASE, id: VSCODE_CHAT_INTEGRATION_ID, agent: "codex_exec" },
     { host: ENTERPRISE, id: null, agent: "codex_exec" },
+    { host: ENTERPRISE, id: COPILOT_CLI_INTEGRATION_ID, agent: "antigravity/cli" },
     { host: ENTERPRISE, id: COPILOT_CLI_INTEGRATION_ID, agent: "grok-shell" },
   ]);
   expect(codexBaseUrl(homes.codexHome)).toBe(ENTERPRISE);

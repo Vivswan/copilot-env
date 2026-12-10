@@ -12,7 +12,12 @@ import { type DirectWiring, resolveHarnessDirectWiring } from "../wiring/direct.
 import { CHAT_COMPLETIONS_SMOKE } from "../wiring/picker.ts";
 import { grokSecretLeaves, grokShownLeaves, managedGrokTable } from "./config.ts";
 import { GROK_API_KEY_ENV } from "./env.ts";
-import { MODEL_TABLES_KEY, MODELS_KEY, MODELS_ROLES } from "./inspect.ts";
+import {
+  MODEL_TABLES_KEY,
+  MODELS_KEY,
+  MODELS_ROLES,
+  renderedGrokIntegrationId,
+} from "./inspect.ts";
 import { GROK_HEADLESS_ENV } from "./launch.ts";
 import { GROK_HOME_ENV, grokConfigPath } from "./paths.ts";
 
@@ -68,11 +73,13 @@ function grokProbe(direct: DirectWiring, token: string): ProbeDescriptor {
 }
 
 /** grok's identity first (resolveHarnessDirectWiring), so the smoke and the start send what the
- *  write would bake; with none accepted under grok's User-Agent there is nothing to probe with and
- *  the verdict is the proxy, the reason said. With no grok CLI on the machine the endpoint smoke
- *  judges the credential instead. False means the caller writes proxy. The probe's env carries the
- *  credential VALUE: a named profile's token baked (`credential`), else the default's resolved
- *  credential (`ghToken`), since grok runs no command of ours. */
+ *  write would bake; with no identity for this credential under grok's User-Agent there is nothing
+ *  to probe with and the verdict is the proxy, the reason said. With no grok CLI on the machine the
+ *  endpoint smoke judges the credential instead. False means the caller writes proxy. The probe's
+ *  env carries the credential VALUE: a named profile's token baked (`credential`), else the
+ *  default's resolved credential (`ghToken`), since grok runs no command of ours. The command shape
+ *  is the default's subject (defaultProbeSubject), whose tables the resolution keeps; a named
+ *  subject bakes its token and names no profile, so nothing is kept. */
 export async function detectGrokDirect(
   direct: DirectWiring,
   ghToken: string | null,
@@ -82,11 +89,12 @@ export async function detectGrokDirect(
   const token = credential.kind === "static" ? credential.token : ghToken;
   if (token === null) return false;
   const resolved = await resolveHarnessDirectWiring(direct, "grok", token, {
+    keeps: credential.kind === "command" ? renderedGrokIntegrationId(null) : null,
     fetchImpl: deps?.fetchImpl,
   });
-  if (resolved.kind === "none") {
+  if (resolved.kind === "refused") {
     logger.log("  Probing GitHub Copilot Direct for grok ...");
-    logger.log(`    • ${resolved.reason} → using the local proxy`);
+    logger.log(`    • ${resolved.refusal.reason} → using the local proxy`);
     return false;
   }
   const { wiring } = resolved;

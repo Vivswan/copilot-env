@@ -1,13 +1,17 @@
 // agy's arm of the Direct probe: the start it runs under a throwaway home carries the Direct
-// rendering in its environment (no file holds it), the picker pinned to the one model under test.
-// Pinned here against the engine's seams.
-import { DEFAULT_COPILOT_API_BASE } from "../../../src/copilot/integration_identity.ts";
+// rendering in its environment (no file holds it), the picker pinned to the one model under test,
+// the identity resolved under agy's own User-Agent. Pinned here against the engine's seams.
+import {
+  COPILOT_CLI_INTEGRATION_ID,
+  DEFAULT_COPILOT_API_BASE,
+} from "../../../src/copilot/integration_identity.ts";
 import { detectAntigravityDirect } from "../../../src/harness/antigravity/direct_probe.ts";
 import { GATEWAY_URL_ENV } from "../../../src/harness/antigravity/env.ts";
 import { PROBE_PROMPT } from "../../../src/harness/live_probe.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import { CHAT_COMPLETIONS_SMOKE } from "../../../src/harness/wiring/picker.ts";
 import type { CommandLook } from "../../../src/lib/os/command.ts";
+import { captureChannels } from "../../helpers/output.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
 const DIRECT = directWiring("vscode-chat", DEFAULT_COPILOT_API_BASE);
@@ -40,7 +44,10 @@ test("the endpoint smoke picks the cheapest chat-completions model, never a resp
   ).toBeNull();
 });
 
-test("detectAntigravityDirect runs agy inside an empty throwaway home with the rendering laid over the child; the named profile's baked token wins over the default's", async () => {
+// The rendering carries the identity resolved under agy's own User-Agent (the first header-formed
+// id the catalog host accepts: copilot-developer-cli here, whatever the slot names), so the start
+// probes what the write would bake.
+test("detectAntigravityDirect runs agy inside an empty throwaway home with the rendering laid over the child under agy's own identity; the named profile's baked token wins over the default's", async () => {
   const runs: { args: string[]; env: Record<string, string>; cwd: string }[] = [];
   const fetchImpl = (): Promise<Response> => Promise.resolve(Response.json(CATALOG));
   const found = (c: string): CommandLook => ({ kind: "found", path: `/bin/${c}` });
@@ -72,7 +79,7 @@ test("detectAntigravityDirect runs agy inside an empty throwaway home with the r
   expect(run.env.AGY_LLM_GATEWAY_WIRE_PROTOCOL).toBe("openai");
   expect(JSON.parse(run.env.AGY_LLM_GATEWAY_HEADERS ?? "{}")).toEqual({
     "Openai-Intent": "conversation-edits",
-    "Copilot-Integration-Id": "vscode-chat",
+    "Copilot-Integration-Id": COPILOT_CLI_INTEGRATION_ID,
   });
   expect(run.env.AGY_LLM_GATEWAY_API_KEY).toBe("gho_named");
   expect(run.env[GATEWAY_URL_ENV]).toBe(`${DEFAULT_COPILOT_API_BASE}/chat/completions#`);
@@ -96,16 +103,45 @@ test("detectAntigravityDirect runs agy inside an empty throwaway home with the r
     },
   );
   expect(runs[0]?.env.AGY_LLM_GATEWAY_API_KEY).toBe("gho_default");
+});
 
-  // Nothing resolves: the proxy, with no run and no request.
-  runs.length = 0;
-  expect(
-    await detectAntigravityDirect(
-      DIRECT,
-      null,
-      { kind: "command" },
-      { findCommand: found, fetchImpl },
-    ),
-  ).toBe(false);
+// What would drift silently: a probe with nothing to probe with asking Copilot or starting agy,
+// or a credential no identity accepts under agy's User-Agent reaching the smoke or the start.
+test("detectAntigravityDirect with nothing resolved runs nothing and asks nothing; with no header-formed id accepted under agy's User-Agent it is the proxy verdict, the reason said, no run and no smoke", async () => {
+  const runs: string[][] = [];
+  const found = (c: string): CommandLook => ({ kind: "found", path: `/bin/${c}` });
+  let fetches = 0;
+  const counting = (): Promise<Response> => {
+    fetches++;
+    return Promise.resolve(Response.json(CATALOG));
+  };
+  const deps = (fetchImpl: () => Promise<Response>) => ({
+    findCommand: found,
+    fetchImpl,
+    runProbe: (_cli: string, args: string[]) => {
+      runs.push(args);
+      return { ok: true };
+    },
+  });
+  expect(await detectAntigravityDirect(DIRECT, null, { kind: "command" }, deps(counting))).toBe(
+    false,
+  );
   expect(runs).toEqual([]);
+  expect(fetches).toBe(0);
+
+  const refusing = (): Promise<Response> =>
+    Promise.resolve(new Response("bad request", { status: 400 }));
+  const { stderr } = await captureChannels(async () => {
+    const verdict = await detectAntigravityDirect(
+      DIRECT,
+      "gho_default",
+      { kind: "command" },
+      deps(refusing),
+    );
+    expect(verdict).toBe(false);
+  });
+  expect(runs).toEqual([]);
+  expect(stderr).toContain(
+    "no Copilot identity accepts antigravity's User-Agent on this credential; the proxy route carries antigravity through the daemon's identity → using the local proxy",
+  );
 });

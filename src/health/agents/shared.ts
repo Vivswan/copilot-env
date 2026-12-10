@@ -1,19 +1,30 @@
 // The evaluator vocabulary every agent's wiring check shares: the Direct-auth verdict (both
 // Direct-capable agents mint the bearer via `gh auth token`), the baked-credential clause, the
-// mode-mismatch line, and the `--live` row. The per-agent evaluators live beside their gatherers
-// in <id>.ts; registry.ts registers them. No I/O, like checks.ts.
+// mode-mismatch line, the identity row of an own-User-Agent harness (agy, grok), and the `--live`
+// row. The per-agent evaluators live beside their gatherers in <id>.ts; registry.ts registers
+// them. No I/O, like checks.ts.
 import type { HarnessId } from "../../harness/harness.ts";
+import {
+  credentialRefusalRemedy,
+  type DirectIdentityRefusal,
+} from "../../harness/wiring/direct.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { CODEX_IDENTITY_NAME } from "../../store/config_registry.ts";
 import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
-import { agentAuthCommand, agentProfileVerbCommand, type Profile } from "../../store/profile.ts";
+import {
+  agentAddCommand,
+  agentAuthCommand,
+  agentProfileVerbCommand,
+  type Profile,
+} from "../../store/profile.ts";
 import type {
   BakedCredentialFreshness,
   BakedIdentity,
   DirectAuthFacts,
   LiveProbeFacts,
+  OwnIdentity,
 } from "../facts.ts";
-import { type CheckResult, meta, profileAddFix } from "../types.ts";
+import { type CheckOutcome, type CheckResult, meta, profileAddFix } from "../types.ts";
 
 /** The one could-not-check line for every gh-cli verdict (the default, a named profile, both
  *  agents' Direct checks). `detail` is the look's own account of what happened: the completed
@@ -166,6 +177,52 @@ export function bakedIdentityLine(
     line: `identity: ${name(identity.baked)}, the slot says ${name(identity.expected)} (stale rendering)`,
     fix: `${agentProfileVerbCommand(profile, "sync")} --${harness}`,
   };
+}
+
+/** The identity row of an own-User-Agent harness's Direct outcome (agy, grok): the id the file
+ *  sends, and, when a conclusive re-render would resolve another under the harness's User-Agent,
+ *  the sync that re-renders it; the id alone, marked, when Copilot could not be asked; null while
+ *  unjudged. A file with no id sends none (such a harness cannot form the codex identity), so the
+ *  row says so rather than naming that identity. */
+export function ownIdentityLine(
+  identity: OwnIdentity,
+  harness: HarnessId,
+  profile: Profile,
+): { line: string; fix: string | null } | null {
+  if (identity.kind === "unjudged") return null;
+  const name = (id: string | null): string => id ?? "no integration id";
+  if (identity.kind === "unverified") {
+    return {
+      line: `identity: ${name(identity.baked)} (not verified: Copilot unreachable)`,
+      fix: null,
+    };
+  }
+  if (identity.baked === identity.expected) {
+    return { line: `identity: ${name(identity.baked)}`, fix: null };
+  }
+  return {
+    line: `identity: ${name(identity.baked)}, the credential now accepts ${name(identity.expected)} under ${harness}'s User-Agent (stale rendering)`,
+    fix: `${agentProfileVerbCommand(profile, "sync")} --${harness}`,
+  };
+}
+
+/** The proxy landing, the remedy when no identity accepts a harness's User-Agent on this credential. */
+function proxyFix(profile: Profile): string {
+  return `${agentAddCommand(profile)} --proxy`;
+}
+
+/** No identity for this credential under the harness's own User-Agent is a wiring that cannot
+ *  serve a prompt: red, with the remedy the refusal's kind names: the proxy landing when no id is
+ *  accepted, a credential landing then the harness's `sync` when the credential itself was. */
+export function directRefusalOutcome(
+  detail: string,
+  refusal: DirectIdentityRefusal,
+  profile: Profile,
+  sync: string,
+): CheckOutcome {
+  const fix =
+    refusal.kind === "identity" ? proxyFix(profile) : credentialRefusalRemedy(profile, sync);
+  return { status: "fail", detail: `${detail}\n${refusal.reason}`, fix };
 }
 
 /** The identical decision (static value -> stored token -> gh-cli -> nothing resolves) for

@@ -3,13 +3,17 @@
 // machine.
 import { directSmoke } from "../../copilot/endpoint_smoke.ts";
 import * as fs from "../../lib/fs/facade.ts";
+import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "../live_probe.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
-import type { DirectWiring } from "../wiring/direct.ts";
+import { type DirectWiring, resolveHarnessDirectWiring } from "../wiring/direct.ts";
 import { CHAT_COMPLETIONS_SMOKE } from "../wiring/picker.ts";
 import { MANAGED_SETTINGS } from "./config.ts";
-import { renderGatewayEnv } from "./env.ts";
+import { renderedAntigravityIntegrationId, renderGatewayEnv } from "./env.ts";
 import { antigravityHome, antigravitySettingsPath } from "./paths.ts";
+
+// The identity step's lines sit beside the probe engine's own (live_probe.ts), on stderr.
+const logger = createStderrLogger();
 
 /** The knob agy reads its home from: Go's os.UserHomeDir, HOME on POSIX and USERPROFILE on Windows. */
 const HOME_ENV_VAR = process.platform === "win32" ? "USERPROFILE" : "HOME";
@@ -53,22 +57,36 @@ function writeAntigravityProbeConfig(tmpHome: string): void {
   });
 }
 
-/** With no agy CLI on the machine the endpoint smoke judges the credential instead. False means
- *  the caller writes proxy. The probe's env carries the credential VALUE: a named profile's token
- *  baked (`credential`), else the default's resolved credential (`ghToken`), since agy has no
- *  command slot to run the resolver through. */
-export function detectAntigravityDirect(
+/** agy's identity first (resolveHarnessDirectWiring), so the smoke and the start send what the
+ *  write would bake; with no identity for this credential under agy's User-Agent there is nothing
+ *  to probe with and the verdict is the proxy, the reason said. With no agy CLI on the machine the
+ *  endpoint smoke judges the credential instead. False means the caller writes proxy. The probe's
+ *  env carries the credential VALUE: a named profile's token baked (`credential`), else the
+ *  default's resolved credential (`ghToken`), since agy has no command slot to run the resolver
+ *  through. The command shape is the default's subject (defaultProbeSubject), whose rendering the
+ *  resolution keeps; a named subject bakes its token and names no profile, so nothing is kept. */
+export async function detectAntigravityDirect(
   direct: DirectWiring,
   ghToken: string | null,
   credential: CredentialWiring,
   deps?: DirectProbeDeps,
 ): Promise<boolean> {
   const token = credential.kind === "static" ? credential.token : ghToken;
-  if (token === null) return Promise.resolve(false);
-  return probeDirectWorks(
-    antigravityProbe(direct, token),
+  if (token === null) return false;
+  const resolved = await resolveHarnessDirectWiring(direct, "antigravity", token, {
+    keeps: credential.kind === "command" ? renderedAntigravityIntegrationId(null) : null,
+    fetchImpl: deps?.fetchImpl,
+  });
+  if (resolved.kind === "refused") {
+    logger.log("  Probing GitHub Copilot Direct for agy ...");
+    logger.log(`    • ${resolved.refusal.reason} → using the local proxy`);
+    return false;
+  }
+  const { wiring } = resolved;
+  return await probeDirectWorks(
+    antigravityProbe(wiring, token),
     writeAntigravityProbeConfig,
-    directSmoke(CHAT_COMPLETIONS_SMOKE, token, direct.directHeaders, direct.directBaseUrl, {
+    directSmoke(CHAT_COMPLETIONS_SMOKE, token, wiring.directHeaders, wiring.directBaseUrl, {
       fetchImpl: deps?.fetchImpl,
     }),
     deps,

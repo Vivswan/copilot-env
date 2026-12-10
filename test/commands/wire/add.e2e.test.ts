@@ -253,10 +253,10 @@ test("a selected Direct rewire runs on the stored pair: the pair and the unselec
 }, 120_000);
 
 // What would drift silently: `agent init --direct` closing with `run gk / gkx` over a grok that
-// rendered no table (the live run: 0 tables, exit 0, the hint printed, then `gk` refused). The
-// box takes each env-started harness's own start judgment, so agy's line changes the same way
-// when ITS picker is empty.
-test("`agent init --direct` prints no launch hint for a harness that rendered no table: grok's line is its start's refusal naming the sync, or this run's identity refusal naming the proxy, while agy keeps its hint", async () => {
+// rendered no table (the live run: 0 tables, exit 0, the hint printed, then `gk` refused), or with
+// `run ag / agx` over an agy no identity accepted. The box takes each env-started harness's own
+// start judgment and this run's own identity refusals.
+test("`agent init --direct` prints no launch hint for a harness that rendered no model: grok's start refusal names the sync while agy keeps its hint; a seat accepting no id under either own User-Agent gives both the refusal naming the proxy", async () => {
   const restoreEnv = envSnapshot();
   const homes = directHomes("copilot-add-no-table-");
   try {
@@ -277,8 +277,9 @@ test("`agent init --direct` prints no launch hint for a harness that rendered no
     expect(new CopilotEnvState().readProfileSlot(null).mode).toBe("direct");
 
     // A seat accepting the codex identity for the profile and no header-formed id under
-    // grok-shell: the others land Direct, grok renders no table, and the box carries the reason
-    // this run resolved with the proxy as the remedy, "no local proxy needed" withheld.
+    // antigravity/cli or grok-shell: Claude and Codex land Direct, agy renders no model and grok
+    // no table, and the box carries the reason this run resolved for each with the proxy as the
+    // remedy, "no local proxy needed" withheld.
     setIntegrationProbeFetch((_url, init) => {
       const id = new Headers(init?.headers).get(INTEGRATION_ID_HEADER);
       return Promise.resolve(
@@ -293,8 +294,11 @@ test("`agent init --direct` prints no launch hint for a harness that rendered no
     expect(refused.all).toContain(
       "`grok` - no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity; run `agent init --proxy`",
     );
-    expect(refused.all).not.toContain("Grok picker is empty");
-    expect(refused.all).toContain("run `ag` / `agx`");
+    expect(refused.all).toContain(
+      "`agy` - no Copilot identity accepts antigravity's User-Agent on this credential; the proxy route carries antigravity through the daemon's identity; run `agent init --proxy`",
+    );
+    expect(refused.all).not.toContain("picker is empty");
+    expect(refused.all).not.toContain("run `ag` / `agx`");
   } finally {
     restoreDirectHomes(restoreEnv);
   }

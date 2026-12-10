@@ -13,7 +13,13 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { DEFAULT_COPILOT_API_BASE } from "../../../src/copilot/integration_identity.ts";
+import {
+  COPILOT_CLI_INTEGRATION_ID,
+  DEFAULT_COPILOT_API_BASE,
+  INTEGRATION_ID_HEADER,
+  setIntegrationProbeFetch,
+  VSCODE_CHAT_INTEGRATION_ID,
+} from "../../../src/copilot/integration_identity.ts";
 import {
   ANTIGRAVITY_SETTINGS_CLAIM,
   antigravityProfileArtifacts,
@@ -31,12 +37,14 @@ import {
   GATEWAY_URL_ENV,
   readGatewayEnv,
 } from "../../../src/harness/antigravity/env.ts";
+import { launchGatewayEnv } from "../../../src/harness/antigravity/launch.ts";
 import {
   antigravityEnvPath,
   antigravityHome,
   antigravitySettingsPath,
 } from "../../../src/harness/antigravity/paths.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
+import { ANTIGRAVITY_USER_AGENT } from "../../../src/harness/wiring/direct_user_agent.ts";
 import * as fsFacade from "../../../src/lib/fs/facade.ts";
 import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
 import { copilotApiResolvePort } from "../../../src/proxy/port.ts";
@@ -58,6 +66,18 @@ const STATIC = { kind: "static", token: "gho_baked" } as const;
 
 /** A loud write (the sync's): the picker is fetched, under the suite's seam the stored one stands. */
 const QUIET = { quiet: false };
+
+/** The identity probe's catalog host for the cases: every id refused but vscode-chat, so agy,
+ *  which resolves its identity under its own User-Agent and never reads the slot's, lands on the
+ *  id the slot names and the headers read as the slot would have them; the rule itself is pinned
+ *  by the case whose slot is the codex identity. */
+function acceptVscodeChat(_input: string, init?: RequestInit): Promise<Response> {
+  const id = new Headers(init?.headers).get(INTEGRATION_ID_HEADER);
+  const accepted = id === VSCODE_CHAT_INTEGRATION_ID;
+  return Promise.resolve(
+    accepted ? Response.json({ data: [] }) : new Response("refused", { status: 400 }),
+  );
+}
 
 function rendering(profile: ReturnType<typeof parseProfileName> | null): Record<string, string> {
   const read = readGatewayEnv(profile);
@@ -89,10 +109,12 @@ const CATALOG = {
 
 function isolate(): void {
   dir = isolateAgentHomes("copilot-agy-config-").dir;
+  setIntegrationProbeFetch(acceptVscodeChat);
 }
 
 function cleanup(): void {
   restoreEnv();
+  setIntegrationProbeFetch(null);
   dir = removeDir(dir);
 }
 
@@ -141,7 +163,7 @@ test("a proxy write renders the daemon's key on the resolved port into an owner-
   }
 });
 
-test("a Direct write renders the slot's host under the `#` form with the identity's headers, into the named profile's rendering alone", async () => {
+test("a Direct write renders the slot's host under the `#` form with the headers of the identity accepted under agy's User-Agent, into the named profile's rendering alone", async () => {
   isolate();
   try {
     await configureAntigravityConfig(
@@ -165,7 +187,7 @@ test("a Direct write renders the slot's host under the `#` form with the identit
   }
 });
 
-test("the picker: the `antigravity.models` key outright; else the catalog under agy's identity, the previous list standing in (said) when the fetch fails, and reused on the quiet hot path", async () => {
+test("the picker: the `antigravity.models` key outright; else the catalog under agy's identity, the previous list and its id standing in (said) when the fetch fails, and reused on the quiet hot path", async () => {
   isolate();
   try {
     const direct = directWiring(null, DEFAULT_COPILOT_API_BASE);
@@ -174,7 +196,8 @@ test("the picker: the `antigravity.models` key outright; else the catalog under 
     await configureAntigravityConfig(write, QUIET);
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("gpt-6-luna,claude-haiku-5.5");
 
-    // Live lookups on: the catalog is fetched under agy's own User-Agent family.
+    // Live lookups on: the identity probe's request first (the CLI id accepted at once), then the
+    // catalog's, both under agy's own User-Agent; the headers carry the id the probe accepted.
     new CopilotEnvConfig().del("antigravity.models");
     delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
     const agents: string[] = [];
@@ -183,29 +206,79 @@ test("the picker: the `antigravity.models` key outright; else the catalog under 
       return Promise.resolve(Response.json(CATALOG));
     };
     await configureAntigravityConfig(write, { quiet: false, fetchImpl: served });
-    expect(agents).toEqual(["antigravity/cli"]);
+    expect(agents).toEqual([ANTIGRAVITY_USER_AGENT, ANTIGRAVITY_USER_AGENT]);
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
+    expect(JSON.parse(rendering(null)[GATEWAY_HEADERS_ENV] ?? "{}")).toMatchObject({
+      "Copilot-Integration-Id": COPILOT_CLI_INTEGRATION_ID,
+    });
 
-    // A catalog answer with no chat-completions id is no picker: the stored list stands, said.
+    // A catalog answer with no chat-completions id is no picker: the stored list stands, said
+    // with the pair the fetch ran as and the count it saw.
     const bare = (): Promise<Response> => Promise.resolve(Response.json({ data: [] }));
     const emptied = await captureChannels(() =>
       configureAntigravityConfig(write, { quiet: false, fetchImpl: bare }),
     );
     expect(emptied.all).toContain(
-      "lists 0 chat-completions models under antigravity/cli with no integration id (0 listed)",
+      `lists 0 chat-completions models under antigravity/cli with ${COPILOT_CLI_INTEGRATION_ID} (0 listed)`,
     );
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
 
-    // A failed fetch keeps the stored list and says so on stderr.
+    // A failed fetch keeps the stored list and says so on stderr; the identity probe it also left
+    // inconclusive is said once, and the headers keep the id they send rather than the unverified
+    // default.
     const failing = (): Promise<Response> => Promise.resolve(new Response("", { status: 503 }));
     const { all } = await captureChannels(() =>
       configureAntigravityConfig(write, { quiet: false, fetchImpl: failing }),
     );
     expect(all).toContain("Could not refresh agy's picker from Copilot's catalog");
     expect(all).toContain("agent profile sync --antigravity");
+    expect(all).toContain(
+      `Could not verify the Copilot integration identity for antigravity (503); keeping ${COPILOT_CLI_INTEGRATION_ID}, unverified.`,
+    );
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
+    expect(JSON.parse(rendering(null)[GATEWAY_HEADERS_ENV] ?? "{}")).toMatchObject({
+      "Copilot-Integration-Id": COPILOT_CLI_INTEGRATION_ID,
+    });
 
-    // The quiet hot path never fetches while a list is stored.
+    // The quiet hot path (a launch's re-render) makes no request while a list is stored, a fetch
+    // that would fail included, and keeps the id the headers send: a start never waits on Copilot.
+    let fetches = 0;
+    const failingCounted = (): Promise<Response> => {
+      fetches++;
+      return failing();
+    };
+    await configureAntigravityConfig(write, { quiet: true, fetchImpl: failingCounted });
+    expect(fetches).toBe(0);
+    expect(JSON.parse(rendering(null)[GATEWAY_HEADERS_ENV] ?? "{}")).toMatchObject({
+      "Copilot-Integration-Id": COPILOT_CLI_INTEGRATION_ID,
+    });
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: a fresh rendering's empty picker landing unsaid, a launch's quiet
+// re-render asking Copilot for it, or the named sweep (quiet, yet a refresh) not fetching.
+test("a fresh rendering with nothing fetched is the empty picker, said, the first candidate standing in unverified; the quiet pass keeps it with no request; the named sweep refetches after the identity probe", async () => {
+  isolate();
+  try {
+    new CopilotEnvConfig().del("antigravity.models");
+    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+    const direct = directWiring(null, DEFAULT_COPILOT_API_BASE);
+    const write = { mode: "direct", direct, credential: STATIC } as const;
+    // Nothing stored and nothing fetched: the picker is rendered empty and said so by the one
+    // classifier (pickerReadiness): the other agents' wiring never waits on Copilot (the lifecycle
+    // smoke wires against an unreachable host). With no id to keep, the first candidate stands in.
+    const failing = (): Promise<Response> => Promise.resolve(new Response("", { status: 503 }));
+    const blank = await captureChannels(() =>
+      configureAntigravityConfig(write, { quiet: false, fetchImpl: failing }),
+    );
+    expect(blank.all).toContain("Could not refresh agy's picker from Copilot's catalog");
+    expect(blank.all).toContain("the Antigravity picker is empty");
+    expect(blank.all).toContain("agent profile sync --antigravity");
+    expect(blank.all).toContain(`using ${COPILOT_CLI_INTEGRATION_ID}, unverified`);
+    expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
+    // A start reuses even the empty picker: the quiet path is never a refresh.
     let fetches = 0;
     const counting = (): Promise<Response> => {
       fetches++;
@@ -213,33 +286,19 @@ test("the picker: the `antigravity.models` key outright; else the catalog under 
     };
     await configureAntigravityConfig(write, { quiet: true, fetchImpl: counting });
     expect(fetches).toBe(0);
-
-    // With nothing stored and nothing fetched, the picker is rendered empty and said so by the one
-    // classifier (pickerReadiness): the other agents' wiring never waits on Copilot (the lifecycle
-    // smoke wires against an unreachable host).
-    removeAntigravityProfile(null);
-    const blank = await captureChannels(() =>
-      configureAntigravityConfig(write, { quiet: false, fetchImpl: failing }),
-    );
-    expect(blank.all).toContain("Could not refresh agy's picker from Copilot's catalog");
-    expect(blank.all).toContain("the Antigravity picker is empty");
-    expect(blank.all).toContain("agent profile sync --antigravity");
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
-    // A start reuses even the empty picker: the quiet path is never a refresh.
-    fetches = 0;
-    await configureAntigravityConfig(write, { quiet: true, fetchImpl: counting });
-    expect(fetches).toBe(0);
-    expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
-    // `agent sync`'s named sweep is quiet (no Desktop discovery) yet a refresh: it fetches.
+    // `agent sync`'s named sweep is quiet (no Desktop discovery) yet a refresh: it fetches the
+    // catalog, after the identity probe.
     await configureAntigravityConfig(write, { quiet: true, refresh: true, fetchImpl: counting });
-    expect(fetches).toBe(1);
+    expect(fetches).toBe(2);
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
   } finally {
     cleanup();
   }
 });
 
-// The live-lookup seam (CI, the suite) fetches nothing; a refresh with nothing stored renders an
+// The live-lookup seam (CI, the suite) fetches no catalog (the identity probe, which every landing
+// runs through the suite's stubs, is not its business); a refresh with nothing stored renders an
 // empty picker and says so through the one classifier, like every other writer path: never silently.
 test("under the live-lookup seam a refreshing write with nothing stored says the empty picker", async () => {
   isolate();
@@ -258,10 +317,144 @@ test("under the live-lookup seam a refreshing write with nothing stored says the
     const seamed = await captureChannels(() =>
       configureAntigravityConfig(write, { quiet: false, fetchImpl: counting }),
     );
-    expect(fetches).toBe(0);
+    // The identity probe's one request; the catalog is never asked.
+    expect(fetches).toBe(1);
     expect(seamed.all).toContain("the Antigravity picker is empty");
     expect(seamed.all).toContain("agent profile sync --antigravity");
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: agy baking the slot's identity. The live run on a seat gating the
+// catalog on the pair: the slot `codex`, agy's headers carrying `Openai-Intent` alone, and the
+// catalog under antigravity/cli with no id listing 0 chat-completions models (13 under the
+// codex_exec User-Agent, 12 under copilot-developer-cli), so `agent profile models --antigravity`
+// said "No models for Antigravity".
+test("a Direct write resolves agy's identity under its own User-Agent: no id accepted renders no model, says the reason once with the proxy, and a later quiet pass keeps none; a codex slot on a host serving the CLI id bakes it", async () => {
+  isolate();
+  try {
+    new CopilotEnvConfig().del("antigravity.models");
+    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+    const codexSlot = directWiring(null, DEFAULT_COPILOT_API_BASE);
+    const write = { mode: "direct", direct: codexSlot, credential: STATIC } as const;
+    const requests: { agent: string; id: string | null }[] = [];
+    const gated = (_url: string, init?: RequestInit): Promise<Response> => {
+      const headers = new Headers(init?.headers);
+      const agent = headers.get("user-agent") ?? "";
+      const id = headers.get(INTEGRATION_ID_HEADER);
+      requests.push({ agent, id });
+      const served = agent === ANTIGRAVITY_USER_AGENT && id === COPILOT_CLI_INTEGRATION_ID;
+      return Promise.resolve(
+        served ? Response.json(CATALOG) : new Response("bad request", { status: 400 }),
+      );
+    };
+    // A seat accepting no header-formed id under antigravity/cli first: no model, no id in the
+    // headers, the reason said once with the proxy as the remedy, the rendering written all the
+    // same (the host and the credential stand), and the generic empty-picker line not said.
+    const refusing = (): Promise<Response> =>
+      Promise.resolve(new Response("bad request", { status: 400 }));
+    const reason =
+      "no Copilot identity accepts antigravity's User-Agent on this credential; the proxy route carries antigravity through the daemon's identity";
+    const refused = await captureChannels(() =>
+      configureAntigravityConfig(write, { quiet: false, fetchImpl: refusing }),
+    );
+    expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
+    expect(JSON.parse(rendering(null)[GATEWAY_HEADERS_ENV] ?? "{}")).toEqual({
+      "Openai-Intent": "conversation-edits",
+    });
+    expect(rendering(null)[GATEWAY_API_KEY_ENV]).toBe("gho_baked");
+    expect(refused.all.split(reason).length - 1).toBe(1);
+    expect(refused.all).not.toContain("the Antigravity picker is empty");
+    expect(refused.all).toContain(
+      `created -> ${antigravityEnvPath(null)} (Antigravity env, direct mode)`,
+    );
+
+    // The same slot on a seat answering antigravity/cli with the CLI id: the picker under that
+    // id, the headers carrying it.
+    const served = await captureChannels(() =>
+      configureAntigravityConfig(write, { quiet: false, fetchImpl: gated }),
+    );
+    expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
+    expect(JSON.parse(rendering(null)[GATEWAY_HEADERS_ENV] ?? "{}")).toEqual({
+      "Openai-Intent": "conversation-edits",
+      "Copilot-Integration-Id": COPILOT_CLI_INTEGRATION_ID,
+    });
+    // The probe under antigravity/cli, its first id accepted, then the catalog under the same pair.
+    expect(requests).toEqual([
+      { agent: ANTIGRAVITY_USER_AGENT, id: COPILOT_CLI_INTEGRATION_ID },
+      { agent: ANTIGRAVITY_USER_AGENT, id: COPILOT_CLI_INTEGRATION_ID },
+    ]);
+    expect(served.all).not.toContain("picker is empty");
+
+    // The seat refusing again: the picker goes, with the key set or without.
+    await configureAntigravityConfig(write, { quiet: false, fetchImpl: refusing });
+    expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
+    new CopilotEnvConfig().set({ "antigravity.models": "claude-haiku-5.5" });
+    await configureAntigravityConfig(write, { quiet: false, fetchImpl: refusing });
+    expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
+
+    // A launch's quiet re-render after that, the key still set: no request, no model (it never
+    // renders what the explicit pass refused, which would launch into the 400), so the start meets
+    // the empty picker's refusal, the sync named.
+    let fetches = 0;
+    const counting = (): Promise<Response> => {
+      fetches++;
+      return Promise.resolve(Response.json(CATALOG));
+    };
+    await configureAntigravityConfig(write, { quiet: true, fetchImpl: counting });
+    expect(fetches).toBe(0);
+    expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
+    expect(() => launchGatewayEnv(null)).toThrow(
+      "the default profile's Antigravity picker is empty",
+    );
+    expect(() => launchGatewayEnv(null)).toThrow("agent profile sync --antigravity");
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: a revoked token read as "no identity accepts agy's User-Agent", the
+// rendering emptied and the proxy prescribed for a credential problem.
+test("a Direct write under a credential Copilot refuses outright keeps the rendering as it is, fetches nothing, and names the credential landing, never the proxy", async () => {
+  isolate();
+  try {
+    new CopilotEnvConfig().del("antigravity.models");
+    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+    const direct = directWiring(null, DEFAULT_COPILOT_API_BASE);
+    const write = { mode: "direct", direct, credential: STATIC } as const;
+    // The rendering a seat serving every request left: the CLI id (accepted first) and the picker.
+    const serving = (): Promise<Response> => Promise.resolve(Response.json(CATALOG));
+    await configureAntigravityConfig(write, { quiet: false, fetchImpl: serving });
+    expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
+
+    // The token revoked since (a 401 on the first candidate): the three candidates asked and the
+    // catalog never, the rendering as it was (a changed `antigravity.models` preference included:
+    // it lands on the next pass Copilot answers), and the one line naming the credential's landing.
+    new CopilotEnvConfig().set({ "antigravity.models": "gpt-4o-mini" });
+    let revokedCalls = 0;
+    const revoked = (): Promise<Response> => {
+      revokedCalls++;
+      return Promise.resolve(new Response("bad credentials", { status: 401 }));
+    };
+    const refusedToken = await captureChannels(() =>
+      configureAntigravityConfig(write, { quiet: false, fetchImpl: revoked }),
+    );
+    expect(revokedCalls).toBe(3);
+    expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
+    expect(JSON.parse(rendering(null)[GATEWAY_HEADERS_ENV] ?? "{}")).toMatchObject({
+      "Copilot-Integration-Id": COPILOT_CLI_INTEGRATION_ID,
+    });
+    expect(refusedToken.all).toContain(
+      "Copilot refused this credential under antigravity's User-Agent (401 bad credentials): the credential is the problem, not antigravity's identity; run `agent auth`, then `agent profile sync --antigravity`.",
+    );
+    expect(refusedToken.all).not.toContain("--proxy");
+    expect(refusedToken.all).not.toContain("Could not refresh");
+
+    // The next pass Copilot answers lands the preference.
+    await configureAntigravityConfig(write, { quiet: false, fetchImpl: serving });
+    expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("gpt-4o-mini");
   } finally {
     cleanup();
   }

@@ -17,8 +17,9 @@ import {
 } from "../../proxy/port.ts";
 import { CopilotEnvState } from "../../store/env_state.ts";
 import type { Profile } from "../../store/profile.ts";
+import { readTomlConfig } from "../toml_config.ts";
 import { GROK_API_KEY_ENV, type GrokEnv, type GrokEnvRead, readGrokEnv } from "./env.ts";
-import { grokConfigPath, grokEnvPath } from "./paths.ts";
+import { grokConfigPath, grokEnvPath, grokHomeFor } from "./paths.ts";
 
 /** The table every model table sits under (grok's own name). */
 export const MODEL_TABLES_KEY = "model";
@@ -445,6 +446,27 @@ export function inspectGrokProfile(
     selection,
   );
   return { configPath, envPath, status };
+}
+
+/** The id the file's tables already send: the first managed table's `Copilot-Integration-Id`,
+ *  null with none or with no table. The writer's quiet reuse re-renders with it, as it reuses the
+ *  tables, and an explicit pass whose probe was inconclusive keeps it over the unverified default. */
+export function storedGrokIdentity(doc: Record<string, unknown>): string | null {
+  const headers = managedGrokTables(doc)[0]?.table.extra_headers;
+  if (!isTomlTable(headers)) return null;
+  const wanted = INTEGRATION_ID_HEADER.toLowerCase();
+  const name = Object.keys(headers).find((header) => header.toLowerCase() === wanted);
+  const value = name === undefined ? undefined : headers[name];
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/** The id `profile`'s tables send (null: none, no table, or no readable config): what every
+ *  reader of grok's identity keeps when Copilot does not answer (resolveHarnessDirectWiring's
+ *  `keeps`). A read alone: the home through the pure path function and the file as it is, never
+ *  the route expectation, which resolves (and may reserve) the profile's proxy port. */
+export function renderedGrokIntegrationId(profile: Profile): string | null {
+  const read = readTomlConfig(grokConfigPath(grokHomeFor(profile)));
+  return read.kind === "ok" ? storedGrokIdentity(read.doc) : null;
 }
 
 /** An "other" verdict as every reader says it: the line, and the repair the rewire follows. The

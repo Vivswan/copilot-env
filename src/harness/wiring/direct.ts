@@ -21,7 +21,13 @@ import {
 import type { Fetch } from "../../lib/net/fetch.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
 import { AUTH_PROVIDERS, CopilotEnvState, type HarnessIdentities } from "../../store/env_state.ts";
-import { agentAuthCommand, type Profile, profileLabel } from "../../store/profile.ts";
+import {
+  agentAddCommand,
+  agentAuthCommand,
+  agentProfileVerbCommand,
+  type Profile,
+  profileLabel,
+} from "../../store/profile.ts";
 import { HARNESS_IDS, type HarnessId } from "../harness.ts";
 import {
   codexUserAgent,
@@ -121,13 +127,16 @@ export function harnessDirectWiring(wiring: DirectWiring, harness: HarnessId): D
   return harnessView(wiring, harness, wiring.directIdentities[harness]);
 }
 
-/** Why a harness has no Direct identity on this credential (resolveHarnessDirectWiring), with the one line every report says. */
+/** Why a harness has no Direct identity on this credential (resolveHarnessDirectWiring): the fact a command's line says, and the account health's detail says. */
 export interface DirectIdentityRefusal {
   /** `identity`: no header-formed id is accepted under the harness's own User-Agent (the proxy route is the remedy); `credential`: Copilot refused the credential itself, a 401 or 403 on the first candidate (a credential landing is). */
   kind: "identity" | "credential";
 
-  /** The one line every report says; the remedy a reporter adds is its own (credentialRefusalRemedy, the proxy landing). */
+  /** The longer account, for health's detail; the remedy a reporter adds is its own (credentialRefusalRemedy, the proxy landing). */
   reason: string;
+
+  /** The fact alone, for a command's line (refusalLine): `no identity accepted under its User-Agent`, `credential refused (401)`. */
+  fact: string;
 }
 
 /** What a harness's Direct identity resolved to (resolveHarnessDirectWiring). */
@@ -143,7 +152,7 @@ type HarnessDirectResolution =
 type OwnIdentityVerdict =
   | { kind: "accepted"; id: string }
   | { kind: "none" }
-  | { kind: "credential"; why: string }
+  | { kind: "credential"; status: string; why: string }
   | { kind: "inconclusive"; why: string };
 
 /** One own-User-Agent probe a process ran: its harness, the promise the callers share, its verdict once settled, and whether its inconclusive warning was said. */
@@ -172,10 +181,26 @@ function credentialRefusedReason(harness: HarnessId, why: string): string {
 /** The remedy a credential refusal names, for `profile`: the credential landing in its explicit
  *  form (`--provider`: bare `agent auth` keeps a token that still resolves, a revoked one included,
  *  and says "Already authenticated."), which clears the pair and re-renders nothing by itself, then
- *  the harness's own re-render (`sync`), both as commands in prose. */
+ *  the harness's own re-render (`sync`); the two commands, plain. */
 export function credentialRefusalRemedy(profile: Profile, sync: string): string {
-  const auth = `${agentAuthCommand(profile)} --provider <${AUTH_PROVIDERS.join("|")}>`;
-  return `\`${auth}\`, then \`${sync}\``;
+  return `${agentAuthCommand(profile)} --provider <${AUTH_PROVIDERS.join("|")}>, then ${sync}`;
+}
+
+/** The line a command says for a refusal: the harness, the fact, the command, nothing more (the
+ *  explanation is the docs' and health's detail).
+ *    <harness>: no identity accepted under its User-Agent; proxy route: agent init --proxy
+ *    <harness>: credential refused (401); run agent auth --provider <...>, then agent profile sync --<harness> */
+export function refusalLine(
+  harness: HarnessId,
+  refusal: DirectIdentityRefusal,
+  profile: Profile,
+): string {
+  const sync = `${agentProfileVerbCommand(profile, "sync")} --${harness}`;
+  const command =
+    refusal.kind === "identity"
+      ? `proxy route: ${agentAddCommand(profile)} --proxy`
+      : `run ${credentialRefusalRemedy(profile, sync)}`;
+  return `${harness}: ${refusal.fact}; ${command}`;
 }
 
 /** What a resolution runs with beside the wiring, the harness, and the token. */
@@ -191,7 +216,10 @@ interface ResolveOptions {
 }
 
 /** The first candidate's answer as the probe spells a rejection (`<status> <body snippet>`): a 401 or 403 there is the credential's answer, not an identity's. */
-const CREDENTIAL_REFUSAL_RE = /^40[13]\b/;
+const CREDENTIAL_REFUSAL_RE = /^(40[13])\b/;
+
+/** The identity refusal's fact, as a command's line says it (refusalLine, the init box). */
+const NO_IDENTITY_FACT = "no identity accepted under its User-Agent";
 
 /** The probe under `harness`'s own User-Agent on the wiring's host: the first header-formed
  *  candidate accepted wins; a 401 or 403 on the first candidate is the credential refused; every
@@ -210,7 +238,8 @@ async function probeOwnIdentity(
   });
   if (probe.identity !== null) return { kind: "accepted", id: probe.identity.name };
   const first = probe.outcomes[0]?.detail ?? "transient error";
-  if (CREDENTIAL_REFUSAL_RE.test(first)) return { kind: "credential", why: first };
+  const status = CREDENTIAL_REFUSAL_RE.exec(first)?.[1];
+  if (status !== undefined) return { kind: "credential", status, why: first };
   if (probe.conclusive) return { kind: "none" };
   return { kind: "inconclusive", why: first };
 }
@@ -232,12 +261,20 @@ function applyVerdict(
     case "none":
       return {
         kind: "refused",
-        refusal: { kind: "identity", reason: noDirectIdentityReason(harness) },
+        refusal: {
+          kind: "identity",
+          reason: noDirectIdentityReason(harness),
+          fact: NO_IDENTITY_FACT,
+        },
       };
     case "credential":
       return {
         kind: "refused",
-        refusal: { kind: "credential", reason: credentialRefusedReason(harness, verdict.why) },
+        refusal: {
+          kind: "credential",
+          reason: credentialRefusedReason(harness, verdict.why),
+          fact: `credential refused (${verdict.status})`,
+        },
       };
     case "inconclusive": {
       const fallback = headerFormedIdentityCandidates(harnessUserAgent(harness))[0].name;
@@ -356,13 +393,12 @@ export async function directWriteIdentity(
 }
 
 /** The identity refusal this process resolved for `harness` (none accepted under its User-Agent),
- *  for a reader that runs after the landing in the same process (the init box); null while nothing
- *  resolved so. A refused credential is the slot's landing's to refuse, before any write. */
+ *  as the fact alone, for a reader that runs after the landing in the same process (the init box,
+ *  which adds the proxy landing); null while nothing resolved so. A refused credential is the
+ *  slot's landing's to refuse, before any write. */
 export function heldDirectRefusal(harness: HarnessId): string | null {
   for (const held of RESOLUTIONS.values()) {
-    if (held.harness === harness && held.verdict?.kind === "none") {
-      return noDirectIdentityReason(harness);
-    }
+    if (held.harness === harness && held.verdict?.kind === "none") return NO_IDENTITY_FACT;
   }
   return null;
 }

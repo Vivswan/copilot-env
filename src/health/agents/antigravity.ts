@@ -36,7 +36,7 @@ import type { AgentHealth } from "./registry.ts";
 import {
   bakedCredentialClause,
   checkAgentLive,
-  directAuthJson,
+  directAuthJsonFor,
   directAuthVerdict,
   directRefusalOutcome,
   modeMismatch,
@@ -275,7 +275,7 @@ export function checkAntigravity(f: AntigravityFacts, profile: Profile): CheckRe
       otherReason: f.otherReason,
       baseUrl: f.baseUrl,
       models: f.models,
-      directAuth: directAuthJson(f.directAuth),
+      directAuth: directAuthJsonFor("antigravity", f.directAuth),
       directUsesToken: f.directUsesToken,
     },
   };

@@ -24,6 +24,7 @@ import type { AgentHealth } from "./registry.ts";
 import {
   bakedCredentialClause,
   checkAgentLive,
+  directAuthJsonFor,
   directAuthVerdict,
   directRefusalOutcome,
   ownIdentityLine,
@@ -274,8 +275,6 @@ function grokUnconfiguredOutcome(
 }
 
 export function checkGrok(f: GrokFacts, profile: Profile): CheckResult {
-  // `directAuth` is null: grok runs no command slot, so there is no gh verdict to report, and the
-  // static shape's unprobed row would read `authenticated: false` beside an ok status.
   const base = {
     ...meta("setup.grok"),
     profile,
@@ -288,7 +287,7 @@ export function checkGrok(f: GrokFacts, profile: Profile): CheckResult {
       baseUrl: f.baseUrl === null ? null : displayUrl(f.baseUrl),
       defaultModel: f.defaultModel,
       models: f.models,
-      directAuth: null,
+      directAuth: directAuthJsonFor("grok", f.directAuth),
       directUsesToken: f.directUsesToken,
     },
   };

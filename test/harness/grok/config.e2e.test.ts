@@ -412,7 +412,7 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
     const refusing = (): Promise<Response> =>
       Promise.resolve(new Response("bad request", { status: 400 }));
     const reason =
-      "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity";
+      "grok: no identity accepted under its User-Agent; proxy route: agent init --proxy";
     const refused = await captureChannels(
       () => configureGrokConfig(write, { quiet: false, fetchImpl: refusing }),
       { writeReports: true },
@@ -421,7 +421,7 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
     expect(refused.all.split(reason).length - 1).toBe(1);
     expect(refused.all).not.toContain("the Grok picker is empty");
     expect(refused.all).toContain(
-      `created -> ${grokConfigPath(defaultGrokHome())} (Grok config, direct mode: 0 model table(s); no identity accepted under grok's User-Agent)`,
+      `created -> ${grokConfigPath(defaultGrokHome())} (Grok config, direct mode: 0 model table(s))`,
     );
     expect(token()).toBe("gho_baked");
 

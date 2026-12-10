@@ -232,6 +232,7 @@ test("resolveHarnessDirectWiring: every id refused definitively is the identity 
       kind: "identity",
       reason:
         "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity",
+      fact: "no identity accepted under its User-Agent",
     },
   });
   expect(seen.map((r) => r.id)).toEqual([
@@ -272,6 +273,7 @@ test("resolveHarnessDirectWiring: a 401 or 403 on the first candidate is the cre
       refusal: {
         kind: "credential",
         reason: `Copilot refused this credential under antigravity's User-Agent (${status} refused): the credential is the problem, not antigravity's identity`,
+        fact: `credential refused (${status})`,
       },
     });
   }
@@ -320,7 +322,7 @@ test("resolveHarnessDirectWiring through the module's probe fetch probes once pe
   setIntegrationProbeFetch(identityStub(seen, () => false));
   const none = await resolveHarnessDirectWiring(wiring, "grok", "gho_x", { keeps: null });
   expect(none).toMatchObject({ kind: "refused", refusal: { kind: "identity" } });
-  expect(heldDirectRefusal("grok")).toContain("no Copilot identity accepts grok's User-Agent");
+  expect(heldDirectRefusal("grok")).toBe("no identity accepted under its User-Agent");
   expect(heldDirectRefusal("claude")).toBeNull();
   resetIntegrationIdentityCache();
   expect(heldDirectRefusal("grok")).toBeNull();

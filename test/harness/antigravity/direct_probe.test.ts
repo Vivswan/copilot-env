@@ -141,7 +141,5 @@ test("detectAntigravityDirect with nothing resolved runs nothing and asks nothin
     expect(verdict).toBe(false);
   });
   expect(runs).toEqual([]);
-  expect(stderr).toContain(
-    "no Copilot identity accepts antigravity's User-Agent on this credential; the proxy route carries antigravity through the daemon's identity → using the local proxy",
-  );
+  expect(stderr).toContain("no identity accepted under its User-Agent → using the local proxy");
 });

@@ -542,18 +542,15 @@ async function passTables(
 }
 
 /** What a settled document says, for the write ledger's line: the tables, the selection as it
- *  stands (ours, or the user's, said), what went, and a Direct identity the pass did not resolve. */
+ *  stands (ours, or the user's, said), and what went; a refusal is the shared warning's to say. */
 function writeDetail(
   mode: string,
   doc: Record<string, unknown>,
   pass: TablesPass,
   foreign: readonly string[],
-  refusal: DirectIdentityRefusal | null,
 ): string {
   const selection = modelsRole(doc, "default");
   const parts = [`Grok config, ${mode} mode: ${pass.rendered.length} model table(s)`];
-  if (refusal?.kind === "identity") parts.push("no identity accepted under grok's User-Agent");
-  if (refusal?.kind === "credential") parts.push("credential refused under grok's User-Agent");
   if (selection !== null) {
     const owner =
       pass.rendered.includes(selection) && !foreign.some((k) => k.includes(`"${selection}"`))
@@ -612,16 +609,11 @@ export async function configureGrokConfig(
   // failed fetch with nothing stored alike); the start that meets the empty picker refuses with
   // the same repair.
   const picker = grokPickerReadiness(pass.rendered, profile);
-  const unfilled = unfilledPickerLine(picker, {
-    refresh,
-    refusal,
-    profile,
-    sync: grokSyncCommand(profile),
-  });
+  const unfilled = unfilledPickerLine(picker, { refresh, refusal, profile, harness: "grok" });
   if (unfilled !== null) logger.warn(unfilled);
 
   const text = stringifyToml(doc);
-  const detail = writeDetail(request.mode, doc, pass, foreign, refusal);
+  const detail = writeDetail(request.mode, doc, pass, foreign);
   // Reserved only now that the text is computed: a throw above leaves no reservation behind.
   if (plannedPort !== null) reservePlannedPort(profile, plannedPort);
   fs.mkdir(home);

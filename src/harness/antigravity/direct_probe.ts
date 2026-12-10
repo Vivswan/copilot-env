@@ -79,7 +79,7 @@ export async function detectAntigravityDirect(
   });
   if (resolved.kind === "refused") {
     logger.log("  Probing GitHub Copilot Direct for agy ...");
-    logger.log(`    • ${resolved.refusal.reason} → using the local proxy`);
+    logger.log(`    • ${resolved.refusal.fact} → using the local proxy`);
     return false;
   }
   const { wiring } = resolved;

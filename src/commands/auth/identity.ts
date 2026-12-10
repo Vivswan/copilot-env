@@ -27,7 +27,11 @@ import {
   withExtraCandidates,
 } from "../../copilot/integration_identity.ts";
 import { type ModelListEntry, parseModelList } from "../../copilot/models/model_list.ts";
-import { type DirectModelListing, directModels } from "../../harness/direct_models.ts";
+import {
+  type DirectModelListing,
+  DirectRefusedError,
+  directModels,
+} from "../../harness/direct_models.ts";
 import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
 import {
   type IdentityView,
@@ -306,6 +310,7 @@ export async function printHarnessModels(
   try {
     listing = await directModels(profile, harness);
   } catch (e) {
+    if (e instanceof DirectRefusedError) throw e;
     const hint = `see \`${agentAuthCommand(profile)} --check\``;
     throw rethrown(e, (message) => `could not list models ${via}: ${message}; ${hint}`);
   }

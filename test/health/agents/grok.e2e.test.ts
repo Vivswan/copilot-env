@@ -288,11 +288,22 @@ test("the wiring row: the identity line names the id the table sends and, when i
 
   const reason =
     "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity";
-  const refused = checkGrok({ ...WIRED, refusal: { kind: "identity", reason } }, WORK);
+  const refused = checkGrok(
+    {
+      ...WIRED,
+      refusal: { kind: "identity", reason, fact: "no identity accepted under its User-Agent" },
+    },
+    WORK,
+  );
   expect(refused).toMatchObject({ status: "fail", fix: "agent profile work add --proxy" });
   expect(refused.detail).toContain(reason);
   const unwired = checkGrok(
-    { ...UNWIRED, models: [], directUsesToken: false, refusal: { kind: "identity", reason } },
+    {
+      ...UNWIRED,
+      models: [],
+      directUsesToken: false,
+      refusal: { kind: "identity", reason, fact: "no identity accepted under its User-Agent" },
+    },
     null,
   );
   expect(unwired).toMatchObject({ status: "fail", fix: "agent init --proxy" });

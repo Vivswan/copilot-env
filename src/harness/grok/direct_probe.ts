@@ -94,7 +94,7 @@ export async function detectGrokDirect(
   });
   if (resolved.kind === "refused") {
     logger.log("  Probing GitHub Copilot Direct for grok ...");
-    logger.log(`    • ${resolved.refusal.reason} → using the local proxy`);
+    logger.log(`    • ${resolved.refusal.fact} → using the local proxy`);
     return false;
   }
   const { wiring } = resolved;

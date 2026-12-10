@@ -292,10 +292,10 @@ test("`agent init --direct` prints no launch hint for a harness that rendered no
     expect(refused.all).toContain("Every agent uses GitHub Copilot Direct");
     expect(refused.all).not.toContain("no local proxy needed");
     expect(refused.all).toContain(
-      "`grok` - no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity; run `agent init --proxy`",
+      "`grok` - no identity accepted under its User-Agent; run `agent init --proxy`",
     );
     expect(refused.all).toContain(
-      "`agy` - no Copilot identity accepts antigravity's User-Agent on this credential; the proxy route carries antigravity through the daemon's identity; run `agent init --proxy`",
+      "`agy` - no identity accepted under its User-Agent; run `agent init --proxy`",
     );
     expect(refused.all).not.toContain("picker is empty");
     expect(refused.all).not.toContain("run `ag` / `agx`");

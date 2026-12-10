@@ -4,6 +4,7 @@
 // row. The per-agent evaluators live beside their gatherers in <id>.ts; registry.ts registers
 // them. No I/O, like checks.ts.
 import type { HarnessId } from "../../harness/harness.ts";
+import { harnessFor } from "../../harness/registry.ts";
 import {
   credentialRefusalRemedy,
   type DirectIdentityRefusal,
@@ -102,6 +103,16 @@ export interface DirectAuthJson {
   ghCommand?: string;
   ghDetail?: string;
   ghActiveLogin?: string | null;
+}
+
+/** The JSON `directAuth` of `harness`'s row: null for a harness whose credential is always the
+ *  value in its rendering (the registry's always-static policy: agy, grok), since it runs no
+ *  command slot, so there is no gh verdict to report and the static shape's unprobed row would
+ *  read `authenticated: false` beside an ok status; the verdict row for every other harness. */
+export function directAuthJsonFor(harness: HarnessId, a: DirectAuthFacts): DirectAuthJson | null {
+  const { adapter } = harnessFor(harness);
+  const noCommandSlot = adapter.directCapable && adapter.credentialPolicy.kind === "always-static";
+  return noCommandSlot ? null : directAuthJson(a);
 }
 
 export function directAuthJson(a: DirectAuthFacts): DirectAuthJson {

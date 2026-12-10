@@ -355,7 +355,7 @@ export async function configureAntigravityConfig(
     refresh,
     refusal,
     profile,
-    sync: antigravitySyncCommand(profile),
+    harness: "antigravity",
   });
   if (unfilled !== null) logger.warn(unfilled);
 

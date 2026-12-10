@@ -356,7 +356,7 @@ test("a Direct write resolves agy's identity under its own User-Agent: no id acc
     const refusing = (): Promise<Response> =>
       Promise.resolve(new Response("bad request", { status: 400 }));
     const reason =
-      "no Copilot identity accepts antigravity's User-Agent on this credential; the proxy route carries antigravity through the daemon's identity";
+      "antigravity: no identity accepted under its User-Agent; proxy route: agent init --proxy";
     const refused = await captureChannels(() =>
       configureAntigravityConfig(write, { quiet: false, fetchImpl: refusing }),
     );
@@ -446,10 +446,13 @@ test("a Direct write under a credential Copilot refuses outright keeps the rende
     expect(JSON.parse(rendering(null)[GATEWAY_HEADERS_ENV] ?? "{}")).toMatchObject({
       "Copilot-Integration-Id": COPILOT_CLI_INTEGRATION_ID,
     });
-    expect(refusedToken.all).toContain(
-      "Copilot refused this credential under antigravity's User-Agent (401 bad credentials): the credential is the problem, not antigravity's identity; run `agent auth --provider <copilot|gh-cli|gh-token|gh-env>`, then `agent profile sync --antigravity`.",
+    // Judged on its own line: an earlier test's identity line (it names the proxy landing) can
+    // land in this capture through the logger's repeat throttle.
+    const line = refusedToken.all.split("\n").find((row) => row.includes("credential refused"));
+    expect(line).toContain(
+      "antigravity: credential refused (401); run agent auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile sync --antigravity",
     );
-    expect(refusedToken.all).not.toContain("--proxy");
+    expect(line).not.toContain("--proxy");
     expect(refusedToken.all).not.toContain("Could not refresh");
 
     // The next pass Copilot answers lands the preference.

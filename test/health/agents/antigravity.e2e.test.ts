@@ -38,6 +38,7 @@ const REFUSAL = {
   kind: "identity",
   reason:
     "no Copilot identity accepts antigravity's User-Agent on this credential; the proxy route carries antigravity through the daemon's identity",
+  fact: "no identity accepted under its User-Agent",
 } as const;
 
 /** The credential refusal every report says when Copilot refused the token itself under agy's User-Agent. */
@@ -45,6 +46,7 @@ const REVOKED = {
   kind: "credential",
   reason:
     "Copilot refused this credential under antigravity's User-Agent (401 bad credentials): the credential is the problem, not antigravity's identity",
+  fact: "credential refused (401)",
 } as const;
 
 /** A wired Direct rendering with a filled picker; the rows below vary it. */
@@ -256,18 +258,22 @@ test("the wiring row: the identity line names the rendering's id, else the accep
   const revoked = checkAntigravity({ ...WIRED, refusal: REVOKED }, WORK);
   expect(revoked).toMatchObject({
     status: "fail",
-    fix: "`agent profile work auth --provider <copilot|gh-cli|gh-token|gh-env>`, then `agent profile work sync --antigravity`",
+    fix: "agent profile work auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile work sync --antigravity",
   });
   expect(revoked.detail).toContain(REVOKED.reason);
   expect(revoked.detail).not.toContain("proxy");
   expect(checkAntigravity({ ...WIRED, refusal: REVOKED }, null).fix).toBe(
-    "`agent auth --provider <copilot|gh-cli|gh-token|gh-env>`, then `agent profile sync --antigravity`",
+    "agent auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile sync --antigravity",
   );
   // The store already holds a newer credential (a landing since re-rendered another harness and
   // left this rendering with the old token): the harness's own sync alone re-renders it.
   const renewed = checkAntigravity({ ...WIRED, refusal: REVOKED, bakedCredential: "stale" }, WORK);
   expect(renewed).toMatchObject({ status: "fail", fix: "agent profile work sync --antigravity" });
   expect(renewed.detail).toContain(REVOKED.reason);
+
+  // No gh verdict in the JSON: agy runs no command slot, so the static shape's unprobed row
+  // (`authenticated: false`) would sit beside an ok status (seen live at b39c4434).
+  expect(JSON.stringify(checkAntigravity(WIRED, WORK).value)).toContain('"directAuth":null');
 });
 
 // An empty picker cannot serve a prompt (agy discovers and fails), so the setup row is red with the

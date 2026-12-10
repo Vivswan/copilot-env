@@ -447,7 +447,7 @@ test("a Direct write under a credential Copilot refuses outright keeps the rende
       "Copilot-Integration-Id": COPILOT_CLI_INTEGRATION_ID,
     });
     expect(refusedToken.all).toContain(
-      "Copilot refused this credential under antigravity's User-Agent (401 bad credentials): the credential is the problem, not antigravity's identity; run `agent auth`, then `agent profile sync --antigravity`.",
+      "Copilot refused this credential under antigravity's User-Agent (401 bad credentials): the credential is the problem, not antigravity's identity; run `agent auth --provider <copilot|gh-cli|gh-token|gh-env>`, then `agent profile sync --antigravity`.",
     );
     expect(refusedToken.all).not.toContain("--proxy");
     expect(refusedToken.all).not.toContain("Could not refresh");

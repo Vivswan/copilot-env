@@ -460,13 +460,19 @@ export function storedGrokIdentity(doc: Record<string, unknown>): string | null 
   return typeof value === "string" && value !== "" ? value : null;
 }
 
-/** The id `profile`'s tables send (null: none, no table, or no readable config): what every
- *  reader of grok's identity keeps when Copilot does not answer (resolveHarnessDirectWiring's
- *  `keeps`). A read alone: the home through the pure path function and the file as it is, never
- *  the route expectation, which resolves (and may reserve) the profile's proxy port. */
+/** The id `profile`'s tables send; null for none, no table, or a config that is absent,
+ *  unparseable, or unreadable (readTomlConfig throws a read error raw, and a reader of a kept id
+ *  never aborts its caller): what every reader of grok's identity keeps when Copilot does not
+ *  answer (resolveHarnessDirectWiring's `keeps`). A read alone: the home through the pure path
+ *  function and the file as it is, never the route expectation, which resolves (and may reserve)
+ *  the profile's proxy port. */
 export function renderedGrokIntegrationId(profile: Profile): string | null {
-  const read = readTomlConfig(grokConfigPath(grokHomeFor(profile)));
-  return read.kind === "ok" ? storedGrokIdentity(read.doc) : null;
+  try {
+    const read = readTomlConfig(grokConfigPath(grokHomeFor(profile)));
+    return read.kind === "ok" ? storedGrokIdentity(read.doc) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** An "other" verdict as every reader says it: the line, and the repair the rewire follows. The

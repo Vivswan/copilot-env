@@ -251,17 +251,17 @@ test("the wiring row: the identity line names the id the rendering sends and, wh
     fix: "agent init --proxy",
   });
 
-  // A refused credential is the token's problem: red with the credential landing then the sync,
-  // the proxy nowhere in the row.
+  // A refused credential is the token's problem: red with the explicit credential landing (bare
+  // `agent auth` would keep the revoked token) then the sync, the proxy nowhere in the row.
   const revoked = checkAntigravity({ ...WIRED, refusal: REVOKED }, WORK);
   expect(revoked).toMatchObject({
     status: "fail",
-    fix: "`agent profile work auth`, then `agent profile work sync --antigravity`",
+    fix: "`agent profile work auth --provider <copilot|gh-cli|gh-token|gh-env>`, then `agent profile work sync --antigravity`",
   });
   expect(revoked.detail).toContain(REVOKED.reason);
   expect(revoked.detail).not.toContain("proxy");
   expect(checkAntigravity({ ...WIRED, refusal: REVOKED }, null).fix).toBe(
-    "`agent auth`, then `agent profile sync --antigravity`",
+    "`agent auth --provider <copilot|gh-cli|gh-token|gh-env>`, then `agent profile sync --antigravity`",
   );
 });
 

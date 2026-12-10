@@ -20,7 +20,7 @@ import {
 } from "../../copilot/integration_identity.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
-import { CopilotEnvState, type HarnessIdentities } from "../../store/env_state.ts";
+import { AUTH_PROVIDERS, CopilotEnvState, type HarnessIdentities } from "../../store/env_state.ts";
 import { agentAuthCommand, type Profile, profileLabel } from "../../store/profile.ts";
 import { HARNESS_IDS, type HarnessId } from "../harness.ts";
 import {
@@ -169,9 +169,13 @@ function credentialRefusedReason(harness: HarnessId, why: string): string {
   return `Copilot refused this credential under ${harness}'s User-Agent (${why}): the credential is the problem, not ${harness}'s identity`;
 }
 
-/** The remedy a credential refusal names, for `profile`: a credential landing (which clears the pair and re-renders nothing by itself), then the harness's own re-render (`sync`), both as commands in prose. */
+/** The remedy a credential refusal names, for `profile`: the credential landing in its explicit
+ *  form (`--provider`: bare `agent auth` keeps a token that still resolves, a revoked one included,
+ *  and says "Already authenticated."), which clears the pair and re-renders nothing by itself, then
+ *  the harness's own re-render (`sync`), both as commands in prose. */
 export function credentialRefusalRemedy(profile: Profile, sync: string): string {
-  return `\`${agentAuthCommand(profile)}\`, then \`${sync}\``;
+  const auth = `${agentAuthCommand(profile)} --provider <${AUTH_PROVIDERS.join("|")}>`;
+  return `\`${auth}\`, then \`${sync}\``;
 }
 
 /** What a resolution runs with beside the wiring, the harness, and the token. */

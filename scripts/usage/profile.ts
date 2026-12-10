@@ -429,10 +429,15 @@ function timestampMs(line: Record<string, unknown>): number | undefined {
 /** Per-file bookkeeping shared by both sources; the caller feeds it one parsed line at a time. */
 class FileTrace {
   lines = 0;
+
   firstMs?: number;
+
   lastMs?: number;
+
   resumed = false;
+
   turns = 0;
+
   usageEvents = 0;
 
   constructor(private readonly acc: SourceAccumulator) {}

@@ -1476,6 +1476,83 @@ test("agent cost folds grok's sessions: a spawned child adds nothing, a dated id
     expect(combined.stdout).toMatch(/^\s+TOTAL\s+5\s+/m);
   }));
 
+// A grok turn through the proxy leaves one daemon row per model call under grok's own User-Agent
+// and ONE summed record in grok's log (the sum, the turn's end clock), which the content pairing
+// can never match, so the merge would count the turn twice. The combined view drops the proxy
+// rows by the client identity the daemon stored, when grok's log was read this run, and keeps
+// grok's records out of the content pairing (one record stands for several rows). What would
+// drift silently: the rows surviving (a double count), the drop firing with no grok root walked,
+// another client's rows being dropped by a rule meant for grok's, or a grok record taking another
+// client's row of equal counts.
+test("the combined view counts a grok turn the proxy served once, from its log, by the rows' client identity; without a grok root, or under another client's User-Agent, the rows stay", () =>
+  withCostHome(async ({ home }) => {
+    const sessions = join(dirname(home), "grok-sessions");
+    // Three calls of 1000/200, 1500/300, 2100/250 on opus: the log's one record is their sum.
+    writeGrokUpdates(sessions, "/home/user/project", "sess-a", [
+      turnCompletedLine("2026-06-01T10:01:36Z", "sess-a", "prompt-1", {
+        "claude-opus-4.8": grokUsage(4600, 750, 0, 0, 3),
+      }),
+    ]);
+    const calls = (userAgent: string): ProxyRow[] =>
+      [
+        ["2026-06-01T10:00:00.000Z", 1000, 200],
+        ["2026-06-01T10:00:40.000Z", 1500, 300],
+        ["2026-06-01T10:01:35.000Z", 2100, 250],
+      ].map(([at, input, output]) => ({
+        at: String(at),
+        model: "claude-opus-4.8",
+        input: Number(input),
+        output: Number(output),
+        userAgent,
+      }));
+    const grokShell = "grok-shell/1.0.106 (linux; x86_64)";
+    const report = (roots: Partial<Record<UsageSource, string[]>>, args: CostArgs = {}) =>
+      captureChannels(() =>
+        runCost(
+          { pricingUrl: PRICE_URL, noIndex: true, ...args },
+          { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf(roots) },
+        ),
+      );
+
+    // The rows under grok's identity with grok's log read: three requests, the log's record.
+    const dbFile = writeProxyDb(home, "work-bot", calls(grokShell));
+    const once = await report({ grok: [sessions] });
+    expect(once.stdout).toContain(
+      "| 1 proxy db + 1 grok sessions root | 3 requests (3 served to Grok, counted from its log) | ",
+    );
+    expect(once.stdout).toMatch(/^\s+TOTAL\s+3\s+4\.6K \|/m);
+    expect(once.stdout).toContain("  a proxy row a Grok log covers: counted from the log");
+    // --sources and --json report each source whole: the proxy's three rows and the log's record.
+    const whole = await report({ grok: [sessions] }, { sources: true });
+    expect(whole.stdout).toContain("Proxy usage by model - all time | 1 db | 3 requests | ");
+    expect(whole.stdout).toContain("Grok sessions by model - all time | 1 root | 3 requests | ");
+    const { payload } = await jsonRun(
+      { pricingUrl: PRICE_URL, noIndex: true },
+      { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf({ grok: [sessions] }) },
+    );
+    expect(payload.usageByModel["claude-opus-4.8"]?.events).toBe(3);
+    expect(payload.grokSessions.usageByModel["claude-opus-4.8"]?.events).toBe(3);
+
+    // Control: no grok root walked, the same rows stay (the proxy alone; no note).
+    const alone = await report({});
+    expect(alone.stdout).toContain("| 1 proxy db | 3 requests | ");
+
+    // Control: another client's row with a grok record's exact counts, 30 s apart, with grok's
+    // log read: no identity drop, and grok's record stays out of the content pairing, so the row
+    // is never taken for it: two requests, not one.
+    rmSync(dbFile, { maxRetries: 10, retryDelay: 100 });
+    const paired = join(dirname(home), "grok-paired");
+    writeGrokUpdates(paired, "/home/user/project", "sess-b", [
+      turnCompletedLine("2026-06-01T10:00:30Z", "sess-b", "prompt-1", {
+        "claude-opus-4.8": grokUsage(1000, 200),
+      }),
+    ]);
+    writeProxyDb(home, "work-bot", [{ ...must(calls("codex_exec/0.152.0")[0], "three calls") }]);
+    const other = await report({ grok: [paired] });
+    expect(other.stdout).toContain("| 1 proxy db + 1 grok sessions root | 2 requests | ");
+    expect(other.stdout).toMatch(/^\s+TOTAL\s+2\s+2\.0K \|/m);
+  }));
+
 // What would drift silently: the footer's note on the five sources prints as the scannable shape
 // at 80 columns in both views, its long evidence line wrapped under its own indent.
 test("the footer's note takes the scannable shape at 80 columns in the combined view and under --sources", () =>
@@ -1497,6 +1574,7 @@ test("the footer's note takes the scannable shape at 80 columns in the combined 
           "  Grok session logs: grok's full traffic, Direct included",
           "  a request in both the proxy and a client log (same model, token counts, and",
           "    time): counted once",
+          "  a proxy row a Grok log covers: counted from the log",
           "Then:",
           "  agent cost --sources  one table per source",
           "Prices are off: ",

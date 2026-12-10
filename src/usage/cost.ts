@@ -46,6 +46,7 @@ import {
   type ClientRequest,
   ClientRequests,
   dropRequestsLoggedByClients,
+  dropRequestsOfClients,
 } from "./proxy_overlap.ts";
 import { discoverCodexSessionRoots, readCodexSessions } from "./transcripts/codex.ts";
 import {
@@ -73,6 +74,11 @@ const SOURCE_LINES = [
   "Codex session logs: Codex's full traffic, Direct included",
   ...TRANSCRIPT_SOURCE_IDS.map((id) => TRANSCRIPT_SOURCES[id].sourceLine),
 ];
+
+/** The footer's clause per source whose log stands for its proxied requests whole (TranscriptSource.proxyClient), under the content-pairing line. */
+const LOGGED_CLIENT_LINES = TRANSCRIPT_SOURCE_IDS.filter(
+  (id) => TRANSCRIPT_SOURCES[id].proxyClient !== null,
+).map((id) => `a proxy row a ${TRANSCRIPT_SOURCES[id].label} log covers: counted from the log`);
 
 /** Indexed by count; the sources headline spells its count out. */
 const COUNT_WORDS = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
@@ -110,6 +116,7 @@ function sourcesNote(perSource: boolean): ScannableMessage {
     evidence: [
       ...SOURCE_LINES,
       "a request in both the proxy and a client log (same model, token counts, and time): counted once",
+      ...LOGGED_CLIENT_LINES,
     ],
     lead: "Then:",
     actions: [["agent cost --sources", "one table per source"]],
@@ -596,8 +603,12 @@ async function readSessionLogs(
     // One read at a time: the meter bills walk and fold by the clock around the one reader it runs.
     const transcripts = {} as Record<TranscriptSourceId, UsageReport>;
     for (const id of TRANSCRIPT_SOURCE_IDS) {
+      const source = TRANSCRIPT_SOURCES[id];
+      // A source whose proxied rows the combined view drops by identity keeps its records out of
+      // the content pairing: one record stands for several rows and could take another client's.
+      const onCounted = source.proxyClient === null ? clients?.onCounted : undefined;
       transcripts[id] = await meter.read((reconcile) =>
-        TRANSCRIPT_SOURCES[id].read(roots[id], sinceMs, reconcile, clients?.onCounted),
+        source.read(roots[id], sinceMs, reconcile, onCounted),
       );
     }
     return {
@@ -765,9 +776,37 @@ function printSeparateReports(
   }
 }
 
+/** The client identities whose proxy rows the combined view drops, each with its source's label:
+ *  a source with a `proxyClient` that walked a root this run, so a log nobody read never hides
+ *  the proxy's rows. */
+function loggedProxyClients(transcripts: TranscriptReports): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const id of TRANSCRIPT_SOURCE_IDS) {
+    const { proxyClient, label } = TRANSCRIPT_SOURCES[id];
+    if (proxyClient !== null && transcripts[id].roots > 0) labels.set(proxyClient, label);
+  }
+  return labels;
+}
+
+/** The header's note after the request count: the content-paired count, then per client the rows
+ *  its log covered; empty when neither happened. */
+function overlapNote(
+  paired: number,
+  dropped: ReadonlyMap<string, number>,
+  labels: ReadonlyMap<string, string>,
+): string {
+  const parts: string[] = [];
+  if (paired > 0) parts.push(`${paired} seen in both a proxy row and a client log, counted once`);
+  for (const [client, count] of dropped) {
+    parts.push(`${count} served to ${labels.get(client) ?? client}, counted from its log`);
+  }
+  return parts.length === 0 ? "" : ` (${parts.join("; ")})`;
+}
+
 /** A request the proxy and a client log both recorded enters the merge from the client's record
- *  only, so its per-model and per-day rows come from one record. The count of such requests is
- *  named in the header only when there are any. */
+ *  only, so its per-model and per-day rows come from one record: by the client's identity where
+ *  its log sums a turn's requests (loggedProxyClients), by content for the rest. The counts of
+ *  such requests are named in the header only when there are any. */
 function printCombinedView(
   proxy: ProxySource,
   codexByProvider: ReadonlyMap<string, ReadonlyUsageReport>,
@@ -775,7 +814,9 @@ function printCombinedView(
   opts: ReportOpts,
   clients: readonly ClientRequest[],
 ): void {
-  const { kept, paired } = dropRequestsLoggedByClients(proxy.requests, clients);
+  const labels = loggedProxyClients(transcripts);
+  const byIdentity = dropRequestsOfClients(proxy.requests, new Set(labels.keys()));
+  const { kept, paired } = dropRequestsLoggedByClients(byIdentity.kept, clients);
   const merged = mergeUsageReports([
     foldUsageRequests(kept),
     ...codexByProvider.values(),
@@ -798,8 +839,7 @@ function printCombinedView(
   printCostReport(merged, estimate, opts, {
     title: "Usage by model",
     sourceLabel: parts.join(" + "),
-    requestsNote:
-      paired > 0 ? ` (${paired} seen in both a proxy row and a client log, counted once)` : "",
+    requestsNote: overlapNote(paired, byIdentity.dropped, labels),
   });
   if (opts.perDay) {
     printPerDayReport(merged, opts.pricing, estimate, "Per-day breakdown");

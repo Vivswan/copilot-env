@@ -25,6 +25,7 @@ GitHub's Copilot rate card     cost.github-pricing-url   wins for every model it
 - **A Grok turn** is one `turn_completed` line of the session's `updates.jsonl`, counted once per prompt and model under the ids Copilot answered with; a dated snapshot prices at its own rate when a source lists it, else at its base's.
 - **A Grok turn's input** is the whole prompt with the cache reads and writes folded in, so its input column is the remainder: an approximation.
 - **A Grok subagent's session** is counted through the prompt that spawned it and adds nothing of its own.
+- **Grok through the proxy** is counted from its session log when that log is read: the merged table then drops the proxy's rows for grok's requests (the daemon records the client), since a turn's record sums its calls and matches no single row; without a grok root the proxy rows stand.
 - **The footer** names the models whose price the card changed, the day it was read, and what priced the run.
 - **Each source is read on its own;** a card that does not parse whole counts as a failed fetch. The keys are the [`cost.*` group](../reference/configuration.md#cost).
 - **A fetched copy** is served for 24 hours, then fetched again; when that fetch fails, the copy prices the run whatever its age.

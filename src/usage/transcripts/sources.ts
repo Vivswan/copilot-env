@@ -4,6 +4,7 @@
 // for every table, footer line, and JSON key, and the participating ids derive from the table, so
 // no site lists a harness by name.
 import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
+import { GROK_USER_AGENT } from "../../harness/wiring/direct_user_agent.ts";
 import type { Reconcile, UsageSource } from "../contribution.ts";
 import type { OnCounted, UsageReport } from "../usage.ts";
 import { discoverAntigravitySessionRoots, readAntigravitySessions } from "./antigravity.ts";
@@ -25,6 +26,9 @@ export interface TranscriptSource {
   /** The combined view's root noun, singular; an "s" pluralizes it. */
   rootNoun: string;
 
+  /** The User-Agent product token of this agent's proxied requests, when its log sums a turn's requests into one record no content pairing can match, so the combined view drops the proxy's rows by identity; null when the log holds a record per request. */
+  proxyClient: string | null;
+
   /** The roots the reader walks; a test injects its own through SessionRootDiscovery instead. */
   discoverRoots(): string[];
 
@@ -45,6 +49,7 @@ const SOURCE_TABLE = {
     sourceLine: "Claude transcripts: Claude's full traffic, Direct included",
     missing: "no Claude transcripts",
     rootNoun: "claude projects root",
+    proxyClient: null,
     discoverRoots: () => discoverClaudeSessionRoots(),
     read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
       readClaudeSessions(roots, sinceMs, timeZone, reconcile, onCounted),
@@ -55,6 +60,7 @@ const SOURCE_TABLE = {
     sourceLine: "Antigravity transcripts: agy's full traffic, Direct included",
     missing: "no Antigravity transcripts",
     rootNoun: "antigravity brain root",
+    proxyClient: null,
     discoverRoots: () => discoverAntigravitySessionRoots(),
     read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
       readAntigravitySessions(roots, sinceMs, timeZone, reconcile, onCounted),
@@ -64,6 +70,7 @@ const SOURCE_TABLE = {
     sourceLine: "Grok session logs: grok's full traffic, Direct included",
     missing: "no Grok session logs",
     rootNoun: "grok sessions root",
+    proxyClient: GROK_USER_AGENT,
     discoverRoots: () => discoverGrokSessionRoots(),
     read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
       readGrokSessions(roots, sinceMs, timeZone, reconcile, onCounted),

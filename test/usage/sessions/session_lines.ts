@@ -288,7 +288,8 @@ export function writeGrokSummary(
 // ---------- Proxy ----------
 
 /** One `token_usage_events` row as the daemon writes it: `at` is the moment it recorded the
- *  response's usage, and the counts are already split into the four buckets. */
+ *  response's usage, the counts are already split into the four buckets, and `userAgent` is the
+ *  client's User-Agent as the daemon keeps it (its first 64 chars; absent, the daemon's empty default). */
 export interface ProxyRow {
   at: string;
   model: string;
@@ -296,6 +297,7 @@ export interface ProxyRow {
   output: number;
   cacheRead?: number;
   cacheCreation?: number;
+  userAgent?: string;
 }
 
 /** The daemon's DB at `<home>/.run/<host>/copilot-api.sqlite`, the columns `agent cost` reads. */
@@ -312,9 +314,10 @@ export function writeProxyDb(home: string, host: string, rows: ProxyRow[]): stri
       cache_read_input_tokens INTEGER,
       cache_creation_input_tokens INTEGER,
       created_at_ms INTEGER,
-      created_at_utc TEXT
+      created_at_utc TEXT,
+      user_agent TEXT NOT NULL DEFAULT ''
     )`);
-    const insert = db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?)");
+    const insert = db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
     for (const row of rows) {
       insert.run(
         row.model,
@@ -324,6 +327,7 @@ export function writeProxyDb(home: string, host: string, rows: ProxyRow[]): stri
         row.cacheCreation ?? 0,
         Date.parse(row.at),
         row.at,
+        row.userAgent ?? "",
       );
     }
   } finally {

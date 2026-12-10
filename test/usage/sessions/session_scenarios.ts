@@ -1168,22 +1168,6 @@ export const ANTIGRAVITY_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
 
 // ---------- Grok ----------
 
-/** The working directory every grok fixture session ran in; grok names its directory by the URL-encoding. */
-const GROK_CWD = "/home/user/project";
-
-/** The resolved id grok logs for a dated OpenAI snapshot; it must reach the report unchanged. */
-const GROK_DATED_MODEL = "gpt-6-astra-2027-01-15";
-
-/** The clocks of a build that writes the envelope's seconds alone. */
-const SECONDS_ONLY: GrokClocks = { agent: null, us: null };
-
-/** The id most fixture turns run on, dotted as Copilot answers it. */
-const HAIKU = "claude-haiku-5.5";
-
-function grokHaikuRow(report: UsageReport) {
-  return report.byModel.get(HAIKU);
-}
-
 /** A tool call whose arguments carry the needle bytes of a turn_completed update as a nested
  *  object (a string value would escape the quotes), with a prompt id and counts beside it, so only
  *  the update kind tells it from a turn. */
@@ -1199,6 +1183,22 @@ function needleCarryingToolCall(at: string, sessionId: string): string {
     prompt_id: "prompt-x",
     usage: { ...grokUsage(500, 500), modelUsage: { x: grokUsage(500, 500) } },
   });
+}
+
+/** The working directory every grok fixture session ran in; grok names its directory by the URL-encoding. */
+const GROK_CWD = "/home/user/project";
+
+/** The resolved id grok logs for a dated OpenAI snapshot; it must reach the report unchanged. */
+const GROK_DATED_MODEL = "gpt-6-astra-2027-01-15";
+
+/** The clocks of a build that writes the envelope's seconds alone. */
+const SECONDS_ONLY: GrokClocks = { agent: null, us: null };
+
+/** The id most fixture turns run on, dotted as Copilot answers it. */
+const HAIKU = "claude-haiku-5.5";
+
+function grokHaikuRow(report: UsageReport) {
+  return report.byModel.get(HAIKU);
 }
 
 /** A session and its `/fork`: the copy sorts first, keeps the prompt id and the turn's own June 1

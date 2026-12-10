@@ -63,9 +63,11 @@ test("parseUsageRow normalizes every count, canonicalizes the model, and drops r
     cacheRead: 30,
     cacheCreation: 40,
   });
+  // No user_agent column read: no client, never a phantom identity.
   expect(ok).toEqual({
     tsMs: 100,
     model: "claude-opus-4.8",
+    client: "",
     buckets: { input: 10, output: 20, cacheRead: 30, cacheCreation: 40 },
   });
 
@@ -76,9 +78,21 @@ test("parseUsageRow normalizes every count, canonicalizes the model, and drops r
     output: null,
     cacheRead: "700",
     cacheCreation: Number.NaN,
+    userAgent: 7,
   });
   expect(clamped?.buckets).toEqual({ input: 0, output: 0, cacheRead: 0, cacheCreation: 0 });
   expect(clamped?.tsMs).toBeNull(); // no timestamp -> omitted from the per-day split
+  expect(clamped?.client).toBe(""); // a non-string user_agent is no client
+
+  // The client is the User-Agent's product token: up to the first `/` or space, the daemon's
+  // 64-char cut notwithstanding; a bare token is the whole value.
+  const client = (userAgent: string) => parseUsageRow({ model: "m", userAgent })?.client;
+  expect(client("grok-shell/1.0.106 (linux; x86_64)")).toBe("grok-shell");
+  expect(client("codex_exec/0.152.0")).toBe("codex_exec");
+  expect(client("antigravity/cli/1.5.25 (darwin; arm64)")).toBe("antigravity");
+  expect(client("curl")).toBe("curl");
+  expect(client("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36")).toBe("Mozilla");
+  expect(client("")).toBe("");
 
   expect(parseUsageRow({ model: null, input: 10 })).toBeNull();
   expect(parseUsageRow({ model: "", input: 10 })).toBeNull();
@@ -247,17 +261,17 @@ test("the proxy reader: an unattributable row is dropped, hostile counts clamp, 
   const db = new Database(path);
   db.run(`CREATE TABLE token_usage_events (
     model, input_tokens, output_tokens, cache_read_input_tokens,
-    cache_creation_input_tokens, created_at_ms, created_at_utc
+    cache_creation_input_tokens, created_at_ms, created_at_utc, user_agent
   )`);
-  const insert = db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const insert = db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
   const at = "2026-06-01T00:00:00Z";
-  insert.run("gpt-5.5", 100, 50, 0, 0, ms(at), at);
-  insert.run(null, 999, 999, 0, 0, ms(at), at); // no model: cannot be attributed
-  insert.run("negative", -5, -5, 0, 0, ms(at), at); // hostile counts: clamped, row kept
+  insert.run("gpt-5.5", 100, 50, 0, 0, ms(at), at, "codex_exec/0.152.0");
+  insert.run(null, 999, 999, 0, 0, ms(at), at, ""); // no model: cannot be attributed
+  insert.run("negative", -5, -5, 0, 0, ms(at), at, null); // hostile counts: clamped, row kept
   // The daemon writes created_at_ms on every row, so this is defensive: the schema belongs to a
   // floating third-party package. A row without it cannot be placed on a local day, but its
   // tokens must still reach the totals.
-  insert.run("gpt-5.5", 7, 0, 0, 0, null, at);
+  insert.run("gpt-5.5", 7, 0, 0, 0, null, at, "");
   db.close(true);
 
   const report = readProxy([path]);
@@ -291,14 +305,15 @@ function seedUsageDb(path: string): void {
     cache_read_input_tokens INTEGER,
     cache_creation_input_tokens INTEGER,
     created_at_ms INTEGER,
-    created_at_utc TEXT
+    created_at_utc TEXT,
+    user_agent TEXT NOT NULL DEFAULT ''
   )`);
-  const insert = db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const insert = db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
   const day1 = "2026-06-01T00:00:00Z";
   const day2 = "2026-06-02T00:00:00Z";
-  insert.run("claude-opus-4.8", 100, 50, 0, 0, ms(day1), day1);
-  insert.run("claude-opus-4.8", 100, 50, 10, 0, ms(day1), day1);
-  insert.run("gpt-5.5", 200, 0, 0, 0, ms(day2), day2);
+  insert.run("claude-opus-4.8", 100, 50, 0, 0, ms(day1), day1, "codex_exec/0.152.0");
+  insert.run("claude-opus-4.8", 100, 50, 10, 0, ms(day1), day1, "codex_exec/0.152.0");
+  insert.run("gpt-5.5", 200, 0, 0, 0, ms(day2), day2, "codex_exec/0.152.0");
   db.close(true);
 }
 
@@ -319,15 +334,16 @@ test("the proxy reader sums tokens per canonical model across DBs and splits the
     cache_read_input_tokens INTEGER,
     cache_creation_input_tokens INTEGER,
     created_at_ms INTEGER,
-    created_at_utc TEXT
+    created_at_utc TEXT,
+    user_agent TEXT NOT NULL DEFAULT ''
   )`);
-  const insert = db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const insert = db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
   const day1 = "2026-06-01T00:00:00Z";
   const day3 = "2026-06-03T00:00:00Z";
-  insert.run("claude-opus-4-8", 1, 2, 1, 2, ms(day1), day1);
-  insert.run("claude-opus-4.8", 10, 20, 0, 0, ms(day1), day1);
-  insert.run("claude-opus-4-8-20260101", 100, 200, 0, 0, ms(day1), day1);
-  insert.run("gemini-3.0", 9, 0, 0, 0, ms(day3), day3);
+  insert.run("claude-opus-4-8", 1, 2, 1, 2, ms(day1), day1, "codex_exec/0.152.0");
+  insert.run("claude-opus-4.8", 10, 20, 0, 0, ms(day1), day1, "codex_exec/0.152.0");
+  insert.run("claude-opus-4-8-20260101", 100, 200, 0, 0, ms(day1), day1, "codex_exec/0.152.0");
+  insert.run("gemini-3.0", 9, 0, 0, 0, ms(day3), day3, "");
   db.close(true);
 
   const report = readProxy([pathA, pathB]);
@@ -378,11 +394,12 @@ test("the proxy reader buckets by the user's local day, not the UTC day", () => 
     cache_read_input_tokens INTEGER,
     cache_creation_input_tokens INTEGER,
     created_at_ms INTEGER,
-    created_at_utc TEXT
+    created_at_utc TEXT,
+    user_agent TEXT NOT NULL DEFAULT ''
   )`);
   // 2026-06-02T01:00Z is 2026-06-01 21:00 in New York (UTC-4 in June).
   const at = "2026-06-02T01:00:00Z";
-  db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+  db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
     "gpt-5.5",
     1,
     0,
@@ -390,6 +407,7 @@ test("the proxy reader buckets by the user's local day, not the UTC day", () => 
     0,
     ms(at),
     at,
+    "codex_exec/0.152.0",
   );
   db.close(true);
 

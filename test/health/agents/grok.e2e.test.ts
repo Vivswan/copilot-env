@@ -18,6 +18,7 @@ import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
 import { expect, removeDir, test } from "../../helpers/testing.ts";
 import { agentDeps } from "../probe_fixture.ts";
 
+/** The named profile the own-home cases use. */
 const WORK = parseProfileName("work");
 
 /** A Direct route on a synthetic Copilot host; the slots hold no pair, so any host is the route. */

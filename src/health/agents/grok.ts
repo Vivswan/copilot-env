@@ -291,10 +291,10 @@ export function checkGrok(f: GrokFacts, profile: Profile): CheckResult {
   return { ...base, ...grokUnconfiguredOutcome(f, picker, profile) };
 }
 
-/** grok 1.0.106's two failure texts the probe saw (2026-12-09): a model id no table carries,
- *  and a credential the endpoint refused. Each is named for what it means through our wiring. */
+/** grok 1.0.106's failure text for a model id no table carries (the probe, 2026-12-09); nameGrokLiveFailure says what it means through our wiring. */
 const UNKNOWN_MODEL_RE = /Couldn't set model '([^']+)'.*unknown model id/;
 
+/** grok 1.0.106's failure text for a credential the endpoint refused (the probe, 2026-12-09); nameGrokLiveFailure says what it means through our wiring. */
 const UNAUTHORIZED_RE = /Unauthorized \(401\) from (\S+?)(?::\s|\s|$)/;
 
 /** A live failure in its own words: the model grok was asked for is no table of ours (a

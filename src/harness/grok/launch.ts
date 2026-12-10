@@ -22,20 +22,20 @@ import { GROK_HOME_ENV, grokHomeFor, grokSyncCommand } from "./paths.ts";
 /** grok's own auto-approve flag (`grok --help`, grok 1.0.106), the `gkx` start's addition. */
 const GROK_RELAXED_FLAG = "--always-approve";
 
-/** grok's own default-model override (grok 1.0.106 docs): second in its selection order, after
- *  a model flag and before `[models] default`. */
+/** grok's own default-model override (grok 1.0.106 docs): second in its selection order, after a model flag and before `[models] default`. */
 const GROK_DEFAULT_MODEL_ENV = "GROK_DEFAULT_MODEL";
 
-/** grok's model flag spellings (`grok --help`, 1.0.106, a clap parser): `-m <id>`, `-m<id>`,
- *  `-m=<id>`, `--model <id>`, `--model=<id>`; the last on the line wins. */
+/** grok's model flag spellings (`grok --help`, 1.0.106, a clap parser): `-m <id>`, `-m<id>`, `-m=<id>`, `--model <id>`, `--model=<id>`; the last on the line wins. */
 const MODEL_FLAGS: ReadonlySet<string> = new Set(["-m", "--model"]);
 
-/** Dropped from every start of ours before the plan's own values land. Each can steer a run off
- *  the wiring or persist a secret: XAI_API_KEY is persisted into auth.json and sent to api.x.ai
- *  (seen on 1.0.106), GROK_CODE_XAI_API_KEY is its documented alias (not exercised); GROK_CONFIG
- *  and GROK_CONFIG_PATH replace `[models] default`; the rest redirect the home, the model list, or
- *  the credential. GROK_DEFAULT_MODEL stays: an explicit choice of the user's, judged by the
- *  start instead. */
+// Each scrubbed variable can steer a run off the wiring or persist a secret.
+//   XAI_API_KEY                    -> persisted into auth.json and sent to api.x.ai (seen on 1.0.106)
+//   GROK_CODE_XAI_API_KEY          -> its documented alias (not exercised)
+//   GROK_CONFIG, GROK_CONFIG_PATH  -> replace `[models] default`
+//   the rest                       -> redirect the home, the model list, or the credential
+// GROK_DEFAULT_MODEL stays: an explicit choice of the user's, judged by the start instead.
+
+/** Dropped from every start of ours before the plan's own values land. */
 export const GROK_SCRUB_ENV = [
   GROK_HOME_ENV,
   GROK_API_KEY_ENV,

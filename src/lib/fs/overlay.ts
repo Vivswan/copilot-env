@@ -217,6 +217,8 @@ export class Overlay {
 
   /** Per key, every attribute any write declared secret; omitting it later changes nothing. */
   private readonly secrets = new Map<string, Set<string>>();
+
+  /** Per key, every attribute any write declared shown and how it prints; omitting it later changes nothing. */
   private readonly shown = new Map<string, Map<string, ShownValue>>();
 
   /** Keys declared secret as a whole: the report prints their verdict alone. */

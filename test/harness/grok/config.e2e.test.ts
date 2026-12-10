@@ -62,8 +62,10 @@ const STATIC = { kind: "static", token: "gho_baked" } as const;
 /** A loud write (the sync's): the picker is fetched, under the suite's seam the stored one stands. */
 const LOUD = { quiet: false };
 
+/** The Direct pair the cases write under: the vscode-chat identity on the default Copilot host. */
 const DIRECT = directWiring("vscode-chat", DEFAULT_COPILOT_API_BASE);
 
+/** The Direct write most cases land: DIRECT under STATIC; the proxy cases spell theirs inline. */
 const WRITE = { mode: "direct", direct: DIRECT, credential: STATIC } as const;
 
 /** A hand-written catalog: two chat-completions ids (one with a name and limits) beside a responses-only one. */

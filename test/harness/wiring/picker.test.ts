@@ -31,8 +31,7 @@ function pickerEntry(
   };
 }
 
-/** Hand-written in Copilot's /models shape: chat-completions ids among responses-only ones, one
- *  with a name and limits, a pickerless legacy id, an embeddings model. */
+/** Hand-written in Copilot's /models shape: chat-completions ids among responses-only ones, one with a name and limits, a pickerless legacy id, an embeddings model. */
 const CATALOG = {
   data: [
     pickerEntry("claude-haiku-5.5", ["/v1/messages", "/chat/completions"], {

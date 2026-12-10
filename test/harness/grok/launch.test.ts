@@ -27,7 +27,6 @@ let dir = "";
 
 const WORK = parseProfileName("work");
 
-/** A start with nothing beside the file: no model flag, no shell override, no recorded mode. */
 const PLAIN: LaunchChoice = { args: [], shellOverride: null, recordedMode: null };
 
 /** The wiring the writer lands, by hand: one Direct table per id on the generic host (the slot

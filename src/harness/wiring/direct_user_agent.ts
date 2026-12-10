@@ -19,14 +19,14 @@ const GROK_USER_AGENT = "grok-shell";
 /** The version a machine without grok sends; the probed build keeps it plausible. */
 const FALLBACK_GROK_UA_VERSION = "1.0.106";
 
-/** The platform words grok's User-Agent suffix spells (grok 1.0.106: `(linux; x86_64)`); a
- *  platform or arch outside the three and two it ships for passes through as Node names it. */
+/** The platform words grok's User-Agent suffix spells (grok 1.0.106: `(linux; x86_64)`); a platform outside the three it ships for passes through as Node names it. */
 const GROK_UA_PLATFORMS: Readonly<Record<string, string>> = {
   linux: "linux",
   darwin: "macos",
   win32: "windows",
 };
 
+/** The arch words of the same suffix; an arch outside the two it ships for passes through as Node names it. */
 const GROK_UA_ARCHES: Readonly<Record<string, string>> = { x64: "x86_64", arm64: "aarch64" };
 
 /** Claude's and Codex's Direct headers carry this: the installed codex's version, a stronger

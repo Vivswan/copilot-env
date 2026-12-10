@@ -12,8 +12,7 @@ import { grokEnvPath } from "./paths.ts";
 /** The variable every managed `[model.<id>]` table names by `env_key`; grok reads it at start. */
 export const GROK_API_KEY_ENV = "COPILOT_ENV_GROK_API_KEY";
 
-/** A rendering as stored and read back; an empty value is no credential (grok would send none),
- *  so it reads malformed, never as a rendering. */
+/** A rendering as stored and read back; an empty value is no credential (grok would send none), so it reads malformed, never as a rendering. */
 const GROK_ENV_SCHEMA = v.object({ [GROK_API_KEY_ENV]: v.pipe(v.string(), v.minLength(1)) });
 
 export type GrokEnv = v.InferOutput<typeof GROK_ENV_SCHEMA>;

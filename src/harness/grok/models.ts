@@ -6,9 +6,7 @@ import type { Profile } from "../../store/profile.ts";
 import { type PickerReadiness, pickerReadiness } from "../wiring/rendering.ts";
 import { grokSyncCommand } from "./paths.ts";
 
-/** What an empty picker meant on grok 1.0.106 (the probe, 2026-12-09): with no table to select,
- *  grok picked its built-in grok-4.6, posted unauthenticated to cli-chat-proxy.grok.com, and
- *  exited 1 on the 401. */
+/** What an empty picker meant on grok 1.0.106 (the probe, 2026-12-09): with no table to select, grok picked its built-in grok-4.6, posted unauthenticated to cli-chat-proxy.grok.com, and exited 1 on the 401. */
 export const EMPTY_PICKER_EVIDENCE =
   "grok falls back to its built-in grok-4.6 at xAI and fails the first prompt (seen on 1.0.106: a 401, exit 1)";
 

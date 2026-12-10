@@ -28,7 +28,6 @@ const ENV: GrokEnvRead = { kind: "env", env: { COPILOT_ENV_GROK_API_KEY: "gho_x"
 
 const NO_ENV: GrokEnvRead = { kind: "absent" };
 
-/** The profile's route the tables are judged against: the daemon on 4141, a synthetic Copilot host. */
 const EXPECTED: GrokRouteExpectation = { port: 4141, directBaseUrl: "https://copilot.example" };
 
 /** A table as the writer renders it on Direct, by hand; `over` adds or replaces lines. */

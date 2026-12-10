@@ -59,8 +59,7 @@ const logger = createStderrLogger();
 /** The ledger kind of the managed tables (the ledger's JSON key: never rename); one path per table (tableClaimPath). */
 export const GROK_TABLES_CLAIM: OwnedArtifact = { key: "grokModelTables" };
 
-/** The ledger kind of the `[models]` roles WE set (never rename); one path per role, the value we
- *  wrote in it (roleClaimPath), so a role the user re-pointed reads as theirs. */
+/** The ledger kind of the `[models]` roles WE set (never rename); one path per role, the value we wrote in it (roleClaimPath), so a role the user re-pointed reads as theirs. */
 export const GROK_MODELS_CLAIM: OwnedArtifact = { key: "grokModelsKeys" };
 
 /** The ledger path of one table in one config file: the file as the filesystem reaches it
@@ -121,8 +120,7 @@ function directGrokHeaders(integrationId: string | null): Record<string, string>
   return directClientHeaders(null, integrationId);
 }
 
-/** The `extra_headers` names the Direct route writes, lower-cased: a header merge takes these
- *  back and leaves every other entry (a user's `X-Request-Tags`, say) in place. */
+/** The `extra_headers` names the Direct route writes, lower-cased: a header merge takes these back and leaves every other entry (a user's `X-Request-Tags`, say) in place. */
 const MANAGED_HEADER_NAMES: ReadonlySet<string> = new Set(
   Object.keys(directGrokHeaders("x")).map((name) => name.toLowerCase()),
 );
@@ -140,8 +138,7 @@ export function managedGrokTable(model: PickerModel, route: GrokRoute): Record<s
   return table;
 }
 
-/** Every field the two modes manage, derived from the factory, so a mode move strips the other
- *  mode's fields and a user's own field in the table (a temperature, say) stays. */
+/** Every field the two modes manage, derived from the factory, so a mode move strips the other mode's fields and a user's own field in the table (a temperature, say) stays. */
 const MANAGED_TABLE_KEYS: ReadonlySet<string> = new Set([
   ...Object.keys(
     managedGrokTable(

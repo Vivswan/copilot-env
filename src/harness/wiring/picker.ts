@@ -51,8 +51,7 @@ export function pickerCallable(catalog: unknown): (id: string) => boolean {
   return (id) => ids.has(id);
 }
 
-/** The Direct-detect smoke of a chat-completions harness: pings the cheapest model the catalog
- *  lists for that route, never a responses-only one. */
+/** The Direct-detect smoke of a chat-completions harness: pings the cheapest model the catalog lists for that route, never a responses-only one. */
 export const CHAT_COMPLETIONS_SMOKE: EndpointSmoke = {
   wire: "chat",
   pickModel: (body) =>

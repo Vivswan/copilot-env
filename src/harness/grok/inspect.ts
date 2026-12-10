@@ -20,19 +20,18 @@ import type { Profile } from "../../store/profile.ts";
 import { GROK_API_KEY_ENV, type GrokEnv, type GrokEnvRead, readGrokEnv } from "./env.ts";
 import { grokConfigPath, grokEnvPath } from "./paths.ts";
 
-/** The table every model table sits under, and the selection table (grok's own names). */
+/** The table every model table sits under (grok's own name). */
 export const MODEL_TABLES_KEY = "model";
 
+/** The selection table (grok's own name). */
 export const MODELS_KEY = "models";
 
-/** The `[models]` roles the wiring pins to a picker id: the turn's model, and the session-title
- *  call, which otherwise goes to the profile's endpoint as grok's built-in `grok-4.6` and fails. */
+/** The `[models]` roles the wiring pins to a picker id: the turn's model, and the session-title call, which otherwise goes to the profile's endpoint as grok's built-in `grok-4.6` and fails. */
 export const MODELS_ROLES = ["default", "session_summary"] as const;
 
 export type ModelsRole = (typeof MODELS_ROLES)[number];
 
-/** grok's name for the OpenAI chat-completions wire, the one Copilot and the daemon serve it;
- *  also what grok runs when a table names no backend (grok 1.0.106's default). */
+/** grok's name for the OpenAI chat-completions wire, the one Copilot and the daemon serve it; also what grok runs when a table names no backend (grok 1.0.106's default). */
 export const GROK_API_BACKEND = "chat_completions";
 
 /** The one header that displaces the rendered bearer: an `Authorization` (any case) under a

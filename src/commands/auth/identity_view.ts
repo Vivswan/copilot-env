@@ -20,12 +20,13 @@ import type {
 } from "../../harness/identity_view.ts";
 import { MANAGED_MODE_DETAIL } from "../../harness/provider_mode.ts";
 import { harnessFor } from "../../harness/registry.ts";
+import { harnessIdentitySource } from "../../harness/wiring/direct_user_agent.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { paintFor, plainText } from "../../lib/terminal/ansi.ts";
 import { formatTable } from "../../lib/terminal/table.ts";
 import { terminalWidth, wrapLine } from "../../lib/terminal/wrap.ts";
 import { CODEX_IDENTITY_NAME } from "../../store/config_registry.ts";
-import type { StoredDirectPair } from "../../store/env_state.ts";
+import type { ProfileMode, StoredDirectPair } from "../../store/env_state.ts";
 import {
   agentAddCommand,
   agentStartCommand,
@@ -51,15 +52,34 @@ const ABSENT_SLOT = ".";
 /** A slot whose identity's catalog never answered: unknown, not absent. */
 const UNANSWERED_SLOT = "?";
 
+/** Harness labels as one English list (`Claude, Codex, and Antigravity`), for a note. */
+const LABEL_LIST = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
+
 /** The view's palette, `agent config`'s: bold header, cyan names, green for what is in use or
  *  accepted, yellow for a rejection or a host that differs, dim for the rest. Resolved once at
  *  the command edge (colorEnabled()), so a test can force it on. */
 type ViewPaint = ReturnType<typeof paintFor>;
 
+/** What a harness that resolves its identity under its own User-Agent sends on this credential
+ *  (resolveHarnessDirectWiring, the writer's probe, on the host in use), as the view states it. */
+export type OwnIdentity =
+  /** A conclusive probe accepted `name`: the harness sits under it as `auto`. */
+  | { kind: "accepted"; name: string }
+  /** No candidate answered definitively: its rendering keeps an id the view cannot know, so the harness sits under none. */
+  | { kind: "unverified" }
+  /** Every candidate refused: the harness sends none; `reason` is the resolver's one line, the proxy as the route. */
+  | { kind: "none"; reason: string };
+
 /** Everything one view prints, resolved once where the survey is read. */
 export interface IdentityViewPage {
   /** The identities, hosts, and models. */
   view: IdentityView;
+
+  /** What each harness probing under its own User-Agent sends (OwnIdentity); absent while the slot is not in use, off Direct, or under its own pin. */
+  own: Partial<Record<HarnessId, OwnIdentity>>;
+
+  /** The profile's recorded mode: on the proxy every harness follows the profile (followsProfile); null while none is wired. */
+  mode: ProfileMode | null;
 
   /** The `identity` key's literal, or null for `auto` (probing). */
   pinned: string | null;
@@ -173,11 +193,12 @@ interface SlotKey {
   /** The harnesses some identity's row names as a sender. */
   senders: ReadonlySet<HarnessId>;
 
-  /** Every harness's identity is known: only then is an unsent slot dim, or a row unrunnable. */
+  /** Every harness's identity is known (sent, or none): only then is an unsent slot dim, or a row unrunnable. */
   complete: boolean;
 }
 
-function slotKey(view: IdentityView): SlotKey {
+function slotKey(page: IdentityViewPage): SlotKey {
+  const { view, own } = page;
   const sent = view.identities.map((identity) => identity.harnesses.length > 0);
   const senders = new Set(
     view.identities.flatMap((identity) => identity.harnesses.map((harness) => harness.id)),
@@ -193,7 +214,7 @@ function slotKey(view: IdentityView): SlotKey {
       .join(""),
     sent,
     senders,
-    complete: HARNESS_IDS.every((id) => senders.has(id)),
+    complete: HARNESS_IDS.every((id) => senders.has(id) || own[id]?.kind === "none"),
   };
 }
 
@@ -228,7 +249,7 @@ function otherGroup(model: ViewModel, host: number, key: SlotKey, paint: ViewPai
 function modelLines(page: IdentityViewPage, paint: ViewPaint, width: number | null): string[] {
   const { view, color } = page;
   if (view.models.length === 0) return [];
-  const key = slotKey(view);
+  const key = slotKey(page);
   const hosts = shownHosts(view);
   // Known absence only: an identity a harness sends whose catalog gave no answer may list it, and
   // a harness whose identity is not known yet may send one that does.
@@ -253,9 +274,18 @@ function modelLines(page: IdentityViewPage, paint: ViewPaint, width: number | nu
   ];
 }
 
-/** A harness's cell on an identity's row: `pinned` when a pin puts it there (its own or the
- *  profile's), `auto` when the probe did, `next` on the identity the next landing would select
- *  while nothing is stored (a harness some row already names takes no pick), `-` otherwise. */
+/** Whether `harness` follows the profile's identity (its pin, the landing's pick) in this view: a
+ *  harness reading the slot always; one probing under its own User-Agent on the proxy alone,
+ *  where the daemon sends one identity for every client. On Direct it sits where a conclusive
+ *  probe put it or nowhere, and with no mode recorded nothing is claimed for it. */
+function followsProfile(page: IdentityViewPage, harness: HarnessId): boolean {
+  return harnessIdentitySource(harness) === "slot" || page.mode === "proxy";
+}
+
+/** A harness's cell on an identity's row: `pinned` when a pin puts it there (its own, or the
+ *  profile's for a harness following the profile), `auto` when a probe did, `next` on the
+ *  identity the next landing would select for a follower while nothing is stored (a harness some
+ *  row already names takes no pick), `-` otherwise. */
 function harnessCell(
   identity: ViewIdentity,
   harness: HarnessId,
@@ -264,9 +294,12 @@ function harnessCell(
   paint: ViewPaint,
 ): string {
   const sender = identity.harnesses.find((sent) => sent.id === harness);
+  const follows = followsProfile(page, harness);
   if (sender !== undefined) {
-    return paint.green(sender.pinned || page.pinned === identity.name ? "pinned" : "auto");
+    if (sender.pinned || (follows && page.pinned === identity.name)) return paint.green("pinned");
+    return paint.green("auto");
   }
+  if (!follows) return paint.dim("-");
   // The profile's pin with no host stored yet: a harness following the profile will send it.
   if (page.pinned === identity.name && !key.senders.has(harness)) return paint.green("pinned");
   const { slot } = page;
@@ -279,7 +312,7 @@ function harnessCell(
  *  brackets. */
 function keyLines(page: IdentityViewPage, paint: ViewPaint, width: number | null): string[] {
   const { view, configuredHost, color } = page;
-  const key = slotKey(view);
+  const key = slotKey(page);
   const letterCell = (identity: number): string => {
     const letter = key.letters.charAt(identity);
     if (key.sent[identity]) return paint.green(letter);
@@ -340,21 +373,65 @@ function slotNote(page: IdentityViewPage): string | null {
   );
 }
 
-/** The profile's `identity` pin when no cell can show it: every harness sends some identity, and
- *  none of them the pinned one, so each has its own pin elsewhere. */
+/** Why no harness sends the profile's pin, as each harness stands: the harnesses carrying a pin
+ *  of their own, grouped by it in the key's row order, then each harness probing under its own
+ *  User-Agent by what its probe found. */
+function unsentPinReasons(page: IdentityViewPage): string[] {
+  const { view, own } = page;
+  const pins = view.identities.flatMap((identity) => {
+    const labels = identity.harnesses
+      .filter((sender) => sender.pinned)
+      .map((sender) => harnessFor(sender.id).label);
+    if (labels.length === 0) return [];
+    const verb = labels.length === 1 ? "is" : "are";
+    return [`${LABEL_LIST.format(labels)} ${verb} pinned to ${identity.name}`];
+  });
+  const probes = HARNESS_IDS.flatMap((harness) => {
+    const state = own[harness];
+    if (state === undefined) return [];
+    const label = harnessFor(harness).label;
+    if (state.kind === "accepted") {
+      return [`${label} resolved ${state.name} under its own User-Agent`];
+    }
+    return [state.kind === "none" ? `${label} sends none` : `${label}'s identity is not verified`];
+  });
+  return [...pins, ...probes];
+}
+
+/** The profile's `identity` pin when no cell can show it: every harness following the profile
+ *  sends some identity, and no harness at all the pinned one, so each follower carries a pin of
+ *  its own and a harness probing on its own stands elsewhere (unsentPinReasons names them). A
+ *  harness whose own probe landed on the pinned row reads `auto` there, and the row is not empty,
+ *  so nothing is said. */
 function unsentProfilePin(page: IdentityViewPage): string | null {
   const { pinned, view } = page;
   if (pinned === null) return null;
-  const senders = view.identities.flatMap((identity) => identity.harnesses);
+  const { senders } = slotKey(page);
   const sent = view.identities.some(
     (identity) => identity.name === pinned && identity.harnesses.length > 0,
   );
-  if (sent || senders.length < HARNESS_IDS.length) return null;
-  return `The profile's identity is pinned to ${pinned}, and no harness sends it: each has its own pin.`;
+  const followers = HARNESS_IDS.filter((id) => followsProfile(page, id));
+  if (sent || !followers.every((id) => senders.has(id))) return null;
+  const reasons = unsentPinReasons(page).join("; ");
+  return `The profile's identity is pinned to ${pinned}, and no harness sends it: ${reasons}.`;
 }
 
-/** The notes under the key: the account's host when its lookup failed, the slot's own, a profile
- *  pin no harness sends, and a daemon that still sends what it launched with. */
+/** What a harness probing under its own User-Agent has to say when no cell can: that Copilot
+ *  could not verify its id, which its rendering keeps (health's words), or that it sends none,
+ *  the proxy named as the route (the resolver's one line). */
+function ownIdentityNotes(page: IdentityViewPage): string[] {
+  return HARNESS_IDS.flatMap((harness) => {
+    const own = page.own[harness];
+    if (own === undefined || own.kind === "accepted") return [];
+    const label = harnessFor(harness).label;
+    if (own.kind === "none") return [`${label} sends none: ${own.reason}.`];
+    return [`${label}: not verified (Copilot unreachable); its rendering keeps the last id.`];
+  });
+}
+
+/** The notes under the key: the account's host when its lookup failed, the slot's own, what a
+ *  harness's own probe left to say, a profile pin no harness sends, and a daemon that still sends
+ *  what it launched with. */
 function notes(page: IdentityViewPage): string[] {
   const lines: string[] = [];
   if (page.designatedUnknown) {
@@ -365,6 +442,7 @@ function notes(page: IdentityViewPage): string[] {
   }
   const slot = slotNote(page);
   if (slot !== null) lines.push(slot);
+  lines.push(...ownIdentityNotes(page));
   const unsent = unsentProfilePin(page);
   if (unsent !== null) lines.push(unsent);
   if (page.daemonRunning) {
@@ -426,8 +504,19 @@ function verdictJson(verdict: IdentityVerdict | undefined): unknown {
     : verdict;
 }
 
-/** The view for `--json`: each identity's harnesses and its verdict per host, and each model's
- *  identities per host, both in `hosts` order; the first host is the host in use. */
+/** The harnesses sending no identity on this credential, each with the resolver's reason. */
+function sendsNoneJson(own: IdentityViewPage["own"]): Record<string, string> {
+  return Object.fromEntries(
+    HARNESS_IDS.flatMap((id) => {
+      const probed = own[id];
+      return probed?.kind === "none" ? [[id, probed.reason]] : [];
+    }),
+  );
+}
+
+/** The view for `--json`: each identity's harnesses and its verdict per host, the harnesses whose
+ *  own probe verified no id and the ones sending none (with the reason), and each model's
+ *  identities per host, all in `hosts` order; the first host is the host in use. */
 export function identityViewJson(page: IdentityViewPage): unknown {
   const { view } = page;
   return {
@@ -441,6 +530,8 @@ export function identityViewJson(page: IdentityViewPage): unknown {
       harnesses: identity.harnesses,
       hosts: identity.verdicts.map(verdictJson),
     })),
+    notVerified: HARNESS_IDS.filter((id) => page.own[id]?.kind === "unverified"),
+    sendsNone: sendsNoneJson(page.own),
     models: view.models.map(({ listings, ...entry }) => ({
       ...entry,
       identities: listings.map((host) =>

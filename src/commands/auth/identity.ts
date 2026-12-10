@@ -37,12 +37,15 @@ import {
 import { MANAGED_MODE_DETAIL } from "../../harness/provider_mode.ts";
 import { harnessesNamed, harnessFor } from "../../harness/registry.ts";
 import {
+  type DirectWiring,
   directPairIncomplete,
   directWiring,
   harnessIdentityNames,
+  resolveHarnessDirectWiring,
 } from "../../harness/wiring/direct.ts";
 import {
   codexUserAgent,
+  harnessIdentitySource,
   harnessUserAgent,
   userAgentFamily,
 } from "../../harness/wiring/direct_user_agent.ts";
@@ -61,7 +64,11 @@ import {
   parseIntegrationIdPin,
 } from "../../store/config_registry.ts";
 import { CopilotEnvConfig, configSetCommand } from "../../store/env_config.ts";
-import { CopilotEnvState, type HarnessIdentities } from "../../store/env_state.ts";
+import {
+  CopilotEnvState,
+  type HarnessIdentities,
+  type ProfileMode,
+} from "../../store/env_state.ts";
 import {
   agentAuthCommand,
   agentStartCommand,
@@ -74,6 +81,7 @@ import {
   type IdentityViewPage,
   identityViewJson,
   identityViewLines,
+  type OwnIdentity,
   verdictCell,
 } from "./identity_view.ts";
 import { modelCount, modelTableLines } from "./model_table.ts";
@@ -103,24 +111,67 @@ export function parseIdentityChoice(raw: string): IdentityChoice {
   return id.toLowerCase() === "auto" ? { kind: "auto" } : { kind: "pin", id };
 }
 
-/** The identity each harness sends, by name: its own pin over the profile's identity in use,
- *  read through the wiring's own accessor. While the profile's identity is not stored, only a
- *  pin can be named. */
-function sentIdentities(
+/** `harness`'s identity as its own probe resolves it (resolveHarnessDirectWiring: the writer's
+ *  memoized probe, under this credential on this host), in the view's three states. A fallback
+ *  names no id: the writer keeps the id its file sends, which the view never reads. The accepted
+ *  id is named as every row is (CODEX_IDENTITY_NAME for the header-less set). */
+async function ownIdentity(
+  wiring: DirectWiring,
+  harness: HarnessId,
+  token: string,
+): Promise<OwnIdentity> {
+  const resolved = await resolveHarnessDirectWiring(wiring, harness, token, { quiet: true });
+  if (resolved.kind === "none") return { kind: "none", reason: resolved.reason };
+  if (resolved.kind === "fallback") return { kind: "unverified" };
+
+  return { kind: "accepted", name: resolved.wiring.directIntegrationId ?? CODEX_IDENTITY_NAME };
+}
+
+/** The identity each harness sends, and the resolution behind each own-User-Agent harness's. */
+interface SentIdentities {
+  /** By name: its pin, the profile's identity, or the id its own probe accepted; absent while not known, unverified, or none. */
+  sent: Partial<Record<HarnessId, string>>;
+
+  /** What each harness probing under its own User-Agent resolved (ownIdentity), by harness. */
+  own: Partial<Record<HarnessId, OwnIdentity>>;
+}
+
+/** The identity each harness sends while the profile's identity is in use: its own pin, else the
+ *  profile's identity for a harness reading the slot (the wiring's own accessor). A harness
+ *  probing under its own User-Agent follows the mode: on Direct what its own probe resolves
+ *  (ownIdentity), on the proxy the profile's identity like every client of the daemon, and with
+ *  no mode recorded nothing. Before the slot is in use nothing is rendered, and only a pin can
+ *  be named. */
+async function sentIdentities(
   slot: SlotReading,
   pins: HarnessIdentities,
   hostInUse: string,
-): Partial<Record<HarnessId, string>> {
+  token: string,
+  mode: ProfileMode | null,
+): Promise<SentIdentities> {
+  const own: Partial<Record<HarnessId, OwnIdentity>> = {};
   if (slot.kind !== "in-use") {
-    return Object.fromEntries(
-      HARNESS_IDS.filter((id) => pins[id] !== undefined).map((id) => [id, pins[id]]),
-    );
+    const pinnedAlone = HARNESS_IDS.filter((id) => pins[id] !== undefined);
+    return { sent: Object.fromEntries(pinnedAlone.map((id) => [id, pins[id]])), own };
   }
   const profileId = slot.identity === CODEX_IDENTITY_NAME ? null : slot.identity;
-  return harnessIdentityNames(
-    directWiring(profileId, hostInUse, pins),
-    (id) => id ?? CODEX_IDENTITY_NAME,
-  );
+  const wiring = directWiring(profileId, hostInUse, pins);
+  const names = harnessIdentityNames(wiring, (id) => id ?? CODEX_IDENTITY_NAME);
+  const sent: Partial<Record<HarnessId, string>> = {};
+  for (const harness of HARNESS_IDS) {
+    const probes =
+      pins[harness] === undefined && harnessIdentitySource(harness) === "own-user-agent";
+    if (!probes || mode === "proxy") {
+      sent[harness] = names[harness];
+      continue;
+    }
+    if (mode !== "direct") continue;
+
+    const resolved = await ownIdentity(wiring, harness, token);
+    own[harness] = resolved;
+    if (resolved.kind === "accepted") sent[harness] = resolved.name;
+  }
+  return { sent, own };
 }
 
 /** The rows discovery verified servable under the profile's identity that its catalog does not
@@ -155,9 +206,10 @@ async function unlistedModels(
 }
 
 /** Everything the view prints for `profile` under `token`: one survey of every identity on every
- *  host, the slot's reading, the identity each harness sends, and the unlisted models. It never
- *  selects, never stores a pair, and never reads the agent files; the unlisted check keeps its
- *  verdicts in the store, as discovery does for every caller. */
+ *  host, the slot's reading, the identity each harness sends (an own-User-Agent harness's through
+ *  the writer's own probe), and the unlisted models. It never selects, never stores a pair, and
+ *  never reads the agent files; the unlisted check keeps its verdicts in the store, as discovery
+ *  does for every caller. */
 async function identityViewPage(
   profile: Profile,
   token: string,
@@ -187,15 +239,19 @@ async function identityViewPage(
   const wouldPick = nextLandingPick(survey, hostInUse, identityCandidates(userAgent));
   const slot = readSlot(pinned, stored, configuredHost, wouldPick);
   const inUseColumn = survey.hosts.find((h) => sameOrigin(h.apiBase, hostInUse));
+  const mode = state.readProfileSlot(profile).mode;
+  const { sent, own } = await sentIdentities(slot, pins, hostInUse, token, mode);
   const view = identityView({
     survey,
     hostInUse,
-    sent: sentIdentities(slot, pins, hostInUse),
+    sent,
     pinned: new Set(HARNESS_IDS.filter((id) => pins[id] !== undefined)),
     unlisted: await unlistedModels(profile, slot, inUseColumn, answers),
   });
   return {
     view,
+    own,
+    mode,
     pinned,
     configuredHost,
     stored,
@@ -562,6 +618,28 @@ async function rerenderIdentity(
   return true;
 }
 
+/** The `auto` confirmation's body: what the scope sends again, by how it forms its identity. A
+ *  harness probing under its own User-Agent never sends the profile's, so `auto` returns it to
+ *  that probe, run at each sync and never stored. */
+function autoRestored(harness: HarnessId | null): string {
+  if (harness === null)
+    return "auto for every harness: the identity is probed per credential again";
+  const label = harnessFor(harness).label;
+  if (harnessIdentitySource(harness) === "own-user-agent") {
+    return `auto for ${label}: resolved under its own User-Agent at each sync`;
+  }
+  return `the profile's for ${label} again`;
+}
+
+/** What the restore command in a pin's confirmation does, by how the scope forms its identity. */
+function autoRestores(harness: HarnessId | null): string {
+  if (harness === null) return "restores probing";
+  if (harnessIdentitySource(harness) === "own-user-agent") {
+    return "returns it to resolving under its own User-Agent at each sync";
+  }
+  return "returns it to the profile's";
+}
+
 /** What the write did, once it landed: the value and its scope, then the files re-rendered or the
  *  hint on when it applies. A dry run printed its plan instead. */
 async function landIdentity(
@@ -576,14 +654,11 @@ async function landIdentity(
   const scope = harness === null ? "every harness" : harnessFor(harness).label;
   const restore = `${configSetCommand("identity", "auto", profile)}${harness === null ? "" : ` --${harness}`}`;
   if (id === null) {
-    logger.success(
-      harness === null
-        ? "identity = auto for every harness: the identity is probed per credential again."
-        : `identity = the profile's for ${scope} again.`,
-    );
+    logger.success(`identity = ${autoRestored(harness)}.`);
   } else {
-    const back = harness === null ? "restores probing" : "returns it to the profile's";
-    logger.success(`identity = ${id} for ${scope} (pinned; \`${restore}\` ${back}).`);
+    logger.success(
+      `identity = ${id} for ${scope} (pinned; \`${restore}\` ${autoRestores(harness)}).`,
+    );
   }
   if (rendered) {
     const labels = harnessesNamed(harness === null ? [] : [harness]).map((h) => h.label);

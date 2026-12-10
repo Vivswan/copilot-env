@@ -159,6 +159,9 @@ interface ResolveOptions {
 
   /** The id the caller's file already sends (a writer's stored tables), kept when the probe is inconclusive; absent, the first candidate stands in. */
   keeps?: string | null;
+
+  /** A read-only caller (the identity view) renders nothing, so it never says the inconclusive line and leaves the one saying to a writer. */
+  quiet?: boolean;
 }
 
 /** The probe under `harness`'s own User-Agent on the wiring's host: the first header-formed
@@ -229,9 +232,10 @@ export async function resolveHarnessDirectWiring(
     return { kind: "wiring", wiring: harnessDirectWiring(wiring, harness) };
   }
   const keeps = options.keeps ?? null;
+  const quiet = options.quiet === true;
   if (options.fetchImpl !== undefined) {
     const verdict = await probeOwnIdentity(wiring, harness, token, options.fetchImpl);
-    return applyVerdict(wiring, harness, verdict, keeps, true);
+    return applyVerdict(wiring, harness, verdict, keeps, !quiet);
   }
   const key = JSON.stringify([harness, token, wiring.directBaseUrl]);
   let held = RESOLUTIONS.get(key);
@@ -245,8 +249,8 @@ export async function resolveHarnessDirectWiring(
     RESOLUTIONS.set(key, held);
   }
   held.verdict = await held.pending;
-  const say = !held.said;
-  held.said = true;
+  const say = !held.said && !quiet;
+  if (say) held.said = true;
   return applyVerdict(wiring, harness, held.verdict, keeps, say);
 }
 

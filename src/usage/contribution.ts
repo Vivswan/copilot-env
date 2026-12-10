@@ -1,7 +1,8 @@
 // The index stores contributions, never results: per file, exactly the facts a fresh fold needs to
 // reproduce the cross-file dedup (Codex fork prefixes, Claude streaming repeats, Antigravity step
-// copies) and nothing a session's owner might delete for privacy: no text, no raw ids (every id is hashed), no paths
-// inside the contribution itself. Nothing here pulls in SQLite, the scanner, or a reader.
+// copies, Grok fork copies) and nothing a session's owner might delete for privacy: no text, no
+// raw ids (every id is hashed), no paths inside the contribution itself. Nothing here pulls in
+// SQLite, the scanner, or a reader.
 //
 // A parser change that alters the output for the same bytes (a new field, a fixed bug in what
 // counts) bumps CONTRIBUTION_VERSION; a pure speedup never does.
@@ -15,12 +16,19 @@ import type { TranscriptSourceId } from "./transcripts/sources.ts";
 export type UsageSource = "codex" | TranscriptSourceId;
 
 /** Every stored contribution with another version is parsed whole again. */
-export const CONTRIBUTION_VERSION = 3;
+export const CONTRIBUTION_VERSION = 4;
 
 /** 128 bits of SHA-256: equality is all the dedup needs, collisions stay out of any realistic
  *  corpus (about 4e-30 at 50k keys), and the truncation halves the index's key bytes. */
 export function dedupKey(text: string): string {
   return sha256Hex(text).slice(0, 32);
+}
+
+/** Each reader mints its own literal at construction, so one source's contribution never passes as
+ *  another's by shape (an eight-element Grok tuple is a Claude one) and a reader's parsers cannot
+ *  be handed to another source's reconcile. */
+interface SourceTag<S extends string> {
+  source: S;
 }
 
 // ---------- Codex ----------
@@ -67,7 +75,7 @@ export type CodexEvent = [
 /** `events` keep line order, duplicates and out-of-window events included: the fold, never the
  *  parser, applies the dedup and then the window, and an out-of-window event must still suppress
  *  its in-window copies. */
-export interface CodexContribution {
+export interface CodexContribution extends SourceTag<"codex"> {
   /** CONTRIBUTION_VERSION as stored; the index parses a row with another whole again. */
   v: typeof CONTRIBUTION_VERSION;
 
@@ -95,7 +103,7 @@ export type ClaudeOccurrence = [
   billedNanoAiu: number,
 ];
 
-export interface ClaudeContribution {
+export interface ClaudeContribution extends SourceTag<"claude"> {
   v: typeof CONTRIBUTION_VERSION;
   occurrences: ClaudeOccurrence[];
 }
@@ -113,9 +121,39 @@ export type AntigravityOccurrence = [
   cacheRead: number,
 ];
 
-export interface AntigravityContribution {
+export interface AntigravityContribution extends SourceTag<"antigravity"> {
   v: typeof CONTRIBUTION_VERSION;
   occurrences: AntigravityOccurrence[];
+}
+
+// ---------- Grok ----------
+
+/** One model's share of one completed turn: a prompt and every model call its agent loop made.
+ *  `idHash` is `dedupKey("<prompt_id>:<model>")`: a prompt id is minted per prompt and `/fork` copies
+ *  a turn into a new session with it, so the copy counts once; `tsMs` is the turn's own clock, which
+ *  the copy keeps; `calls` is that model's `modelCalls`, the requests the one line stands for. */
+export type GrokOccurrence = [
+  idHash: string,
+  tsMs: number | null,
+  rawModel: string,
+  input: number,
+  output: number,
+  cacheRead: number,
+  cacheCreation: number,
+  calls: number,
+];
+
+export interface GrokContribution extends SourceTag<"grok"> {
+  v: typeof CONTRIBUTION_VERSION;
+
+  /** dedupKey of the session directory's name: what a parent's `subagent_spawned` names. */
+  session: string;
+
+  /** dedupKey of every `child_session_id` a `subagent_spawned` update named, in line order. */
+  spawned: string[];
+
+  /** In line order, fork copies included: the fold applies the window and the dedup. */
+  occurrences: GrokOccurrence[];
 }
 
 /** The contribution each source's reader produces. Keyed by every UsageSource: a harness with no
@@ -124,9 +162,12 @@ interface ContributionBySource {
   codex: CodexContribution;
   claude: ClaudeContribution;
   antigravity: AntigravityContribution;
+  grok: GrokContribution;
 }
 
-type Contribution = ContributionBySource[UsageSource];
+/** Every entry's type, its source registered or not yet: a reader's parsers type-check before its
+ *  sources.ts row exists. */
+type Contribution = ContributionBySource[keyof ContributionBySource];
 
 /** The contribution type each source produces, so a reconcile call cannot pair a source with
  *  another source's parsers. */
@@ -178,8 +219,8 @@ export type ScanLines = (
 /**
  * Every walked path is reported, candidate or not, so the index can drop rows for files that no
  * longer exist. The reader hands candidates over in FOLD order: Codex ascending by basename (the
- * filename embeds the start time, so a fork's parent precedes the fork), Claude and Antigravity
- * ascending by path.
+ * filename embeds the start time, so a fork's parent precedes the fork), Claude, Antigravity, and
+ * Grok ascending by path.
  * A live rollout and its same-basename `.zst` are two copies of one session, never both candidates.
  */
 export interface WalkedFile {

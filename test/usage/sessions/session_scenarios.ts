@@ -4,19 +4,26 @@ import { appendFileSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { localDayKey } from "../../../src/usage/day_key.ts";
-import type { UsageReport } from "../../../src/usage/usage.ts";
+import { type UsageReport, undatedUsage } from "../../../src/usage/usage.ts";
 import { expect } from "../../helpers/testing.ts";
 import {
   antigravityUsage,
   assistantLine,
   claudeUsage,
   codexUsage,
+  type GrokClocks,
+  grokUpdateLine,
+  grokUsage,
   plannerLine,
   rolloutLine,
   sessionMeta,
+  subagentSpawnedLine,
   tokenCount,
+  turnCompletedLine,
   turnContext,
   writeBrainTranscript,
+  writeGrokSummary,
+  writeGrokUpdates,
   writeRollout,
   writeTranscript,
 } from "./session_lines.ts";
@@ -1155,6 +1162,360 @@ export const ANTIGRAVITY_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
     },
     check(report) {
       expect(haikuRow(report)?.events).toBe(1);
+    },
+  },
+];
+
+// ---------- Grok ----------
+
+/** The working directory every grok fixture session ran in; grok names its directory by the
+ *  URL-encoding. */
+const GROK_CWD = "/home/user/project";
+
+/** The resolved id grok logs for a dated OpenAI snapshot; it must reach the report unchanged. */
+const GROK_DATED_MODEL = "gpt-6-astra-2027-01-15";
+
+/** The clocks of a build that writes the envelope's seconds alone. */
+const SECONDS_ONLY: GrokClocks = { agent: null, us: null };
+
+const HAIKU = "claude-haiku-5.5";
+
+function grokHaikuRow(report: UsageReport) {
+  return report.byModel.get(HAIKU);
+}
+
+/** A tool call whose arguments carry the needle bytes of a turn_completed update as a nested
+ *  object (a string value would escape the quotes), with a prompt id and counts beside it, so only
+ *  the update kind tells it from a turn. */
+function needleCarryingToolCall(at: string, sessionId: string): string {
+  return grokUpdateLine(at, sessionId, {
+    sessionUpdate: "tool_call",
+    toolCallId: "call-x",
+    title: "write_file",
+    rawInput: {
+      path: "/home/user/project/sample.jsonl",
+      content: { sessionUpdate: "turn_completed" },
+    },
+    prompt_id: "prompt-x",
+    usage: { ...grokUsage(500, 500), modelUsage: { x: grokUsage(500, 500) } },
+  });
+}
+
+/** A session and its `/fork`: the copy sorts first, keeps the prompt id and the turn's own June 1
+ *  clock, and carries the fork's June 3 envelope clocks. */
+function forkedSessions(dir: string): string {
+  const root = join(dir, "sessions");
+  const inherited = { [HAIKU]: grokUsage(10, 20) };
+  writeGrokUpdates(root, GROK_CWD, "sess-a-fork", [
+    turnCompletedLine("2026-06-01T10:00:01Z", "sess-a-fork", "prompt-1", inherited, {
+      us: "2026-06-03T09:00:00Z",
+      seconds: "2026-06-03T09:00:00Z",
+    }),
+    turnCompletedLine("2026-06-03T09:05:00Z", "sess-a-fork", "prompt-2", {
+      [HAIKU]: grokUsage(1, 2),
+    }),
+  ]);
+  writeGrokUpdates(root, GROK_CWD, "sess-b-parent", [
+    turnCompletedLine("2026-06-01T10:00:01Z", "sess-b-parent", "prompt-1", inherited),
+  ]);
+  return root;
+}
+
+export const GROK_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
+  {
+    name: "maps the five counts per model with the cache reads and writes split out of the input, books a turn as its model calls, and buckets by local day or by none",
+    build(dir) {
+      const root = join(dir, "sessions");
+      writeGrokUpdates(root, GROK_CWD, "sess-a", [
+        grokUpdateLine("2026-06-01T10:00:00Z", "sess-a", {
+          sessionUpdate: "user_message_chunk",
+          content: { type: "text", text: "hi" },
+          _meta: { modelId: HAIKU, promptIndex: 0 },
+        }),
+        grokUpdateLine("2026-06-01T10:00:00Z", "sess-a", {
+          sessionUpdate: "tool_call",
+          toolCallId: "call-1",
+          title: "run_terminal_command",
+          rawInput: { command: "echo ok" },
+        }),
+        turnCompletedLine("2026-06-01T10:00:01Z", "sess-a", "prompt-1", {
+          [HAIKU]: grokUsage(10, 20, 300, 7, 2),
+        }),
+        // A share with no call count books one request; a build writing the seconds alone still
+        // lands the turn in its day.
+        turnCompletedLine(
+          "2026-06-02T10:00:01Z",
+          "sess-a",
+          "prompt-2",
+          { [GROK_DATED_MODEL]: (({ modelCalls: _calls, ...rest }) => rest)(grokUsage(5, 6)) },
+          SECONDS_ONLY,
+        ),
+        // A line stamped 0 (the writer's clock failed) counts in the totals and in no day.
+        turnCompletedLine(
+          "2026-06-02T10:00:02Z",
+          "sess-a",
+          "prompt-3",
+          { [GROK_DATED_MODEL]: grokUsage(1, 1) },
+          { agent: null, us: null, seconds: 0 },
+        ),
+      ]);
+      return { roots: [root] };
+    },
+    check(report) {
+      expect(grokHaikuRow(report)).toEqual({
+        input: 10,
+        output: 20,
+        cacheRead: 300,
+        cacheCreation: 7,
+        events: 2,
+      });
+      expect(report.byModel.get(GROK_DATED_MODEL)).toEqual({
+        input: 6,
+        output: 7,
+        cacheRead: 0,
+        cacheCreation: 0,
+        events: 2,
+      });
+      expect([...report.perDay.keys()].sort()).toEqual([
+        localDayKey(Date.parse("2026-06-01T10:00:01Z")),
+        localDayKey(Date.parse("2026-06-02T10:00:01Z")),
+      ]);
+      expect(undatedUsage(report).get(GROK_DATED_MODEL)).toEqual({
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheCreation: 0,
+        events: 1,
+      });
+    },
+  },
+  ...[
+    { zone: "America/New_York", day: "2026-06-01" },
+    { zone: "UTC", day: "2026-06-02" },
+  ].map(
+    ({ zone, day }): ReaderScenario<UsageReport> => ({
+      name: `buckets by the user's local day in ${zone}, not the UTC day`,
+      build(dir) {
+        const root = join(dir, "sessions");
+        writeGrokUpdates(root, GROK_CWD, "sess-a", [
+          turnCompletedLine("2026-06-02T01:00:00Z", "sess-a", "prompt-1", {
+            [HAIKU]: grokUsage(1, 2),
+          }),
+        ]);
+        return { roots: [root], timeZone: zone };
+      },
+      check(report) {
+        expect([...report.perDay.keys()]).toEqual([day]);
+      },
+    }),
+  ),
+  {
+    name: "dates a turn by its own clock before the envelope's, and by timestamp_us before the seconds",
+    build(dir) {
+      const root = join(dir, "sessions");
+      writeGrokUpdates(root, GROK_CWD, "sess-a", [
+        turnCompletedLine(
+          "2026-06-01T10:00:00Z",
+          "sess-a",
+          "prompt-1",
+          { [HAIKU]: grokUsage(1, 2) },
+          {
+            us: "2026-06-03T10:00:00Z",
+            seconds: "2026-06-05T10:00:00Z",
+          },
+        ),
+        turnCompletedLine(
+          "2026-06-02T10:00:00Z",
+          "sess-a",
+          "prompt-2",
+          { [HAIKU]: grokUsage(1, 2) },
+          {
+            agent: null,
+            seconds: "2026-06-05T10:00:00Z",
+          },
+        ),
+      ]);
+      return { roots: [root], timeZone: "UTC" };
+    },
+    check(report) {
+      expect([...report.perDay.keys()].sort()).toEqual(["2026-06-01", "2026-06-02"]);
+    },
+  },
+  {
+    name: "counts a turn once across two homes, each model of a turn under its own id, and a turn with no prompt id not at all",
+    build(dir) {
+      const first = join(dir, "home-a", "sessions");
+      const second = join(dir, "home-b", "sessions");
+      const copied = turnCompletedLine("2026-06-01T10:00:01Z", "sess-a", "prompt-1", {
+        [HAIKU]: grokUsage(10, 20),
+      });
+      writeGrokUpdates(first, GROK_CWD, "sess-a", [
+        copied,
+        turnCompletedLine("2026-06-01T10:00:02Z", "sess-a", undefined, {
+          [HAIKU]: grokUsage(99, 99),
+        }),
+      ]);
+      // The same session carried into the other home repeats the turn under its own prompt id.
+      writeGrokUpdates(second, GROK_CWD, "sess-a", [
+        copied,
+        turnCompletedLine("2026-06-01T10:00:03Z", "sess-a", "prompt-2", {
+          [HAIKU]: grokUsage(1, 2),
+          [GROK_DATED_MODEL]: grokUsage(3, 4),
+        }),
+      ]);
+      return { roots: [first, second] };
+    },
+    check(report) {
+      expect(grokHaikuRow(report)).toEqual({
+        input: 11,
+        output: 22,
+        cacheRead: 0,
+        ...NO_CACHE_CREATION,
+        events: 2,
+      });
+      expect(report.byModel.get(GROK_DATED_MODEL)).toEqual({
+        input: 3,
+        output: 4,
+        cacheRead: 0,
+        ...NO_CACHE_CREATION,
+        events: 1,
+      });
+    },
+  },
+  {
+    name: "counts a /fork's copied turn once, on the day of its own clock, though the copy sorts first under a later envelope",
+    build(dir) {
+      return { roots: [forkedSessions(dir)], timeZone: "UTC" };
+    },
+    check(report) {
+      expect(grokHaikuRow(report)).toEqual({
+        input: 11,
+        output: 22,
+        cacheRead: 0,
+        ...NO_CACHE_CREATION,
+        events: 2,
+      });
+      expect([...report.perDay.keys()].sort()).toEqual(["2026-06-01", "2026-06-03"]);
+      expect(report.perDay.get("2026-06-01")?.get(HAIKU)?.events).toBe(1);
+    },
+  },
+  {
+    name: "keeps a /fork's copied turn out of a window its original predates, whatever the fork's envelope says",
+    build(dir) {
+      return { roots: [forkedSessions(dir)], sinceMs: JUNE_2 };
+    },
+    check(report) {
+      expect(grokHaikuRow(report)).toEqual({
+        input: 1,
+        output: 2,
+        cacheRead: 0,
+        ...NO_CACHE_CREATION,
+        events: 1,
+      });
+    },
+  },
+  {
+    name: "skips torn lines and other updates whose text carries the needle",
+    build(dir) {
+      const root = join(dir, "sessions");
+      writeGrokUpdates(root, GROK_CWD, "sess-a", [
+        // A tool call carrying the exact needle bytes: scanned, then dropped by its update kind.
+        needleCarryingToolCall("2026-06-01T10:00:00Z", "sess-a"),
+        turnCompletedLine("2026-06-01T10:00:01Z", "sess-a", "prompt-1", {
+          [HAIKU]: grokUsage(50, 50),
+        }).slice(0, -40),
+        turnCompletedLine("2026-06-01T10:00:02Z", "sess-a", "prompt-2", {
+          [HAIKU]: grokUsage(10, 20),
+        }),
+      ]);
+      return { roots: [root] };
+    },
+    check(report) {
+      expect(grokHaikuRow(report)).toEqual({
+        input: 10,
+        output: 20,
+        cacheRead: 0,
+        ...NO_CACHE_CREATION,
+        events: 1,
+      });
+      expect(report.byModel.has("x")).toBe(false);
+    },
+  },
+  {
+    name: "applies the sinceMs cutoff per turn, on the seconds clock too, and skips stale files by mtime",
+    build(dir) {
+      const root = join(dir, "sessions");
+      const stale = writeGrokUpdates(root, GROK_CWD, "sess-old", [
+        turnCompletedLine("2026-06-03T09:00:00Z", "sess-old", "prompt-1", {
+          [HAIKU]: grokUsage(500, 500),
+        }),
+      ]);
+      ageFile(stale, "2026-01-01T00:00:00Z");
+      writeGrokUpdates(root, GROK_CWD, "sess-a", [
+        turnCompletedLine("2026-06-01T10:00:00Z", "sess-a", "prompt-1", {
+          [HAIKU]: grokUsage(100, 100),
+        }),
+        turnCompletedLine(
+          "2026-06-03T10:00:00Z",
+          "sess-a",
+          "prompt-2",
+          { [HAIKU]: grokUsage(10, 20) },
+          SECONDS_ONLY,
+        ),
+      ]);
+      return { roots: [root], sinceMs: JUNE_2 };
+    },
+    check(report) {
+      expect(grokHaikuRow(report)).toEqual({
+        input: 10,
+        output: 20,
+        cacheRead: 0,
+        ...NO_CACHE_CREATION,
+        events: 1,
+      });
+    },
+  },
+  {
+    name: "contributes nothing for a child session, tagged in its summary or named by a parent's spawn, and counts the parent prompt that spawned two once",
+    build(dir) {
+      const root = join(dir, "sessions");
+      writeGrokUpdates(root, GROK_CWD, "sess-parent", [
+        subagentSpawnedLine("2026-06-01T10:00:00Z", "sess-parent", "sess-tagged", "prompt-1"),
+        subagentSpawnedLine("2026-06-01T10:00:01Z", "sess-parent", "sess-a-untagged", "prompt-1"),
+        // The parent's turn: its own call and both children's, folded in by grok.
+        turnCompletedLine("2026-06-01T10:00:05Z", "sess-parent", "prompt-1", {
+          [HAIKU]: grokUsage(30, 12, 0, 0, 3),
+        }),
+      ]);
+      writeGrokUpdates(root, GROK_CWD, "sess-tagged", [
+        turnCompletedLine("2026-06-01T10:00:02Z", "sess-tagged", "prompt-a", {
+          [HAIKU]: grokUsage(20, 4),
+        }),
+      ]);
+      writeGrokSummary(root, GROK_CWD, "sess-tagged", "subagent");
+      // Sorts before its parent, so the spawn set must be gathered before the fold.
+      writeGrokUpdates(root, GROK_CWD, "sess-a-untagged", [
+        turnCompletedLine("2026-06-01T10:00:03Z", "sess-a-untagged", "prompt-b", {
+          [HAIKU]: grokUsage(5, 6),
+        }),
+      ]);
+      // A resumed child whose spawn sits in a log outside the roots: its tag alone hides it.
+      writeGrokUpdates(root, GROK_CWD, "sess-resumed", [
+        turnCompletedLine("2026-06-01T10:00:04Z", "sess-resumed", "prompt-c", {
+          [HAIKU]: grokUsage(7, 8),
+        }),
+      ]);
+      writeGrokSummary(root, GROK_CWD, "sess-resumed", "subagent_resume");
+      return { roots: [root] };
+    },
+    check(report) {
+      expect(grokHaikuRow(report)).toEqual({
+        input: 30,
+        output: 12,
+        cacheRead: 0,
+        ...NO_CACHE_CREATION,
+        events: 3,
+      });
     },
   },
 ];

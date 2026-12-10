@@ -12,12 +12,12 @@ on:
         required: true
         type: string
       expect-clis:
-        description: true asserts the agent CLIs (claude/copilot/codex/agy) are installed after optional setup; false asserts they are absent.
+        description: true asserts the agent CLIs (claude/copilot/codex/agy/grok) are installed after optional setup; false asserts they are absent.
         type: boolean
         default: false
       setup-clis:
         description: >-
-          true runs `agent shell clis` after install: the four vendors'
+          true runs `agent shell clis` after install: the five vendors'
           own installers, at their latest (no --cooldown, so no anonymous
           GitHub API read that a shared runner IP could exhaust).
         type: boolean
@@ -80,6 +80,15 @@ jobs:
           INSTALLER_ARGS: ${{ inputs.args }}
 
       # The INSTALLED agent, not the checkout's launcher.
+      #
+      # The user Path before the vendors' installers edit it: the smoke proves agy's and Grok's
+      # entries were ADDED by the run, not merely present.
+      - name: Record the user Path before the installs
+        if: ${{ inputs.setup-clis }}
+        shell: pwsh
+        run: |
+          [Environment]::GetEnvironmentVariable('Path', 'User') | Set-Content -Path "$env:RUNNER_TEMP\user-path-before.txt" -NoNewline
+
       - name: Run agent shell clis
         if: ${{ inputs.setup-clis }}
         shell: pwsh
@@ -99,3 +108,4 @@ jobs:
           EXPECT_CLIS: ${{ inputs.expect-clis }}
           EXPECT_WIRING: ${{ inputs.expect-wiring }}
           SETUP_LAUNCHERS: ${{ inputs.setup-launchers }}
+          USER_PATH_BEFORE: ${{ runner.temp }}\user-path-before.txt

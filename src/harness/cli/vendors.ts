@@ -2,6 +2,8 @@
 // and self-update, and every write its installer makes outside copilot-env's homes is named here.
 import { posix, win32 } from "node:path";
 import type { ReleaseRepo } from "../../install/resolve-release.ts";
+import { type ScannableMessage, scannable } from "../../lib/terminal/message.ts";
+import { quotePowerShell } from "../../lib/text/shell_quote.ts";
 import type { CliCommand } from "./clis.ts";
 
 /** Claude Code's documented POSIX one-liner; `bash -s stable` is the cooldown's channel pin. */
@@ -49,6 +51,33 @@ const AGY_INSTALL_SH = "https://antigravity.google/cli/install.sh";
 /** The Windows twin, the same shape. */
 const AGY_INSTALL_PS1 = "https://antigravity.google/cli/install.ps1";
 
+/** The Grok CLI's documented one-liner; a positional version (`bash -s <version>`) pins it. */
+const GROK_INSTALL_SH = "https://x.ai/cli/install.sh";
+
+/** The Windows twin; `$env:GROK_VERSION` set before the line pins it. */
+const GROK_INSTALL_PS1 = "https://x.ai/cli/install.ps1";
+
+/** The npm package the Grok CLI's builds are also published as: its `time` map dates each version for `--cooldown`, and its `latest` tag is the installer's `stable` pointer. */
+const GROK_NPM_PACKAGE = "@xai-official/grok";
+
+/** Where the Grok installer downloads `grok-<version>-<os>-<arch>` from: x.ai, then the GCS fallback it takes when x.ai cannot be reached. */
+const GROK_ARTIFACT_BASES = [
+  "https://x.ai/cli",
+  "https://storage.googleapis.com/grok-build-public-artifacts/cli",
+] as const;
+
+/** The installer's `os` word per platform; anything else is `linux`. */
+const GROK_OS: Partial<Record<NodeJS.Platform, string>> = { darwin: "macos", win32: "windows" };
+
+/** The names the Grok installer gives one download in its bin dir (grok 1.0.106): `agent` collides with copilot-env's launcher wherever that dir leads PATH. */
+export const GROK_LINK_NAMES = ["grok", "agent", "gork"] as const;
+
+/** The lines the Grok POSIX installer fences its rc block with; a re-run replaces the block. */
+export const GROK_PROFILE_MARKERS = [
+  "# >>> grok installer >>>",
+  "# <<< grok installer <<<",
+] as const;
+
 /** The profile files `agy install` appends its PATH line to, each that exists (it creates none, whatever SHELL says; agy 1.5.25 in scratch homes), in its order. */
 export const AGY_PROFILE_FILES = [
   [".bashrc"],
@@ -65,14 +94,27 @@ export const AGY_PROFILE_MARKER = "# Added by Antigravity CLI installer";
 /** The User PATH the Codex and Antigravity Windows installers and winget edit. */
 const WINDOWS_USER_PATH = "HKCU\\Environment\\Path";
 
+/** What lstat finds at a path: nothing, a symlink with its raw target (dangling or not), anything
+ *  else, or a refusal to look (EACCES, a transient fault). Fail-closed: a reader that must not
+ *  touch another tool's file treats `unreadable` as present. */
+export type HostEntry =
+  | { kind: "absent" }
+  | { kind: "symlink"; target: string }
+  | { kind: "other" }
+  | { kind: "unreadable" };
+
 /** The host an install is planned for: what the vendors' install scripts read to decide where
  *  they write. The knobs `env` carries, as the installers read them: CODEX_INSTALL_DIR and
  *  CODEX_HOME (Codex), PREFIX, ZDOTDIR, and XDG_CONFIG_HOME (the Copilot CLI), XDG_DATA_HOME,
- *  XDG_STATE_HOME, XDG_CACHE_HOME, and CLAUDE_CONFIG_DIR (Claude Code), and SHELL (both profile
- *  picks). */
+ *  XDG_STATE_HOME, XDG_CACHE_HOME, and CLAUDE_CONFIG_DIR (Claude Code), GROK_BIN_DIR,
+ *  GROK_HOME, GROK_VERSION, GROK_CHANNEL, GROK_DEPLOYMENT_KEY, and TMPDIR (the Grok CLI), and
+ *  SHELL (the profile picks). */
 export interface InstallHost {
   /** Picks the path flavour and each vendor's Windows arm, so any OS's plan is computable here. */
   platform: NodeJS.Platform;
+
+  /** Picks the build a vendor's download URL names, where a pin is proven to exist before it is announced. */
+  arch: NodeJS.Architecture;
 
   /** The POSIX installers' default prefix root and profile home (Claude's Windows writes too). */
   home: string;
@@ -89,6 +131,16 @@ export interface InstallHost {
   /** The Copilot installer picks a bash profile by which of the user's files exist. */
   exists(path: string): boolean;
 
+  /** What sits at a path by lstat (HostEntry): the Grok installer's bin dir is read this way, a
+   *  dangling link being as much in its way as a file. */
+  entry(path: string): HostEntry;
+
+  /** The canonical file a link chain reaches; throws where it dangles. */
+  realpath(path: string): string;
+
+  /** A regular file, through links: what Grok's own aliases must reach to be its. */
+  isFile(path: string): boolean;
+
   /** A dry run only: the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
   planned?: ReadonlySet<string>;
 }
@@ -101,16 +153,43 @@ export type VendorWrite =
   | { kind: "value"; path: string; detail: string };
 
 /** What `--cooldown` can pin for a vendor: a GitHub release old enough (`version` spells its tag
- *  the way the installer takes it), a channel the installer takes in a version's place, or nothing
- *  because the installer takes no version at all. */
+ *  the way the installer takes it), an npm package whose `time` map dates the versions the
+ *  installer takes verbatim (`artifacts` names the download the installer would make on a host;
+ *  a pin is announced only once it answers), a channel the installer takes in a version's place,
+ *  or nothing because the installer takes no version at all. */
 type VendorReleases =
   | { kind: "github"; repo: ReleaseRepo; version(tag: string): string }
+  | {
+      kind: "npm";
+      package: string;
+      artifacts(version: string, host: InstallHost, has: (tool: string) => boolean): Artifact;
+    }
   | { kind: "channel"; pin: string; label: string }
   | { kind: "none"; label: string };
 
+/** A vendor's download for one version on one host, as its installer would make it: the
+ *  pointer it probes first, the URLs it tries at that host in its order (the extensions `has`
+ *  says the host can decode), and the same at its fallback host, taken only when the pointer
+ *  does not answer. */
+export interface Artifact {
+  name: string;
+  pointer: string;
+  urls: string[];
+  fallbackUrls: string[];
+}
+
+/** A version an installer reads from this process's environment when its line names none. */
+interface InheritedPin {
+  /** The variable, as the installer reads it. */
+  variable: string;
+
+  /** Its value, taken verbatim as the pin. */
+  value: string;
+}
+
 /** How one vendor installs its CLI. `pin` is what `--cooldown` resolved: the channel, a release
  *  version, or null for the vendor's latest. */
-interface Vendor {
+export interface Vendor {
   /** What `--cooldown` can pin for this vendor (VendorReleases). */
   releases: VendorReleases;
 
@@ -128,6 +207,20 @@ interface Vendor {
   /** The directory the installer puts the binary in, as its script resolves it from `host`
    *  (winget: the package directory of its portable layout). */
   binDir(host: InstallHost): string;
+
+  /** Directories led onto the installer child's PATH, each spelled as the script itself spells
+   *  it (a script's PATH test is a string match); absent for a script whose writes do not depend
+   *  on what PATH holds. */
+  leadPath?(host: InstallHost): string[];
+
+  /** The pin the installer would take from this process's environment with none on its line: the
+   *  plan narrates it instead of announcing latest, and leaves the variable in the child's
+   *  environment as it is; absent for a script that reads none. */
+  inheritedPin?(host: InstallHost): InheritedPin | null;
+
+  /** Why the plan must not run this installer on `host` (a file of someone else's it would
+   *  replace), or null; absent for an installer that replaces nothing it did not make. */
+  refusal?(host: InstallHost): ScannableMessage | null;
 
   /** What the installer writes outside copilot-env's homes, in the order it lands them, `binary`
    *  (installedBinaryPath) among them. */
@@ -205,6 +298,235 @@ function codexBinDir(host: InstallHost): string {
   return host.platform === "win32"
     ? win32.join(host.localAppData, "Programs", "OpenAI", "Codex", "bin")
     : posix.join(host.home, ".local", "bin");
+}
+
+/** The Grok installer's bin dir as its POSIX script spells it, `${GROK_BIN_DIR:-$HOME/.grok/bin}`
+ *  by string concatenation: its PATH test compares strings, so a HOME with a trailing slash keeps
+ *  it. The filesystem path is this normalized (grokBinDir). */
+function grokBinDirSpelled(host: InstallHost): string {
+  return knob(host, "GROK_BIN_DIR") ?? `${host.home}/.grok/bin`;
+}
+
+function grokBinDir(host: InstallHost): string {
+  return pathOf(host).normalize(grokBinDirSpelled(host));
+}
+
+/** The Grok installer's download of `version` on `host`, as its script makes it: `grok-<version>-
+ *  <os>-<arch>` from x.ai while the channel pointer there answers, else from the GCS fallback;
+ *  `.zst` only with zstd on the host, `.gz` only with gzip, then the bare file (`.exe`, then bare,
+ *  on Windows). */
+function grokArtifacts(
+  version: string,
+  host: InstallHost,
+  has: (tool: string) => boolean,
+): Artifact {
+  const os = GROK_OS[host.platform] ?? "linux";
+  const arch = host.arch === "arm64" ? "aarch64" : "x86_64";
+  const name = `grok-${version}-${os}-${arch}`;
+  const suffixes =
+    host.platform === "win32"
+      ? [".exe", ""]
+      : [...(has("zstd") ? [".zst"] : []), ...(has("gzip") ? [".gz"] : []), ""];
+  const [primary, fallback] = GROK_ARTIFACT_BASES;
+  const channel = knob(host, "GROK_CHANNEL") ?? "stable";
+  return {
+    name,
+    pointer: `${primary}/${channel}`,
+    urls: suffixes.map((suffix) => `${primary}/${name}${suffix}`),
+    fallbackUrls: suffixes.map((suffix) => `${fallback}/${name}${suffix}`),
+  };
+}
+
+/** The rc file the Grok POSIX installer appends its block to, by `basename "$SHELL"`: bash, zsh,
+ *  and fish each have one, any other shell none. */
+export function grokProfile(host: InstallHost): string | null {
+  switch (posix.basename(host.env.SHELL ?? "")) {
+    case "bash":
+      return posix.join(host.home, ".bashrc");
+    case "zsh":
+      return posix.join(host.home, ".zshrc");
+    case "fish":
+      return posix.join(host.home, ".config", "fish", "config.fish");
+    default:
+      return null;
+  }
+}
+
+/** A write an installer makes only when `present` exists: disclosed as it is when the file is on
+ *  disk, as conditional when a dry run's earlier plan may create it, else not at all. */
+function whenPresent(
+  host: InstallHost,
+  present: string,
+  write: { path: string; detail: string },
+): VendorWrite[] {
+  if (host.exists(present)) return [{ kind: "file", ...write }];
+  if (host.planned?.has(present)) {
+    const detail = `${write.detail}, once the earlier installer creates the file`;
+    return [{ kind: "file", path: write.path, detail }];
+  }
+  return [];
+}
+
+/** The file a chain of symlinks at `path` ends at, whether or not it exists, as the Grok installer
+ *  follows it (relative targets against the link's own directory, forty links deep; a cycle or a
+ *  longer chain leaves the path itself). A write through the link lands there. */
+function followLinks(host: InstallHost, path: string): string {
+  let current = path;
+  for (let depth = 0; depth < 40; depth++) {
+    const entry = host.entry(current);
+    if (entry.kind !== "symlink") return current;
+    current = posix.normalize(
+      posix.isAbsolute(entry.target)
+        ? entry.target
+        : posix.join(posix.dirname(current), entry.target),
+    );
+  }
+  return path;
+}
+
+/** The Grok POSIX installer's rc file edits, at the file a symlinked rc resolves to (the script
+ *  follows the link first, dangling or not), in landing order: a `.bak.<timestamp>` copy of a file
+ *  that exists and holds no block yet, on macOS bash a line sourcing ~/.bashrc in a ~/.bash_profile
+ *  that exists (through its own symlink), a re-run's `.tmp.<pid>` staging file where a block
+ *  already sits, then the fenced block itself. */
+function grokProfileWrites(host: InstallHost): VendorWrite[] {
+  const picked = grokProfile(host);
+  if (picked === null) return [];
+  const rc = followLinks(host, picked);
+  const bashProfile = posix.join(host.home, ".bash_profile");
+  const sourcingLine =
+    host.platform === "darwin" && picked.endsWith(".bashrc")
+      ? whenPresent(host, bashProfile, {
+          path: followLinks(host, bashProfile),
+          detail: "a line sourcing ~/.bashrc, when it has none",
+        })
+      : [];
+  const rewrite: VendorWrite[] = host.exists(picked)
+    ? [
+        {
+          kind: "file",
+          path: `${rc}.tmp.<pid>`,
+          detail: "a re-run's staging file where a block already sits, renamed into place",
+        },
+      ]
+    : [];
+  return [
+    ...whenPresent(host, picked, {
+      path: `${rc}.bak.<timestamp>`,
+      detail: "a copy it keeps before its first block",
+    }),
+    ...sourcingLine,
+    ...rewrite,
+    { kind: "file", path: rc, detail: "a PATH and completions block it appends" },
+  ];
+}
+
+/** The two files both Grok installers write with GROK_DEPLOYMENT_KEY set: each written when the
+ *  deployment answers with it and removed when it answers without it; a request that fails leaves
+ *  both in place, and none is touched without the key. */
+function grokDeploymentWrites(host: InstallHost, grokHome: string): VendorWrite[] {
+  if (knob(host, "GROK_DEPLOYMENT_KEY") === undefined) return [];
+  const path = pathOf(host);
+  return [
+    {
+      kind: "file",
+      path: path.join(grokHome, "managed_config.toml"),
+      detail:
+        "the deployment's managed config, written when the deployment answers with one and removed when it answers without it",
+    },
+    {
+      kind: "file",
+      path: path.join(grokHome, "requirements.toml"),
+      detail:
+        "the deployment's requirements, written when the deployment answers with them and removed when it answers without them",
+    },
+  ];
+}
+
+/** The canonical file `path` reaches, or null for a link that dangles. */
+function resolvedOrNull(host: InstallHost, path: string): string | null {
+  try {
+    return host.realpath(path);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the symlink at `link` is one of Grok's own aliases: it reaches a regular file under
+ *  ~/.grok/downloads/ named `grok-*`. A link that dangles, or reaches anything else, is someone
+ *  else's. */
+function grokOwnLink(host: InstallHost, link: string): boolean {
+  const downloads = posix.join(host.home, ".grok", "downloads");
+  const canonical = resolvedOrNull(host, downloads) ?? downloads;
+  const target = resolvedOrNull(host, link);
+  if (target === null || !host.isFile(target)) return false;
+  return posix.dirname(target) === canonical && posix.basename(target).startsWith("grok-");
+}
+
+/** The entry in the Grok bin dir its installer would replace that is not Grok's own, or null,
+ *  each alias classified by one lstat. On POSIX `ln -sf` takes every one of its three names, so
+ *  anything there but Grok's own link is in the way; on Windows Install-Exe copies over agent.exe
+ *  and gork.exe, and a Grok install always has grok.exe beside them, so an alias with no grok.exe
+ *  is another tool's. */
+function grokForeignEntry(host: InstallHost, bin: string): string | null {
+  if (host.platform !== "win32") {
+    for (const name of GROK_LINK_NAMES) {
+      const path = posix.join(bin, name);
+      const entry = host.entry(path);
+      if (entry.kind === "absent") continue;
+      if (entry.kind === "symlink" && grokOwnLink(host, path)) continue;
+      return path;
+    }
+    return null;
+  }
+  if (host.entry(win32.join(bin, "grok.exe")).kind !== "absent") return null;
+  for (const name of ["agent.exe", "gork.exe"]) {
+    const path = win32.join(bin, name);
+    if (host.entry(path).kind !== "absent") return path;
+  }
+  return null;
+}
+
+/** Why the Grok installer must not run on `host`: a replacement inside its own bin dir that no
+ *  PATH lead prevents (copilot-env's own `agent` under a GROK_BIN_DIR of ~/.local/bin, say). Null
+ *  when the dir is free or holds Grok's own aliases. */
+function grokRefusal(host: InstallHost): ScannableMessage | null {
+  const bin = grokBinDir(host);
+  const path = grokForeignEntry(host, bin);
+  if (path === null) return null;
+
+  const override = knob(host, "GROK_BIN_DIR");
+  const where = override === undefined ? "its bin dir" : `GROK_BIN_DIR=${override}`;
+  const how = host.platform === "win32" ? "a copy of" : "a link to";
+  const clear = host.platform === "win32" ? "Remove-Item Env:GROK_BIN_DIR" : "unset GROK_BIN_DIR";
+  return scannable({
+    headline: `Grok CLI is left alone: ${path} is not Grok's, and its installer would replace it with ${how} its download (${where}).`,
+    lead: "Pick one:",
+    actions: [
+      [`move ${path} away`, "let the installer write there"],
+      ...(override === undefined ? [] : [[clear, "install under ~/.grok/bin"] as [string, string]]),
+    ],
+  });
+}
+
+/** The OS temp scratch the Grok POSIX installer stages in and removes again: its mktemp file and
+ *  chunk directory, and with GROK_DEPLOYMENT_KEY the file the key is sent through. The tree named
+ *  is the one TMPDIR spells; mktemp on macOS may pick the per-user temp dir ahead of it, which the
+ *  detail says. */
+function grokScratchWrite(host: InstallHost): VendorWrite {
+  const staged = [
+    "a compressed download and its chunk directory",
+    ...(knob(host, "GROK_DEPLOYMENT_KEY") === undefined
+      ? []
+      : ["the authorization header file GROK_DEPLOYMENT_KEY is sent through"]),
+  ].join(", ");
+  const picked =
+    host.platform === "darwin" ? " (on macOS, the per-user temp dir mktemp picks)" : "";
+  return {
+    kind: "file",
+    path: tree(host, knob(host, "TMPDIR") ?? "/tmp"),
+    detail: `${staged}, removed again${picked}`,
+  };
 }
 
 export const VENDORS = {
@@ -456,14 +778,143 @@ export const VENDORS = {
           path: tree(host, host.home, ".cache", "antigravity", "staging"),
           detail: "a download it removes again",
         },
-        ...profiles.flatMap((path): VendorWrite[] => {
-          if (host.exists(path)) return [{ kind: "file", path, detail: "a PATH line it appends" }];
-          if (host.planned?.has(path)) {
-            const detail = "a PATH line it appends, once the earlier installer creates the file";
-            return [{ kind: "file", path, detail }];
-          }
-          return [];
-        }),
+        ...profiles.flatMap((path) =>
+          whenPresent(host, path, { path, detail: "a PATH line it appends" }),
+        ),
+      ];
+    },
+  },
+  // The Grok installer downloads one binary and gives it three names (GROK_LINK_NAMES): symlinks
+  // in its bin dir on POSIX, copies on Windows. The binary writes its user guide under its home
+  // when the installer runs it for `--version`; gork comes from a build that answers
+  // `completions --name gork`.
+  grok: {
+    releases: { kind: "npm", package: GROK_NPM_PACKAGE, artifacts: grokArtifacts },
+    npmPackage: GROK_NPM_PACKAGE,
+    posixLine: (pin) => `curl -fsSL ${GROK_INSTALL_SH} | bash${pin === null ? "" : ` -s ${pin}`}`,
+    windows: {
+      kind: "powershell",
+      line: (pin) =>
+        pin === null
+          ? `irm ${GROK_INSTALL_PS1} | iex`
+          : `$env:GROK_VERSION = ${quotePowerShell(pin)}; irm ${GROK_INSTALL_PS1} | iex`,
+    },
+    binDir: grokBinDir,
+    // The script links into ~/.local/bin or /usr/local/bin only when its string-match PATH test
+    // misses its own BIN_DIR, so the child's PATH carries that exact spelling.
+    leadPath: (host) => (host.platform === "win32" ? [] : [grokBinDirSpelled(host)]),
+    refusal: grokRefusal,
+    // GROK_VERSION in the shell is the user's pin, as GROK_CHANNEL is their channel: install.ps1
+    // reads it when its line names no version, so the plan says so instead of announcing latest
+    // and leaves the value for the script to read. install.sh takes a version on its line alone.
+    inheritedPin: (host) => {
+      const value = knob(host, "GROK_VERSION");
+      if (host.platform !== "win32" || value === undefined) return null;
+      return { variable: "GROK_VERSION", value };
+    },
+    writes: (host, binary) => {
+      const path = pathOf(host);
+      const grokHome = path.join(host.home, ".grok");
+      const bin = grokBinDir(host);
+      const guide: VendorWrite = {
+        kind: "file",
+        path: tree(host, knob(host, "GROK_HOME") ?? grokHome, "docs"),
+        detail: "its user guide, written by the binary when the installer runs it",
+      };
+      const config: VendorWrite = {
+        kind: "file",
+        path: path.join(grokHome, "config.toml"),
+        detail:
+          "the [cli] block it owns: the installer, and the channel when it is alpha or enterprise",
+      };
+      const deployment = grokDeploymentWrites(host, grokHome);
+      if (host.platform === "win32") {
+        return [
+          {
+            kind: "file",
+            path: tree(host, grokHome, "downloads"),
+            detail: "the binary the copies are made from, and downloads it removes again",
+          },
+          guide,
+          {
+            kind: "file",
+            path: binary,
+            detail:
+              "a copy of the download; a copy in use is renamed aside as grok.exe.old, an older .old removed first",
+          },
+          {
+            kind: "file",
+            path: win32.join(bin, "agent.exe"),
+            detail: "its second name, agent.exe.old the same way",
+          },
+          {
+            kind: "file",
+            path: win32.join(bin, "gork.exe"),
+            detail: "its third name from a build that knows it, gork.exe.old the same way",
+          },
+          {
+            kind: "file",
+            path: win32.join(bin, "grove.exe"),
+            detail:
+              "its git hook helpers, grove-fsmonitor.exe and grove-credential.exe beside it, all three or none; an older set waits as <name>.exe.bak-<pid> meanwhile, one in use is renamed aside as <name>.exe.old",
+          },
+          {
+            kind: "file",
+            path: tree(host, host.localAppData, "grok", "git"),
+            detail: "a bundled MinGit, one directory per version, when the release ships one",
+          },
+          {
+            kind: "file",
+            path: tree(host, grokHome, "completions"),
+            detail: "its PowerShell completions",
+          },
+          config,
+          ...deployment,
+          { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
+        ];
+      }
+      const download = posix.join(grokHome, "downloads", "grok-<platform>");
+      const link = (name: string, detail?: string): VendorWrite => ({
+        kind: "link",
+        path: posix.join(bin, name),
+        target: download,
+        ...(detail === undefined ? {} : { detail }),
+      });
+      const scratch = grokScratchWrite(host);
+      return [
+        scratch,
+        {
+          kind: "file",
+          path: tree(host, grokHome, "downloads"),
+          detail: "the binary, and the .tmp.<pid> it is renamed from",
+        },
+        guide,
+        link("grok"),
+        link("agent", "its second name"),
+        link("gork", "its third name, from a build that knows it"),
+        {
+          kind: "file",
+          path: tree(host, grokHome, "completions"),
+          detail: "its bash and zsh completions",
+        },
+        {
+          kind: "file",
+          path: posix.join(host.home, ".config", "fish", "completions", "grok.fish"),
+          detail: "its fish completions, gork.fish beside it",
+        },
+        ...(host.exists(config.path)
+          ? [
+              {
+                kind: "file" as const,
+                path: `${config.path}.tmp.<pid>`,
+                detail:
+                  "a re-run's staging file where a [cli] block already sits, renamed into place",
+              },
+            ]
+          : []),
+        config,
+        ...deployment,
+        ...grokProfileWrites(host),
       ];
     },
   },

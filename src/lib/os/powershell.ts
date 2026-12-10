@@ -18,12 +18,20 @@ export type PowershellExe = "powershell" | "pwsh";
 
 /** Windows PowerShell 5.1 spawned from pwsh 7 inherits pwsh's PSModulePath and its in-box cmdlets
  *  fail to autoload, so a `powershell` child gets the variable under no casing and `pwsh` keeps
- *  its own. */
+ *  its own. `leadPath` heads the child's PATH and `extra` rides on top of the inherited
+ *  environment (a vendor installer's bin dir and home). */
 export function withPowershellChildEnv<T>(
   exe: PowershellExe,
   spawn: (env: Record<string, string>) => T,
+  opts: { leadPath?: readonly string[]; extra?: Record<string, string> } = {},
 ): T {
-  return spawn(childEnv({ omit: (upper) => exe === "powershell" && upper === "PSMODULEPATH" }));
+  return spawn(
+    childEnv({
+      leadPath: opts.leadPath,
+      extra: opts.extra,
+      omit: (upper) => exe === "powershell" && upper === "PSMODULEPATH",
+    }),
+  );
 }
 
 /** A PowerShell process writes its profile scaffolding (AppData\\Roaming, the PSReadLine history)

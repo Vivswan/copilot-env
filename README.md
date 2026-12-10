@@ -22,7 +22,7 @@ TypeScript port of the original Python `copilot-api` helper. Runs on Linux, macO
 
 - A GitHub account with Copilot access. `agent profile auth` stores the credential: device flow, your `gh` login, or a token.
 - Linux, macOS, or Windows. Nothing else first: the install is one self-contained binary, and on Windows the installer needs only Windows PowerShell 5.1 or pwsh 7.
-- The Claude and Codex CLIs, or let `agent shell clis` install them (and the Copilot and Antigravity CLIs) through their vendors' own installers (no Node.js or npm).
+- The Claude and Codex CLIs, or let `agent shell clis` install them (and the Copilot, Antigravity, and Grok CLIs) through their vendors' own installers (no Node.js or npm).
 
 ## Quick start
 
@@ -39,7 +39,7 @@ powershell -c "irm https://github.com/Vivswan/copilot-env/releases/latest/downlo
 Then, in a new shell:
 
 ```bash
-agent shell clis     # install the Claude, Codex, Copilot, and Antigravity CLIs (the add probes Direct through them, or at the endpoint without them)
+agent shell clis     # install the Claude, Codex, Copilot, Antigravity, and Grok CLIs (the add probes Direct through the wired ones, or at the endpoint without them)
 agent profile add    # wire Codex, Claude, and Antigravity to GitHub Copilot
 agent start          # run the local proxy (only if the add picked it)
 ```

@@ -7,8 +7,7 @@
 // exported in the shell may belong to another account. The anonymous limit (60/hour/IP) covers a
 // lookup that runs once per `--check`, per autoupdate cooldown, or per CLI install.
 
-import { retry } from "@std/async";
-import type { Fetch } from "../lib/net/fetch.ts";
+import { fetchTextWithRetry, type RetryFetchOptions } from "../lib/net/retry_fetch.ts";
 import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
 import { SECONDS_PER_DAY } from "../lib/time/time.ts";
 
@@ -101,62 +100,15 @@ export function pickAged(releases: Release[], nowSeconds: number, days: number):
   return releases.find((r) => r.dateSeconds <= cutoff) ?? null; // newest-first
 }
 
-// The endpoint occasionally 5xx's, rate-limits, or drops; a few backed-off retries resolve those.
-const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
-
-// Three backoffs doubling from RETRY_BASE_MS before the fault reads as "no release found".
-const MAX_FETCH_ATTEMPTS = 4;
-
-// The first backoff (doubled, jittered); ResolveOptions.retryBaseMs overrides it, tests with 0.
-const RETRY_BASE_MS = 400;
-
-export interface ResolveOptions {
-  fetchImpl?: Fetch;
-  retryBaseMs?: number;
-}
-
-/** A non-retryable response (401/404) gives up immediately: retrying would not fix it; a retryable
- *  one is retried with backoff, so a transient fault resolves instead of reading as a spurious "no
- *  release found". */
-async function fetchReleasesText(
-  url: string,
-  fetchImpl: Fetch,
-  base: number,
-): Promise<string | null> {
-  // A non-retryable status returns null from the callback: to `retry` that is a success, so it
-  // comes straight back after one attempt. The old loop had no ceiling on the backoff, so none
-  // here either: the library's default of 60s would refuse any `retryBaseMs` above it.
-  try {
-    return await retry(
-      async () => {
-        const res = await fetchImpl(url, { headers: GH });
-        if (res.ok) return await res.text();
-        if (RETRYABLE_STATUSES.has(res.status)) throw new Error(`GitHub API ${res.status}`);
-        return null;
-      },
-      {
-        maxAttempts: MAX_FETCH_ATTEMPTS,
-        minTimeout: base,
-        maxTimeout: Number.POSITIVE_INFINITY,
-        multiplier: 2,
-        jitter: 1,
-      },
-    );
-  } catch {
-    return null; // a thrown fetch (network / DNS / connection reset) or the attempts ran out
-  }
-}
+/** The fetch and its retry base (src/lib/net/retry_fetch.ts), as the callers hand them in. */
+export type ResolveOptions = RetryFetchOptions;
 
 async function fetchReleasePage(
   source: ReleaseRepo,
   page: number,
   opts: ResolveOptions,
 ): Promise<ReleasePage | null> {
-  const text = await fetchReleasesText(
-    releasesApi(source.repo, page),
-    opts.fetchImpl ?? fetch,
-    opts.retryBaseMs ?? RETRY_BASE_MS,
-  );
+  const text = await fetchTextWithRetry(releasesApi(source.repo, page), GH, opts);
   return text === null ? null : parseReleasesJson(text, source.tagPattern);
 }
 

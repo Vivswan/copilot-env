@@ -3,8 +3,17 @@
 // COPILOT_ENV_DOWNLOAD_BASE at dist/, so the installer's real fetch/verify/handoff path runs
 // on every PR instead of only once a release exists.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launcherFunctionLines } from "../../src/commands/run/env.ts";
 import {
@@ -16,7 +25,16 @@ import {
   resolveAgentCli,
 } from "../../src/harness/cli/clis.ts";
 import { installProofTarget } from "../../src/harness/cli/install.ts";
-import { AGY_PROFILE_FILES, AGY_PROFILE_MARKER, VENDORS } from "../../src/harness/cli/vendors.ts";
+import {
+  AGY_PROFILE_FILES,
+  AGY_PROFILE_MARKER,
+  GROK_LINK_NAMES,
+  GROK_PROFILE_MARKERS,
+  grokProfile,
+  type InstallHost,
+  VENDORS,
+} from "../../src/harness/cli/vendors.ts";
+import { fileSha256 } from "../../src/install/checksums.ts";
 import { installedBinaryName } from "../../src/install/targets.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
 import { CopilotApiPaths } from "../../src/store/paths.ts";
@@ -163,30 +181,54 @@ function verifyOptionalClis(): void {
   }
 }
 
+/** The user Path's entries, trimmed, their trailing separators dropped, lower-cased. */
+function userPathEntries(value: string): string[] {
+  return value.split(";").map((entry) => entry.trim().replace(/\\+$/, "").toLowerCase());
+}
+
+/** A Windows installer's user Path edit, as the vendor rows disclose it: `binDir` must be absent
+ *  from the value the workflow recorded before `agent shell clis` (USER_PATH_BEFORE) and present
+ *  after, so a stale entry never passes as the installer's write. */
+function assertUserPathAdded(binDir: string, who: string): void {
+  const control = process.env.USER_PATH_BEFORE;
+  if (control === undefined || !existsSync(control)) {
+    console.error(
+      `::error::USER_PATH_BEFORE must name the user Path recorded before agent shell clis, or an entry already there would pass as ${who}'s write`,
+    );
+    process.exit(1);
+  }
+  const before = userPathEntries(readFileSync(control, "utf8"));
+  const after = userPathEntries(
+    output("pwsh", [
+      "-NoProfile",
+      "-Command",
+      "[Environment]::GetEnvironmentVariable('Path','User')",
+    ]) ?? "",
+  );
+  const entry = binDir.toLowerCase();
+  if (before.includes(entry)) {
+    console.error(
+      `::error::${binDir} was on the user Path before agent shell clis ran, so ${who}'s edit cannot be proven`,
+    );
+    process.exit(1);
+  }
+  if (!after.includes(entry)) {
+    console.error(
+      `::error::${who} did not add ${binDir} to the user Path (value: ${after.join(";")})`,
+    );
+    process.exit(1);
+  }
+  console.log(`${who} added ${binDir} to the user Path`);
+}
+
 /** The PATH edit `agy install` (the step the Antigravity installer ends with) makes, as the vendor
  *  row (VENDORS.agy) discloses it: on POSIX its marker and line appended to each of its profile
  *  files that exists, on Windows the user Path value. The smoke proves the row's claim on the real
  *  installer; the CLI rows run in order, so the files earlier installers created exist by then. */
 function verifyAgyInstallerWrites(): void {
   const host = currentHost();
-  const binDir = VENDORS.agy.binDir(host);
   if (isWindows) {
-    const userPath =
-      output("pwsh", [
-        "-NoProfile",
-        "-Command",
-        "[Environment]::GetEnvironmentVariable('Path','User')",
-      ]) ?? "";
-    const entries = userPath
-      .split(";")
-      .map((entry) => entry.trim().replace(/\\+$/, "").toLowerCase());
-    if (!entries.includes(binDir.toLowerCase())) {
-      console.error(
-        `::error::agy install did not add ${binDir} to the user Path (value: ${userPath})`,
-      );
-      process.exit(1);
-    }
-    console.log(`agy install added ${binDir} to the user Path`);
+    assertUserPathAdded(VENDORS.agy.binDir(host), "agy install");
     return;
   }
   const candidates = AGY_PROFILE_FILES.map((segments) => join(host.home, ...segments));
@@ -208,6 +250,166 @@ function verifyAgyInstallerWrites(): void {
     }
   }
   console.log(`agy install appended its PATH line to ${present.join(", ")}`);
+}
+
+/** A symlink's target, or null for anything else at `path` (a file, nothing at all). */
+function linkTarget(path: string): string | null {
+  try {
+    return lstatSync(path).isSymbolicLink() ? readlinkSync(path) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether anything sits at `path`: a file, a directory, or a link, dangling or not. Only
+ *  lstat's own ENOENT reads as absence; any other refusal (EACCES, a transient fault) fails the
+ *  smoke rather than counting as nothing there. */
+function entryAt(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    console.error(`::error::could not look at ${path}: ${String(e)}`);
+    process.exit(1);
+  }
+}
+
+/** The positive control for the absence read below: the Grok script links into `dir` only when
+ *  it is on the PATH it inherits, exists, and is writable, and only when its own `binDir` is NOT
+ *  on that PATH (then the plan's lead is what keeps it off the folder). An absence proves the lead
+ *  only once all four held when `agent shell clis` ran; the workflow arms the dir before that step
+ *  through GITHUB_PATH, which this step inherits too, and nothing of ours puts the bin dir there. */
+function assertFallbackArmed(dir: string, binDir: string): void {
+  const entries = (process.env.PATH ?? "").split(delimiter);
+  const onPath = entries.includes(dir);
+  const binOff = !entries.includes(binDir);
+  let writableDir = false;
+  try {
+    accessSync(dir, constants.W_OK);
+    writableDir = statSync(dir).isDirectory();
+  } catch {
+    writableDir = false;
+  }
+  if (!onPath || !writableDir || !binOff) {
+    console.error(
+      `::error::before agent shell clis ${dir} must be a writable directory on PATH and ${binDir} ` +
+        "must be off it, or the Grok installer links nowhere and the absence check proves nothing " +
+        `(fallback on PATH: ${onPath}, writable dir: ${writableDir}, bin dir off PATH: ${binOff})`,
+    );
+    process.exit(1);
+  }
+  console.log(
+    `${dir} is a writable directory on PATH and ${binDir} is off it: the Grok installer's fallback branch was armed`,
+  );
+}
+
+/** The canonical file a link reaches, or null when it dangles or reaches no regular file. */
+function resolveOrNull(link: string): string | null {
+  try {
+    const target = realpathSync(link);
+    return statSync(target).isFile() ? target : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The three symlinks in the Grok bin dir, each resolving to the one download under
+ *  ~/.grok/downloads/, and none of the three names anywhere in ~/.local/bin or /usr/local/bin: the
+ *  installer child's PATH leads with the bin dir, so the script's links into a PATH folder never
+ *  land, and copilot-env's own `agent` there survives (the smoke installs under ~/.copilot-env, so a
+ *  bare `agent` in either folder could only be Grok's). */
+function assertGrokLinks(binDir: string, home: string): void {
+  const downloads = realpathSync(join(home, ".grok", "downloads"));
+  const resolved = new Set<string>();
+  for (const name of GROK_LINK_NAMES) {
+    const link = join(binDir, name);
+    const target = linkTarget(link) === null ? null : resolveOrNull(link);
+    if (target === null || dirname(target) !== downloads || !basename(target).startsWith("grok-")) {
+      console.error(
+        `::error::${link} must be a symlink resolving to the download under ${downloads}; it is ${target ?? "missing, not a link, or dangling"}`,
+      );
+      process.exit(1);
+    }
+    resolved.add(target);
+  }
+  if (resolved.size !== 1) {
+    console.error(
+      `::error::the three Grok names resolve to different files: ${[...resolved].join(", ")}`,
+    );
+    process.exit(1);
+  }
+  console.log(
+    `the Grok installer linked ${GROK_LINK_NAMES.join(", ")} in ${binDir} to ${[...resolved][0]}`,
+  );
+  for (const dir of [join(home, ".local", "bin"), "/usr/local/bin"]) {
+    for (const name of GROK_LINK_NAMES) {
+      if (entryAt(join(dir, name))) {
+        console.error(
+          `::error::${join(dir, name)} exists: the Grok installer linked into a PATH folder, so its PATH check did not see ${binDir}`,
+        );
+        process.exit(1);
+      }
+    }
+  }
+  console.log(
+    "the Grok installer left nothing named grok, agent, or gork in ~/.local/bin or /usr/local/bin",
+  );
+}
+
+/** The fenced block in the rc file the Grok installer picks from SHELL. */
+function assertGrokProfileBlock(host: InstallHost): void {
+  const rc = grokProfile(host);
+  // A zero carries its evidence: with no rc file picked, the block was not proven.
+  if (rc === null) {
+    console.error(
+      `::error::SHELL (${process.env.SHELL ?? "unset"}) picks no rc file for the Grok installer, so its block was not proven`,
+    );
+    process.exit(1);
+  }
+  for (const marker of GROK_PROFILE_MARKERS) {
+    if (!fileContains(rc, marker)) {
+      console.error(`::error::the Grok installer left ${rc} without its block (${marker})`);
+      process.exit(1);
+    }
+  }
+  console.log(`the Grok installer fenced its block in ${rc}`);
+}
+
+/** The Grok installer's writes as the vendor row (VENDORS.grok) discloses them: its three names in
+ *  its bin dir (links on POSIX, copies on Windows), the fenced block in the rc file SHELL picks,
+ *  the user Path on Windows. */
+async function verifyGrokInstallerWrites(): Promise<void> {
+  const host = currentHost();
+  const binDir = VENDORS.grok.binDir(host);
+  if (!isWindows) {
+    assertFallbackArmed(join(host.home, ".local", "bin"), binDir);
+    assertGrokLinks(binDir, host.home);
+    assertGrokProfileBlock(host);
+    return;
+  }
+  for (const name of GROK_LINK_NAMES) {
+    const exe = join(binDir, `${name}.exe`);
+    if (!existsSync(exe)) {
+      console.error(`::error::the Grok installer left no ${exe}`);
+      process.exit(1);
+    }
+  }
+  // The three names are copies of the download, not merely files: the same bytes as it.
+  const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
+  const download = join(host.home, ".grok", "downloads", `grok-windows-${arch}.exe`);
+  const expected = await fileSha256(download);
+  for (const name of GROK_LINK_NAMES) {
+    const exe = join(binDir, `${name}.exe`);
+    if ((await fileSha256(exe)) !== expected) {
+      console.error(`::error::${exe} is not a copy of the download ${download}`);
+      process.exit(1);
+    }
+  }
+  console.log(
+    `the Grok installer copied ${GROK_LINK_NAMES.join(", ")} into ${binDir}, each the bytes of ${download}`,
+  );
+  assertUserPathAdded(binDir, "the Grok installer");
 }
 
 function profilePaths(): string[] {
@@ -484,13 +686,16 @@ function verifyInstallManifest(): void {
   console.log(`install manifest ok: ${manifest}`);
 }
 
-function verifyOutcome(): void {
+async function verifyOutcome(): Promise<void> {
   const launcher = verifyInstalledLauncher();
   verifyInstallManifest();
   verifyCompiledHealth(launcher);
   verifyDaemonSpawn(launcher);
   verifyOptionalClis();
-  if (envBool("EXPECT_CLIS")) verifyAgyInstallerWrites();
+  if (envBool("EXPECT_CLIS")) {
+    verifyAgyInstallerWrites();
+    await verifyGrokInstallerWrites();
+  }
   verifyShellWiring();
   verifyLauncherWiring(launcher);
   console.log(
@@ -510,7 +715,7 @@ if (import.meta.main) {
       assertNoOptionalClis();
       break;
     case "verify-outcome":
-      verifyOutcome();
+      await verifyOutcome();
       break;
     default:
       console.error("usage: installer-smoke.ts run-install|assert-no-optional-clis|verify-outcome");

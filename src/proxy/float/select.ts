@@ -1,6 +1,7 @@
 // Which published version the float targets: the newest stable release past the cooldown,
 // clamped to the configured bounds; a candidate declaring npm lifecycle scripts is refused, never
 // silently swapped for an older one.
+import { isStableVersion } from "../../lib/net/npm_registry.ts";
 import { versionLessThan } from "../../lib/text/semver.ts";
 import { configSetCommand } from "../../store/env_config.ts";
 import { formatReleaseAge, PROXY_VERSION_ENV, type ProjectConfig } from "./policy.ts";
@@ -15,11 +16,6 @@ export type ProxySelection =
   | { kind: "unavailable"; reason: string };
 
 export type RegistrySelection = Exclude<ProxySelection, { kind: "pinned" }>;
-
-/** A plain `x.y.z` release: no `v`, no prerelease or build suffix. */
-function isStableVersion(v: string): boolean {
-  return /^\d+\.\d+\.\d+$/.test(v);
-}
 
 /** The newest stable version published at or before `nowMs - minimumAgeMs`; isStableVersion skips
  *  prereleases and the packument's bookkeeping keys. */

@@ -201,32 +201,37 @@ export interface PickerPolicy {
   /** Injection seam for tests: the catalog GET. */
   fetchImpl?: Fetch;
 
-  /** Said when a fetch fails and the stored list stands in. */
+  /** Said when a fetch fails and the stored entries stand in. */
   onFailure(message: string): void;
 }
 
+/** Copilot's catalog as the route's client draws it (the harness on Direct, the daemon on the
+ *  proxy), by id in catalog order; null when the fetch fails, said through `onFailure`. */
+async function fetchedPicker(policy: PickerPolicy): Promise<Map<string, PickerModel> | null> {
+  try {
+    const { token, pair, client } = await policy.access();
+    const wires = policy.wires ?? CHAT_WIRE;
+    const models = await fetchPickerModels(client, token, pair, wires, policy.fetchImpl);
+    return new Map(models.map((model) => [model.id, model]));
+  } catch (e) {
+    policy.onFailure(e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
+
 /**
- * The picker, by one rule: the key outright (each id with the metadata a stored entry of that id
- * carried, bare otherwise); else, when the write is no refresh (the launcher's hot path), the
- * stored list, empty included (no request there); else Copilot's catalog as the route's client
- * draws it (the harness on Direct, the daemon on the proxy), the stored list standing in when the
- * fetch fails (said through `onFailure`). The live-lookup seam (the test suite, CI) keeps the
- * stored list: no test depends on the network. Whether the list is a picker the CLI can serve is
+ * The picker, by one rule. The key names the ids outright; otherwise the catalog does. Each id's
+ * wire, name, and limits come from Copilot's catalog on an explicit pass (fetchedPicker), the
+ * stored entry standing in when the fetch fails or the catalog does not list the id, bare
+ * otherwise. A write that is no refresh (the launcher's hot path) and the live-lookup seam (the
+ * test suite, CI) fetch nothing: the stored entries stand, empty included, so a start never waits
+ * on Copilot and no test depends on the network. Whether the list is a picker the CLI can serve is
  * not decided here: the write owner runs it through pickerReadiness.
  */
 export async function resolvePicker(policy: PickerPolicy): Promise<PickerModel[]> {
-  const { configured, stored, refresh, access, fetchImpl } = policy;
-  if (configured !== null) {
-    const known = new Map(stored.map((model) => [model.id, model]));
-    return configured.map((id) => known.get(id) ?? bareModel(id));
-  }
-  if (!refresh) return stored;
-  if (liveLookupsDisabled()) return stored;
-  try {
-    const { token, pair, client } = await access();
-    return await fetchPickerModels(client, token, pair, policy.wires ?? CHAT_WIRE, fetchImpl);
-  } catch (e) {
-    policy.onFailure(e instanceof Error ? e.message : String(e));
-    return stored;
-  }
+  const { configured, stored, refresh } = policy;
+  const listed = refresh && !liveLookupsDisabled() ? await fetchedPicker(policy) : null;
+  if (configured === null) return listed === null ? stored : [...listed.values()];
+  const known = new Map(stored.map((model) => [model.id, model]));
+  return configured.map((id) => listed?.get(id) ?? known.get(id) ?? bareModel(id));
 }

@@ -3,6 +3,7 @@
 // on the first of them its endpoints list, with the name and context window each entry lists.
 // Pinned here once for both harnesses that render one.
 
+import { mock } from "bun:test";
 import { CODEX_EXEC_USER_AGENT } from "../../../src/copilot/integration_identity.ts";
 import { grokUserAgentFor } from "../../../src/harness/wiring/direct_user_agent.ts";
 import {
@@ -176,6 +177,41 @@ test("resolvePicker fetches as the client the access names: the daemon's codex_e
     });
     expect(agents[0]?.startsWith(`${CODEX_EXEC_USER_AGENT}/`)).toBe(true);
     expect(agents[1]?.startsWith("grok-shell/")).toBe(true);
+
+    // The key names the ids; the catalog gives each its wire, name, and limits on a refresh (a
+    // responses-only id named before any table of it exists is no chat table), the stored entry
+    // standing in for an id the catalog does not list or when the fetch fails (said), bare
+    // otherwise; no refresh fetches nothing.
+    const access = () => Promise.resolve({ token: "gho_x", pair, client: "grok" as const });
+    const stored = [{ id: "gpt-4o-mini", wire: "chat" as const, name: "Mini", contextWindow: 1 }];
+    const configured = {
+      configured: ["grok-4.6", "gpt-4o-mini", "claude-haiku-5.5"],
+      stored,
+      access,
+      wires: BOTH_WIRES,
+    };
+    const onFailure = mock((_message: string): void => {});
+    expect(await resolvePicker({ ...configured, refresh: true, fetchImpl, onFailure })).toEqual([
+      { id: "grok-4.6", wire: "responses", name: "Grok 4.6", contextWindow: null },
+      { id: "gpt-4o-mini", wire: "chat", name: "Mini", contextWindow: 1 },
+      { id: "claude-haiku-5.5", wire: "chat", name: "Claude Haiku 5.5", contextWindow: 200_000 },
+    ]);
+    const failing = (): Promise<Response> => Promise.resolve(new Response("", { status: 503 }));
+    expect(
+      await resolvePicker({ ...configured, refresh: true, fetchImpl: failing, onFailure }),
+    ).toEqual([
+      { id: "grok-4.6", wire: "chat", name: null, contextWindow: null },
+      { id: "gpt-4o-mini", wire: "chat", name: "Mini", contextWindow: 1 },
+      { id: "claude-haiku-5.5", wire: "chat", name: null, contextWindow: null },
+    ]);
+    expect(onFailure.mock.calls).toEqual([["GET https://copilot.example/models returned 503 "]]);
+    const before = agents.length;
+    expect(await resolvePicker({ ...configured, refresh: false, fetchImpl, onFailure })).toEqual([
+      { id: "grok-4.6", wire: "chat", name: null, contextWindow: null },
+      { id: "gpt-4o-mini", wire: "chat", name: "Mini", contextWindow: 1 },
+      { id: "claude-haiku-5.5", wire: "chat", name: null, contextWindow: null },
+    ]);
+    expect(agents.length).toBe(before);
 
     // The proxy access: the stored pair, the given token, the daemon as the client; no request.
     new CopilotEnvState().setProfileDirectPair(null, {

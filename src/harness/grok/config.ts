@@ -544,8 +544,8 @@ async function passTables(
     fetchImpl,
     onFailure: (message) =>
       logger.warn(
-        `Could not refresh grok's picker from Copilot's catalog (${message}); the stored list ` +
-          `stands until \`${grokSyncCommand(profile)}\`.`,
+        `Could not refresh grok's picker from Copilot's catalog (${message}); the stored tables ` +
+          `stand in until \`${grokSyncCommand(profile)}\` (a listed id with no table lands on the chat route).`,
       ),
   });
 }

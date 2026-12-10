@@ -64,21 +64,26 @@ const BOTH_WIRES: readonly PickerWire[] = ["chat", "responses"];
 // grok's losing them, a model serving both routes rendered on the responses wire (the harness's
 // wire order decides, never the catalog's endpoint order), or an entry listing no endpoint at all
 // (the shape of Copilot's legacy ids) rendered on a wire it never named.
-test("pickerModels keeps the pickable chat ids in catalog order, each on the first wire its endpoints list (none listed: out), with the name and context window the entry lists; the chat wire alone is agy's picker; a body that is no catalog is refused", () => {
-  const haiku = { id: "claude-haiku-5.5", name: "Claude Haiku 5.5", contextWindow: 200_000 };
-  expect(pickerModels(CATALOG, CHAT_WIRE)).toEqual([
-    { ...haiku, wire: "chat" },
-    { id: "mai-code-2", wire: "chat", name: null, contextWindow: null },
-  ]);
-  expect(pickerModels(CATALOG, BOTH_WIRES)).toEqual([
-    { ...haiku, wire: "chat" },
-    { id: "gpt-6-sol", wire: "responses", name: null, contextWindow: null },
-    { id: "mai-code-2", wire: "chat", name: null, contextWindow: null },
-    { id: "grok-4.6", wire: "responses", name: "Grok 4.6", contextWindow: null },
-  ]);
-  expect(pickerModels({ data: [] }, BOTH_WIRES)).toEqual([]);
-  expect(() => pickerModels({ models: [] }, CHAT_WIRE)).toThrow(/no data array/);
-});
+test(
+  "pickerModels keeps the pickable chat ids in catalog order, each on the first wire its endpoints " +
+    "list (none listed: out), with the name and context window the entry lists; the chat wire " +
+    "alone is agy's picker; a body that is no catalog is refused",
+  () => {
+    const haiku = { id: "claude-haiku-5.5", name: "Claude Haiku 5.5", contextWindow: 200_000 };
+    expect(pickerModels(CATALOG, CHAT_WIRE)).toEqual([
+      { ...haiku, wire: "chat" },
+      { id: "mai-code-2", wire: "chat", name: null, contextWindow: null },
+    ]);
+    expect(pickerModels(CATALOG, BOTH_WIRES)).toEqual([
+      { ...haiku, wire: "chat" },
+      { id: "gpt-6-sol", wire: "responses", name: null, contextWindow: null },
+      { id: "mai-code-2", wire: "chat", name: null, contextWindow: null },
+      { id: "grok-4.6", wire: "responses", name: "Grok 4.6", contextWindow: null },
+    ]);
+    expect(pickerModels({ data: [] }, BOTH_WIRES)).toEqual([]);
+    expect(() => pickerModels({ models: [] }, CHAT_WIRE)).toThrow(/no data array/);
+  },
+);
 
 // grok 1.0.106 sends `grok-shell/<version> (<os>; <arch>)` (the probe, 2026-12-09); the catalog it
 // drew was measured under that full form, so the picker's fetch spells it the same way.

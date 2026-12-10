@@ -207,57 +207,63 @@ const UNWIRED = {
 
 // What would drift silently: a wiring that cannot serve a prompt reading green (no table, no
 // selection, no credential, a table posting elsewhere).
-test("the wiring row: green when wired and fresh (proxy names its daemon); red on an empty picker; warn with the sync on no selection, a table posting elsewhere, or a rendering gone; nothing of ours is fine for the default, a warn named; a picker id grok has built in says the table stands in", () => {
-  expect(checkGrok(WIRED, WORK).status).toBe("ok");
-  expect(checkGrok(WIRED, WORK).detail).toContain("[models] default claude-haiku-5.5 -> ");
-  expect(checkGrok(WIRED, WORK).detail).not.toContain("standing in for grok's built-in");
-  const standIn = checkGrok({ ...WIRED, models: ["claude-haiku-5.5", "grok-4.6"] }, WORK);
-  expect(standIn.status).toBe("ok");
-  expect(standIn.detail).toContain(
-    "models: claude-haiku-5.5, grok-4.6\ngrok-4.6: a managed table, standing in for grok's built-in of the same id (xAI) while it stands",
-  );
+test(
+  "the wiring row: green when wired and fresh (proxy names its daemon); red on an empty picker; " +
+    "warn with the sync on no selection, a table posting elsewhere, or a rendering gone; nothing " +
+    "of ours is fine for the default, a warn named; a picker id grok has built in says the table " +
+    "stands in",
+  () => {
+    expect(checkGrok(WIRED, WORK).status).toBe("ok");
+    expect(checkGrok(WIRED, WORK).detail).toContain("[models] default claude-haiku-5.5 -> ");
+    expect(checkGrok(WIRED, WORK).detail).not.toContain("standing in for grok's built-in");
+    const standIn = checkGrok({ ...WIRED, models: ["claude-haiku-5.5", "grok-4.6"] }, WORK);
+    expect(standIn.status).toBe("ok");
+    expect(standIn.detail).toContain(
+      "models: claude-haiku-5.5, grok-4.6\ngrok-4.6: a managed table, standing in for grok's built-in of the same id (xAI) while it stands",
+    );
 
-  const proxy = checkGrok(
-    { ...WIRED, providerMode: "proxy", baseUrl: "http://127.0.0.1:4141/v1", integrationId: null },
-    null,
-  );
-  expect(proxy.status).toBe("ok");
-  expect(proxy.detail).toContain("the daemon must be running");
+    const proxy = checkGrok(
+      { ...WIRED, providerMode: "proxy", baseUrl: "http://127.0.0.1:4141/v1", integrationId: null },
+      null,
+    );
+    expect(proxy.status).toBe("ok");
+    expect(proxy.detail).toContain("the daemon must be running");
 
-  // A table posting to another host than this profile's route.
-  const elsewhere = checkGrok({ ...WIRED, baseUrlMatches: false }, WORK);
-  expect(elsewhere.status).toBe("warn");
-  expect(elsewhere.detail).toContain("not this profile's Copilot route");
+    // A table posting to another host than this profile's route.
+    const elsewhere = checkGrok({ ...WIRED, baseUrlMatches: false }, WORK);
+    expect(elsewhere.status).toBe("warn");
+    expect(elsewhere.detail).toContain("not this profile's Copilot route");
 
-  // A rendering beside no table: the empty picker, red with the fetch that fills it.
-  const empty = checkGrok({ ...UNWIRED, models: [], directUsesToken: false }, WORK);
-  expect(empty.status).toBe("fail");
-  expect(empty.fix).toBe("agent profile work sync --grok");
-  expect(empty.detail).toContain("grok-4.6");
+    // A rendering beside no table: the empty picker, red with the fetch that fills it.
+    const empty = checkGrok({ ...UNWIRED, models: [], directUsesToken: false }, WORK);
+    expect(empty.status).toBe("fail");
+    expect(empty.fix).toBe("agent profile work sync --grok");
+    expect(empty.detail).toContain("grok-4.6");
 
-  // Tables with no selection: an unfinished wiring, the sync repairs it.
-  const unselected = checkGrok({ ...UNWIRED, directUsesToken: false }, null);
-  expect(unselected.status).toBe("warn");
-  expect(unselected.fix).toBe("agent profile sync --grok");
-  expect(unselected.detail).toContain("[models] default is unset");
+    // Tables with no selection: an unfinished wiring, the sync repairs it.
+    const unselected = checkGrok({ ...UNWIRED, directUsesToken: false }, null);
+    expect(unselected.status).toBe("warn");
+    expect(unselected.fix).toBe("agent profile sync --grok");
+    expect(unselected.detail).toContain("[models] default is unset");
 
-  // A wired config whose rendering is gone sends no credential.
-  const unrendered = checkGrok({ ...WIRED, credential: "none", env: null }, WORK);
-  expect(unrendered.status).toBe("warn");
-  expect(unrendered.fix).toBe("agent profile work add");
-  expect(unrendered.detail).toContain("grok would send no credential");
+    // A wired config whose rendering is gone sends no credential.
+    const unrendered = checkGrok({ ...WIRED, credential: "none", env: null }, WORK);
+    expect(unrendered.status).toBe("warn");
+    expect(unrendered.fix).toBe("agent profile work add");
+    expect(unrendered.detail).toContain("grok would send no credential");
 
-  // Nothing of ours: fine for the default, an interrupted add for a named profile.
-  const bare = {
-    ...UNWIRED,
-    credential: "none",
-    models: [],
-    env: null,
-    directUsesToken: false,
-  } satisfies GrokFacts;
-  expect(checkGrok(bare, null).status).toBe("ok");
-  expect(checkGrok(bare, WORK)).toMatchObject({ status: "warn", fix: "agent profile work add" });
-});
+    // Nothing of ours: fine for the default, an interrupted add for a named profile.
+    const bare = {
+      ...UNWIRED,
+      credential: "none",
+      models: [],
+      env: null,
+      directUsesToken: false,
+    } satisfies GrokFacts;
+    expect(checkGrok(bare, null).status).toBe("ok");
+    expect(checkGrok(bare, WORK)).toMatchObject({ status: "warn", fix: "agent profile work add" });
+  },
+);
 
 // What would drift silently: health naming the slot's identity for grok (seen live: `identity:
 // codex` and ok over tables every request answered 400 through), the JSON row's

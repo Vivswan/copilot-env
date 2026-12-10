@@ -416,16 +416,15 @@ function unsentProfilePin(page: IdentityViewPage): string | null {
   return `The profile's identity is pinned to ${pinned}, and no harness sends it: ${reasons}.`;
 }
 
-/** What a harness probing under its own User-Agent has to say when no cell can: that Copilot
- *  could not verify its id, which its rendering keeps (health's words), or that it sends none,
- *  the proxy named as the route (the resolver's one line). */
+/** What a harness probing under its own User-Agent says when no cell can, one word each:
+ *  `unverified` (Copilot could not verify its id; its rendering keeps the last) or `none` (no id
+ *  accepted). Health and the docs carry the sentences, `--json` the resolver's line. */
 function ownIdentityNotes(page: IdentityViewPage): string[] {
   return HARNESS_IDS.flatMap((harness) => {
     const own = page.own[harness];
     if (own === undefined || own.kind === "accepted") return [];
     const label = harnessFor(harness).label;
-    if (own.kind === "none") return [`${label} sends none: ${own.reason}.`];
-    return [`${label}: not verified (Copilot unreachable); its rendering keeps the last id.`];
+    return [`${label}: ${own.kind}`];
   });
 }
 

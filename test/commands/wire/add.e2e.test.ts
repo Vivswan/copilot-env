@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { addProfile, selectionOf } from "../../../src/commands/wire/add.ts";
 import { syncProfile } from "../../../src/commands/wire/sync.ts";
 import {
+  INTEGRATION_ID_HEADER,
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../../src/copilot/integration_identity.ts";
@@ -17,6 +18,7 @@ import { CLAUDE_DESKTOP_DIR_ENV } from "../../../src/harness/claude/desktop/libr
 import { HARNESS_IDS } from "../../../src/harness/harness.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
+import { withColumns } from "../../helpers/columns.ts";
 import { contentTree, plannedPaths } from "../../helpers/dry_run.ts";
 import { type AgentHomes, envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
 import { freePort } from "../../helpers/net.ts";
@@ -245,6 +247,54 @@ test("a selected Direct rewire runs on the stored pair: the pair and the unselec
     await captureChannels(() => addProfile(null, { mode: "direct" }));
     expect(state.readProfileDirectPair(null).host).toBe(probed.host);
     expect(readFileSync(config, "utf8")).not.toContain(PLANTED_HOST);
+  } finally {
+    restoreDirectHomes(restoreEnv);
+  }
+}, 120_000);
+
+// What would drift silently: `agent init --direct` closing with `run gk / gkx` over a grok that
+// rendered no table (the live run: 0 tables, exit 0, the hint printed, then `gk` refused). The
+// box takes each env-started harness's own start judgment, so agy's line changes the same way
+// when ITS picker is empty.
+test("`agent init --direct` prints no launch hint for a harness that rendered no table: grok's line is its start's refusal naming the sync, or this run's identity refusal naming the proxy, while agy keeps its hint", async () => {
+  const restoreEnv = envSnapshot();
+  const homes = directHomes("copilot-add-no-table-");
+  try {
+    // No `grok.models` key under the live-lookup seam: the catalog is not asked and nothing is
+    // stored, so grok renders no table; agy's picker is seeded by key.
+    new CopilotEnvConfig().del("grok.models");
+    const { all } = await withColumns(300, () =>
+      captureChannels(() => addProfile(null, { mode: "direct" })),
+    );
+    expect(all).toContain("Every agent uses GitHub Copilot Direct");
+    expect(all).toContain("run `ag` / `agx`");
+    expect(all).not.toContain("run `gk` / `gkx`");
+    expect(all).toContain(
+      "`grok` - grok is not wired for this profile: the default profile's Grok picker is empty",
+    );
+    expect(all).toContain("run `agent profile sync --grok`");
+    expect(existsSync(join(homes.grokHome, "config.toml"))).toBe(true);
+    expect(new CopilotEnvState().readProfileSlot(null).mode).toBe("direct");
+
+    // A seat accepting the codex identity for the profile and no header-formed id under
+    // grok-shell: the others land Direct, grok renders no table, and the box carries the reason
+    // this run resolved with the proxy as the remedy, "no local proxy needed" withheld.
+    setIntegrationProbeFetch((_url, init) => {
+      const id = new Headers(init?.headers).get(INTEGRATION_ID_HEADER);
+      return Promise.resolve(
+        id === null ? Response.json({ data: [] }) : new Response("refused", { status: 400 }),
+      );
+    });
+    const refused = await withColumns(300, () =>
+      captureChannels(() => addProfile(null, { mode: "direct" })),
+    );
+    expect(refused.all).toContain("Every agent uses GitHub Copilot Direct");
+    expect(refused.all).not.toContain("no local proxy needed");
+    expect(refused.all).toContain(
+      "`grok` - no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity; run `agent init --proxy`",
+    );
+    expect(refused.all).not.toContain("Grok picker is empty");
+    expect(refused.all).toContain("run `ag` / `agx`");
   } finally {
     restoreDirectHomes(restoreEnv);
   }

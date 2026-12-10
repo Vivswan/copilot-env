@@ -74,9 +74,10 @@ test("grokUserAgentFor spells grok's full native User-Agent: the version, then t
 });
 
 // What would drift silently: the catalog read under another client's identity (Copilot would
-// list models the harness's own requests cannot address), or a bare family where the harness
-// sends a versioned User-Agent.
-test("fetchPickerModels asks the slot's host under the harness's own versioned User-Agent with the slot's integration id, and names an HTTP failure and an empty route", async () => {
+// list models the harness's own requests cannot address), a bare family where the harness sends
+// a versioned User-Agent, or an empty route said without the pair it was read under (Copilot
+// keys the catalog on it: the live run's 0 tables came from grok-shell with no id).
+test("fetchPickerModels asks the slot's host under the harness's own versioned User-Agent with the slot's integration id, and names an HTTP failure and an empty route with the pair and the count", async () => {
   const seen: { url: string; headers: Record<string, string> }[] = [];
   const fetchImpl = (url: string, init?: RequestInit): Promise<Response> => {
     seen.push({ url, headers: Object.fromEntries(new Headers(init?.headers).entries()) });
@@ -105,9 +106,14 @@ test("fetchPickerModels asks the slot's host under the harness's own versioned U
   await expect(fetchPickerModels("grok", "gho_x", pair, denied)).rejects.toThrow(
     "GET https://copilot.example/models returned 401 Unauthorized",
   );
-  const bare = (): Promise<Response> => Promise.resolve(Response.json({ data: [] }));
+  const bare = (): Promise<Response> =>
+    Promise.resolve(Response.json({ data: [pickerEntry("gpt-6-sol", ["/responses"])] }));
   await expect(fetchPickerModels("grok", "gho_x", pair, bare)).rejects.toThrow(
-    "lists no chat-completions model",
+    "https://copilot.example/models lists 0 chat-completions models under grok-shell with vscode-chat (1 listed)",
+  );
+  const bareNoId = { integrationId: null, apiBase: "https://copilot.example" };
+  await expect(fetchPickerModels("antigravity", "gho_x", bareNoId, bare)).rejects.toThrow(
+    "under antigravity/cli with no integration id (1 listed)",
   );
 });
 

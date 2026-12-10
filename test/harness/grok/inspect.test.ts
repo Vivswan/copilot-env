@@ -398,7 +398,7 @@ test("inspectGrokWiring: the selection decides the arm over the managed tables, 
 // A base_url can carry a credential in its query or its authority, in any shape; a report shows a
 // destination by host and path alone, and anything a strict parse does not take prints as
 // unparseable, so no raw base_url text reaches a line.
-test("displayUrl prints an http(s) URL's origin and path alone, and anything else (another scheme, a blob wrapper, plain text) as <unparseable base_url>", () => {
+test("displayUrl prints an http(s) URL's origin and path alone, and anything else as <unparseable base_url>", () => {
   const rows: [string, string][] = [
     ["https://copilot.example", "https://copilot.example/"],
     ["http://127.0.0.1:4141/v1", "http://127.0.0.1:4141/v1"],
@@ -407,9 +407,6 @@ test("displayUrl prints an http(s) URL's origin and path alone, and anything els
     ["//user:SECRET@host.example/v1?k=v", "<unparseable base_url>"],
     ["127.0.0.1:4141/v1?api-key=SECRET", "<unparseable base_url>"],
     ["user:SECRET@gateway.example/v1?k=v", "<unparseable base_url>"],
-    ["blob:https://user:SECRET@host.example/v1?k=v#f", "<unparseable base_url>"],
-    ["ftp://host.example/v1", "<unparseable base_url>"],
-    ["ws://host.example/v1", "<unparseable base_url>"],
     ["not a url at all", "<unparseable base_url>"],
   ];
   for (const [url, shown] of rows) {

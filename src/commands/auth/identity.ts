@@ -41,7 +41,11 @@ import {
   directWiring,
   harnessIdentityNames,
 } from "../../harness/wiring/direct.ts";
-import { codexUserAgent, harnessUserAgent } from "../../harness/wiring/direct_user_agent.ts";
+import {
+  codexUserAgent,
+  harnessUserAgent,
+  userAgentFamily,
+} from "../../harness/wiring/direct_user_agent.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { dryRunActive } from "../../lib/fs/facade.ts";
 import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
@@ -256,7 +260,13 @@ export async function printHarnessModels(
   }
 
   if (models.length === 0) {
-    consola.warn(`No models for ${agent.label} as ${identity} ${via}.`);
+    // The pair the catalog was read under and the count it gave: Copilot keys the catalog on both.
+    // The codex identity is the absence of the header, so the pair names no id for it.
+    const family = userAgentFamily(harnessUserAgent(harness));
+    const pair = identity === CODEX_IDENTITY_NAME ? "no integration id" : identity;
+    consola.warn(
+      `No models for ${agent.label} ${via}: ${own.size} listed under ${family} with ${pair}, none ${agent.label} can call.`,
+    );
     return;
   }
   printModelTable(

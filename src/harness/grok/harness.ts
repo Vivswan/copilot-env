@@ -87,6 +87,10 @@ function printGrokCheck(profile: Profile): void {
   printKeyValue("env file", envPath);
   if (status.wired) {
     printKeyValue("base_url", displayUrl(status.baseUrl));
+    // What the selected table sends as its identity: the id its `extra_headers` carry.
+    if (status.providerMode === "direct") {
+      printKeyValue("identity", status.integrationId ?? "(no integration id)");
+    }
     printKeyValue(`[${MODELS_KEY}] default`, status.defaultModel ?? "(unset)");
   }
   const picker = grokPickerReadiness(status.models, profile);

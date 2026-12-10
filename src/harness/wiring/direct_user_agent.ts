@@ -64,9 +64,34 @@ const DIRECT_USER_AGENTS: Record<HarnessId, () => string> = {
   grok: grokUserAgent,
 };
 
+/** How each harness forms its Direct identity (harnessIdentitySource says what each source means); one entry per harness, so a new harness decides here or does not compile. */
+const DIRECT_IDENTITY_SOURCES: Record<HarnessId, "slot" | "own-user-agent"> = {
+  claude: "slot",
+  codex: "slot",
+  antigravity: "slot",
+  grok: "own-user-agent",
+};
+
 /** The User-Agent `harness` sends on Direct. */
 export function harnessUserAgent(harness: HarnessId): string {
   return DIRECT_USER_AGENTS[harness]();
+}
+
+/** How `harness` forms its Direct identity. `slot`: the profile's pair as the harness bakes it
+ *  (Claude and Codex send codex_exec, the User-Agent the slot's identity was selected under).
+ *  `own-user-agent`: the first header-formed id the credential accepts under the harness's own
+ *  User-Agent on the slot's host, probed where it is rendered and never stored, since that
+ *  User-Agent cannot form the slot's codex identity. agy's User-Agent is its own too and still
+ *  reads the slot: its move to `own-user-agent` is its own change. */
+export function harnessIdentitySource(harness: HarnessId): "slot" | "own-user-agent" {
+  return DIRECT_IDENTITY_SOURCES[harness];
+}
+
+/** The family of a User-Agent, as a report names the client: the text before its version
+ *  (`grok-shell` of `grok-shell/1.0.106 (linux; x86_64)`, `codex_exec` of `codex_exec/0.152.0`);
+ *  a version-less one (`antigravity/cli`) whole. */
+export function userAgentFamily(userAgent: string): string {
+  return userAgent.replace(/\/\d.*$/, "");
 }
 
 /** THE client header set `harness` sends under `integrationId`: its User-Agent through the one

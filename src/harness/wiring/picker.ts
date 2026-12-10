@@ -19,7 +19,7 @@ import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { type Profile, profileLabel } from "../../store/profile.ts";
 import type { HarnessId } from "../harness.ts";
 import { directWiringFor, renderDirectWiring } from "./direct.ts";
-import { harnessClientHeaders } from "./direct_user_agent.ts";
+import { harnessClientHeaders, harnessUserAgent, userAgentFamily } from "./direct_user_agent.ts";
 
 /** One picker entry: the id the CLI sends, and the name and context window the catalog lists
  *  (null: not listed). */
@@ -80,8 +80,9 @@ export function pickerOfIds(ids: readonly string[]): PickerModel[] {
 
 /** Copilot's catalog under `harness`'s own header set (harnessClientHeaders: its User-Agent, the
  *  integration id it bakes), narrowed to the chat-completions ids. Throws on any failure, a
- *  catalog with no such id included (no picker is in it); the write owner decides whether a
- *  stored list stands in. */
+ *  catalog with no such id included (no picker is in it), named with the pair the fetch ran as
+ *  and the count it saw, since Copilot keys the catalog on that pair; the write owner decides
+ *  whether a stored list stands in. */
 export async function fetchPickerModels(
   harness: HarnessId,
   token: string,
@@ -98,7 +99,12 @@ export async function fetchPickerModels(
     case "ok": {
       const models = chatCompletionModels(got.body);
       if (models.length === 0) {
-        throw new Error(`${pair.apiBase}/models lists no chat-completions model`);
+        const family = userAgentFamily(harnessUserAgent(harness));
+        const identity = pair.integrationId ?? "no integration id";
+        const listed = parseModelList(got.body).length;
+        throw new Error(
+          `${pair.apiBase}/models lists 0 chat-completions models under ${family} with ${identity} (${listed} listed)`,
+        );
       }
       return models;
     }

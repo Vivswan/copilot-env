@@ -8,6 +8,7 @@ import { PROBE_PROMPT } from "../../../src/harness/live_probe.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import type { CommandLook } from "../../../src/lib/os/command.ts";
 import { parseToml } from "../../../src/lib/text/toml.ts";
+import { captureChannels } from "../../helpers/output.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
 const HOST = "https://copilot.example";
@@ -40,7 +41,10 @@ interface Run {
   config: unknown;
 }
 
-test("detectGrokDirect runs grok inside a throwaway home holding the hop's table and selection, the model pinned by -m and the credential in the env; the named profile's baked token wins over the default's; nothing resolves runs nothing", async () => {
+// The hop's table carries the identity resolved under grok's own User-Agent (the first
+// header-formed id the catalog host accepts: copilot-developer-cli here, whatever the slot
+// names), so the start probes what the write would bake.
+test("detectGrokDirect runs grok in a throwaway home holding the hop's table under grok's own identity, -m pinning the model, the credential in the env; the baked token wins; nothing resolves runs nothing; no identity is the proxy", async () => {
   const runs: Run[] = [];
   const fetchImpl = (): Promise<Response> => Promise.resolve(Response.json(CATALOG));
   const found = (c: string): CommandLook => ({ kind: "found", path: `/bin/${c}` });
@@ -84,7 +88,7 @@ test("detectGrokDirect runs grok inside a throwaway home holding the hop's table
         env_key: "COPILOT_ENV_GROK_API_KEY",
         extra_headers: {
           "Openai-Intent": "conversation-edits",
-          "Copilot-Integration-Id": "vscode-chat",
+          "Copilot-Integration-Id": "copilot-developer-cli",
         },
       },
     },
@@ -110,4 +114,23 @@ test("detectGrokDirect runs grok inside a throwaway home holding the hop's table
   ).toBe(false);
   expect(runs).toEqual([]);
   expect(fetches).toBe(0);
+
+  // No header-formed id accepted under grok's User-Agent: the proxy verdict with the reason, no
+  // grok run and no smoke.
+  const refusing = (): Promise<Response> =>
+    Promise.resolve(new Response("bad request", { status: 400 }));
+  const { stderr } = await captureChannels(async () => {
+    expect(
+      await detectGrokDirect(
+        DIRECT,
+        "gho_default",
+        { kind: "command" },
+        { ...deps, fetchImpl: refusing },
+      ),
+    ).toBe(false);
+  });
+  expect(runs).toEqual([]);
+  expect(stderr).toContain(
+    "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity → using the local proxy",
+  );
 });

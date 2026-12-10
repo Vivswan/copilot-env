@@ -7,6 +7,7 @@ import { errMessage } from "../lib/errors/error.ts";
 import type { ShownValue } from "../lib/fs/disk.ts";
 import { isEnoent } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
+import { reportWrite } from "../lib/fs/report_write.ts";
 import { parseToml } from "../lib/text/toml.ts";
 
 export type TomlConfigRead =
@@ -25,14 +26,21 @@ const BLANK_TOML = /^\ufeff?(?:[ \t\n]|\r\n)*$/;
  *  planned content answers in place of the disk. The parse error is the position alone
  *  (TomlSyntaxError): the file's text, a credential's line included, never rides in it. */
 export function readTomlConfig(path: string): TomlConfigRead {
-  let text: string;
+  return classifyToml(readTomlText(path));
+}
+
+/** The file's text, null when absent (readTomlConfig says what else throws raw). */
+function readTomlText(path: string): string | null {
   try {
-    text = fs.readText(path);
+    return fs.readText(path);
   } catch (e) {
-    if (isEnoent(e)) return { kind: "absent" };
+    if (isEnoent(e)) return null;
     throw e;
   }
-  if (BLANK_TOML.test(text)) return { kind: "absent" };
+}
+
+function classifyToml(text: string | null): TomlConfigRead {
+  if (text === null || BLANK_TOML.test(text)) return { kind: "absent" };
   try {
     return { kind: "ok", doc: parseToml(text) };
   } catch (e) {
@@ -50,7 +58,8 @@ export type ShownLeaves = (doc: Record<string, unknown>) => Readonly<Record<stri
  *  makes), `doc` the same document for the secret and shown leaves; the file's current leaves are
  *  taken too, so a table a pass renames or removes leaves its secret as a row that goes and its
  *  URL as a row shown the same way. In place, as the CLIs themselves write: a user's symlinked
- *  config.toml stays a link. */
+ *  config.toml stays a link. A file already holding the bytes is not written: the ledger says
+ *  `unchanged`, the word the dry run's plan has for a file rewritten with its own bytes. */
 export function saveTomlConfig(
   path: string,
   doc: Record<string, unknown>,
@@ -59,7 +68,14 @@ export function saveTomlConfig(
   detail?: string,
   shownLeaves: ShownLeaves = () => ({}),
 ): void {
-  const current = readTomlConfig(path);
+  const currentText = readTomlText(path);
+  // The plan judges the overlay by diff, so under it the write still goes through and the plan
+  // keeps its own verdict; the ledger has to be told.
+  if (currentText === text && !fs.dryRunActive()) {
+    reportWrite("unchanged", path, detail);
+    return;
+  }
+  const current = classifyToml(currentText);
   const before = current.kind === "ok" ? current.doc : null;
   const secretKeys = new Set([
     ...secretLeaves(doc),

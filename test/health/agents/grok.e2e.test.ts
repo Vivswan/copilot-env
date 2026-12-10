@@ -4,6 +4,11 @@
 // with no wiring answered through the CLI's own provider and passed for Copilot.
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import {
+  COPILOT_CLI_INTEGRATION_ID,
+  INTEGRATION_ID_HEADER,
+  setIntegrationProbeFetch,
+} from "../../../src/copilot/integration_identity.ts";
 import { renderGrokEnv } from "../../../src/harness/grok/env.ts";
 import { grokHarness } from "../../../src/harness/grok/harness.ts";
 import { defaultGrokHome, grokEnvPath, grokProfileHome } from "../../../src/harness/grok/paths.ts";
@@ -111,8 +116,49 @@ test("the gatherer reads each profile's own home: the seam's for the default, th
       providerMode: "direct",
       models: ["gpt-4o-mini"],
       expectedMode: "direct",
+      identity: { kind: "unjudged" },
+      identityRefusal: null,
+    });
+
+    // The slot's pair stored (the codex identity) beside a table baking no id: the expectation
+    // is what a re-render resolves under grok's own User-Agent (the first header-formed id the
+    // credential accepts there), never the slot's identity; with none accepted, the reason.
+    const agents: string[] = [];
+    setIntegrationProbeFetch((_url, init) => {
+      const headers = new Headers(init?.headers);
+      agents.push(headers.get("user-agent") ?? "");
+      const accepted = headers.get(INTEGRATION_ID_HEADER) === COPILOT_CLI_INTEGRATION_ID;
+      return Promise.resolve(
+        accepted ? Response.json({ data: [] }) : new Response("refused", { status: 400 }),
+      );
+    });
+    new CopilotEnvState().setProfileDirectPair(WORK, {
+      integrationId: null,
+      host: "https://copilot.example",
+    });
+    const judged = await gatherFacts("grok", { profile: WORK }, deps);
+    expect(judged.grok).toMatchObject({
+      identity: { kind: "judged", baked: null, expected: COPILOT_CLI_INTEGRATION_ID },
+      identityRefusal: null,
+    });
+    expect(agents.length).toBeGreaterThan(0);
+    expect(agents.every((agent) => agent.startsWith("grok-shell/"))).toBe(true);
+    setIntegrationProbeFetch(() => Promise.resolve(new Response("refused", { status: 400 })));
+    const refused = await gatherFacts("grok", { profile: WORK }, deps);
+    expect(refused.grok).toMatchObject({
+      identity: { kind: "unjudged" },
+      identityRefusal:
+        "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity",
+    });
+    // Copilot unreachable: the baked id stands unverified, nothing prescribed.
+    setIntegrationProbeFetch(() => Promise.resolve(new Response("", { status: 503 })));
+    const unreachable = await gatherFacts("grok", { profile: WORK }, deps);
+    expect(unreachable.grok).toMatchObject({
+      identity: { kind: "unverified", baked: null },
+      identityRefusal: null,
     });
   } finally {
+    setIntegrationProbeFetch(null);
     restoreEnv();
     removeDir(homes.dir);
   }
@@ -140,6 +186,7 @@ const WIRED = {
   directAuth: { kind: "absent", command: null },
   directUsesToken: true,
   identity: { kind: "unjudged" },
+  identityRefusal: null,
   bakedCredential: "fresh",
 } satisfies GrokFacts;
 
@@ -201,6 +248,54 @@ test("the wiring row: green when wired and fresh (proxy names its daemon); red o
   } satisfies GrokFacts;
   expect(checkGrok(bare, null).status).toBe("ok");
   expect(checkGrok(bare, WORK)).toMatchObject({ status: "warn", fix: "agent profile work add" });
+});
+
+// What would drift silently: health naming the slot's identity for grok (seen live: `identity:
+// codex` and ok over tables every request answered 400 through), the JSON row's
+// `authenticated: false` beside an ok status, or a refused identity read as a picker to fetch again.
+test("the wiring row: the identity line names the id the table sends and, when it differs, the accepted one with the sync, or unverified with nothing prescribed; no identity is red with the proxy; no gh verdict in the JSON", () => {
+  const same = checkGrok(
+    {
+      ...WIRED,
+      identity: {
+        kind: "judged",
+        baked: COPILOT_CLI_INTEGRATION_ID,
+        expected: COPILOT_CLI_INTEGRATION_ID,
+      },
+    },
+    WORK,
+  );
+  expect(same.status).toBe("ok");
+  expect(same.detail).toContain(`identity: ${COPILOT_CLI_INTEGRATION_ID}`);
+  const stale = checkGrok(
+    { ...WIRED, identity: { kind: "judged", baked: null, expected: COPILOT_CLI_INTEGRATION_ID } },
+    WORK,
+  );
+  expect(stale).toMatchObject({ status: "warn", fix: "agent profile work sync --grok" });
+  expect(stale.detail).toContain(
+    `identity: no integration id, the credential now accepts ${COPILOT_CLI_INTEGRATION_ID} under grok's User-Agent (stale rendering)`,
+  );
+  const unverified = checkGrok(
+    { ...WIRED, identity: { kind: "unverified", baked: "vscode-chat" } },
+    WORK,
+  );
+  expect(unverified.status).toBe("ok");
+  expect(unverified.fix).toBeUndefined();
+  expect(unverified.detail).toContain("identity: vscode-chat (not verified: Copilot unreachable)");
+
+  const reason =
+    "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity";
+  const refused = checkGrok({ ...WIRED, identityRefusal: reason }, WORK);
+  expect(refused).toMatchObject({ status: "fail", fix: "agent profile work add --proxy" });
+  expect(refused.detail).toContain(reason);
+  const unwired = checkGrok(
+    { ...UNWIRED, models: [], directUsesToken: false, identityRefusal: reason },
+    null,
+  );
+  expect(unwired).toMatchObject({ status: "fail", fix: "agent init --proxy" });
+  expect(unwired.detail).toContain(reason);
+
+  expect(JSON.stringify(checkGrok(WIRED, WORK).value)).toContain('"directAuth":null');
 });
 
 // What would drift silently: a selection the user pointed elsewhere, or a table grok would not

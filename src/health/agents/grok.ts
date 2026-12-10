@@ -13,21 +13,28 @@ import {
 } from "../../harness/grok/inspect.ts";
 import { EMPTY_PICKER_EVIDENCE, grokPickerReadiness } from "../../harness/grok/models.ts";
 import { grokProfileHome, grokSyncCommand } from "../../harness/grok/paths.ts";
+import {
+  type DirectWiring,
+  renderDirectWiring,
+  resolveHarnessDirectWiring,
+} from "../../harness/wiring/direct.ts";
 import type { PickerReadiness } from "../../harness/wiring/rendering.ts";
 import { type AuthProvider, CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
 import { agentStartCommand, type Profile } from "../../store/profile.ts";
-import type { BakedCredentialFreshness, BakedIdentity, DirectAuthFacts } from "../facts.ts";
+import type { BakedCredentialFreshness, DirectAuthFacts } from "../facts.ts";
 import { authShapeOf, type HealthFacts, type LiveProbeFacts } from "../facts.ts";
 import type { ProbeRun } from "../probe.ts";
 import { type CheckOutcome, type CheckResult, meta, profileAddFix } from "../types.ts";
 import type { AgentHealth } from "./registry.ts";
-import {
-  bakedCredentialClause,
-  bakedIdentityLine,
-  checkAgentLive,
-  directAuthJson,
-  directAuthVerdict,
-} from "./shared.ts";
+import { bakedCredentialClause, checkAgentLive, directAuthVerdict } from "./shared.ts";
+
+/** The selected table's baked id against what a re-render resolves under grok's own User-Agent
+ *  (grokIdentityFacts): judged when a conclusive probe answered; `unverified` when it did not
+ *  (Copilot unreachable, a transient status), so the baked id stands with nothing to judge it by. */
+export type GrokIdentity =
+  | { kind: "unjudged" }
+  | { kind: "judged"; baked: string | null; expected: string | null }
+  | { kind: "unverified"; baked: string | null };
 
 /** The wiring plus the store facts the check frames a credential miss with; the credential is
  *  always the value in the rendering, so `provider` is omitted as for every static wiring and
@@ -57,9 +64,54 @@ export type GrokFacts = GrokWiringStatus & {
   /** Whether the baked value still equals what a rewire would bake now. */
   bakedCredential?: BakedCredentialFreshness;
 
-  /** The file's baked integration id against the slot's (judgeBakedIdentity); unjudged off Direct. */
-  identity: BakedIdentity;
+  /** The selected table's baked integration id against what a re-render resolves under grok's own User-Agent (grokIdentityFacts); unjudged off Direct. */
+  identity: GrokIdentity;
+
+  /** Direct, and no identity is accepted under grok's own User-Agent now: the one line every report says; null otherwise. */
+  identityRefusal: string | null;
 };
+
+/** What a re-render would resolve as grok's identity (resolveHarnessDirectWiring: the first
+ *  header-formed id the credential accepts under grok's own User-Agent, on the slot's rendered
+ *  pair), probed with the rendering's own token, against the id the selected table bakes. Judged
+ *  on Direct, and on a `none` wiring under a Direct record (a landing that rendered no table
+ *  because nothing was accepted); unjudged with no rendering to probe with, no rendered pair (a
+ *  slot never probed), or a store this static wiring cannot read (bakedFreshness's tolerance). */
+async function grokIdentityFacts(
+  profile: Profile,
+  status: GrokWiringStatus,
+  recordedMode: ProfileMode | null,
+): Promise<Pick<GrokFacts, "identity" | "identityRefusal">> {
+  const unjudged: Pick<GrokFacts, "identity" | "identityRefusal"> = {
+    identity: { kind: "unjudged" },
+    identityRefusal: null,
+  };
+  const token = bakedGrokToken(status);
+  const direct =
+    status.providerMode === "direct" ||
+    (status.providerMode === "none" && recordedMode === "direct");
+  if (!direct || token === null) return unjudged;
+  let rendered: DirectWiring | null;
+  try {
+    rendered = renderDirectWiring(profile);
+  } catch {
+    return unjudged;
+  }
+  if (rendered === null) return unjudged;
+  const resolved = await resolveHarnessDirectWiring(rendered, "grok", token);
+  if (resolved.kind === "none") return { ...unjudged, identityRefusal: resolved.reason };
+  if (resolved.kind === "fallback") {
+    return { identity: { kind: "unverified", baked: status.integrationId }, identityRefusal: null };
+  }
+  return {
+    identity: {
+      kind: "judged",
+      baked: status.integrationId,
+      expected: resolved.wiring.directIntegrationId,
+    },
+    identityRefusal: null,
+  };
+}
 
 async function gatherGrok(run: ProbeRun, facts: HealthFacts): Promise<void> {
   const profile = run.profile;
@@ -69,6 +121,9 @@ async function gatherGrok(run: ProbeRun, facts: HealthFacts): Promise<void> {
   // Both files three-way (inspectGrokProfile), so an unreadable one classifies other, never none.
   const { configPath, envPath, status } = inspectGrokProfile(home, profile, expected);
   const { directAuth, noGhNeeded } = await run.directAuthFor(authShapeOf(status));
+  // The default's slot records a mode too (the one every harness shares); the launch holds the
+  // wiring to it, so the row does as well.
+  const expectedMode = new CopilotEnvState().readProfileSlot(profile).mode;
   facts.grok = {
     home,
     configPath,
@@ -77,11 +132,9 @@ async function gatherGrok(run: ProbeRun, facts: HealthFacts): Promise<void> {
     directUsesToken: status.providerMode === "direct" && noGhNeeded,
     ...status,
     ...run.storeFacts(status.credential),
-    // The default's slot records a mode too (the one every harness shares); the launch holds the
-    // wiring to it, so the row does as well.
-    expectedMode: new CopilotEnvState().readProfileSlot(profile).mode,
+    expectedMode,
     ...run.bakedCredentialFacts(status, () => bakedGrokToken(status)),
-    ...run.bakedIdentityFacts("grok", status, () => status.integrationId),
+    ...(await grokIdentityFacts(profile, status, expectedMode)),
   };
 }
 
@@ -111,6 +164,41 @@ function modelsLine(picker: PickerReadiness): string {
 /** An empty picker is a wiring that cannot serve a prompt: red, with the fetch that fills it. */
 function emptyPicker(detail: string, picker: PickerReadiness & { kind: "empty" }): CheckOutcome {
   return { status: "fail", detail, fix: picker.repair };
+}
+
+/** The proxy landing, the remedy when no identity accepts grok's User-Agent on this credential. */
+function proxyFix(profile: Profile): string {
+  return profile === null ? "agent init --proxy" : `${profileAddFix(profile)} --proxy`;
+}
+
+/** No identity under grok's User-Agent is a wiring that cannot serve a prompt: red, the proxy named. */
+function noIdentity(detail: string, reason: string, profile: Profile): CheckOutcome {
+  return { status: "fail", detail: `${detail}\n${reason}`, fix: proxyFix(profile) };
+}
+
+/** The identity row of a Direct outcome: the id the selected table sends, and, when a conclusive
+ *  re-render would resolve another under grok's User-Agent, the sync that re-renders it; the id
+ *  alone, marked, when Copilot could not be asked; null while unjudged. A table with no id sends
+ *  none (grok cannot form the codex identity), so the row says so rather than naming that identity. */
+function identityLine(
+  identity: GrokIdentity,
+  profile: Profile,
+): { line: string; fix: string | null } | null {
+  if (identity.kind === "unjudged") return null;
+  const name = (id: string | null): string => id ?? "no integration id";
+  if (identity.kind === "unverified") {
+    return {
+      line: `identity: ${name(identity.baked)} (not verified: Copilot unreachable)`,
+      fix: null,
+    };
+  }
+  if (identity.baked === identity.expected) {
+    return { line: `identity: ${name(identity.baked)}`, fix: null };
+  }
+  return {
+    line: `identity: ${name(identity.baked)}, the credential now accepts ${name(identity.expected)} under grok's User-Agent (stale rendering)`,
+    fix: grokSyncCommand(profile),
+  };
 }
 
 /** A config wired to Copilot whose rendering is gone sends no credential: the rewire restores it. */
@@ -165,7 +253,7 @@ function grokDirectOutcome(
   const verdict = directAuthVerdict(f, f.baseUrlMatches, directFix, profile);
   // The shared verdict's line credits the `static-key` preference; grok's value is always baked.
   const baked = bakedCredentialClause(f.bakedCredential, directFix);
-  const identity = bakedIdentityLine(f.identity, "grok", profile);
+  const identity = identityLine(f.identity, profile);
   const detail = [
     "provider: direct",
     ...fileLines(f),
@@ -173,6 +261,7 @@ function grokDirectOutcome(
     ...(identity === null ? [] : [identity.line]),
     modelsLine(picker),
   ].join("\n");
+  if (f.identityRefusal !== null) return noIdentity(detail, f.identityRefusal, profile);
   if (picker.kind === "empty") return emptyPicker(detail, picker);
   if (f.credential === "none") return missingRendering(f, detail, directFix);
   const withAuth = `${detail}\nauth: GitHub token in the rendering (grok runs no command slot${baked.clause})`;
@@ -230,6 +319,9 @@ function grokUnconfiguredOutcome(
 ): CheckOutcome {
   const rewire = profile === null ? grokSyncCommand(null) : profileAddFix(profile);
   const base = ["provider: none", ...fileLines(f)];
+  if (f.identityRefusal !== null) {
+    return noIdentity([...base, modelsLine(picker)].join("\n"), f.identityRefusal, profile);
+  }
   if (f.credential === "static" && picker.kind === "empty") {
     return emptyPicker([...base, modelsLine(picker)].join("\n"), picker);
   }
@@ -248,6 +340,8 @@ function grokUnconfiguredOutcome(
 }
 
 export function checkGrok(f: GrokFacts, profile: Profile): CheckResult {
+  // `directAuth` is null: grok runs no command slot, so there is no gh verdict to report, and the
+  // static shape's unprobed row would read `authenticated: false` beside an ok status.
   const base = {
     ...meta("setup.grok"),
     profile,
@@ -260,7 +354,7 @@ export function checkGrok(f: GrokFacts, profile: Profile): CheckResult {
       baseUrl: f.baseUrl === null ? null : displayUrl(f.baseUrl),
       defaultModel: f.defaultModel,
       models: f.models,
-      directAuth: directAuthJson(f.directAuth),
+      directAuth: null,
       directUsesToken: f.directUsesToken,
     },
   };

@@ -2,9 +2,12 @@
 // content decides the kind. What would drift silently: a blank-but-rejected file reading as
 // absent, which lets a write path clobber a config that exists; the file's text quoted back in
 // the parser's diagnostic (a credential's line among it); a filesystem error read as a missing file.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readTomlConfig } from "../../src/harness/toml_config.ts";
+import { readTomlConfig, saveTomlConfig } from "../../src/harness/toml_config.ts";
+import { withDryRun } from "../../src/lib/fs/dry_run.ts";
+import { renderDryRun } from "../../src/lib/fs/dry_run_report.ts";
+import { captureChannels } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 
 let dir = "";
@@ -118,6 +121,39 @@ test("readTomlConfig: a non-ENOENT filesystem error throws raw instead of readin
     // Raw fs error, not ENOENT and not one of the wrapped call-site messages.
     expect((thrown as NodeJS.ErrnoException).code).toBe("EISDIR");
     expect((thrown as Error).message).not.toMatch(/valid TOML/);
+  } finally {
+    dir = removeDir(dir);
+  }
+});
+
+// What would drift silently: a save of the bytes the file already holds reading `rewritten` in
+// the real run while the dry run's plan reads `unchanged` of it (seen live on a second
+// `agent profile sync --grok`), or the equal save skipped under the plan, which then could not
+// name the file.
+test("saveTomlConfig: a file already holding the rendered bytes is not written and the ledger says unchanged; other bytes are written and say rewritten; the dry run's plan says unchanged of the equal save", async () => {
+  dir = tempDir("toml-save-");
+  try {
+    const path = join(dir, "config.toml");
+    const text = '[t]\nk = "v"\n';
+    writeFileSync(path, text);
+    const same = await captureChannels(
+      () => saveTomlConfig(path, { t: { k: "v" } }, text, () => [], "the detail"),
+      { writeReports: true },
+    );
+    expect(same.stderr).toContain(`unchanged -> ${path} (the detail)`);
+    expect(readFileSync(path, "utf8")).toBe(text);
+    const changed = '[t]\nk = "w"\n';
+    const other = await captureChannels(
+      () => saveTomlConfig(path, { t: { k: "w" } }, changed, () => [], "the detail"),
+      { writeReports: true },
+    );
+    expect(other.stderr).toContain(`rewritten -> ${path} (the detail)`);
+    expect(readFileSync(path, "utf8")).toBe(changed);
+    const run = await withDryRun(async () => {
+      saveTomlConfig(path, { t: { k: "w" } }, changed, () => []);
+    });
+    if (run.status === "failed") throw run.error;
+    expect(renderDryRun(run.changes)).toEqual([`unchanged ${path}`]);
   } finally {
     dir = removeDir(dir);
   }

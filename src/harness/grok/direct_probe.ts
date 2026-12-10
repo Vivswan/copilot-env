@@ -3,17 +3,21 @@
 // credential when no CLI is on the machine.
 import { directSmoke } from "../../copilot/endpoint_smoke.ts";
 import * as fs from "../../lib/fs/facade.ts";
+import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { stringifyToml } from "../../lib/text/toml.ts";
 import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "../live_probe.ts";
 import { saveTomlConfig } from "../toml_config.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
-import type { DirectWiring } from "../wiring/direct.ts";
+import { type DirectWiring, resolveHarnessDirectWiring } from "../wiring/direct.ts";
 import { CHAT_COMPLETIONS_SMOKE } from "../wiring/picker.ts";
 import { grokSecretLeaves, grokShownLeaves, managedGrokTable } from "./config.ts";
 import { GROK_API_KEY_ENV } from "./env.ts";
 import { MODEL_TABLES_KEY, MODELS_KEY, MODELS_ROLES } from "./inspect.ts";
 import { GROK_HEADLESS_ENV } from "./launch.ts";
 import { GROK_HOME_ENV, grokConfigPath } from "./paths.ts";
+
+// The identity step's lines sit beside the probe engine's own (live_probe.ts), on stderr.
+const logger = createStderrLogger();
 
 /** The throwaway home's config for one hop: the model under test as its one table, selected for
  *  every role, the fields a real Direct table carries (managedGrokTable); `-m` must name a table
@@ -55,23 +59,34 @@ function grokProbe(direct: DirectWiring, token: string): ProbeDescriptor {
   };
 }
 
-/** With no grok CLI on the machine the endpoint smoke judges the credential instead. False means
- *  the caller writes proxy. The probe's env carries the credential VALUE: a named profile's token
- *  baked (`credential`), else the default's resolved credential (`ghToken`), since grok runs no
- *  command of ours. */
-export function detectGrokDirect(
+/** grok's identity first (resolveHarnessDirectWiring), so the smoke and the start send what the
+ *  write would bake; with none accepted under grok's User-Agent there is nothing to probe with and
+ *  the verdict is the proxy, the reason said. With no grok CLI on the machine the endpoint smoke
+ *  judges the credential instead. False means the caller writes proxy. The probe's env carries the
+ *  credential VALUE: a named profile's token baked (`credential`), else the default's resolved
+ *  credential (`ghToken`), since grok runs no command of ours. */
+export async function detectGrokDirect(
   direct: DirectWiring,
   ghToken: string | null,
   credential: CredentialWiring,
   deps?: DirectProbeDeps,
 ): Promise<boolean> {
   const token = credential.kind === "static" ? credential.token : ghToken;
-  if (token === null) return Promise.resolve(false);
+  if (token === null) return false;
+  const resolved = await resolveHarnessDirectWiring(direct, "grok", token, {
+    fetchImpl: deps?.fetchImpl,
+  });
+  if (resolved.kind === "none") {
+    logger.log("  Probing GitHub Copilot Direct for grok ...");
+    logger.log(`    • ${resolved.reason} → using the local proxy`);
+    return false;
+  }
+  const { wiring } = resolved;
   // The hop writes the throwaway config (grokProbe.prepareHop): the home needs nothing before it.
-  return probeDirectWorks(
-    grokProbe(direct, token),
+  return await probeDirectWorks(
+    grokProbe(wiring, token),
     () => undefined,
-    directSmoke(CHAT_COMPLETIONS_SMOKE, token, direct.directHeaders, direct.directBaseUrl, {
+    directSmoke(CHAT_COMPLETIONS_SMOKE, token, wiring.directHeaders, wiring.directBaseUrl, {
       fetchImpl: deps?.fetchImpl,
     }),
     deps,

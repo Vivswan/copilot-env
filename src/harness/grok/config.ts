@@ -11,6 +11,7 @@ import {
   DEFAULT_COPILOT_API_BASE,
   directClientHeaders,
   type IdentityAndHost,
+  INTEGRATION_ID_HEADER,
 } from "../../copilot/integration_identity.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
@@ -23,6 +24,7 @@ import type { Profile, ProfileName } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, ManagedWriteFor } from "../adapter.ts";
 import { readTomlConfig, saveTomlConfig } from "../toml_config.ts";
 import { reservePlannedPort } from "../wiring/credential.ts";
+import { resolveHarnessDirectWiring } from "../wiring/direct.ts";
 import {
   type CatalogAccess,
   configuredPicker,
@@ -213,6 +215,18 @@ function storedPicker(doc: Record<string, unknown>): PickerModel[] {
   }));
 }
 
+/** The id the file's tables already send: the first managed table's `Copilot-Integration-Id`,
+ *  null with none or with no table. The quiet reuse re-renders with it, as it reuses the tables,
+ *  and an explicit pass whose probe was inconclusive keeps it over the unverified default. */
+function storedIdentity(doc: Record<string, unknown>): string | null {
+  const headers = managedGrokTables(doc)[0]?.table.extra_headers;
+  if (!isTomlTable(headers)) return null;
+  const wanted = INTEGRATION_ID_HEADER.toLowerCase();
+  const name = Object.keys(headers).find((header) => header.toLowerCase() === wanted);
+  const value = name === undefined ? undefined : headers[name];
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
 /** An always-static write (the adapter's policy), so the credential is the value by type. */
 type GrokWriteRequest = ManagedWriteFor<AlwaysStaticPolicy> & {
   /** Wire a NAMED profile's home instead of the default's. */
@@ -230,7 +244,7 @@ export interface GrokWriteOptions {
   /** The default writers' already-resolved GitHub credential, so gh-cli is never spawned twice. */
   directToken?: string | null;
 
-  /** Injection seam for tests: the catalog GET. */
+  /** Injection seam for tests: the catalog GET and, on Direct, grok's identity probe. */
   fetchImpl?: Fetch;
 }
 
@@ -439,45 +453,101 @@ function applyLedger(ledger: OwnershipLedger, plan: LedgerPlan): void {
   for (const claim of plan.record) ledger.record(claim.kind, claim.path);
 }
 
-/** The route and the catalog access a write's mode decides; a proxy write PEEKS its port here and
- *  reserves it right before the files land (reservePlannedPort). */
+/** What a write's mode decides. */
+interface WriteRoute {
+  /** Where the tables send grok. */
+  route: GrokRoute;
+
+  /** The credential, identity, and client the picker fetch runs as. */
+  access: CatalogAccess;
+
+  /** A proxy write's port, PEEKED here and reserved right before the files land (reservePlannedPort). */
+  plannedPort: string | null;
+
+  /** The tables this pass renders: the picker's (configuredPicker, resolvePicker), or none: a Direct identity resolving to none, or the quiet reuse of a file the explicit pass left without a table. */
+  tables: "picker" | "none";
+
+  /** Direct with no identity accepted under grok's own User-Agent (resolveHarnessDirectWiring): the one line said in place of the picker's, since no table can render. */
+  noIdentity: string | null;
+}
+
+/** What a route needs beside the request: whether this pass is an explicit refresh or the quiet
+ *  reuse, the file the reuse reads its id from, and the write's options. */
+interface RouteOptions extends Pick<GrokWriteOptions, "directToken" | "fetchImpl"> {
+  refresh: boolean;
+  configPath: string;
+}
+
+/** The Direct route as grok sends it. An explicit pass (`init`, `add`, `sync`) resolves grok's
+ *  identity under its own User-Agent on the slot's host (resolveHarnessDirectWiring), the pair
+ *  the picker fetch, the tables' `extra_headers`, health, and `--check` then share; a probe
+ *  Copilot did not answer conclusively keeps the id the tables already send. The quiet reuse (a
+ *  launch's re-render) probes nothing and creates nothing: a start never waits on Copilot, so it
+ *  re-renders the tables with their own id, and a file the explicit pass left without a table
+ *  (no identity accepted, an empty catalog) keeps none, whatever `grok.models` names, so the
+ *  start meets the empty picker's refusal instead of a table Copilot refuses. A write with no
+ *  pair (`direct: null`) sends no id on the generic host, as before any probe. */
+async function directRoute(
+  request: GrokWriteRequest & { mode: "direct" },
+  options: RouteOptions,
+): Promise<WriteRoute> {
+  const token = request.credential.token;
+  const apiBase = request.direct?.directBaseUrl ?? DEFAULT_COPILOT_API_BASE;
+  const route = (
+    integrationId: string | null,
+    tables: WriteRoute["tables"],
+    noIdentity: string | null,
+  ): WriteRoute => {
+    const pair: IdentityAndHost = { integrationId, apiBase };
+    return {
+      route: { mode: "direct", baseUrl: apiBase, integrationId },
+      access: () => Promise.resolve({ token, pair, client: "grok" }),
+      plannedPort: null,
+      tables,
+      noIdentity,
+    };
+  };
+  if (request.direct === null) return route(null, "picker", null);
+  const doc = loadConfig(options.configPath);
+  if (!options.refresh) {
+    return route(storedIdentity(doc), storedPicker(doc).length === 0 ? "none" : "picker", null);
+  }
+  const resolved = await resolveHarnessDirectWiring(request.direct, "grok", token, {
+    fetchImpl: options.fetchImpl,
+    keeps: storedIdentity(doc),
+  });
+  if (resolved.kind === "none") return route(null, "none", resolved.reason);
+  return route(resolved.wiring.directIntegrationId, "picker", null);
+}
+
 function routeOf(
   request: GrokWriteRequest,
   profile: Profile,
-  options: GrokWriteOptions,
-): { route: GrokRoute; access: CatalogAccess; plannedPort: string | null } {
-  if (request.mode === "direct") {
-    const pair: IdentityAndHost =
-      request.direct === null
-        ? { integrationId: null, apiBase: DEFAULT_COPILOT_API_BASE }
-        : {
-            integrationId: request.direct.directIntegrationId,
-            apiBase: request.direct.directBaseUrl,
-          };
-    return {
-      route: { mode: "direct", baseUrl: pair.apiBase, integrationId: pair.integrationId },
-      access: () => Promise.resolve({ token: request.credential.token, pair, client: "grok" }),
-      plannedPort: null,
-    };
-  }
+  options: RouteOptions,
+): Promise<WriteRoute> {
+  if (request.mode === "direct") return directRoute(request, options);
   const plannedPort = copilotApiResolvePort(profile);
-  return {
+  return Promise.resolve({
     route: { mode: "proxy", port: plannedPort },
     access: proxyCatalogAccess(profile, options.directToken),
     plannedPort,
-  };
+    tables: "picker",
+    noIdentity: null,
+  });
 }
 
 /** What a settled document says, for the write ledger's line: the tables, the selection as it
- *  stands (ours, or the user's, said), and what went. */
+ *  stands (ours, or the user's, said), what went, and a Direct identity that resolved to none. */
 function writeDetail(
   mode: string,
   doc: Record<string, unknown>,
   pass: TablesPass,
   foreign: readonly string[],
+  noIdentity: string | null,
 ): string {
   const selection = modelsRole(doc, "default");
   const parts = [`Grok config, ${mode} mode: ${pass.rendered.length} model table(s)`];
+  if (noIdentity !== null) parts.push("no identity accepted under grok's User-Agent");
   if (selection !== null) {
     const owner =
       pass.rendered.includes(selection) && !foreign.some((k) => k.includes(`"${selection}"`))
@@ -508,20 +578,28 @@ export async function configureGrokConfig(
   // A directory at the rendering's path is refused before anything is published.
   fs.assertNotDirectory(envPath);
   const previousEnv = readGrokEnv(profile);
-  const { route, access, plannedPort } = routeOf(request, profile, options);
   const refresh = options.refresh ?? !options.quiet;
-  const models = await resolvePicker({
-    configured: configuredPicker("grok.models", profile),
-    stored: storedPicker(loadConfig(configPath)),
+  const { route, access, plannedPort, tables, noIdentity } = await routeOf(request, profile, {
     refresh,
-    access,
+    configPath,
+    directToken: options.directToken,
     fetchImpl: options.fetchImpl,
-    onFailure: (message) =>
-      logger.warn(
-        `Could not refresh grok's picker from Copilot's catalog (${message}); the stored list ` +
-          `stands until \`${grokSyncCommand(profile)}\`.`,
-      ),
   });
+  const models =
+    tables === "picker"
+      ? await resolvePicker({
+          configured: configuredPicker("grok.models", profile),
+          stored: storedPicker(loadConfig(configPath)),
+          refresh,
+          access,
+          fetchImpl: options.fetchImpl,
+          onFailure: (message) =>
+            logger.warn(
+              `Could not refresh grok's picker from Copilot's catalog (${message}); the stored list ` +
+                `stands until \`${grokSyncCommand(profile)}\`.`,
+            ),
+        })
+      : [];
 
   const doc = loadConfig(configPath);
   const ledger = new OwnershipLedger();
@@ -542,10 +620,11 @@ export async function configureGrokConfig(
   // failed fetch with nothing stored alike); the start that meets the empty picker refuses with
   // the same repair.
   const picker = grokPickerReadiness(pass.rendered, profile);
-  if (picker.kind === "empty" && refresh) logger.warn(`${picker.line}.`);
+  if (noIdentity !== null) logger.warn(`${noIdentity}.`);
+  else if (picker.kind === "empty" && refresh) logger.warn(`${picker.line}.`);
 
   const text = stringifyToml(doc);
-  const detail = writeDetail(request.mode, doc, pass, foreign);
+  const detail = writeDetail(request.mode, doc, pass, foreign, noIdentity);
   // Reserved only now that the text is computed: a throw above leaves no reservation behind.
   if (plannedPort !== null) reservePlannedPort(profile, plannedPort);
   fs.mkdir(home);

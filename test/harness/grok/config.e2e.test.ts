@@ -14,7 +14,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import { DEFAULT_COPILOT_API_BASE } from "../../../src/copilot/integration_identity.ts";
+import {
+  COPILOT_CLI_INTEGRATION_ID,
+  DEFAULT_COPILOT_API_BASE,
+  INTEGRATION_ID_HEADER,
+  setIntegrationProbeFetch,
+  VSCODE_CHAT_INTEGRATION_ID,
+} from "../../../src/copilot/integration_identity.ts";
 import {
   configureGrokConfig,
   GROK_MODELS_CLAIM,
@@ -28,6 +34,7 @@ import {
   tableClaimPath,
 } from "../../../src/harness/grok/config.ts";
 import { readGrokEnv } from "../../../src/harness/grok/env.ts";
+import { grokLaunchable } from "../../../src/harness/grok/launch.ts";
 import {
   defaultGrokHome,
   grokConfigPath,
@@ -63,7 +70,19 @@ const STATIC = { kind: "static", token: "gho_baked" } as const;
 const LOUD = { quiet: false };
 
 /** The Direct pair the cases write under: the vscode-chat identity on the default Copilot host. */
-const DIRECT = directWiring("vscode-chat", DEFAULT_COPILOT_API_BASE);
+const DIRECT = directWiring(VSCODE_CHAT_INTEGRATION_ID, DEFAULT_COPILOT_API_BASE);
+
+/** The identity probe's catalog host for the cases: every id refused but vscode-chat, so grok,
+ *  which resolves its identity under its own User-Agent and never reads the slot's, lands on the
+ *  id DIRECT names and the tables read as the slot would have them; the rule itself is pinned by
+ *  the case whose slot is the codex identity. */
+function acceptVscodeChat(_input: string, init?: RequestInit): Promise<Response> {
+  const id = new Headers(init?.headers).get(INTEGRATION_ID_HEADER);
+  const accepted = id === VSCODE_CHAT_INTEGRATION_ID;
+  return Promise.resolve(
+    accepted ? Response.json({ data: [] }) : new Response("refused", { status: 400 }),
+  );
+}
 
 /** The Direct write most cases land: DIRECT under STATIC; the proxy cases spell theirs inline. */
 const WRITE = { mode: "direct", direct: DIRECT, credential: STATIC } as const;
@@ -120,11 +139,13 @@ function setPicker(ids: string): void {
 function isolate(): void {
   dir = isolateAgentHomes("copilot-grok-config-").dir;
   setPicker("claude-haiku-5.5,gpt-4o-mini");
+  setIntegrationProbeFetch(acceptVscodeChat);
 }
 
 function cleanup(): void {
   restoreEnv();
   pinGrokVersion(undefined);
+  setIntegrationProbeFetch(null);
   dir = removeDir(dir);
 }
 
@@ -239,7 +260,7 @@ test("a named profile's write lands in its own home under copilot-env's root, wi
   }
 });
 
-test("the picker: the `grok.models` key outright, the roles following its first id; else the catalog under grok's identity with each entry's name and limits; the stored tables stand in (said) when the fetch fails; reused on the quiet path", async () => {
+test("the picker: the `grok.models` key outright, the roles following its first id; else the catalog under grok's identity with each entry's name and limits, grok's own edit during the fetch kept", async () => {
   isolate();
   try {
     await configureGrokConfig(WRITE, LOUD);
@@ -260,16 +281,21 @@ test("the picker: the `grok.models` key outright, the roles following its first 
     pinGrokVersion("1.0.106");
     const configPath = grokConfigPath(defaultGrokHome());
     const agents: string[] = [];
+    // The identity probe's request first (the CLI id accepted at once), then the catalog's, both
+    // under grok's full User-Agent; grok appends its `[marketplace]` once, during the catalog fetch.
     const served = (_url: string, init?: RequestInit): Promise<Response> => {
       agents.push(new Headers(init?.headers).get("user-agent") ?? "");
-      writeFileSync(
-        configPath,
-        `${readFileSync(configPath, "utf8")}\n[marketplace]\npurged = true\n`,
-      );
+      if (agents.length === 2) {
+        writeFileSync(
+          configPath,
+          `${readFileSync(configPath, "utf8")}\n[marketplace]\npurged = true\n`,
+        );
+      }
       return Promise.resolve(Response.json(CATALOG));
     };
     await configureGrokConfig(WRITE, { quiet: false, fetchImpl: served });
-    expect(agents).toEqual([grokUserAgentFor("1.0.106", process.platform, process.arch)]);
+    const grokAgent = grokUserAgentFor("1.0.106", process.platform, process.arch);
+    expect(agents).toEqual([grokAgent, grokAgent]);
     const fetched = tables(config());
     expect(Object.keys(fetched)).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
     expect(fetched["claude-haiku-5.5"]).toMatchObject({
@@ -278,24 +304,53 @@ test("the picker: the `grok.models` key outright, the roles following its first 
     });
     expect(fetched["gpt-4o-mini"]?.context_window).toBeUndefined();
     expect(config().marketplace).toEqual({ purged: true });
+  } finally {
+    cleanup();
+  }
+});
 
-    // A failed fetch keeps the stored tables and says so on stderr.
+// What would drift silently: a failed fetch emptying a picker that had tables, a launch's quiet
+// re-render asking Copilot for the catalog, or an empty picker landing unsaid.
+test("the picker's fallbacks: a failed fetch keeps the stored tables and their id (said); the quiet path reuses them with no request; the key narrows them; nothing stored and fetched lands no table, said; the named sweep refetches", async () => {
+  isolate();
+  try {
+    await configureGrokConfig(WRITE, LOUD);
+    new CopilotEnvConfig().del("grok.models");
+    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+
+    // A failed fetch keeps the stored tables and says so on stderr; the identity probe it also
+    // left inconclusive is said once, and the tables keep the id they send (vscode-chat here)
+    // rather than the unverified default.
     const failing = (): Promise<Response> => Promise.resolve(new Response("", { status: 503 }));
     const { all } = await captureChannels(() =>
       configureGrokConfig(WRITE, { quiet: false, fetchImpl: failing }),
     );
     expect(all).toContain("Could not refresh grok's picker from Copilot's catalog");
     expect(all).toContain("agent profile sync --grok");
+    expect(all).toContain(
+      `Could not verify the Copilot integration identity for grok (503); keeping ${VSCODE_CHAT_INTEGRATION_ID}, unverified.`,
+    );
     expect(Object.keys(tables(config()))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+    expect(tables(config())["gpt-4o-mini"]?.extra_headers).toMatchObject({
+      "Copilot-Integration-Id": VSCODE_CHAT_INTEGRATION_ID,
+    });
 
-    // The quiet hot path never fetches while tables are stored.
+    // The quiet hot path (a launch's re-render) makes no request while tables are stored, a fetch
+    // that would fail included, and keeps the id the tables send: a start never waits on Copilot.
     let fetches = 0;
     const counting = (): Promise<Response> => {
       fetches++;
       return Promise.resolve(Response.json(CATALOG));
     };
-    await configureGrokConfig(WRITE, { quiet: true, fetchImpl: counting });
+    const failingCounted = (): Promise<Response> => {
+      fetches++;
+      return failing();
+    };
+    await configureGrokConfig(WRITE, { quiet: true, fetchImpl: failingCounted });
     expect(fetches).toBe(0);
+    expect(tables(config())["gpt-4o-mini"]?.extra_headers).toMatchObject({
+      "Copilot-Integration-Id": VSCODE_CHAT_INTEGRATION_ID,
+    });
 
     // The key narrows the picker: the dropped table goes, the kept one keeps the limits the
     // catalog gave it, and the roles we wrote follow the new first id.
@@ -316,11 +371,103 @@ test("the picker: the `grok.models` key outright, the roles following its first 
     expect(config().model).toBeUndefined();
     expect(config().models).toBeUndefined();
     expect(token()).toBe("gho_baked");
-    // `agent sync`'s named sweep is quiet (no Desktop discovery) yet a refresh: it fetches.
+    // `agent sync`'s named sweep is quiet (no Desktop discovery) yet a refresh: it fetches the
+    // catalog, after the identity probe.
     fetches = 0;
     await configureGrokConfig(WRITE, { quiet: true, refresh: true, fetchImpl: counting });
-    expect(fetches).toBe(1);
+    expect(fetches).toBe(2);
     expect(Object.keys(tables(config()))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: grok baking the slot's identity. The live run on a seat gating the
+// catalog on the pair: the slot `codex`, grok's tables carrying `Openai-Intent` alone, 0 tables
+// rendered under an init that still said `run gk`, and a pinned id answering 400
+// model_not_supported where the same POST under copilot-developer-cli answered 200.
+test("a Direct write resolves grok's identity under its own User-Agent: no id accepted renders no table, says the reason once with the proxy, and a later quiet pass creates none; a codex slot on a host serving the CLI id bakes it", async () => {
+  isolate();
+  try {
+    new CopilotEnvConfig().del("grok.models");
+    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+    pinGrokVersion("1.0.106");
+    const grokAgent = grokUserAgentFor("1.0.106", process.platform, process.arch);
+    const codexSlot = directWiring(null, DEFAULT_COPILOT_API_BASE);
+    const write = { mode: "direct", direct: codexSlot, credential: STATIC } as const;
+    const requests: { agent: string; id: string | null }[] = [];
+    const gated = (_url: string, init?: RequestInit): Promise<Response> => {
+      const headers = new Headers(init?.headers);
+      const agent = headers.get("user-agent") ?? "";
+      const id = headers.get(INTEGRATION_ID_HEADER);
+      requests.push({ agent, id });
+      const served = agent.startsWith("grok-shell/") && id === COPILOT_CLI_INTEGRATION_ID;
+      return Promise.resolve(
+        served ? Response.json(CATALOG) : new Response("bad request", { status: 400 }),
+      );
+    };
+    // A seat accepting no header-formed id under grok-shell first, on the fresh home: no table,
+    // the reason said once with the proxy as the remedy, the ledger's line naming it, the
+    // rendering written all the same, and the generic empty-picker line not said.
+    const refusing = (): Promise<Response> =>
+      Promise.resolve(new Response("bad request", { status: 400 }));
+    const reason =
+      "no Copilot identity accepts grok's User-Agent on this credential; the proxy route carries grok through the daemon's identity";
+    const refused = await captureChannels(
+      () => configureGrokConfig(write, { quiet: false, fetchImpl: refusing }),
+      { writeReports: true },
+    );
+    expect(config()).toEqual({});
+    expect(refused.all.split(reason).length - 1).toBe(1);
+    expect(refused.all).not.toContain("the Grok picker is empty");
+    expect(refused.all).toContain(
+      `created -> ${grokConfigPath(defaultGrokHome())} (Grok config, direct mode: 0 model table(s); no identity accepted under grok's User-Agent)`,
+    );
+    expect(token()).toBe("gho_baked");
+
+    // The same slot on a seat answering grok-shell with the CLI id: the tables under that id.
+    const served = await captureChannels(() =>
+      configureGrokConfig(write, { quiet: false, fetchImpl: gated }),
+    );
+    const doc = config();
+    expect(Object.keys(tables(doc))).toEqual(["claude-haiku-5.5", "gpt-4o-mini"]);
+    expect(tables(doc)["claude-haiku-5.5"]?.extra_headers).toEqual({
+      "Openai-Intent": "conversation-edits",
+      "Copilot-Integration-Id": COPILOT_CLI_INTEGRATION_ID,
+    });
+    expect(doc.models).toEqual({
+      default: "claude-haiku-5.5",
+      session_summary: "claude-haiku-5.5",
+    });
+    // The probe under grok-shell, its first id accepted, then the catalog under the same pair.
+    expect(requests).toEqual([
+      { agent: grokAgent, id: COPILOT_CLI_INTEGRATION_ID },
+      { agent: grokAgent, id: COPILOT_CLI_INTEGRATION_ID },
+    ]);
+    expect(served.all).not.toContain("picker is empty");
+
+    // The seat refusing again: the tables and the roles we wrote go, with a pinned list or without.
+    await configureGrokConfig(write, { quiet: false, fetchImpl: refusing });
+    expect(config()).toEqual({});
+    setPicker("claude-haiku-5.5,gpt-4o-mini");
+    await configureGrokConfig(write, { quiet: false, fetchImpl: refusing });
+    expect(config()).toEqual({});
+
+    // A launch's quiet re-render after that, the list still pinned: no request, no table (it never
+    // creates what the explicit pass refused, which would launch into the 400), so the start meets
+    // the empty picker's refusal, the sync named.
+    let fetches = 0;
+    const counting = (): Promise<Response> => {
+      fetches++;
+      return Promise.resolve(Response.json(CATALOG));
+    };
+    await configureGrokConfig(write, { quiet: true, fetchImpl: counting });
+    expect(fetches).toBe(0);
+    expect(config()).toEqual({});
+    const start = grokLaunchable(null);
+    if (!("refused" in start)) throw new Error("expected the start refused");
+    expect(start.refused).toContain("the default profile's Grok picker is empty");
+    expect(start.refused).toContain("agent profile sync --grok");
   } finally {
     cleanup();
   }

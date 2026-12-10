@@ -7,6 +7,7 @@ import type * as v from "valibot";
 import { safeParse } from "valibot";
 import type { TextReadResult } from "../../lib/fs/facade.ts";
 import * as fs from "../../lib/fs/facade.ts";
+import { type WriteKind, writeReportLine } from "../../lib/fs/report_write.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { parseJsonRecord, stableStringify } from "../../lib/text/json.ts";
 
@@ -64,12 +65,12 @@ export function reportRendering<T extends Record<string, unknown>>(
   file: { path: string; label: string; mode: string },
 ): void {
   if (fs.dryRunActive()) return;
-  let verdict = "rewritten";
+  let verdict: WriteKind = "rewritten";
   if (previous.kind === "absent") verdict = "created";
   else if (previous.kind === "env" && stableStringify(previous.env) === stableStringify(next)) {
     verdict = "unchanged";
   }
-  logger.log(`  ${verdict} -> ${file.path} (${file.label} env, ${file.mode} mode)`);
+  logger.log(`  ${writeReportLine(verdict, file.path, `${file.label} env, ${file.mode} mode`)}`);
 }
 
 /** A rendering's picker, decided ONCE for every path that hands the CLI a rendering (the start,

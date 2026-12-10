@@ -1,8 +1,13 @@
 // The `gk` / `gkx` start as a plan (../harness.ts): the profile's home pinned and its rendered
 // credential laid over the shell's, every inherited spelling of the variables that could steer
-// grok scrubbed first, so a shell export for the default can never answer for a named profile.
-// The start is judged on the model grok WILL run, in grok 1.0.106's selection order: `-m` /
-// `--model` among the user's arguments, else the shell's GROK_DEFAULT_MODEL, else `[models] default`.
+// grok scrubbed first (GROK_SCRUB_ENV), so a shell export for the default never answers for a
+// named profile. Each scrubbed variable can steer a run off the wiring or persist a secret:
+//   XAI_API_KEY                    -> persisted into auth.json and sent to api.x.ai (seen on 1.0.106)
+//   GROK_CODE_XAI_API_KEY          -> its documented alias (not exercised)
+//   GROK_CONFIG, GROK_CONFIG_PATH  -> replace `[models] default`
+//   the rest                       -> redirect the home, the model list, or the credential
+// GROK_DEFAULT_MODEL stays: an explicit choice of the user's, judged by the start on the model grok
+// WILL run, in grok 1.0.106's order: `-m` / `--model`, else that variable, else `[models] default`.
 import { ScannableError } from "../../lib/terminal/message.ts";
 import { CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
 import type { Profile } from "../../store/profile.ts";
@@ -27,13 +32,6 @@ const GROK_DEFAULT_MODEL_ENV = "GROK_DEFAULT_MODEL";
 
 /** grok's model flag spellings (`grok --help`, 1.0.106, a clap parser): `-m <id>`, `-m<id>`, `-m=<id>`, `--model <id>`, `--model=<id>`; the last on the line wins. */
 const MODEL_FLAGS: ReadonlySet<string> = new Set(["-m", "--model"]);
-
-// Each scrubbed variable can steer a run off the wiring or persist a secret.
-//   XAI_API_KEY                    -> persisted into auth.json and sent to api.x.ai (seen on 1.0.106)
-//   GROK_CODE_XAI_API_KEY          -> its documented alias (not exercised)
-//   GROK_CONFIG, GROK_CONFIG_PATH  -> replace `[models] default`
-//   the rest                       -> redirect the home, the model list, or the credential
-// GROK_DEFAULT_MODEL stays: an explicit choice of the user's, judged by the start instead.
 
 /** Dropped from every start of ours before the plan's own values land. */
 export const GROK_SCRUB_ENV = [

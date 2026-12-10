@@ -11,6 +11,7 @@ import {
   setIntegrationProbeFetch,
 } from "../../../src/copilot/integration_identity.ts";
 import { antigravityEnvPath } from "../../../src/harness/antigravity/paths.ts";
+import { forgetReported } from "../../../src/lib/fs/report_write.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { changedPaths, fingerprintTree, plannedPaths } from "../../helpers/dry_run.ts";
@@ -55,9 +56,9 @@ test("`profile sync --claude --antigravity` over a cleared Direct pair lands tho
     credential("ghu_next");
     expect(state.readProfileDirectPair(null)).toEqual({});
     resetIntegrationIdentityCache();
-    let before = fingerprintTree(homes.dir);
+    const before = fingerprintTree(homes.dir);
     await captureChannels(() => syncProfile(null, ["claude", "antigravity"], false));
-    let after = fingerprintTree(homes.dir);
+    const after = fingerprintTree(homes.dir);
     expect(changedUnder(before, after, homes.codexHome)).toEqual([]);
     expect(changedUnder(before, after, homes.claudeHome)).toContain(claude);
     // Both selected harnesses carry the new credential, and the landing stored both halves.
@@ -80,14 +81,17 @@ test("`profile sync --claude --antigravity` over a cleared Direct pair lands tho
     await captureChannels(() => syncProfile(null, [], false));
     expect(state.readProfileDirectPair(null)).toEqual(selectedPair);
 
-    // The control over the cleared pair with no selection: the landing takes every harness.
+    // The control over the cleared pair with no selection: the landing takes every harness, and
+    // the saver names Codex's file in the ledger (unchanged: its bytes are the same under the new
+    // credential), its earlier epoch in this process forgotten first so the line prints again.
     credential("ghu_third");
     expect(state.readProfileDirectPair(null)).toEqual({});
     resetIntegrationIdentityCache();
-    before = fingerprintTree(homes.dir);
-    await captureChannels(() => syncProfile(null, [], false));
-    after = fingerprintTree(homes.dir);
-    expect(changedUnder(before, after, homes.codexHome)).toContain(codex);
+    forgetReported(codex);
+    const landing = await captureChannels(() => syncProfile(null, [], false), {
+      writeReports: true,
+    });
+    expect(landing.stderr).toContain(`unchanged -> ${codex}`);
   } finally {
     setIntegrationProbeFetch(null);
     resetIntegrationIdentityCache();

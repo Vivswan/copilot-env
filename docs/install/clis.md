@@ -54,7 +54,7 @@ What `--cooldown N` selects:
 
 ## What each installer writes
 
-Written by `agent shell clis`, through each vendor's installer. Removed by nothing: `agent uninstall` leaves the CLIs alone.
+Written by `agent shell clis`, through each vendor's installer. `agent uninstall` leaves the CLIs alone. The one removal is Grok's `agent` alias, which `agent shell clis` itself takes out after each install (below).
 
 ```text
 Linux / macOS (or the XDG_* homes you set)
@@ -78,8 +78,7 @@ Linux / macOS (or the XDG_* homes you set)
 ~/.grok/
 |-- bin/
 |   |-- grok      -> ../downloads/grok-<platform>
-|   |-- agent     -> the same binary, its second name
-|   `-- gork      -> the same binary, its third name
+|   `-- gork      -> the same binary, its third name (agent, its second, is removed again: below)
 |-- downloads/                   grok-<platform>, and the .tmp.<pid> it is renamed from
 |-- completions/bash/, zsh/
 |-- docs/                        grok's user guide, written when the installer runs it (under GROK_HOME if set)
@@ -103,7 +102,7 @@ Windows
 |-- antigravity\staging\             a download agy's installer removes again
 `-- grok\git\                        a bundled MinGit for grok, one directory per version
 %USERPROFILE%\.grok\
-|-- bin\                             grok.exe, agent.exe, gork.exe (one program, three names), grove*.exe (its git hook helpers)
+|-- bin\                             grok.exe, gork.exe (one program, two names; agent.exe is removed again: below), grove*.exe (its git hook helpers)
 |-- downloads\
 |-- completions\powershell\
 |-- docs\                            grok's user guide, written when the installer runs it (under GROK_HOME if set)
@@ -119,7 +118,8 @@ Beside the files:
 - **The Antigravity installer appends a PATH line** to each of `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`, `~/.zprofile`, and `~/.config/fish/config.fish` that exists; it creates none.
 - **An `agy` already at `~/.local/bin/agy`** (`%LOCALAPPDATA%\agy\bin\agy.exe`) ends its installer before any write; agy updates itself.
 - **The Grok installer appends a block** fenced by `# >>> grok installer >>>` and `# <<< grok installer <<<` to the rc file `SHELL` names: `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/config.fish`, at the target of a symlinked one. A re-run replaces the block.
-- **A bare `agent` runs Grok** when two things hold: `~/.grok/bin` (`%USERPROFILE%\.grok\bin`) comes first on PATH, and copilot-env's shell integration is not loaded (loaded, its `agent` function wins).
+- **`agent shell clis` removes Grok's `agent` alias** (the link; on Windows the `agent.exe` copy) from Grok's bin dir right after each install, and the ledger says so: it is the name of copilot-env's own CLI, and a shell without the shell integration (a script, an agent tool's shell, cron) runs whichever comes first on PATH. `grok` and `gork` stay.
+- **Grok's own self-update may put `agent` back.** Run `agent shell clis` again to remove it.
 - **Grok's rc block prepends the default `~/.grok/bin`** for bash and zsh, whatever `GROK_BIN_DIR` says (a custom bin dir needs your own PATH entry); fish's `fish_add_path` leaves an existing entry where it is, and so does an existing Windows User Path entry.
 - **Grok's knobs:** `GROK_BIN_DIR` moves its bin dir, `GROK_HOME` its user guide, and `GROK_CHANNEL` picks `stable`, `alpha`, or `enterprise`.
 - **A bin dir already holding something of someone else's** makes `agent shell clis` leave Grok alone and say so: on Linux and macOS any `grok`, `agent`, or `gork` there that is not a link to Grok's download (a dangling link counts); on Windows an `agent.exe` or `gork.exe` with no `grok.exe` beside it.

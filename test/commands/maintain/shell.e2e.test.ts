@@ -2,6 +2,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   symlinkSync,
   writeFileSync,
@@ -28,7 +29,13 @@ import {
   spelledPin,
   WINGET_UPDATE_NOT_APPLICABLE,
 } from "../../../src/harness/cli/install.ts";
-import type { HostEntry, InstallHost, VendorWrite } from "../../../src/harness/cli/vendors.ts";
+import {
+  GROK_LINK_NAMES,
+  type HostEntry,
+  type InstallHost,
+  VENDORS,
+  type VendorWrite,
+} from "../../../src/harness/cli/vendors.ts";
 import { type CommandLook, findCommand } from "../../../src/lib/os/command.ts";
 import { CI_RC_DIR_ENV, MARKER } from "../../../src/shell/integration.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
@@ -579,11 +586,24 @@ test("the Antigravity writes name only the profile files already present, whatev
   expect(writes(host("win32", { exists: (path) => path === agyExe }))).toEqual([]);
 });
 
-/** The Grok plan's writes and PATH lead for `at`. */
+/** The Grok plan's writes for `at`, copilot-env's own row signed by it left out (it has its own
+ *  pin below), and the PATH lead. */
 function grokPlan(at: InstallHost): { writes: VendorWrite[]; leadPath: readonly string[] } {
   const plan = planCliInstall(GROK, null, at, false);
   if (plan.kind !== "run") throw new Error("the Grok plan always runs");
-  return { writes: plan.command.writes, leadPath: plan.command.leadPath };
+  const writes = plan.command.writes.filter((write) => !isOwnRow(write));
+  return { writes, leadPath: plan.command.leadPath };
+}
+
+/** Whether a row is copilot-env's own (VendorWrite.by), not the installer's. */
+function isOwnRow(write: VendorWrite): boolean {
+  return write.kind === "remove" && write.by !== undefined;
+}
+
+/** The last row of the Grok plan for `at`: copilot-env's own, the one isOwnRow names. */
+function grokLastRow(at: InstallHost): VendorWrite | undefined {
+  const plan = planCliInstall(GROK, null, at, false);
+  return plan.kind === "run" ? plan.command.writes.at(-1) : undefined;
 }
 
 /** The paths of the last `count` writes of the Grok plan for `at`. */
@@ -815,6 +835,45 @@ test(
     expect(refusalOf(windows([]))).toBeNull();
   },
 );
+
+// grok's installer gives its download the name `agent` too (GROK_LINK_NAMES), copilot-env's own
+// CLI's name: in a shell without the shell integration PATH order decides, and `agent health` once
+// ran grok. The plan's last row is copilot-env's removal of that one name, signed so the ledger
+// credits copilot-env, in the bin dir the knob moves it to, agent.exe on Windows; grok and gork
+// stay. The Windows ownership rule (a copy with grok.exe beside it) runs nowhere else in the suite;
+// the POSIX one (a link reaching the download) runs on a real disk in the install rows below.
+test("the Grok plan ends with copilot-env's removal of grok's agent, signed as its own, under GROK_BIN_DIR and as agent.exe on Windows, where ownsAlias takes a copy with grok.exe beside it and nothing else", () => {
+  const detail = "grok's second name, the same as copilot-env's agent; copilot-env removes it";
+  expect(grokLastRow(host("linux"))).toEqual({
+    kind: "remove",
+    path: "/home/user/.grok/bin/agent",
+    detail,
+    by: "copilot-env",
+  });
+  expect(grokLastRow(host("linux", { env: { GROK_BIN_DIR: "/opt/grok/bin" } }))?.path).toBe(
+    "/opt/grok/bin/agent",
+  );
+  expect(grokLastRow(host("win32"))).toEqual({
+    kind: "remove",
+    path: "C:\\Users\\user\\.grok\\bin\\agent.exe",
+    detail,
+    by: "copilot-env",
+  });
+  // The one row of its kind: grok and gork are never removed.
+  for (const at of [host("linux"), host("win32")]) {
+    const plan = planCliInstall(GROK, null, at, false);
+    const own = plan.kind === "run" ? plan.command.writes.filter(isOwnRow) : [];
+    expect(own.map((write) => write.path)).toEqual([grokLastRow(at)?.path]);
+  }
+
+  const windows = (files: readonly string[]): InstallHost =>
+    host("win32", { isFile: (path) => files.includes(path) });
+  const agentExe = "C:\\Users\\user\\.grok\\bin\\agent.exe";
+  const grokExe = "C:\\Users\\user\\.grok\\bin\\grok.exe";
+  expect(VENDORS.grok.ownsAlias(windows([agentExe, grokExe]), agentExe)).toBe(true);
+  expect(VENDORS.grok.ownsAlias(windows([agentExe]), agentExe)).toBe(false);
+  expect(VENDORS.grok.ownsAlias(windows([grokExe]), agentExe)).toBe(false);
+});
 
 /** The PATH edit a vendor's script discloses: the last write of its plan. */
 function pathEdit(cli: AgentCli, at: InstallHost): VendorWrite | undefined {
@@ -1119,6 +1178,13 @@ interface Fixture {
 /** The unit `release` ages a published_at by. */
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** What a fake installer's binary answers `--version` with per landing; `nowhere` lands none. */
+const LANDING_BODY: Record<Exclude<Landing, "nowhere">, (command: Command) => string> = {
+  "vendor-dir": (command) => `echo "${command} 9.9.9 (fake)"`,
+  unversioned: (command) => `echo "${command} (fake, no version)"`,
+  broken: () => "echo boom >&2; exit 1",
+};
+
 /** The vendor knobs the planners read, cleared per fixture so every write lands under the fixture HOME: an inherited GROK_BIN_DIR would send the fake grok into a developer's real install. */
 const VENDOR_KNOBS = [
   "XDG_DATA_HOME",
@@ -1199,6 +1265,9 @@ const GROK_NPM = { "@xai-official/grok": grokPackument() };
 
 /** The download the Grok pick must have on the fixture's host: this OS, the arch the fixture pins (x64, whatever the real probe would find under Rosetta or on Apple Silicon). */
 const GROK_BUILD = `grok-2.3.9-${process.platform === "darwin" ? "macos" : "linux"}-x86_64`;
+
+/** The file the fake Grok installer lands under ~/.grok/downloads/ and links its names to, named as the real one names its download. */
+const GROK_DOWNLOAD = `grok-${process.platform === "darwin" ? "macos" : "linux"}-x86_64`;
 
 /** The base the Grok installer reads its channel pointer and downloads from first. */
 const XAI = "https://x.ai/cli";
@@ -1517,6 +1586,9 @@ function stageFixture(opts: {
   /** GROK_BIN_DIR pointed at the vendors' dir, where a fake copilot-env `agent` launcher already sits, or a real dangling `agent` symlink. */
   grokBinDir?: "launcher-dir" | "dangling-link";
 
+  /** The fake Grok installer leaves a regular file of someone else's named `agent` beside its grok and gork links: no real run reaches that state (the refusal keeps such a file out beforehand), so the removal's own guard is the subject. */
+  foreignGrokAgent?: boolean;
+
   /** The PATH look, where a row needs an answer no POSIX PATH can give (a `.cmd` shim). */
   look?: CliInstallDeps["look"];
 }): Fixture {
@@ -1566,13 +1638,26 @@ function stageFixture(opts: {
     run(command) {
       runs.push(command);
       if (opts.fails?.includes(command.cli)) return { status: 1 };
-      // The fake lands the binary where the vendor's script puts it, by the fixture's own
-      // reckoning: ~/.grok/bin for grok, ~/.local/bin for the rest.
-      const dest = command.cli === "grok" ? join(grokBin, "grok") : join(vendorBin, command.cli);
       const landing = opts.lands?.[command.cli] ?? "vendor-dir";
-      if (landing === "vendor-dir") shim(dest);
-      if (landing === "unversioned") shim(dest, `echo "${command.cli} (fake, no version)"`);
-      if (landing === "broken") shim(dest, "echo boom >&2; exit 1");
+      if (landing === "nowhere") return { status: 0 };
+
+      // The fake lands the binary where the vendor's script puts it, by the fixture's own
+      // reckoning: ~/.local/bin for most; the Grok script lands one download under
+      // ~/.grok/downloads and links its three names in ~/.grok/bin to it.
+      const body = LANDING_BODY[landing](command.cli);
+      if (command.cli !== "grok") {
+        shim(join(vendorBin, command.cli), body);
+        return { status: 0 };
+      }
+      const download = join(home, ".grok", "downloads", GROK_DOWNLOAD);
+      shim(download, body);
+      for (const name of GROK_LINK_NAMES) {
+        if (name === "agent" && opts.foreignGrokAgent) {
+          shim(join(grokBin, name), 'echo "copilot-env launcher"');
+          continue;
+        }
+        symlinkSync(download, join(grokBin, name));
+      }
       return { status: 0 };
     },
     fetch: (input) => {
@@ -1611,6 +1696,9 @@ interface CliInstallRow {
   args: Parameters<typeof runShell>[0];
   lines: (fixture: Fixture) => readonly string[];
   plan?: (fixture: Fixture) => readonly string[];
+
+  /** What the run left on disk beyond the rc file and the config, where a row changes it. */
+  disk?: (fixture: Fixture) => void;
   never: readonly string[];
   runs: readonly string[];
   launchers: boolean;
@@ -1656,6 +1744,8 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
             `created -> ${join(f.home, ".bashrc")} (a PATH and completions block it appends, by the Grok CLI installer)`,
           ]
         : []),
+      // copilot-env's own line lands through the seam once the installer ran, before the proof.
+      `deleted -> ${join(f.grokBin, "agent")} (grok's second name, the same as copilot-env's agent; copilot-env removes it, by copilot-env)`,
       `Claude Code CLI: claude 9.9.9 (fake) (${join(f.vendorBin, "claude")}).`,
       `GitHub Copilot CLI: copilot 9.9.9 (fake) (${join(f.vendorBin, "copilot")}).`,
       `Codex CLI: codex 9.9.9 (fake) (${join(f.vendorBin, "codex")}).`,
@@ -1664,7 +1754,29 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       "Set shell.launchers to true (`shell clis` turns the launchers on).",
       "Launchers: enabled (the shell.launchers config key)",
     ],
+    // Grok's bin dir keeps grok and gork; agent, the name copilot-env's own CLI answers to, is gone.
+    disk: (f) => {
+      expect(readdirSync(f.grokBin).sort()).toEqual(["gork", "grok"]);
+    },
     never: ["Could not", "shadows", "would write"],
+    runs: LATEST_POSIX_LINES,
+    launchers: true,
+    wired: true,
+  },
+  {
+    // The removal's own guard, past the refusal (which keeps a foreign agent out of the bin dir
+    // before the installer runs): a regular file under that name is nobody's link, so it stays,
+    // and no ledger line claims it went (the line is pinned by its detail: the ledger dedups per
+    // process, so an earlier row's Claude lines say nothing here).
+    name: "copilot-env removes only Grok's own agent link: a file of someone else's under that name stays beside grok and gork, with no deleted line of its own",
+    opts: { foreignGrokAgent: true },
+    args: { clis: INSTALL },
+    lines: (f) => [`Grok CLI: grok 9.9.9 (fake) (${join(f.grokBin, "grok")}).`],
+    disk: (f) => {
+      expect(readdirSync(f.grokBin).sort()).toEqual(["agent", "gork", "grok"]);
+      expect(readFileSync(join(f.grokBin, "agent"), "utf8")).toContain("copilot-env launcher");
+    },
+    never: ["Could not", "copilot-env removes it"],
     runs: LATEST_POSIX_LINES,
     launchers: true,
     wired: true,
@@ -1996,6 +2108,9 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       // Codex's installer names ~/.bashrc first on Linux (its bash profile pick), so grok's row
       // is a rewrite of it; on macOS Codex picks ~/.bash_profile, so grok's is the first.
       `${process.platform === "darwin" ? "created" : "rewritten"} -> ${join(f.home, ".bashrc")} (a PATH and completions block it appends, by the Grok CLI installer)`,
+      // copilot-env's own row reaches the plan by disclosure: the link it would remove never
+      // reaches the overlay, since the installer never runs under a dry run.
+      `deleted -> ${join(f.grokBin, "agent")} (grok's second name, the same as copilot-env's agent; copilot-env removes it, by copilot-env)`,
     ],
     never: ["Installing", "Set shell.launchers", "would write", "would link"],
     runs: [],
@@ -2082,6 +2197,7 @@ test.skipIf(process.platform === "win32")(
           expect(output.split(`  ${line}\n`).length - 1, row.name).toBe(1);
           expect(output.indexOf(line), row.name).toBeGreaterThan(header);
         }
+        row.disk?.(fixture);
         expect(
           fixture.runs.map((command) => command.line),
           row.name,

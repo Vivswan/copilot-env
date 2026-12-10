@@ -144,6 +144,7 @@ export type GrokOccurrence = [
 ];
 
 export interface GrokContribution extends SourceTag<"grok"> {
+  /** CONTRIBUTION_VERSION as stored; the index parses a row with another whole again. */
   v: typeof CONTRIBUTION_VERSION;
 
   /** dedupKey of the session directory's name: what a parent's `subagent_spawned` names. */

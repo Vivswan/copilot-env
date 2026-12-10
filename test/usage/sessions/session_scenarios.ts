@@ -1022,9 +1022,9 @@ export const ANTIGRAVITY_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
     name: "maps the three usage counts, no cache writes, and buckets by local day",
     build(dir) {
       const brain = join(dir, "brain");
+      // Through the gateway agy logs Copilot's id; its own modes log Google's.
       writeBrainTranscript(brain, "conv-a", [
         '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-06-01T10:00:00Z","content":"hi"}',
-        // Through the gateway agy logs Copilot's id; its own modes log Google's.
         plannerLine("2026-06-01T10:00:01Z", "claude-haiku-5.5", 1, antigravityUsage(10, 20, 300)),
         plannerLine("2026-06-02T10:00:01Z", "gemini-4-carbon", 3, antigravityUsage(5, 6)),
       ]);
@@ -1104,8 +1104,8 @@ export const ANTIGRAVITY_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
     name: "skips torn lines and other step types that carry the needle",
     build(dir) {
       const brain = join(dir, "brain");
+      // A user step whose attachment carries the exact needle bytes: scanned, then dropped by type.
       writeBrainTranscript(brain, "conv-a", [
-        // A user step whose attachment carries the exact needle bytes: scanned, then dropped by type.
         '{"step_index":0,"type":"USER_INPUT","created_at":"2026-06-01T10:00:00Z","content":"hi","attachments":[{"type":"PLANNER_RESPONSE"}],"model":"x","input_tokens":500,"output_tokens":500}',
         '{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-06-01T10:00:01Z","model":"claude-haiku-5.5"',
         plannerLine("2026-06-01T10:00:02Z", "claude-haiku-5.5", 2, antigravityUsage(10, 20)),
@@ -1168,8 +1168,7 @@ export const ANTIGRAVITY_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
 
 // ---------- Grok ----------
 
-/** The working directory every grok fixture session ran in; grok names its directory by the
- *  URL-encoding. */
+/** The working directory every grok fixture session ran in; grok names its directory by the URL-encoding. */
 const GROK_CWD = "/home/user/project";
 
 /** The resolved id grok logs for a dated OpenAI snapshot; it must reach the report unchanged. */
@@ -1178,6 +1177,7 @@ const GROK_DATED_MODEL = "gpt-6-astra-2027-01-15";
 /** The clocks of a build that writes the envelope's seconds alone. */
 const SECONDS_ONLY: GrokClocks = { agent: null, us: null };
 
+/** The id most fixture turns run on, dotted as Copilot answers it. */
 const HAIKU = "claude-haiku-5.5";
 
 function grokHaikuRow(report: UsageReport) {
@@ -1226,6 +1226,9 @@ export const GROK_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
     name: "maps the five counts per model with the cache reads and writes split out of the input, books a turn as its model calls, and buckets by local day or by none",
     build(dir) {
       const root = join(dir, "sessions");
+      // A share with no call count books one request; a build writing the seconds alone still
+      // lands the turn in its day. A line stamped 0 (the writer's clock failed) counts in the
+      // totals and in no day.
       writeGrokUpdates(root, GROK_CWD, "sess-a", [
         grokUpdateLine("2026-06-01T10:00:00Z", "sess-a", {
           sessionUpdate: "user_message_chunk",
@@ -1241,8 +1244,6 @@ export const GROK_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
         turnCompletedLine("2026-06-01T10:00:01Z", "sess-a", "prompt-1", {
           [HAIKU]: grokUsage(10, 20, 300, 7, 2),
         }),
-        // A share with no call count books one request; a build writing the seconds alone still
-        // lands the turn in its day.
         turnCompletedLine(
           "2026-06-02T10:00:01Z",
           "sess-a",
@@ -1250,7 +1251,6 @@ export const GROK_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
           { [GROK_DATED_MODEL]: (({ modelCalls: _calls, ...rest }) => rest)(grokUsage(5, 6)) },
           SECONDS_ONLY,
         ),
-        // A line stamped 0 (the writer's clock failed) counts in the totals and in no day.
         turnCompletedLine(
           "2026-06-02T10:00:02Z",
           "sess-a",
@@ -1418,8 +1418,8 @@ export const GROK_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
     name: "skips torn lines and other updates whose text carries the needle",
     build(dir) {
       const root = join(dir, "sessions");
+      // A tool call carrying the exact needle bytes: scanned, then dropped by its update kind.
       writeGrokUpdates(root, GROK_CWD, "sess-a", [
-        // A tool call carrying the exact needle bytes: scanned, then dropped by its update kind.
         needleCarryingToolCall("2026-06-01T10:00:00Z", "sess-a"),
         turnCompletedLine("2026-06-01T10:00:01Z", "sess-a", "prompt-1", {
           [HAIKU]: grokUsage(50, 50),
@@ -1479,10 +1479,10 @@ export const GROK_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
     name: "contributes nothing for a child session, tagged in its summary or named by a parent's spawn, and counts the parent prompt that spawned two once",
     build(dir) {
       const root = join(dir, "sessions");
+      // The parent's turn: its own call and both children's, folded in by grok.
       writeGrokUpdates(root, GROK_CWD, "sess-parent", [
         subagentSpawnedLine("2026-06-01T10:00:00Z", "sess-parent", "sess-tagged", "prompt-1"),
         subagentSpawnedLine("2026-06-01T10:00:01Z", "sess-parent", "sess-a-untagged", "prompt-1"),
-        // The parent's turn: its own call and both children's, folded in by grok.
         turnCompletedLine("2026-06-01T10:00:05Z", "sess-parent", "prompt-1", {
           [HAIKU]: grokUsage(30, 12, 0, 0, 3),
         }),

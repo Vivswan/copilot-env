@@ -1,21 +1,88 @@
 // The profiler cuts lines the way the readers do: on LF alone. Over one transcript whose
 // content carries U+2028, U+2029, NEL, a CRLF ending, a raw CR, and an unterminated final
-// fragment, the profile counts three lines; node:readline read the same file as seven.
+// fragment, the profile counts three lines; node:readline read the same file as seven. A grok
+// turn's shares are measured the way the reader books them: the cache counts split out of the
+// prompt, a /fork's repeat once, a session a parent spawned not at all.
 // Its output is personal data: `--out` is required and a path inside the checkout is refused
 // before any log is read.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { ROOT, runScript } from "../../helpers/run.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
 import { usageTreeEnv } from "../../usage/generator/goldens.ts";
-import { parseProfile } from "../../usage/generator/profile_contract.ts";
+import { parseProfile, type SourceProfile } from "../../usage/generator/profile_contract.ts";
 import {
   codexUsage,
+  grokUsage,
   sessionMeta,
+  subagentSpawnedLine,
   tokenCount,
+  turnCompletedLine,
   turnContext,
+  writeGrokUpdates,
 } from "../../usage/sessions/session_lines.ts";
+
+/** grok under `root`: a parent whose two-call turn names a child and whose second turn is its
+ *  own; the same session carried into a named profile's home (the store knows the profile by its
+ *  daemon home) with the first turn alone, written a day AFTER the parent's log; the first turn
+ *  again under a new id (a /fork's copy); the child's own turn, which the reader counts through
+ *  the parent; and a log where no session directory is, which the reader never walks. */
+function writeGrokSessions(root: string): void {
+  const sessions = join(root, ".grok", "sessions");
+  const cwd = "/home/user/project";
+  const firstTurn = turnCompletedLine("2026-06-01T10:00:05Z", "sess-parent", "prompt-1", {
+    "claude-haiku-5.5": grokUsage(10, 20, 300, 40, 2),
+  });
+  const parent = writeGrokUpdates(sessions, cwd, "sess-parent", [
+    subagentSpawnedLine("2026-06-01T10:00:00Z", "sess-parent", "sess-child", "prompt-1"),
+    firstTurn,
+    turnCompletedLine("2026-06-01T10:00:09Z", "sess-parent", "prompt-2", {
+      "claude-haiku-5.5": grokUsage(1, 2),
+    }),
+  ]);
+  const copilotEnvHome = join(root, ".copilot-env");
+  mkdirSync(join(copilotEnvHome, "profiles", "work"), { recursive: true });
+  const copy = writeGrokUpdates(
+    join(copilotEnvHome, "grok", "work", "sessions"),
+    cwd,
+    "sess-parent",
+    [firstTurn],
+  );
+  const parentSec = Date.parse("2026-06-01T10:00:10Z") / 1000;
+  utimesSync(parent, parentSec, parentSec);
+  utimesSync(copy, parentSec + 86_400, parentSec + 86_400);
+  writeGrokUpdates(sessions, cwd, "sess-fork", [firstTurn]);
+  writeGrokUpdates(sessions, cwd, "sess-child", [
+    turnCompletedLine("2026-06-01T10:00:03Z", "sess-child", "prompt-c", {
+      "claude-haiku-5.5": grokUsage(500, 500),
+    }),
+  ]);
+  writeFileSync(
+    join(sessions, "updates.jsonl"),
+    `${turnCompletedLine("2026-06-01T10:00:04Z", "stray", "prompt-s", { "claude-haiku-5.5": grokUsage(90, 9) })}\n`,
+  );
+}
+
+/** The parent's two turns measured once across both homes (inputs 10 and 1, the prompt less the
+ *  cache reads and writes); the copies, the child, and the stray log shape no model, and the child
+ *  no session: four logs walked, three sessions' calls per turn. The shared turn's two calls land
+ *  on the copy that folds first, the named profile's by PATH order (the reader's own), though its
+ *  log is the newer one: 2 over its one turn, the parent's own call over its two, 0 over the
+ *  fork's. An mtime order would give {p50 0, p99 1.5}. */
+function expectGrokShares(grok: SourceProfile): void {
+  expect(grok.linesPerFile.count).toBe(4);
+  expect(grok.lineTypeShare).toEqual({ subagent_spawned: 1 / 6, turn_completed: 5 / 6 });
+  expect(Object.keys(grok.models)).toEqual(["claude-haiku-5.5"]);
+  expect(grok.models["claude-haiku-5.5"]).toMatchObject({
+    input: { count: 2, p5: 1, p99: 10 },
+    output: { count: 2, p5: 2, p99: 20 },
+    cacheRead: { count: 2, p5: 0, p99: 300 },
+    cacheWrite: { count: 2, p5: 0, p99: 40 },
+  });
+  expect(grok.turnsPerSession).toMatchObject({ count: 3, p5: 1, p99: 2 });
+  expect(grok.usageEventsPerTurn).toMatchObject({ count: 3, p5: 0, p50: 0.5, p99: 2 });
+}
 
 function assistant(text: string, usage: Record<string, number>): string {
   return JSON.stringify({
@@ -64,6 +131,7 @@ test("usage_profile reads LF-terminated lines only: separators, a raw CR, and a 
   ].join("");
   writeFileSync(transcript, body);
   expect(readFileSync(transcript, "utf8").split("\n").length).toBe(4);
+  writeGrokSessions(root);
 
   const out = join(root, "profile.json");
   const proc = runScript(join(ROOT, "scripts", "usage", "profile.ts"), ["--out", out], {
@@ -71,6 +139,7 @@ test("usage_profile reads LF-terminated lines only: separators, a raw CR, and a 
   });
   expect(proc.stderr).toContain("profiling 1 codex rollout files");
   expect(proc.stderr).toContain("profiling 1 claude transcript files");
+  expect(proc.stderr).toContain("profiling 4 grok updates logs");
   expect(proc.exitCode).toBe(0);
   const profile = parseProfile(JSON.parse(readFileSync(out, "utf8")));
 
@@ -106,6 +175,7 @@ test("usage_profile reads LF-terminated lines only: separators, a raw CR, and a 
   });
   expect(Object.keys(claude.models)).toEqual(["claude-opus-4-8"]);
   expect(claude.models["claude-opus-4-8"]?.output).toMatchObject({ count: 2, p5: 2, p99: 20 });
+  expectGrokShares(profile.grok);
 });
 
 test("usage_profile requires --out and refuses a path inside the repository before reading a log", () => {

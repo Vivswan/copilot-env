@@ -1,0 +1,81 @@
+{
+  "lines": {
+    "user_message_chunk": {
+      "timestamp": "@seconds",
+      "timestamp_us": "@us",
+      "method": "session/update",
+      "params": {
+        "sessionId": "@sessionId",
+        "update": {
+          "sessionUpdate": "user_message_chunk",
+          "content": { "type": "text", "text": "@fill" },
+          "_meta": { "modelId": "@model", "promptIndex": "@promptIndex" }
+        },
+        "_meta": { "eventId": "@eventId", "agentTimestampMs": "@nowMs" }
+      }
+    },
+    "agent_message_chunk": {
+      "timestamp": "@seconds",
+      "timestamp_us": "@us",
+      "method": "session/update",
+      "params": {
+        "sessionId": "@sessionId",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": { "type": "text", "text": "@fill" }
+        },
+        "_meta": { "eventId": "@eventId", "agentTimestampMs": "@nowMs" }
+      }
+    },
+    "tool_call": {
+      "timestamp": "@seconds",
+      "timestamp_us": "@us",
+      "method": "session/update",
+      "params": {
+        "sessionId": "@sessionId",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "@toolCallId",
+          "title": "run_terminal_command",
+          "rawInput": { "command": "@fill" }
+        },
+        "_meta": { "eventId": "@eventId", "agentTimestampMs": "@nowMs" }
+      }
+    },
+    "turn_completed": {
+      "timestamp": "@seconds",
+      "timestamp_us": "@us",
+      "method": "_x.ai/session/update",
+      "params": {
+        "sessionId": "@sessionId",
+        "update": {
+          "sessionUpdate": "turn_completed",
+          "prompt_id": "@promptId",
+          "stop_reason": "end_turn",
+          "usage": "@usage",
+          "elapsed_ms": "@elapsedMs"
+        },
+        "_meta": { "eventId": "@eventId", "agentTimestampMs": "@nowMs" }
+      }
+    },
+    "subagent_spawned": {
+      "timestamp": "@seconds",
+      "timestamp_us": "@us",
+      "method": "_x.ai/session/update",
+      "params": {
+        "sessionId": "@sessionId",
+        "update": {
+          "sessionUpdate": "subagent_spawned",
+          "subagent_id": "@childSessionId",
+          "parent_session_id": "@sessionId",
+          "parent_prompt_id": "@promptId",
+          "child_session_id": "@childSessionId",
+          "subagent_type": "general-purpose",
+          "description": "@fill"
+        },
+        "_meta": { "eventId": "@eventId", "agentTimestampMs": "@nowMs" }
+      }
+    }
+  },
+  "blocks": {}
+}

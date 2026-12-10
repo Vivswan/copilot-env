@@ -239,8 +239,177 @@
     "roots": 1
   },
   "dbCount": 0,
+  "grokSessions": {
+    "activeDayPercent": 35,
+    "activeDaySpan": 40,
+    "activeDays": 14,
+    "avgCostPerDayUsd": 0,
+    "medianCostPerDayUsd": 0,
+    "perDay": [
+      {
+        "cacheCreation": 0,
+        "cacheRead": 216522,
+        "costUsd": 0,
+        "day": "2026-07-23",
+        "input": 14575,
+        "output": 143,
+        "requests": 2,
+        "total": 231240
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 114858,
+        "costUsd": 0,
+        "day": "2026-07-28",
+        "input": 18143,
+        "output": 639,
+        "requests": 5,
+        "total": 133640
+      },
+      {
+        "cacheCreation": 1281,
+        "cacheRead": 55820,
+        "costUsd": 0,
+        "day": "2026-07-30",
+        "input": 9846,
+        "output": 2119,
+        "requests": 8,
+        "total": 69066
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 41709,
+        "costUsd": 0,
+        "day": "2026-07-31",
+        "input": 41587,
+        "output": 838,
+        "requests": 6,
+        "total": 84134
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 25823,
+        "costUsd": 0,
+        "day": "2026-08-04",
+        "input": 3661,
+        "output": 315,
+        "requests": 6,
+        "total": 29799
+      },
+      {
+        "cacheCreation": 5807,
+        "cacheRead": 123987,
+        "costUsd": 0,
+        "day": "2026-08-06",
+        "input": 79815,
+        "output": 1027,
+        "requests": 16,
+        "total": 210636
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 129939,
+        "costUsd": 0,
+        "day": "2026-08-09",
+        "input": 83788,
+        "output": 4050,
+        "requests": 8,
+        "total": 217777
+      },
+      {
+        "cacheCreation": 28243,
+        "cacheRead": 434222,
+        "costUsd": 0,
+        "day": "2026-08-10",
+        "input": 147000,
+        "output": 11719,
+        "requests": 52,
+        "total": 621184
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 59465,
+        "costUsd": 0,
+        "day": "2026-08-15",
+        "input": 5638,
+        "output": 234,
+        "requests": 3,
+        "total": 65337
+      },
+      {
+        "cacheCreation": 7720,
+        "cacheRead": 12581,
+        "costUsd": 0,
+        "day": "2026-08-19",
+        "input": 3066,
+        "output": 2313,
+        "requests": 4,
+        "total": 25680
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 322680,
+        "costUsd": 0,
+        "day": "2026-08-21",
+        "input": 26011,
+        "output": 156,
+        "requests": 6,
+        "total": 348847
+      },
+      {
+        "cacheCreation": 2968,
+        "cacheRead": 231737,
+        "costUsd": 0,
+        "day": "2026-08-24",
+        "input": 82948,
+        "output": 741,
+        "requests": 7,
+        "total": 318394
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 73732,
+        "costUsd": 0,
+        "day": "2026-08-28",
+        "input": 8110,
+        "output": 970,
+        "requests": 2,
+        "total": 82812
+      },
+      {
+        "cacheCreation": 1932,
+        "cacheRead": 120772,
+        "costUsd": 0,
+        "day": "2026-08-31",
+        "input": 12275,
+        "output": 3613,
+        "requests": 4,
+        "total": 138592
+      }
+    ],
+    "perModel": {},
+    "roots": 1,
+    "totalUsd": 0,
+    "unpriced": ["claude-haiku-5.5", "gpt-5.5-2026-06-01"],
+    "usageByModel": {
+      "claude-haiku-5.5": {
+        "cacheCreation": 47951,
+        "cacheRead": 624460,
+        "events": 67,
+        "input": 270033,
+        "output": 19289
+      },
+      "gpt-5.5-2026-06-01": {
+        "cacheCreation": 0,
+        "cacheRead": 1339387,
+        "events": 62,
+        "input": 266430,
+        "output": 9588
+      }
+    }
+  },
   "medianCostPerDayUsd": null,
-  "note": "approximate numbers gathered from local logs and keyed by canonical model spellings (dashed/dated claude ids fold into the dotted form), priced at public OpenRouter rates, GitHub's own where the two differ (actual billing may differ); top-level keys cover proxied traffic only, while codexSessions/claudeSessions cover each agent's FULL traffic (proxy and Direct), so they overlap the proxy keys when an agent is proxy-wired -- never sum them",
+  "note": "approximate numbers gathered from local logs and keyed by canonical model spellings (dashed/dated claude ids fold into the dotted form), priced at public OpenRouter rates (actual billing may differ); top-level keys cover proxied traffic only, while codexSessions/claudeSessions cover each agent's FULL traffic (proxy and Direct), so they overlap the proxy keys when an agent is proxy-wired -- never sum them",
   "perDay": [],
   "perModel": {},
   "sinceMs": null,

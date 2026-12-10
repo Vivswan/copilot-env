@@ -92,10 +92,25 @@ const CLAUDE_LINE_TYPES: ReadonlySet<string> = new Set([
 /** The step types agy writes to transcript.jsonl, a CLOSED set (agy 1.5.25): the user's turn and the model's response, which carries the counts. */
 const ANTIGRAVITY_LINE_TYPES: ReadonlySet<string> = new Set(["USER_INPUT", "PLANNER_RESPONSE"]);
 
+/** The session-update kinds grok's updates.jsonl carries, a CLOSED set: ACP's own, and the two `_x.ai/session/update` kinds the reader names. */
+const GROK_LINE_TYPES: ReadonlySet<string> = new Set([
+  "agent_message_chunk",
+  "agent_thought_chunk",
+  "available_commands_update",
+  "current_mode_update",
+  "plan",
+  "subagent_spawned",
+  "tool_call",
+  "tool_call_update",
+  "turn_completed",
+  "user_message_chunk",
+]);
+
 /** Each transcript source's closed line-type set, by id: the registry's entry is a compile error here until it has one. */
 const TRANSCRIPT_LINE_TYPES: Record<TranscriptSourceId, ReadonlySet<string>> = {
   claude: CLAUDE_LINE_TYPES,
   antigravity: ANTIGRAVITY_LINE_TYPES,
+  grok: GROK_LINE_TYPES,
 };
 
 /** Where a model id outside the vendor-id pattern (MODEL_ID) folds. */
@@ -298,6 +313,13 @@ function antigravityLineType(line: Record<string, unknown>): string {
   return ANTIGRAVITY_LINE_TYPES.has(type) ? type : OTHER_LINE_TYPE;
 }
 
+/** The profile label of a grok update: its `params.update.sessionUpdate` word; one outside GROK_LINE_TYPES, or a line that is no update, folds to OTHER_LINE_TYPE. */
+function grokLineType(line: Record<string, unknown>): string {
+  const update = isRecord(line.params) && isRecord(line.params.update) ? line.params.update : {};
+  const kind = typeof update.sessionUpdate === "string" ? update.sessionUpdate : "";
+  return GROK_LINE_TYPES.has(kind) ? kind : OTHER_LINE_TYPE;
+}
+
 /** Each transcript source's line classifier, by id (the profiler reads lines through it). */
 export const TRANSCRIPT_LINE_TYPE: Record<
   TranscriptSourceId,
@@ -305,6 +327,7 @@ export const TRANSCRIPT_LINE_TYPE: Record<
 > = {
   claude: claudeLineType,
   antigravity: antigravityLineType,
+  grok: grokLineType,
 };
 
 export function modelLabel(model: unknown): string {

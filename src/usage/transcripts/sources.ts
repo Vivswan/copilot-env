@@ -8,6 +8,7 @@ import type { Reconcile, UsageSource } from "../contribution.ts";
 import type { OnCounted, UsageReport } from "../usage.ts";
 import { discoverAntigravitySessionRoots, readAntigravitySessions } from "./antigravity.ts";
 import { discoverClaudeSessionRoots, readClaudeSessions } from "./claude.ts";
+import { discoverGrokSessionRoots, readGrokSessions } from "./grok.ts";
 
 /** The cost report's words and reads for one transcript source; its id (the record key) is the
  *  lowercase word in "Per-day breakdown (<id>)" and the stem of the `<id>Sessions` JSON key. */
@@ -37,7 +38,7 @@ export interface TranscriptSource {
   ): Promise<UsageReport>;
 }
 
-/** Every harness's entry: its reader, or null (Codex keeps its per-provider path in cost.ts; a harness not read yet). */
+/** Every harness's entry: its reader, or null (Codex keeps its per-provider path in cost.ts). */
 const SOURCE_TABLE = {
   claude: {
     label: "Claude",
@@ -58,7 +59,15 @@ const SOURCE_TABLE = {
     read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
       readAntigravitySessions(roots, sinceMs, timeZone, reconcile, onCounted),
   },
-  grok: null,
+  grok: {
+    label: "Grok",
+    sourceLine: "Grok session logs: grok's full traffic, Direct included",
+    missing: "no Grok session logs",
+    rootNoun: "grok sessions root",
+    discoverRoots: () => discoverGrokSessionRoots(),
+    read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
+      readGrokSessions(roots, sinceMs, timeZone, reconcile, onCounted),
+  },
 } satisfies Record<HarnessId, TranscriptSource | null>;
 
 /** The harnesses whose entry holds a reader, derived from the table: never a list by name. */

@@ -1,21 +1,25 @@
 // What no scenario in session_scenarios.ts pins on its own: a tail parse resumed from a prefix
 // equals one whole parse (the spawns of the prefix included), no prompt id reaches the stored
 // contribution, the walk takes one updates log per session directory and nothing beside it, the
-// child tag is read at fold time, and the long-context tier is cut on a turn's mean whole prompt
-// per call. The catalog runs here, since the reader has no source id for usage_equivalence.test.ts's
-// three-way run.
+// child tag is read at fold time, the long-context tier is cut on a turn's mean whole prompt per
+// call, and the roots are every grok home's sessions directory, the named profiles' included.
 import { appendFileSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { grokProfileHome } from "../../../src/harness/grok/paths.ts";
+import { profileHome } from "../../../src/store/paths.ts";
+import { parseProfileName } from "../../../src/store/profile.ts";
 import type { FileRecord, GrokContribution, WalkedFile } from "../../../src/usage/contribution.ts";
 import { dayKeyIn } from "../../../src/usage/day_key.ts";
 import {
+  discoverGrokSessionRoots,
   foldGrok,
+  grokSessionRootCandidates,
   parseGrokTail,
   parseGrokWhole,
   walkGrokSessions,
 } from "../../../src/usage/transcripts/grok.ts";
-import { existingDistinctDirs } from "../../../src/usage/transcripts/roots.ts";
 import type { UsageReport } from "../../../src/usage/usage.ts";
+import { envSnapshot } from "../../helpers/env.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
 import {
   grokUpdateLine,
@@ -26,7 +30,6 @@ import {
   writeGrokUpdates,
   writeTranscript,
 } from "../sessions/session_lines.ts";
-import { GROK_SCENARIOS } from "../sessions/session_scenarios.ts";
 
 const CWD = "/home/user/project";
 
@@ -38,13 +41,6 @@ function readGrok(roots: string[], sinceMs?: number, timeZone?: string): UsageRe
     records.push({ path: file.path, contribution: parseGrokWhole(file).contribution });
   }
   return foldGrok(records, sinceMs, dayKeyIn(timeZone));
-}
-
-for (const scenario of GROK_SCENARIOS) {
-  test(`grok fixture: ${scenario.name}`, () => {
-    const { roots, sinceMs, timeZone } = scenario.build(tempDir("grok-sessions-"));
-    scenario.check(readGrok(roots, sinceMs, timeZone));
-  });
 }
 
 function walkedFile(path: string): WalkedFile {
@@ -123,10 +119,30 @@ test("walkGrokSessions reports each session's updates log with its candidacy ver
     writeFileSync(join(root, name), "x");
   }
 
-  const roots = existingDistinctDirs([root, join(dir, "absent", "sessions")]);
+  const roots = discoverGrokSessionRoots([root, join(dir, "absent", "sessions")]);
+  expect(roots).toEqual([root]);
   const walked = walkGrokSessions(roots, Date.parse("2026-06-01T00:00:00Z"));
   expect(walked.map((f) => f.path)).toEqual([fresh, stale]);
   expect(walked.map((f) => f.candidate)).toEqual([true, false]);
+});
+
+// A named profile's grok home holds its own sessions, and the store knows a profile by its slot or
+// by its daemon home on disk alone (allProfileNames), so a half-created profile's sessions are
+// swept too; the default profile's home is GROK_HOME when the shell exports one.
+test("grokSessionRootCandidates names the sessions directory of the default home and of every named profile the store knows", () => {
+  const restore = envSnapshot();
+  const dir = tempDir("grok-sessions-");
+  try {
+    process.env.COPILOT_ENV_ROOT_HOME = join(dir, "root-home");
+    process.env.GROK_HOME = join(dir, "grok-home");
+    mkdirSync(profileHome(parseProfileName("work")), { recursive: true });
+    expect(grokSessionRootCandidates()).toEqual([
+      join(dir, "grok-home", "sessions"),
+      join(grokProfileHome(parseProfileName("work")), "sessions"),
+    ]);
+  } finally {
+    restore();
+  }
 });
 
 // The index keys a row by the log's size and mtime, which a summary.json written or repaired later

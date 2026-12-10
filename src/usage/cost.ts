@@ -77,7 +77,7 @@ const SOURCE_LINES = [
 /** Indexed by count; the sources headline spells its count out. */
 const COUNT_WORDS = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 
-/** The proxy, Codex, and every transcript source: "Four" for the three harnesses. */
+/** The proxy, Codex, and every transcript source: "Five" for the four harnesses. */
 const SOURCE_COUNT_WORD = must(COUNT_WORDS[SOURCE_LINES.length], "a word for the source count");
 
 /** Codex's block in the payload; a transcript source's key derives from its id (sessionsKey). */

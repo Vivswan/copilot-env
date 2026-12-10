@@ -22,10 +22,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { consola } from "consola";
+import { defaultGrokHome, grokProfileHome } from "../../harness/grok/paths.ts";
 import { isEnoentOrNotdir } from "../../lib/fs/errno.ts";
 import { caught } from "../../lib/terminal/message.ts";
 import { isRecord, parseJsonRecord } from "../../lib/text/json.ts";
 import { byCodeUnit } from "../../lib/text/order.ts";
+import { allProfileNames } from "../../store/env_state.ts";
 import {
   CONTRIBUTION_VERSION,
   dedupKey,
@@ -35,9 +37,10 @@ import {
   type ParsedFile,
   type ParseTail,
   type ParseWhole,
+  type Reconcile,
   type WalkedFile,
 } from "../contribution.ts";
-import type { DayKey } from "../day_key.ts";
+import { type DayKey, dayKeyIn } from "../day_key.ts";
 import { canonicalModelNames, LONG_CONTEXT_PROMPT_TOKENS } from "../pricing.ts";
 import { scanLines } from "../scan.ts";
 import {
@@ -49,7 +52,7 @@ import {
   type UsageReport,
   usageReport,
 } from "../usage.ts";
-import { subdirectories, walkedTranscriptUnder } from "./roots.ts";
+import { existingDistinctDirs, subdirectories, walkedTranscriptUnder } from "./roots.ts";
 
 /** The update kind that carries a turn's counts. */
 const TURN_COMPLETED = "turn_completed";
@@ -57,21 +60,56 @@ const TURN_COMPLETED = "turn_completed";
 /** The update kind a parent writes for a child session it spawned. */
 const SUBAGENT_SPAWNED = "subagent_spawned";
 
-/** The scan's byte filter: counts and child announcements sit only on these kinds, so no other
- *  line is decoded. */
+/** The scan's byte filter: counts and child announcements sit only on these kinds, so no other line is decoded. */
 const GROK_NEEDLES: readonly string[] = [
   `"sessionUpdate":"${TURN_COMPLETED}"`,
   `"sessionUpdate":"${SUBAGENT_SPAWNED}"`,
 ];
 
+/** The scanner's rule for a line (scanLines: a needle anywhere in it), so the profiler decodes exactly the lines the reader does. */
+export function grokNeedleLine(line: string): boolean {
+  return GROK_NEEDLES.some((needle) => line.includes(needle));
+}
+
 /** The updates log's place inside a session directory. */
 const UPDATES_SEGMENTS = ["updates.jsonl"];
+
+/** Where a grok home keeps its sessions: `<home>/sessions/<url-encoded cwd>/<session id>/`. */
+const SESSIONS_DIR = "sessions";
 
 /** The session's index entry, beside the log; its `session_kind` tags a subagent's session. */
 const SUMMARY_FILE = "summary.json";
 
 /** The kinds grok's own listing hides: `subagent`, `subagent_resume`, `subagent_fork`. */
 const CHILD_SESSION_KIND_PREFIX = "subagent";
+
+/** The sessions directory of every grok home this machine may hold: the default profile's home
+ *  (GROK_HOME, else ~/.grok) and each named profile's own, one per profile the store knows. */
+export function grokSessionRootCandidates(): string[] {
+  const homes = [defaultGrokHome(), ...allProfileNames().map((name) => grokProfileHome(name))];
+  return homes.map((home) => path.join(home, SESSIONS_DIR));
+}
+
+/** The candidates that exist (existingDistinctDirs), so a symlinked spelling is never walked twice. */
+export function discoverGrokSessionRoots(dirs: string[] = grokSessionRootCandidates()): string[] {
+  return existingDistinctDirs(dirs);
+}
+
+/** `timeZone` exists so the per-day slicing is assertable without pinning the process `TZ`.
+ *  `onCounted` sees every turn the fold records, one record per model standing for its calls. */
+export async function readGrokSessions(
+  roots: string[],
+  sinceMs: number | undefined,
+  timeZone: string | undefined,
+  reconcile: Reconcile,
+  onCounted?: OnCounted,
+): Promise<UsageReport> {
+  // Before any file read: an unknown zone must fail here, not inside the per-file parse catch.
+  const dayKey = dayKeyIn(timeZone);
+  const walked = walkGrokSessions(roots, sinceMs);
+  const { records } = reconcile("grok", walked, parseGrokWhole, parseGrokTail);
+  return foldGrok(records, sinceMs, dayKey, onCounted);
+}
 
 /** Ascending by path: one updates log per session directory, two levels under a root. */
 export function walkGrokSessions(roots: string[], sinceMs: number | undefined): WalkedFile[] {
@@ -126,7 +164,7 @@ export function foldGrok(
   // logged.
   const canonical = canonicalModelNames();
   for (const { path: log, contribution } of records) {
-    if (spawned.has(contribution.session) || taggedChild(path.dirname(log))) continue;
+    if (spawned.has(contribution.session) || isTaggedGrokChild(path.dirname(log))) continue;
     for (const occurrence of contribution.occurrences) {
       const [idHash, tsMs, rawModel, input, output, cacheRead, cacheCreation, calls] = occurrence;
       if (!inWindow(tsMs, sinceMs) || seen.has(idHash)) continue;
@@ -158,8 +196,10 @@ function spawnedChildren(records: readonly FileRecord<GrokContribution>[]): Set<
   return children;
 }
 
-/** No summary, or one naming no kind, reads as untagged: the spawn set still decides. */
-function taggedChild(sessionDir: string): boolean {
+/** Whether the session at `sessionDir` is a child by its own summary.json (`session_kind` under
+ *  CHILD_SESSION_KIND_PREFIX). No summary, or one naming no kind, reads as untagged: the spawn set
+ *  still decides. Exported for the profiler, which mirrors the fold's rule. */
+export function isTaggedGrokChild(sessionDir: string): boolean {
   const summary = path.join(sessionDir, SUMMARY_FILE);
   let text: string;
   try {
@@ -185,15 +225,17 @@ function parseGrokFrom(
   return { contribution, ...scan };
 }
 
-/** A needle may sit inside a tool call's arguments, so the update kind decides. */
-function parseGrokLine(line: string, contribution: GrokContribution): void {
+/** One line into `contribution`: a spawn or a turn by its update kind (a needle may sit inside a
+ *  tool call's arguments), anything else nothing. Exported for the profiler, which hands it the
+ *  lines of those two kinds and reads the contribution back: one parse of a turn. */
+export function parseGrokLine(line: string, contribution: GrokContribution): void {
   const parsed = parseJsonRecord(line); // null for a torn or corrupt line
   if (parsed === null || !isRecord(parsed.params) || !isRecord(parsed.params.update)) return;
   const update = parsed.params.update;
   if (update.sessionUpdate === SUBAGENT_SPAWNED && typeof update.child_session_id === "string") {
     contribution.spawned.push(dedupKey(update.child_session_id));
   } else if (update.sessionUpdate === TURN_COMPLETED) {
-    parseTurn(update, turnClockMs(parsed), contribution.occurrences);
+    parseTurn(update, grokTurnClockMs(parsed), contribution.occurrences);
   }
 }
 
@@ -222,8 +264,8 @@ function parseTurn(
   }
 }
 
-/** The turn's own clock first (a fork's copy keeps it), then the envelope's two. */
-function turnClockMs(line: Record<string, unknown>): number | null {
+/** The turn's own clock first (a fork's copy keeps it), then the envelope's two; null when none is a clock. */
+export function grokTurnClockMs(line: Record<string, unknown>): number | null {
   const meta = isRecord(line.params) && isRecord(line.params._meta) ? line.params._meta : {};
   const agentMs = positiveNumber(meta.agentTimestampMs);
   if (agentMs !== null) return Math.floor(agentMs);

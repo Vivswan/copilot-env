@@ -154,6 +154,48 @@ const RESOLUTIONS: { name: string; id: string; catalog: Set<string>; resolved: s
     catalog: new Set(["microsoft/mai-code-1.1-flash"]),
     resolved: "microsoft/mai-code-1.1-flash",
   },
+  {
+    name: "a dated OpenAI snapshot absent from the list prices at its base",
+    id: "gpt-4o-mini-2024-07-18",
+    catalog: new Set(["openai/gpt-4o-mini"]),
+    resolved: "openai/gpt-4o-mini",
+  },
+  {
+    name: "a dated OpenAI snapshot the list carries prices as itself",
+    id: "gpt-5-mini-2025-08-07",
+    catalog: new Set(["openai/gpt-5-mini", "openai/gpt-5-mini-2025-08-07"]),
+    resolved: "openai/gpt-5-mini-2025-08-07",
+  },
+  {
+    name: "a sibling snapshot alone leaves a dated id unpriced",
+    id: "gpt-4o-2024-05-13",
+    catalog: new Set(["openai/gpt-4o-2024-11-20"]),
+    resolved: null,
+  },
+  {
+    name: "a mini sibling alone leaves a dated id unpriced",
+    id: "gpt-4o-2024-05-13",
+    catalog: new Set(["openai/gpt-4o-mini"]),
+    resolved: null,
+  },
+  {
+    name: "a listed snapshot under another provider beats the base under the id's own",
+    id: "azure/gpt-4o-2024-05-13",
+    catalog: new Set(["azure/gpt-4o", "openai/gpt-4o-2024-05-13"]),
+    resolved: "openai/gpt-4o-2024-05-13",
+  },
+  {
+    name: "a dated claude id keeps its base even when the list carries the snapshot",
+    id: "claude-haiku-4-5-20251001",
+    catalog: new Set(["anthropic/claude-haiku-4.5", "anthropic/claude-haiku-4-5-20251001"]),
+    resolved: "anthropic/claude-haiku-4.5",
+  },
+  {
+    name: "a four-digit snapshot suffix stays unpriced",
+    id: "gpt-4-0314",
+    catalog: new Set(["openai/gpt-4"]),
+    resolved: null,
+  },
 ];
 
 for (const { name, id, catalog, resolved } of RESOLUTIONS) {

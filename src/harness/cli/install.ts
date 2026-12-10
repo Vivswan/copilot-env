@@ -597,7 +597,7 @@ function writeDetail(write: VendorWrite, tail?: string): string {
 function disclosedKind(
   write: VendorWrite,
   earlier: ReadonlySet<string>,
-): "created" | "rewritten" | "linked" {
+): "created" | "rewritten" | "linked" | "deleted" {
   switch (write.kind) {
     case "file":
       return fs.exists(write.path) || earlier.has(write.path) ? "rewritten" : "created";
@@ -605,6 +605,8 @@ function disclosedKind(
       return "linked";
     case "value":
       return "rewritten";
+    case "remove":
+      return "deleted";
     default:
       return assertNever(write);
   }

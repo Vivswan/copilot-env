@@ -15,6 +15,9 @@ const CLAUDE_INSTALL_PS1 = "https://claude.ai/install.ps1";
 /** The npm package an older Claude Code came from; the binary's `install` step runs `npm uninstall --global` of it when npm is on PATH. */
 const CLAUDE_NPM_PACKAGE = "@anthropic-ai/claude-code";
 
+/** npm's global prefix as the rows spell it: npm's config decides it (npm_config_prefix, an npmrc, else node's parent dir), beyond any host knob. Absolute, as the ledger folds a relative path against the cwd and hides one under a checkout. */
+const NPM_PREFIX = "/<npm prefix>";
+
 /** GitHub's short link to the Copilot CLI installer; `VERSION=<pin>` in its environment pins it. */
 const COPILOT_INSTALL_SH = "https://gh.io/copilot-install";
 
@@ -149,11 +152,12 @@ export interface InstallHost {
 }
 
 /** One write an installer makes outside copilot-env's homes; a `value` is a registry value, no
- *  file. */
+ *  file, and a `remove` a deletion. */
 export type VendorWrite =
   | { kind: "file"; path: string; detail?: string }
   | { kind: "link"; path: string; target: string; detail?: string }
-  | { kind: "value"; path: string; detail: string };
+  | { kind: "value"; path: string; detail: string }
+  | { kind: "remove"; path: string; detail: string };
 
 /** What `--cooldown` can pin for a vendor: a GitHub release old enough (`version` spells its tag
  *  the way the installer takes it), an npm package whose `time` map dates the versions the
@@ -552,7 +556,8 @@ export const VENDORS = {
     binDir: (host) => pathOf(host).join(host.home, ".local", "bin"),
     // install.sh (read 2026-12-10) makes the download dir itself and hands over to the binary's
     // `install` step; the POSIX rows are what that step landed in a scratch home, the Windows rows
-    // the vendor's documented %USERPROFILE% homes, checked against install.ps1's text alone.
+    // the vendor's documented %USERPROFILE% homes, checked against install.ps1's text alone. The
+    // removals are npm's own for `uninstall --global` (the scratch home held no copy to remove).
     writes: (host, binary) => {
       const path = pathOf(host);
       const configRoot = knob(host, "CLAUDE_CONFIG_DIR");
@@ -604,6 +609,16 @@ export const VENDORS = {
           detail: "a copy of .claude.json before each rewrite",
         },
         config,
+        {
+          kind: "remove",
+          path: tree(host, NPM_PREFIX, "lib", "node_modules", CLAUDE_NPM_PACKAGE),
+          detail: "an older npm copy, when npm holds one",
+        },
+        {
+          kind: "remove",
+          path: posix.join(NPM_PREFIX, "bin", "claude"),
+          detail: "the older npm copy's launcher, when npm holds one",
+        },
         {
           kind: "file",
           path: tree(host, host.home, ".npm", "_logs"),

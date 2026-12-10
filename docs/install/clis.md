@@ -113,6 +113,7 @@ Windows
 Beside the files:
 
 - **The Claude installer runs `npm uninstall --global @anthropic-ai/claude-code`** when npm is on PATH; npm logs the run under `~/.npm/_logs/` and, when its daily update check is due, touches `~/.npm/_update-notifier-last-checked`.
+- **Only when npm holds a global copy:** that uninstall deletes `/<npm prefix>/lib/node_modules/@anthropic-ai/claude-code/` and `/<npm prefix>/bin/claude` (`npm prefix -g` prints the prefix).
 - **Only when `~/.claude.json` does not record the install method yet:** the Claude installer rewrites it and keeps the old file under `~/.claude/backups/`.
 - **On Linux / macOS, the Codex and Copilot installers** may add `~/.local/bin` to your shell profile.
 - **The Antigravity installer appends a PATH line** to each of `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`, `~/.zprofile`, and `~/.config/fish/config.fish` that exists; it creates none.

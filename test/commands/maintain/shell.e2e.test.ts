@@ -471,6 +471,16 @@ test("the Claude writes follow the XDG homes and CLAUDE_CONFIG_DIR on POSIX, an 
       detail: "the install method it records, when not recorded yet",
     },
     {
+      kind: "remove",
+      path: "/<npm prefix>/lib/node_modules/@anthropic-ai/claude-code/",
+      detail: "an older npm copy, when npm holds one",
+    },
+    {
+      kind: "remove",
+      path: "/<npm prefix>/bin/claude",
+      detail: "the older npm copy's launcher, when npm holds one",
+    },
+    {
       kind: "file",
       path: "/home/user/.npm/_logs/",
       detail:
@@ -499,6 +509,8 @@ test("the Claude writes follow the XDG homes and CLAUDE_CONFIG_DIR on POSIX, an 
     "/home/user/cfg/claude/sessions/",
     "/home/user/cfg/claude/backups/",
     "/home/user/cfg/claude/.claude.json",
+    "/<npm prefix>/lib/node_modules/@anthropic-ai/claude-code/",
+    "/<npm prefix>/bin/claude",
     "/home/user/.npm/_logs/",
     "/home/user/.npm/_update-notifier-last-checked",
   ]);
@@ -1619,6 +1631,8 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `created -> ${join(f.home, ".cache", "claude")}/ (staged downloads, in a staging/ directory made once, by the Claude Code CLI installer)`,
       `created -> ${join(f.home, ".claude", "downloads")}/ (a download it removes again, by the Claude Code CLI installer)`,
       `created -> ${join(f.home, ".claude", ".claude.json")} (the install method it records, when not recorded yet, by the Claude Code CLI installer)`,
+      "deleted -> /<npm prefix>/lib/node_modules/@anthropic-ai/claude-code/ (an older npm copy, when npm holds one, by the Claude Code CLI installer)",
+      "deleted -> /<npm prefix>/bin/claude (the older npm copy's launcher, when npm holds one, by the Claude Code CLI installer)",
       `created -> ${join(f.vendorBin, "copilot")} (by the GitHub Copilot CLI installer)`,
       `created -> ${join(f.home, ".profile")} (a PATH line it offers to append when its directory is not on PATH, by the GitHub Copilot CLI installer)`,
       `linked -> ${join(f.vendorBin, "codex")} (to ${join(f.home, ".codex", "packages", "standalone", "current", "bin", "codex")}, by the Codex CLI installer)`,
@@ -1972,6 +1986,8 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `linked -> ${join(f.vendorBin, "claude")} (to ${join(f.home, ".local", "share", "claude", "versions")}/<version>, by the Claude Code CLI installer)`,
       `created -> ${join(f.home, ".claude", "downloads")}/ (a download it removes again, by the Claude Code CLI installer)`,
       `created -> ${join(f.home, ".claude", ".claude.json")} (the install method it records, when not recorded yet, by the Claude Code CLI installer)`,
+      "deleted -> /<npm prefix>/lib/node_modules/@anthropic-ai/claude-code/ (an older npm copy, when npm holds one, by the Claude Code CLI installer)",
+      "deleted -> /<npm prefix>/bin/claude (the older npm copy's launcher, when npm holds one, by the Claude Code CLI installer)",
       `created -> ${join(f.home, ".profile")} (a PATH line it offers to append when its directory is not on PATH, by the GitHub Copilot CLI installer)`,
       `linked -> ${join(f.vendorBin, "codex")} (to ${join(f.home, ".codex", "packages", "standalone", "current", "bin", "codex")}, by the Codex CLI installer)`,
       `created -> ${join(f.home, ".cache", "antigravity", "staging")}/ (a download it removes again, by the Antigravity CLI installer)`,

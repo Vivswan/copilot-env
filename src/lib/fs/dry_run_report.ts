@@ -52,7 +52,7 @@ export interface FileChange {
  *  disclosure alone, and prints as the real run's ledger line (src/lib/fs/report_write.ts). */
 export interface DisclosedWrite {
   /** The ledger's verb: what the disclosing code would report before the process ran. */
-  kind: "created" | "rewritten" | "linked";
+  kind: "created" | "rewritten" | "linked" | "deleted";
 
   /** As the disclosing code spells it; a `value` write's label (the Windows User PATH) counts. */
   path: string;

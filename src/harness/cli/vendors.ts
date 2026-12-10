@@ -78,6 +78,12 @@ const GROK_OS: Partial<Record<NodeJS.Platform, string>> = { darwin: "macos", win
 /** The names the Grok installer gives one download in its bin dir (grok 1.0.106): `agent` collides with copilot-env's launcher wherever that dir leads PATH. */
 export const GROK_LINK_NAMES = ["grok", "agent", "gork"] as const;
 
+/** The one of GROK_LINK_NAMES copilot-env removes once the installer finished: its own CLI's name. */
+export const GROK_REMOVED_NAME = "agent" satisfies (typeof GROK_LINK_NAMES)[number];
+
+/** What an `agent shell clis` install leaves of GROK_LINK_NAMES in the bin dir. */
+export const GROK_KEPT_NAMES = GROK_LINK_NAMES.filter((name) => name !== GROK_REMOVED_NAME);
+
 /** The lines the Grok POSIX installer fences its rc block with; a re-run replaces the block. */
 export const GROK_PROFILE_MARKERS = [
   "# >>> grok installer >>>",
@@ -503,8 +509,8 @@ function grokForeignEntry(host: InstallHost, bin: string): string | null {
     return null;
   }
   if (host.entry(win32.join(bin, "grok.exe")).kind !== "absent") return null;
-  for (const name of ["agent.exe", "gork.exe"]) {
-    const path = win32.join(bin, name);
+  for (const name of GROK_LINK_NAMES.filter((name) => name !== "grok")) {
+    const path = win32.join(bin, `${name}.exe`);
     if (host.entry(path).kind !== "absent") return path;
   }
   return null;
@@ -578,7 +584,7 @@ function grokConfigWrite(host: InstallHost): VendorWrite {
  *  Removed after each `agent shell clis` install; grok's self-update may put it back, which
  *  nothing watches. */
 function grokSecondNameRemoval(host: InstallHost): VendorWrite {
-  const name = host.platform === "win32" ? "agent.exe" : "agent";
+  const name = host.platform === "win32" ? `${GROK_REMOVED_NAME}.exe` : GROK_REMOVED_NAME;
   return {
     kind: "remove",
     path: pathOf(host).join(grokBinDir(host), name),

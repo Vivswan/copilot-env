@@ -39,7 +39,7 @@ import { reportRendering, unfilledPickerLine } from "../wiring/rendering.ts";
 import { GROK_API_KEY_ENV, readGrokEnv, renderGrokEnv, writeGrokEnv } from "./env.ts";
 import {
   displayUrl,
-  GROK_API_BACKEND,
+  GROK_API_BACKENDS,
   MODEL_TABLES_KEY,
   MODELS_KEY,
   MODELS_ROLES,
@@ -47,8 +47,9 @@ import {
   managedGrokTables,
   modelsRole,
   storedGrokIdentity,
+  wireOfBackend,
 } from "./inspect.ts";
-import { grokPickerReadiness } from "./models.ts";
+import { GROK_PICKER_WIRES, grokPickerReadiness } from "./models.ts";
 import {
   canonicalPath,
   defaultGrokHome,
@@ -113,8 +114,9 @@ export type GrokRoute =
   | { mode: "direct"; baseUrl: string; integrationId: string | null }
   | { mode: "proxy"; port: string };
 
-/** The `base_url` a route bakes: grok appends `/chat/completions` to it as written, so the Copilot
- *  host is the bare origin and the daemon its OpenAI-wire base (`/v1`). */
+/** The `base_url` a route bakes, one form for both backends: grok appends the backend's path
+ *  (`/chat/completions`, `/responses`) to it as written, so the Copilot host is the bare origin and
+ *  the daemon its OpenAI-wire base (`/v1`), which mounts both. */
 function grokBaseUrl(route: GrokRoute): string {
   return route.mode === "direct" ? route.baseUrl : openaiBaseUrl(route.port);
 }
@@ -132,12 +134,13 @@ const MANAGED_HEADER_NAMES: ReadonlySet<string> = new Set(
 );
 
 /** One picker model's managed fields. `env_key` is the marker every table of ours carries
- *  (managedGrokTables); `context_window` and `name` ride only where the catalog listed them. */
+ *  (managedGrokTables); `api_backend` follows the model's wire; `context_window` and `name` ride
+ *  only where the catalog listed them. */
 export function managedGrokTable(model: PickerModel, route: GrokRoute): Record<string, unknown> {
   const table: Record<string, unknown> = { model: model.id };
   if (model.name !== null) table.name = model.name;
   table.base_url = grokBaseUrl(route);
-  table.api_backend = GROK_API_BACKEND;
+  table.api_backend = GROK_API_BACKENDS[model.wire];
   if (model.contextWindow !== null) table.context_window = model.contextWindow;
   table.env_key = GROK_API_KEY_ENV;
   if (route.mode === "direct") table.extra_headers = directGrokHeaders(route.integrationId);
@@ -148,12 +151,15 @@ export function managedGrokTable(model: PickerModel, route: GrokRoute): Record<s
 const MANAGED_TABLE_KEYS: ReadonlySet<string> = new Set([
   ...Object.keys(
     managedGrokTable(
-      { id: "x", name: "x", contextWindow: 1 },
+      { id: "x", wire: "chat", name: "x", contextWindow: 1 },
       { mode: "direct", baseUrl: DEFAULT_COPILOT_API_BASE, integrationId: "x" },
     ),
   ),
   ...Object.keys(
-    managedGrokTable({ id: "x", name: null, contextWindow: null }, { mode: "proxy", port: "1" }),
+    managedGrokTable(
+      { id: "x", wire: "chat", name: null, contextWindow: null },
+      { mode: "proxy", port: "1" },
+    ),
   ),
 ]);
 
@@ -209,11 +215,13 @@ function headerLeaves(path: readonly string[], holder: Record<string, unknown>):
   return leaves;
 }
 
-/** The previous picker as the file holds it: each managed table's id with the name and limits it
- *  carries, so a reuse and a configured list keep what the catalog once said. */
+/** The previous picker as the file holds it: each managed table's id with the wire its backend
+ *  names (one not ours reads as the chat wire; the write re-renders the field) and the name and
+ *  limits it carries, so a reuse and a configured list keep what the catalog once said. */
 function storedPicker(doc: Record<string, unknown>): PickerModel[] {
   return managedGrokTables(doc).map(({ id, table }) => ({
     id,
+    wire: wireOfBackend(table.api_backend) ?? "chat",
     name: typeof table.name === "string" ? table.name : null,
     contextWindow: typeof table.context_window === "number" ? table.context_window : null,
   }));
@@ -532,6 +540,7 @@ async function passTables(
     stored,
     refresh,
     access,
+    wires: GROK_PICKER_WIRES,
     fetchImpl,
     onFailure: (message) =>
       logger.warn(

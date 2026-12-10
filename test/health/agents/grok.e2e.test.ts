@@ -207,9 +207,15 @@ const UNWIRED = {
 
 // What would drift silently: a wiring that cannot serve a prompt reading green (no table, no
 // selection, no credential, a table posting elsewhere).
-test("the wiring row: green when wired and fresh (proxy names its daemon); red on an empty picker; warn with the sync on no selection, a table posting elsewhere, or a rendering gone; nothing of ours is fine for the default, a warn named", () => {
+test("the wiring row: green when wired and fresh (proxy names its daemon); red on an empty picker; warn with the sync on no selection, a table posting elsewhere, or a rendering gone; nothing of ours is fine for the default, a warn named; a picker id grok has built in says the table stands in", () => {
   expect(checkGrok(WIRED, WORK).status).toBe("ok");
   expect(checkGrok(WIRED, WORK).detail).toContain("[models] default claude-haiku-5.5 -> ");
+  expect(checkGrok(WIRED, WORK).detail).not.toContain("standing in for grok's built-in");
+  const standIn = checkGrok({ ...WIRED, models: ["claude-haiku-5.5", "grok-4.6"] }, WORK);
+  expect(standIn.status).toBe("ok");
+  expect(standIn.detail).toContain(
+    "models: claude-haiku-5.5, grok-4.6\ngrok-4.6: a managed table, standing in for grok's built-in of the same id (xAI) while it stands",
+  );
 
   const proxy = checkGrok(
     { ...WIRED, providerMode: "proxy", baseUrl: "http://127.0.0.1:4141/v1", integrationId: null },
@@ -371,7 +377,24 @@ test("the wiring row: the session-title role warns with the sync only when unset
   // the user's own table is their choice and stays green.
   const untitled = checkGrok({ ...WIRED, sessionSummary: null, sessionSummaryTable: false }, WORK);
   expect(untitled).toMatchObject({ status: "warn", fix: "agent profile work sync --grok" });
-  expect(untitled.detail).toContain("[models] session_summary is unset");
+  expect(untitled.detail).toContain(
+    "[models] session_summary is unset: the title call falls to grok's built-in grok-4.6",
+  );
+  // With a managed grok-4.6 table standing, grok's default id IS that table, so the line says so
+  // instead of naming the built-in the table shadows.
+  const shadowed = checkGrok(
+    {
+      ...WIRED,
+      models: ["claude-haiku-5.5", "grok-4.6"],
+      sessionSummary: null,
+      sessionSummaryTable: false,
+    },
+    WORK,
+  );
+  expect(shadowed.status).toBe("warn");
+  expect(shadowed.detail).toContain(
+    "the title call falls to grok's default grok-4.6, the managed table of that id while it stands",
+  );
   const dangling = checkGrok(
     { ...WIRED, sessionSummary: "gone", sessionSummaryTable: false },
     null,

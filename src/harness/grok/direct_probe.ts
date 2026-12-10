@@ -28,8 +28,9 @@ const logger = createStderrLogger();
  *  every role, the fields a real Direct table carries (managedGrokTable); `-m` must name a table
  *  grok knows, so the table is written per hop, right before its spawn. */
 function writeGrokProbeConfig(tmpHome: string, direct: DirectWiring, model: string): void {
+  // The smoke's pick is a chat-completions model (CHAT_COMPLETIONS_SMOKE), so the hop's table is one.
   const table = managedGrokTable(
-    { id: model, name: null, contextWindow: null },
+    { id: model, wire: "chat", name: null, contextWindow: null },
     { mode: "direct", baseUrl: direct.directBaseUrl, integrationId: direct.directIntegrationId },
   );
   const roles = Object.fromEntries(MODELS_ROLES.map((role) => [role, model]));

@@ -31,7 +31,7 @@ import { detectGrokDirect } from "./direct_probe.ts";
 import { GROK_API_KEY_ENV } from "./env.ts";
 import { displayUrl, grokRouteExpectation, inspectGrokProfile, MODELS_KEY } from "./inspect.ts";
 import { envChoice, GROK_SCRUB_ENV, grokLaunch, grokLaunchable, grokLiveLaunch } from "./launch.ts";
-import { grokPickerReadiness } from "./models.ts";
+import { GROK_PICKER_WIRES, grokPickerReadiness } from "./models.ts";
 import {
   defaultGrokHome,
   GROK_HOME_ENV,
@@ -177,7 +177,7 @@ export function grokHarness(): Harness {
     uninstall: grokUninstall,
     env: managedGrokEnv,
     defaultRoute: grokDefaultRoute,
-    callable: pickerCallable,
+    callable: (catalog) => pickerCallable(catalog, GROK_PICKER_WIRES),
     checkNamed: (name: ProfileName) => printGrokCheck(name),
   };
 }

@@ -109,7 +109,10 @@ export function writeGrokWiring(
   token: string,
 ): string {
   const tables = Object.fromEntries(
-    models.map((id) => [id, managedGrokTable({ id, name: null, contextWindow: null }, route)]),
+    models.map((id) => [
+      id,
+      managedGrokTable({ id, wire: "chat", name: null, contextWindow: null }, route),
+    ]),
   );
   const doc: Record<string, unknown> = { [MODEL_TABLES_KEY]: tables };
   const first = models[0];

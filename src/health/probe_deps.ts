@@ -11,7 +11,7 @@ import {
   ghAuthTokenLookAsync,
   runGhSpecAsync,
 } from "../copilot/auth/gh_look.ts";
-import { classifyAgentCli } from "../harness/cli/clis.ts";
+import { type CliCommand, type CommandFind, resolveAgentCli } from "../harness/cli/clis.ts";
 import { HARNESS_IDS, type Harness, type HarnessId, type LiveLaunch } from "../harness/harness.ts";
 import { jsonOutputReason, PROBE_TIMEOUT_MS, probeOutputLines } from "../harness/live_probe.ts";
 import { harnesses } from "../harness/registry.ts";
@@ -37,8 +37,8 @@ export interface ProbeDeps {
   /** The clock the idle watchdog is judged against. */
   now(): number;
 
-  /** The PATH look behind the CLI census. */
-  commandLook(command: string): CommandLook;
+  /** The agent-CLI look behind the CLI census (resolveAgentCli), in the row's found/absent vocabulary. */
+  commandLook(command: CliCommand): CommandLook;
 
   shellTargets(): string[];
 
@@ -60,29 +60,36 @@ export interface AgentProbeDeps {
   live(profile: Profile): Promise<LiveProbeFacts>;
 }
 
-/** A harness's seams off its registry entry: an absent CLI skips as not installed before any wiring is
- *  read (every CLI row does); a start the harness refuses fails the row with its reason; else the spawn. */
-function agentProbeDeps(harness: Harness, find: (command: string) => CommandLook): AgentProbeDeps {
+/** A harness's seams off its registry entry. The CLI's look comes before any wiring is read, as
+ *  every CLI row's does.
+ *    absent            -> skipped, not installed
+ *    a command script  -> failed, with its note; never spawned
+ *    a refused start   -> failed, with the harness's reason
+ *    else              -> the spawn at the path found */
+function agentProbeDeps(harness: Harness, find: CommandFind): AgentProbeDeps {
   const home = (): string => harness.health.home();
   return {
     home,
     live(profile) {
-      const found = find(harness.cli);
-      if (classifyAgentCli(harness.cli, found).kind === "absent") {
+      const look = resolveAgentCli(harness.cli, { find });
+      if (look.kind === "absent") {
         return Promise.resolve({ kind: "skipped", reason: "not-installed" });
+      }
+      if (look.kind === "command-script") {
+        return Promise.resolve({ kind: "failed", cli: look.path, detail: look.note });
       }
       const start = harness.health.liveStart(home(), profile);
       if (start.kind === "refused") {
         return Promise.resolve({ kind: "failed", cli: harness.cli, detail: start.detail });
       }
-      return runLiveCli(start.launch, () => found);
+      return runLiveCli(start.launch, look.path);
     },
   };
 }
 
-/** Every harness's seams by id, over `find` (the test seam for the CLI look). */
+/** Every harness's seams by id, over `find` (the raw look resolveAgentCli takes; a test injects one). */
 export function agentProbeDepsFor(
-  find: (command: string) => CommandLook = findCommand,
+  find: CommandFind = findCommand,
 ): Record<HarnessId, AgentProbeDeps> {
   const out = {} as Record<HarnessId, AgentProbeDeps>;
   for (const harness of harnesses()) out[harness.id] = agentProbeDeps(harness, find);
@@ -177,16 +184,9 @@ function formatLiveFailure(
 }
 
 /** `--live` tests the real setup: the parent env inherited whole but for `launch.omitEnv`, the
- *  scrub a named profile needs so a shell export of the default wiring cannot answer for it. */
-export async function runLiveCli(
-  launch: LiveLaunch,
-  find: (command: string) => CommandLook = findCommand,
-): Promise<LiveProbeFacts> {
-  const look = classifyAgentCli(launch.cli, find(launch.cli));
-  if (look.kind === "absent") return { kind: "skipped", reason: "not-installed" };
-  if (look.kind === "command-script") return { kind: "failed", cli: look.path, detail: look.note };
-
-  const resolved = look.path;
+ *  scrub a named profile needs so a shell export of the default wiring cannot answer for it.
+ *  `resolved` is the CLI's path as the seam found it (agentProbeDeps); nothing is looked up here. */
+export async function runLiveCli(launch: LiveLaunch, resolved: string): Promise<LiveProbeFacts> {
   // Output is captured so a failure reports the FULL reason.
   const child = spawn(resolved, launch.args, {
     stdio: ["ignore", "pipe", "pipe"],
@@ -212,6 +212,14 @@ export async function runLiveCli(
   };
 }
 
+/** The census row's look (CliFacts): the one agent-CLI look (resolveAgentCli), in the row's
+ *  found/absent vocabulary. A command script is a found file at its path there, since only a spawn
+ *  refuses it. */
+function censusLook(command: CliCommand): CommandLook {
+  const look = resolveAgentCli(command);
+  return look.kind === "command-script" ? { kind: "found", path: look.path } : look;
+}
+
 export function defaultProbeDeps(): ProbeDeps {
   return {
     reach: reachUrl,
@@ -221,7 +229,7 @@ export function defaultProbeDeps(): ProbeDeps {
     // user's daemon as our tracked pid.
     classifyTrackedPid: classifyOwnedDaemonPid,
     now: () => Date.now(),
-    commandLook: findCommand,
+    commandLook: censusLook,
     shellTargets: shellTargetFiles,
     agents: agentProbeDepsFor(),
     directAuth,

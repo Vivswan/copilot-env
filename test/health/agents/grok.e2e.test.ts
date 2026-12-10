@@ -2,7 +2,7 @@
 // gatherer reads for each profile, the wiring row's verdicts over hand-built facts, and the two
 // live failures named in their own words. The incident behind the first, agy's: a live prompt
 // with no wiring answered through the CLI's own provider and passed for Copilot.
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   COPILOT_CLI_INTEGRATION_ID,
@@ -13,12 +13,14 @@ import { renderGrokEnv } from "../../../src/harness/grok/env.ts";
 import { grokHarness } from "../../../src/harness/grok/harness.ts";
 import { defaultGrokHome, grokEnvPath, grokProfileHome } from "../../../src/harness/grok/paths.ts";
 import { checkGrok, type GrokFacts, nameGrokLiveFailure } from "../../../src/health/agents/grok.ts";
+import { checkCli } from "../../../src/health/checks.ts";
 import type { LiveProbeFacts } from "../../../src/health/facts.ts";
 import { gatherFacts } from "../../../src/health/probe.ts";
-import { agentProbeDepsFor } from "../../../src/health/probe_deps.ts";
+import { agentProbeDepsFor, defaultProbeDeps } from "../../../src/health/probe_deps.ts";
+import type { CheckResult } from "../../../src/health/types.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { parseProfileName } from "../../../src/store/profile.ts";
-import { writeGrokWiring } from "../../helpers/agent_files.ts";
+import { stageGrokBinary, writeGrokWiring } from "../../helpers/agent_files.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
 import { expect, removeDir, test } from "../../helpers/testing.ts";
 import { agentDeps } from "../probe_fixture.ts";
@@ -76,6 +78,41 @@ test("the live start is a launch only through a wired profile: no wiring, an emp
     return deps.live(null).then((facts) => {
       expect(facts).toEqual({ kind: "skipped", reason: "not-installed" });
     });
+  } finally {
+    restoreEnv();
+    removeDir(homes.dir);
+  }
+});
+
+// The Grok installer puts ~/.grok/bin on PATH through the rc file $SHELL names, so a zsh under a
+// bash $SHELL can have the binary and no PATH entry: the census row said grok was not installed and
+// the live seam skipped it, while `gk` launched it. Both take the launch's look (resolveAgentCli:
+// PATH, then the install dir); with nothing at either the verdicts stand.
+test("the census row and the live seam find a grok at its install dir when PATH lacks it; with nothing there both read not installed", async () => {
+  const restoreEnv = envSnapshot(["PATH", "GROK_BIN_DIR"]);
+  const homes = isolateAgentHomes("copilot-grok-off-path-");
+  try {
+    const emptyBin = join(homes.dir, "empty-bin");
+    mkdirSync(emptyBin);
+    process.env.PATH = emptyBin;
+    // The runner's own knob would move the install dir outside the fixture.
+    delete process.env.GROK_BIN_DIR;
+    const deps = defaultProbeDeps();
+    const grokRow = async (): Promise<CheckResult> => {
+      const facts = await gatherFacts("setup", {}, { shellTargets: (): string[] => [] });
+      const row = facts.clis?.find((c) => c.command === "grok");
+      if (row === undefined) throw new Error("no grok row in the census");
+      return checkCli(row);
+    };
+    expect(await grokRow()).toMatchObject({ status: "warn", detail: "not installed (optional)" });
+    expect(await deps.agents.grok.live(null)).toEqual({ kind: "skipped", reason: "not-installed" });
+
+    const installed = stageGrokBinary(join(homes.grokHome, "bin"));
+    expect(await grokRow()).toMatchObject({ status: "ok", detail: installed });
+    // Found before any wiring is read: the unwired home's refusal is the verdict.
+    const live = await deps.agents.grok.live(null);
+    expect(live.kind).toBe("failed");
+    if (live.kind === "failed") expect(live.detail).toContain("grok is not wired for this profile");
   } finally {
     restoreEnv();
     removeDir(homes.dir);

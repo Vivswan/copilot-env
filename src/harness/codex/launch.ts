@@ -44,7 +44,6 @@ export const codexLaunch: HarnessLaunch = {
  *  cannot depend on the directory health was run from. */
 export function codexLiveLaunch(home: string, profile: Profile): LiveLaunch {
   return {
-    cli: "codex",
     args: [
       "exec",
       ...(profile === null ? [] : ["--profile", profile]),

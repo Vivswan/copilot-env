@@ -41,7 +41,10 @@ function writeGrokProbeConfig(tmpHome: string, direct: DirectWiring, model: stri
 }
 
 /** The grok start: a one-shot `-p` with JSON output, the catalog pick pinned by `-m`, the
- *  credential value in the child's environment under the name the table reads. */
+ *  credential value in the child's environment under the name the table reads, and the user's
+ *  home replaced by the scratch one (both spellings, so either platform's `~` lands there): grok
+ *  1.0.106 reads Claude Code's `~/.claude.json` and runs its SessionStart hooks and MCP servers,
+ *  which under the real home leave files under `~/.claude/projects/` that no ledger names. */
 function grokProbe(direct: DirectWiring, token: string): ProbeDescriptor {
   return {
     cli: "grok",
@@ -54,7 +57,12 @@ function grokProbe(direct: DirectWiring, token: string): ProbeDescriptor {
       "--output-format",
       "json",
     ],
-    env: () => ({ [GROK_API_KEY_ENV]: token, ...GROK_HEADLESS_ENV }),
+    env: (home) => ({
+      [GROK_API_KEY_ENV]: token,
+      ...GROK_HEADLESS_ENV,
+      HOME: home,
+      USERPROFILE: home,
+    }),
     prepareHop: (home, model) => writeGrokProbeConfig(home, direct, model),
   };
 }

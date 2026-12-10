@@ -24,6 +24,7 @@ import { codexAdapter } from "../../src/harness/codex/harness.ts";
 import { inspectCodexWiring } from "../../src/harness/codex/inspect.ts";
 import { configureDefaultAgents, runAgentConfig } from "../../src/harness/landing.ts";
 import { directWiring, directWiringFor } from "../../src/harness/wiring/direct.ts";
+import { userAgentFamily } from "../../src/harness/wiring/direct_user_agent.ts";
 import { daemonClientHeaders } from "../../src/proxy/launch_credential.ts";
 import { configKeyDef } from "../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
@@ -46,9 +47,17 @@ const ENTERPRISE = "https://api.enterprise.githubcopilot.com";
 
 const GHE = "https://copilot-api.ghe.example";
 
+/** One GET /models as the stub saw it: its host, its identity header, and the User-Agent family
+ *  it came under (the slot's probes send codex_exec; grok's own send grok-shell). */
+interface SeenProbe {
+  host: string;
+  id: string | null;
+  agent: string;
+}
+
 /** Every /models answers `generic` on the generic host and 200 elsewhere; the account lookup names
- *  the enterprise host. `seen` records each probe's host and identity header. */
-function stubHosts(generic: number, seen: { host: string; id: string | null }[] = []): void {
+ *  the enterprise host. `seen` records each probe's host, identity header, and User-Agent family. */
+function stubHosts(generic: number, seen: SeenProbe[] = []): void {
   setIntegrationProbeFetch((input, init) => {
     const url = requestUrl(input);
     if (url.includes("/copilot_internal/user")) {
@@ -59,6 +68,7 @@ function stubHosts(generic: number, seen: { host: string; id: string | null }[] 
     seen.push({
       host: new URL(url).origin,
       id: new Headers(init?.headers).get(INTEGRATION_ID_HEADER),
+      agent: userAgentFamily(new Headers(init?.headers).get("user-agent") ?? ""),
     });
     const status = new URL(url).origin === DEFAULT_COPILOT_API_BASE ? generic : 200;
     return Promise.resolve(
@@ -145,7 +155,7 @@ test("agent config: copilot-host takes `auto` or an https origin and refuses any
 
 test("a Direct wiring bakes the copilot-host into both agents' base URLs; detection keys on our markers, not the host", async () => {
   const homes = isolateAgentHomes("copilot-host-wiring-");
-  const seen: { host: string; id: string | null }[] = [];
+  const seen: SeenProbe[] = [];
   stubHosts(403, seen);
   const wire = async (): Promise<void> => {
     for (const adapter of [codexAdapter(), claudeAdapter()]) {
@@ -154,10 +164,15 @@ test("a Direct wiring bakes the copilot-host into both agents' base URLs; detect
   };
 
   // A literal: the identity is probed ON the literal (the codex identity accepted first: one
-  // request, shared by both adapters), the host itself never; both configs carry it.
+  // request, shared by both adapters), the host itself never; both configs carry it. The first
+  // landing wires every harness, so grok's own identity is probed on the literal too, under its
+  // own User-Agent (the CLI id accepted first, one request), and never stored.
   new CopilotEnvConfig().setProfile(null, { host: GHE });
   await wire();
-  expect(seen).toEqual([{ host: GHE, id: null }]);
+  expect(seen).toEqual([
+    { host: GHE, id: null, agent: "codex_exec" },
+    { host: GHE, id: COPILOT_CLI_INTEGRATION_ID, agent: "grok-shell" },
+  ]);
   expect(codexBaseUrl(homes.codexHome)).toBe(GHE);
   expect(claudeBaseUrl(homes.claudeHome)).toBe(GHE);
   // Recognised as Direct by our markers and the https shape, with the literal standing OR gone: a
@@ -175,14 +190,16 @@ test("a Direct wiring bakes the copilot-host into both agents' base URLs; detect
   // answer 403, inconclusive, so the codex identity stands for the host rule), the host moves to
   // the account's, the selection re-runs there and the codex identity is accepted; then that host
   // lands in both configs and reads as Direct. The second adapter's pass is answered by the memo.
+  // grok's own probe runs on the host the selection moved to, under grok-shell.
   seen.length = 0;
   await wire();
   expect(seen).toEqual([
-    { host: DEFAULT_COPILOT_API_BASE, id: null },
-    { host: DEFAULT_COPILOT_API_BASE, id: COPILOT_CLI_INTEGRATION_ID },
-    { host: DEFAULT_COPILOT_API_BASE, id: COPILOT_SANDBOX_INTEGRATION_ID },
-    { host: DEFAULT_COPILOT_API_BASE, id: VSCODE_CHAT_INTEGRATION_ID },
-    { host: ENTERPRISE, id: null },
+    { host: DEFAULT_COPILOT_API_BASE, id: null, agent: "codex_exec" },
+    { host: DEFAULT_COPILOT_API_BASE, id: COPILOT_CLI_INTEGRATION_ID, agent: "codex_exec" },
+    { host: DEFAULT_COPILOT_API_BASE, id: COPILOT_SANDBOX_INTEGRATION_ID, agent: "codex_exec" },
+    { host: DEFAULT_COPILOT_API_BASE, id: VSCODE_CHAT_INTEGRATION_ID, agent: "codex_exec" },
+    { host: ENTERPRISE, id: null, agent: "codex_exec" },
+    { host: ENTERPRISE, id: COPILOT_CLI_INTEGRATION_ID, agent: "grok-shell" },
   ]);
   expect(codexBaseUrl(homes.codexHome)).toBe(ENTERPRISE);
   expect(claudeBaseUrl(homes.claudeHome)).toBe(ENTERPRISE);

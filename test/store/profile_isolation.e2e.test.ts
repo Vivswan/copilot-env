@@ -792,58 +792,65 @@ test("a direct profile probes ONCE and bakes the accepted identity into BOTH age
   tmpProxyHome();
   const claudeHome = tmpClaudeHome();
   const codexHome = tmpCodexHome();
-  // Only copilot-developer-cli is accepted -- the PAT case this feature exists for.
-  let probes = 0;
-  setIntegrationProbeFetch(
-    acceptOnly(
-      () => "copilot-developer-cli",
-      () => probes++,
-    ),
-  );
+  // Only copilot-developer-cli is accepted -- the PAT case this feature exists for. The slot's
+  // probe (the codex_exec User-Agent) and grok's own (grok-shell, resolved at every explicit pass
+  // and never stored) are counted apart: the invariant is the slot's.
+  const probes = { slot: 0, grok: 0 };
+  const counted =
+    (inner: Fetch): Fetch =>
+    (input, init) => {
+      if (!requestUrl(input).includes("/copilot_internal/user")) {
+        const agent = new Headers(init?.headers).get("user-agent") ?? "";
+        if (agent.startsWith("grok-shell/")) probes.grok++;
+        else probes.slot++;
+      }
+      return inner(input, init);
+    };
+  const reset = (): void => {
+    probes.slot = 0;
+    probes.grok = 0;
+  };
+  setIntegrationProbeFetch(counted(acceptOnly(() => "copilot-developer-cli")));
   const baked = (): BakedDirectPair => bakedDirectPair(claudeHome, codexHome);
 
   await addWork("direct", "github_pat_worktoken");
   const first = baked();
   expect(first.claude).toContain("Copilot-Integration-Id: copilot-developer-cli");
   expect(first.codex).toBe("copilot-developer-cli");
-  expect(probes).toBeGreaterThan(0);
+  expect(probes.slot).toBeGreaterThan(0);
 
-  // the `cl --profile` launcher and `agent sync` re-render what the files already bake: no request, same bytes.
-  // The stub now rejects everything, so a probe would both count and change the verdict.
-  probes = 0;
-  setIntegrationProbeFetch(() => {
-    probes++;
-    return Promise.resolve(new Response("PATs not supported", { status: 400 }));
-  });
+  // the `cl --profile` launcher and `agent sync` re-render what the files already bake: no slot
+  // request, same bytes. The stub now rejects everything, so a probe would both count and change
+  // the verdict. The launcher's quiet pass asks nothing for grok either; the explicit sync
+  // resolves grok's own identity afresh, which touches no baked pair.
+  reset();
+  setIntegrationProbeFetch(
+    counted(() => Promise.resolve(new Response("PATs not supported", { status: 400 }))),
+  );
   await launcherHook();
+  expect(probes).toEqual({ slot: 0, grok: 0 });
   await syncNamed();
-  expect(probes).toBe(0);
+  expect(probes.slot).toBe(0);
+  expect(probes.grok).toBeGreaterThan(0);
   expect(baked()).toEqual(first);
 
   // A re-add is a probing wiring (the credential may have changed): the files are overwritten
   // with the fresh selection, here the one identity the stub now accepts.
-  setIntegrationProbeFetch((_input, init) => {
-    probes++;
-    const id = new Headers(init?.headers).get("Copilot-Integration-Id");
-    return Promise.resolve(
-      id === "copilot-developer-sandbox"
-        ? new Response(JSON.stringify({ data: [] }), { status: 200 })
-        : new Response("PATs not supported", { status: 400 }),
-    );
-  });
+  reset();
+  setIntegrationProbeFetch(counted(acceptOnly(() => "copilot-developer-sandbox")));
   await addProfile(WORK, { mode: "direct", noAuth: true });
-  expect(probes).toBeGreaterThan(0);
+  expect(probes.slot).toBeGreaterThan(0);
   expect(baked().codex).toBe("copilot-developer-sandbox");
   expect(baked().claude).toContain("Copilot-Integration-Id: copilot-developer-sandbox");
 
   // A `copilot-host` literal overlays the stored host at the next re-render: no request, and both
   // files move to the literal while the slot keeps the probed host.
-  probes = 0;
+  reset();
   const ghe = "https://copilot-api.ghe.example";
   new CopilotEnvConfig().setProfile(WORK, { host: ghe });
   resetIntegrationIdentityCache();
   await syncNamed();
-  expect(probes).toBe(0);
+  expect(probes.slot).toBe(0);
   expect(baked().claudeHost).toBe(ghe);
   expect(baked().codexHost).toBe(ghe);
   expect(new CopilotEnvState().readProfileDirectPair(WORK)).toEqual({
@@ -854,7 +861,7 @@ test("a direct profile probes ONCE and bakes the accepted identity into BOTH age
   new CopilotEnvConfig().delProfile(WORK, "host");
   resetIntegrationIdentityCache();
   await syncNamed();
-  expect(probes).toBe(0);
+  expect(probes.slot).toBe(0);
   expect(baked().claudeHost).toBe(DEFAULT_COPILOT_API_BASE);
 });
 

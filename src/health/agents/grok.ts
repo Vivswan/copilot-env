@@ -31,7 +31,7 @@ import { bakedCredentialClause, checkAgentLive, directAuthVerdict } from "./shar
 /** The selected table's baked id against what a re-render resolves under grok's own User-Agent
  *  (grokIdentityFacts): judged when a conclusive probe answered; `unverified` when it did not
  *  (Copilot unreachable, a transient status), so the baked id stands with nothing to judge it by. */
-export type GrokIdentity =
+type GrokIdentity =
   | { kind: "unjudged" }
   | { kind: "judged"; baked: string | null; expected: string | null }
   | { kind: "unverified"; baked: string | null };

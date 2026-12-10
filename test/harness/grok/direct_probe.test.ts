@@ -41,21 +41,29 @@ interface Run {
   config: unknown;
 }
 
-// The hop's table carries the identity resolved under grok's own User-Agent (the first
-// header-formed id the catalog host accepts: copilot-developer-cli here, whatever the slot
-// names), so the start probes what the write would bake.
-test("detectGrokDirect runs grok in a throwaway home holding the hop's table under grok's own identity, -m pinning the model, the credential in the env; the baked token wins; nothing resolves runs nothing; no identity is the proxy", async () => {
-  const runs: Run[] = [];
-  const fetchImpl = (): Promise<Response> => Promise.resolve(Response.json(CATALOG));
+/** The engine's seams for one case: grok found, the catalog host answering `fetchImpl`, and
+ *  each spawn recorded into `runs` with the scratch config read while the home stands (the probe
+ *  removes it after the run). */
+function probeDeps(runs: Run[], fetchImpl: () => Promise<Response>) {
   const found = (c: string): CommandLook => ({ kind: "found", path: `/bin/${c}` });
   const record = (_cli: string, args: string[], env: Record<string, string>, cwd: string) => {
-    // Read while the home stands: the probe removes it after the run.
     const configPath = grokConfigPath(cwd);
     const config = existsSync(configPath) ? parseToml(readFileSync(configPath, "utf8")) : null;
     runs.push({ args, env, cwd, config });
     return { ok: true };
   };
-  const deps = { findCommand: found, fetchImpl, runProbe: record };
+  return { findCommand: found, fetchImpl, runProbe: record };
+}
+
+/** A catalog host serving CATALOG to every request. */
+const serving = (): Promise<Response> => Promise.resolve(Response.json(CATALOG));
+
+// The hop's table carries the identity resolved under grok's own User-Agent (the first
+// header-formed id the catalog host accepts: copilot-developer-cli here, whatever the slot
+// names), so the start probes what the write would bake.
+test("detectGrokDirect runs grok in a throwaway home (HOME too) with the hop's table under grok's own identity, -m pinning the model, the credential in the env; the baked token wins over the default's", async () => {
+  const runs: Run[] = [];
+  const deps = probeDeps(runs, serving);
   const verdict = await detectGrokDirect(
     DIRECT,
     "gho_default",
@@ -77,8 +85,11 @@ test("detectGrokDirect runs grok in a throwaway home holding the hop's table und
   expect(run.env.COPILOT_ENV_GROK_API_KEY).toBe("gho_named");
   expect(run.env.GROK_DISABLE_AUTOUPDATER).toBe("1");
   // The home grok reads is the throwaway one it ran from, and its config holds the hop's table
-  // as the real writer would render it, selected for every role.
+  // as the real writer would render it, selected for every role. The user's home is replaced too
+  // (both spellings), so grok finds no `~/.claude.json` and runs none of Claude Code's hooks.
   expect(run.env.GROK_HOME).toBe(run.cwd);
+  expect(run.env.HOME).toBe(run.cwd);
+  expect(run.env.USERPROFILE).toBe(run.cwd);
   expect(run.config).toEqual({
     model: {
       "claude-haiku-5.5": {
@@ -101,33 +112,33 @@ test("detectGrokDirect runs grok in a throwaway home holding the hop's table und
   runs.length = 0;
   await detectGrokDirect(DIRECT, "gho_default", { kind: "command" }, deps);
   expect(runs.map((r) => r.env.COPILOT_ENV_GROK_API_KEY)).toEqual(["gho_default"]);
+});
 
-  // Nothing resolves: the proxy, with no run and no request.
-  runs.length = 0;
+// What would drift silently: a probe with nothing to probe with asking Copilot or starting grok,
+// or a credential no identity accepts under grok's User-Agent reaching the smoke or the start.
+test("detectGrokDirect with nothing resolved runs nothing and asks nothing; with no header-formed id accepted under grok's User-Agent it is the proxy verdict, the reason said, no run and no smoke", async () => {
+  const runs: Run[] = [];
   let fetches = 0;
   const counting = (): Promise<Response> => {
     fetches++;
-    return Promise.resolve(Response.json(CATALOG));
+    return serving();
   };
-  expect(
-    await detectGrokDirect(DIRECT, null, { kind: "command" }, { ...deps, fetchImpl: counting }),
-  ).toBe(false);
+  expect(await detectGrokDirect(DIRECT, null, { kind: "command" }, probeDeps(runs, counting))).toBe(
+    false,
+  );
   expect(runs).toEqual([]);
   expect(fetches).toBe(0);
 
-  // No header-formed id accepted under grok's User-Agent: the proxy verdict with the reason, no
-  // grok run and no smoke.
   const refusing = (): Promise<Response> =>
     Promise.resolve(new Response("bad request", { status: 400 }));
   const { stderr } = await captureChannels(async () => {
-    expect(
-      await detectGrokDirect(
-        DIRECT,
-        "gho_default",
-        { kind: "command" },
-        { ...deps, fetchImpl: refusing },
-      ),
-    ).toBe(false);
+    const verdict = await detectGrokDirect(
+      DIRECT,
+      "gho_default",
+      { kind: "command" },
+      probeDeps(runs, refusing),
+    );
+    expect(verdict).toBe(false);
   });
   expect(runs).toEqual([]);
   expect(stderr).toContain(

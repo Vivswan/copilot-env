@@ -12,6 +12,9 @@ const CLAUDE_INSTALL_SH = "https://claude.ai/install.sh";
 /** The Windows twin; a pin needs the scriptblock form, since `irm | iex` takes no argument. */
 const CLAUDE_INSTALL_PS1 = "https://claude.ai/install.ps1";
 
+/** The npm package an older Claude Code came from; the binary's `install` step runs `npm uninstall --global` of it when npm is on PATH. */
+const CLAUDE_NPM_PACKAGE = "@anthropic-ai/claude-code";
+
 /** GitHub's short link to the Copilot CLI installer; `VERSION=<pin>` in its environment pins it. */
 const COPILOT_INSTALL_SH = "https://gh.io/copilot-install";
 
@@ -78,7 +81,7 @@ export const GROK_PROFILE_MARKERS = [
   "# <<< grok installer <<<",
 ] as const;
 
-/** The profile files `agy install` appends its PATH line to, each that exists (it creates none, whatever SHELL says; agy 1.5.25 in scratch homes), in its order. */
+/** The profile files `agy install` appends its PATH line to, each that exists (it creates none, whatever SHELL says; agy 1.5.27 in scratch homes, 2026-12-10), in its order. */
 export const AGY_PROFILE_FILES = [
   [".bashrc"],
   [".bash_profile"],
@@ -88,7 +91,7 @@ export const AGY_PROFILE_FILES = [
   [".config", "fish", "config.fish"],
 ] as const;
 
-/** The comment `agy install` writes above its PATH line in each of those files (agy 1.5.25). */
+/** The comment `agy install` writes above its PATH line in each of those files (agy 1.5.27). */
 export const AGY_PROFILE_MARKER = "# Added by Antigravity CLI installer";
 
 /** The User PATH the Codex and Antigravity Windows installers and winget edit. */
@@ -138,7 +141,7 @@ export interface InstallHost {
   /** The canonical file a link chain reaches; throws where it dangles. */
   realpath(path: string): string;
 
-  /** A regular file, through links: what Grok's own aliases must reach to be its. */
+  /** A regular file, through links (the shell's `-f`): what Grok's own aliases must reach to be its, and what ends Antigravity's installer early. */
   isFile(path: string): boolean;
 
   /** A dry run only: the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
@@ -537,7 +540,7 @@ export const VENDORS = {
       pin: "stable",
       label: "the stable channel, about a week behind latest",
     },
-    npmPackage: "@anthropic-ai/claude-code",
+    npmPackage: CLAUDE_NPM_PACKAGE,
     posixLine: (pin) => `curl -fsSL ${CLAUDE_INSTALL_SH} | bash${pin === null ? "" : ` -s ${pin}`}`,
     windows: {
       kind: "powershell",
@@ -547,10 +550,12 @@ export const VENDORS = {
           : `& ([scriptblock]::Create((irm ${CLAUDE_INSTALL_PS1}))) ${pin}`,
     },
     binDir: (host) => pathOf(host).join(host.home, ".local", "bin"),
-    // As the vendor lists them: the launcher, a symlink into the data home's versions/; the data,
-    // state, and cache homes under their XDG knobs; the download; and the global config file,
-    // under CLAUDE_CONFIG_DIR when set. Windows is documented as writing under %USERPROFILE%.
+    // install.sh (read 2026-12-10) makes the download dir itself and hands over to the binary's
+    // `install` step; the POSIX rows are what that step landed in a scratch home, the Windows rows
+    // the vendor's documented %USERPROFILE% homes, checked against install.ps1's text alone.
     writes: (host, binary) => {
+      const path = pathOf(host);
+      const configRoot = knob(host, "CLAUDE_CONFIG_DIR");
       const downloads: VendorWrite = {
         kind: "file",
         path: tree(host, host.home, ".claude", "downloads"),
@@ -558,8 +563,8 @@ export const VENDORS = {
       };
       const config: VendorWrite = {
         kind: "file",
-        path: pathOf(host).join(knob(host, "CLAUDE_CONFIG_DIR") ?? host.home, ".claude.json"),
-        detail: "the install method it records",
+        path: path.join(configRoot ?? host.home, ".claude.json"),
+        detail: "the install method it records, when not recorded yet",
       };
       if (host.platform === "win32") {
         return [
@@ -569,9 +574,11 @@ export const VENDORS = {
           config,
         ];
       }
+
       const xdg = (name: string, ...fallback: string[]): string =>
         knob(host, name) ?? posix.join(host.home, ...fallback);
       const data = xdg("XDG_DATA_HOME", ".local", "share");
+      const configDir = configRoot ?? posix.join(host.home, ".claude");
       return [
         {
           kind: "link",
@@ -582,15 +589,31 @@ export const VENDORS = {
         {
           kind: "file",
           path: tree(host, xdg("XDG_STATE_HOME", ".local", "state"), "claude"),
-          detail: "its lock files",
+          detail: "a lock it takes and releases, in a locks/ directory made once",
         },
         {
           kind: "file",
           path: tree(host, xdg("XDG_CACHE_HOME", ".cache"), "claude"),
-          detail: "staged downloads",
+          detail: "staged downloads, in a staging/ directory made once",
         },
         downloads,
+        { kind: "file", path: tree(host, configDir, "sessions"), detail: "made once, empty" },
+        {
+          kind: "file",
+          path: tree(host, configDir, "backups"),
+          detail: "a copy of .claude.json before each rewrite",
+        },
         config,
+        {
+          kind: "file",
+          path: tree(host, host.home, ".npm", "_logs"),
+          detail: `npm's log of the \`npm uninstall --global ${CLAUDE_NPM_PACKAGE}\` it runs, when npm is on PATH`,
+        },
+        {
+          kind: "file",
+          path: posix.join(host.home, ".npm", "_update-notifier-last-checked"),
+          detail: "npm's update-check stamp from that run, when the daily check is due",
+        },
       ];
     },
   },
@@ -745,7 +768,8 @@ export const VENDORS = {
   // Antigravity's installer reads a manifest for the newest build and takes no version (agy
   // updates itself in the background afterwards). Both scripts stage the download, verify it, copy
   // the binary, then hand over to `agy install` for the PATH edit: the User PATH on Windows, the
-  // AGY_PROFILE_FILES rule on POSIX.
+  // AGY_PROFILE_FILES rule on POSIX. An agy already at the binary path ends either script before
+  // its first write (install.sh `-f`, install.ps1 Test-Path; read 2026-12-10).
   agy: {
     releases: {
       kind: "none",
@@ -759,6 +783,9 @@ export const VENDORS = {
         ? win32.join(host.localAppData, "agy", "bin")
         : posix.join(host.home, ".local", "bin"),
     writes: (host, binary) => {
+      const installed = host.platform === "win32" ? host.exists(binary) : host.isFile(binary);
+      if (installed) return [];
+
       if (host.platform === "win32") {
         return [
           { kind: "file", path: binary },
@@ -770,6 +797,7 @@ export const VENDORS = {
           { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
         ];
       }
+
       const profiles = AGY_PROFILE_FILES.map((segments) => posix.join(host.home, ...segments));
       return [
         { kind: "file", path: binary },

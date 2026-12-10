@@ -427,11 +427,15 @@ test(
   },
 );
 
-// The Claude installer's writes as its vendor lists them (its install troubleshooting page, read
-// 2026-10-17): the launcher is a symlink into the data home's versions/; XDG_DATA_HOME,
-// XDG_STATE_HOME, and XDG_CACHE_HOME replace ~/.local/share, ~/.local/state, and ~/.cache; the
-// global config file follows CLAUDE_CONFIG_DIR. Windows is documented as writing under
-// %USERPROFILE% only.
+// The Claude installer's writes, as install.sh (https://claude.ai/install.sh, read 2026-12-10)
+// and the binary's `install` step it hands over to landed them in a scratch home that day: the
+// script makes ~/.claude/downloads under HOME alone; the binary links the launcher into the data
+// home's versions/, makes the state home's locks/ and the cache home's staging/, makes the config
+// dir's sessions/ and backups/, records the install method in .claude.json, and runs
+// `npm uninstall --global @anthropic-ai/claude-code`, which npm logs under ~/.npm. XDG_DATA_HOME,
+// XDG_STATE_HOME, and XDG_CACHE_HOME replace ~/.local/share, ~/.local/state, and ~/.cache;
+// CLAUDE_CONFIG_DIR replaces ~/.claude as the config dir and moves .claude.json into it. Windows
+// (install.ps1, the same day) is documented as writing under %USERPROFILE% only.
 test("the Claude writes follow the XDG homes and CLAUDE_CONFIG_DIR on POSIX, an empty knob unset, and stay under the profile on Windows", () => {
   const writes = (at: InstallHost): VendorWrite[] | null => {
     const plan = planCliInstall(CLAUDE, null, at, false);
@@ -444,10 +448,39 @@ test("the Claude writes follow the XDG homes and CLAUDE_CONFIG_DIR on POSIX, an 
       target: "/home/user/.local/share/claude/versions/<version>",
     },
     { kind: "file", path: "/home/user/.local/share/claude/", detail: "each version it downloads" },
-    { kind: "file", path: "/home/user/.local/state/claude/", detail: "its lock files" },
-    { kind: "file", path: "/home/user/.cache/claude/", detail: "staged downloads" },
+    {
+      kind: "file",
+      path: "/home/user/.local/state/claude/",
+      detail: "a lock it takes and releases, in a locks/ directory made once",
+    },
+    {
+      kind: "file",
+      path: "/home/user/.cache/claude/",
+      detail: "staged downloads, in a staging/ directory made once",
+    },
     { kind: "file", path: "/home/user/.claude/downloads/", detail: "a download it removes again" },
-    { kind: "file", path: "/home/user/.claude.json", detail: "the install method it records" },
+    { kind: "file", path: "/home/user/.claude/sessions/", detail: "made once, empty" },
+    {
+      kind: "file",
+      path: "/home/user/.claude/backups/",
+      detail: "a copy of .claude.json before each rewrite",
+    },
+    {
+      kind: "file",
+      path: "/home/user/.claude.json",
+      detail: "the install method it records, when not recorded yet",
+    },
+    {
+      kind: "file",
+      path: "/home/user/.npm/_logs/",
+      detail:
+        "npm's log of the `npm uninstall --global @anthropic-ai/claude-code` it runs, when npm is on PATH",
+    },
+    {
+      kind: "file",
+      path: "/home/user/.npm/_update-notifier-last-checked",
+      detail: "npm's update-check stamp from that run, when the daily check is due",
+    },
   ]);
   const knobs = host("linux", {
     env: {
@@ -463,7 +496,11 @@ test("the Claude writes follow the XDG homes and CLAUDE_CONFIG_DIR on POSIX, an 
     "/mnt/state/claude/",
     "/home/user/.cache/claude/",
     "/home/user/.claude/downloads/",
+    "/home/user/cfg/claude/sessions/",
+    "/home/user/cfg/claude/backups/",
     "/home/user/cfg/claude/.claude.json",
+    "/home/user/.npm/_logs/",
+    "/home/user/.npm/_update-notifier-last-checked",
   ]);
   expect(writes(knobs)?.[0]).toEqual({
     kind: "link",
@@ -481,16 +518,18 @@ test("the Claude writes follow the XDG homes and CLAUDE_CONFIG_DIR on POSIX, an 
     {
       kind: "file",
       path: "C:\\Users\\user\\.claude.json",
-      detail: "the install method it records",
+      detail: "the install method it records, when not recorded yet",
     },
   ]);
 });
 
-// `agy install` (the step both Antigravity installer scripts end with) appends its PATH line to
-// each of six profile files that already exists, whatever SHELL names, and creates none (agy
-// 1.5.25, observed in scratch homes). The binary and staging rows are the vendor table's own and
-// are not restated here.
-test("the Antigravity writes name only the profile files already present, whatever SHELL says", () => {
+// `agy install` (the step both Antigravity scripts end with: install.sh line 239 and install.ps1
+// line 144 under https://antigravity.google/cli/, read 2026-12-10) appends its PATH line to each
+// of six profile files that already exists, whatever SHELL names, and creates none (agy 1.5.27 in
+// scratch homes that day). An agy already at the binary path ends either script before its first
+// write (install.sh `-f` at line 57, install.ps1 Test-Path at line 44), so the plan discloses
+// nothing then. The binary and staging rows are the vendor table's own and are not restated here.
+test("the Antigravity writes name only the profile files already present, whatever SHELL says, and nothing once agy is installed", () => {
   const writes = (at: InstallHost): VendorWrite[] | null => {
     const plan = planCliInstall(AGY, null, at, false);
     return plan.kind === "run" ? plan.command.writes : null;
@@ -511,6 +550,21 @@ test("the Antigravity writes name only the profile files already present, whatev
     { kind: "file", path: "/home/user/.config/fish/config.fish", detail: "a PATH line it appends" },
   ]);
   expect(profileEdits(host("win32"))).toEqual([]);
+  // The script's test is `-f`: a directory at the destination lets the installer run on (cp then
+  // fails at it), so the guard rests on isFile, and a host answering exists alone still discloses.
+  const agy = "/home/user/.local/bin/agy";
+  const inTheWay = (path: string): boolean => path === agy || present.has(path);
+  expect(writes(host("linux", { exists: inTheWay }))?.map((write) => write.path)).toEqual([
+    agy,
+    "/home/user/.cache/antigravity/staging/",
+    "/home/user/.bashrc",
+    "/home/user/.zshrc",
+    "/home/user/.config/fish/config.fish",
+  ]);
+  const installed = host("linux", { exists: inTheWay, isFile: (path) => path === agy });
+  expect(writes(installed)).toEqual([]);
+  const agyExe = "C:\\Users\\user\\AppData\\Local\\agy\\bin\\agy.exe";
+  expect(writes(host("win32", { exists: (path) => path === agyExe }))).toEqual([]);
 });
 
 /** The Grok plan's writes and PATH lead for `at`. */
@@ -1561,10 +1615,10 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `runs: curl -fsSL ${CLAUDE_SH} | bash`,
       `linked -> ${join(f.vendorBin, "claude")} (to ${join(f.home, ".local", "share", "claude", "versions")}/<version>, by the Claude Code CLI installer)`,
       `created -> ${join(f.home, ".local", "share", "claude")}/ (each version it downloads, by the Claude Code CLI installer)`,
-      `created -> ${join(f.home, ".local", "state", "claude")}/ (its lock files, by the Claude Code CLI installer)`,
-      `created -> ${join(f.home, ".cache", "claude")}/ (staged downloads, by the Claude Code CLI installer)`,
+      `created -> ${join(f.home, ".local", "state", "claude")}/ (a lock it takes and releases, in a locks/ directory made once, by the Claude Code CLI installer)`,
+      `created -> ${join(f.home, ".cache", "claude")}/ (staged downloads, in a staging/ directory made once, by the Claude Code CLI installer)`,
       `created -> ${join(f.home, ".claude", "downloads")}/ (a download it removes again, by the Claude Code CLI installer)`,
-      `created -> ${join(f.home, ".claude", ".claude.json")} (the install method it records, by the Claude Code CLI installer)`,
+      `created -> ${join(f.home, ".claude", ".claude.json")} (the install method it records, when not recorded yet, by the Claude Code CLI installer)`,
       `created -> ${join(f.vendorBin, "copilot")} (by the GitHub Copilot CLI installer)`,
       `created -> ${join(f.home, ".profile")} (a PATH line it offers to append when its directory is not on PATH, by the GitHub Copilot CLI installer)`,
       `linked -> ${join(f.vendorBin, "codex")} (to ${join(f.home, ".codex", "packages", "standalone", "current", "bin", "codex")}, by the Codex CLI installer)`,
@@ -1917,7 +1971,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     plan: (f) => [
       `linked -> ${join(f.vendorBin, "claude")} (to ${join(f.home, ".local", "share", "claude", "versions")}/<version>, by the Claude Code CLI installer)`,
       `created -> ${join(f.home, ".claude", "downloads")}/ (a download it removes again, by the Claude Code CLI installer)`,
-      `created -> ${join(f.home, ".claude", ".claude.json")} (the install method it records, by the Claude Code CLI installer)`,
+      `created -> ${join(f.home, ".claude", ".claude.json")} (the install method it records, when not recorded yet, by the Claude Code CLI installer)`,
       `created -> ${join(f.home, ".profile")} (a PATH line it offers to append when its directory is not on PATH, by the GitHub Copilot CLI installer)`,
       `linked -> ${join(f.vendorBin, "codex")} (to ${join(f.home, ".codex", "packages", "standalone", "current", "bin", "codex")}, by the Codex CLI installer)`,
       `created -> ${join(f.home, ".cache", "antigravity", "staging")}/ (a download it removes again, by the Antigravity CLI installer)`,

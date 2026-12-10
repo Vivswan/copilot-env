@@ -611,6 +611,9 @@ export async function configureGrokConfig(
   const picker = grokPickerReadiness(pass.rendered, profile);
   const unfilled = unfilledPickerLine(picker, { refresh, refusal, profile, harness: "grok" });
   if (unfilled !== null) logger.warn(unfilled);
+  // A credential Copilot refused writes nothing on this pass: the tables and the rendering stand,
+  // the token included, and the line above names the credential landing.
+  if (refusal?.kind === "credential") return;
 
   const text = stringifyToml(doc);
   const detail = writeDetail(request.mode, doc, pass, foreign);

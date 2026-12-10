@@ -358,6 +358,9 @@ export async function configureAntigravityConfig(
     harness: "antigravity",
   });
   if (unfilled !== null) logger.warn(unfilled);
+  // A credential Copilot refused writes nothing on this pass: the rendering stands, its token
+  // included, and the line above names the credential landing.
+  if (refusal?.kind === "credential") return;
 
   reconcileAntigravitySettings();
   if (plannedPort !== null) reservePlannedPort(profile, plannedPort);

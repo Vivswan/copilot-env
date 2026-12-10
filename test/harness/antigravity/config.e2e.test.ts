@@ -429,19 +429,24 @@ test("a Direct write under a credential Copilot refuses outright keeps the rende
     await configureAntigravityConfig(write, { quiet: false, fetchImpl: serving });
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
 
-    // The token revoked since (a 401 on the first candidate): the three candidates asked and the
-    // catalog never, the rendering as it was (a changed `antigravity.models` preference included:
-    // it lands on the next pass Copilot answers), and the one line naming the credential's landing.
+    // The store switched to a token Copilot refuses (a 401 on the first candidate): the three
+    // candidates asked and the catalog never, nothing written (the token that serves and a changed
+    // `antigravity.models` preference both stand; the preference lands on the next pass Copilot
+    // answers), and the one line naming the credential's landing.
     new CopilotEnvConfig().set({ "antigravity.models": "gpt-4o-mini" });
     let revokedCalls = 0;
     const revoked = (): Promise<Response> => {
       revokedCalls++;
       return Promise.resolve(new Response("bad credentials", { status: 401 }));
     };
-    const refusedToken = await captureChannels(() =>
-      configureAntigravityConfig(write, { quiet: false, fetchImpl: revoked }),
+    const switched = { ...write, credential: { kind: "static", token: "gho_switched" } } as const;
+    const refusedToken = await captureChannels(
+      () => configureAntigravityConfig(switched, { quiet: false, fetchImpl: revoked }),
+      { writeReports: true },
     );
     expect(revokedCalls).toBe(3);
+    expect(rendering(null)[GATEWAY_API_KEY_ENV]).toBe("gho_baked");
+    expect(refusedToken.all).not.toContain("Antigravity env, direct mode");
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("claude-haiku-5.5");
     expect(JSON.parse(rendering(null)[GATEWAY_HEADERS_ENV] ?? "{}")).toMatchObject({
       "Copilot-Integration-Id": COPILOT_CLI_INTEGRATION_ID,

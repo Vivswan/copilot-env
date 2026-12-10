@@ -16,6 +16,7 @@ import {
   renderGatewayEnv,
   writeGatewayEnv,
 } from "../../src/harness/antigravity/env.ts";
+import { resolveCommand } from "../../src/lib/os/command.ts";
 import { quotePosix, quotePowerShell } from "../../src/lib/text/shell_quote.ts";
 import {
   CI_PS_DOCUMENTS_DIR_ENV,
@@ -562,13 +563,10 @@ function stageRc(rc: string, agent: string, fake: string): { root: string; rc: s
   return { root, rc: join(root, "shell", rc) };
 }
 
-const onPath = (exe: string): boolean =>
-  (process.env.PATH ?? "").split(delimiter).some((dir) => dir !== "" && existsSync(join(dir, exe)));
-
 // The rc is sourced from .bashrc and .zshrc alike, so a bash-only construct must fail here under
 // zsh, not on the first macOS login shell that sources it.
 for (const shell of ["bash", "zsh"]) {
-  test.skipIf(process.platform === "win32" || !onPath(shell))(
+  test.skipIf(process.platform === "win32" || resolveCommand(shell) === null)(
     `agents.bashrc under ${shell} evals \`agent profile env\` silently at source time and audibly ` +
       "after every `agent` call, evals nothing from a failed resolution, whether it failed at " +
       "source time or on a refresh, reports the command's own status whether the refresh or the " +
@@ -637,7 +635,10 @@ for (const shell of ["bash", "zsh"]) {
 // Windows runner, instead of in a user's $PROFILE.
 
 const PS_DRIVERS = [
-  { driver: "pwsh", onThisHost: onPath(process.platform === "win32" ? "pwsh.exe" : "pwsh") },
+  {
+    driver: "pwsh",
+    onThisHost: resolveCommand(process.platform === "win32" ? "pwsh.exe" : "pwsh") !== null,
+  },
   { driver: "powershell", onThisHost: process.platform === "win32" },
 ];
 
@@ -769,3 +770,45 @@ skipWin(
     expect(proc.stderr).not.toContain("the Antigravity picker is empty:");
   },
 );
+
+// oh-my-zsh's git plugin aliases `gk` (gitk), and an alias expands wherever its name opens a
+// command when a line is parsed: a `gk() { ... }` definition evaled with the rest of the output
+// became the alias's text plus whatever followed, running the launcher body at once in zsh and
+// failing the whole eval in bash. Pinned through the real rc and the real CLI, the alias in force
+// before the source as in a user's rc, under `set -e` since the evaled output may hold no failing
+// command (a name with no alias is the usual case).
+for (const shell of ["bash", "zsh"]) {
+  test.skipIf(process.platform === "win32" || resolveCommand(shell) === null)(
+    `agents.bashrc under ${shell} defines a launcher over an alias of its name: after the source under set -e, \`gk\` is a function and the alias is gone`,
+    () => {
+      const store = join(home, "store");
+      withEnv("COPILOT_API_HOME", store, () => {
+        new CopilotEnvConfig().set({ "shell.launchers": true });
+      });
+      // A non-interactive bash expands aliases only when asked; an interactive one does by default.
+      const flags = shell === "bash" ? ["-O", "expand_aliases"] : [];
+      const proc = runSync(
+        shell,
+        [
+          ...flags,
+          "-c",
+          [
+            "set -e",
+            "alias gk='echo ALIAS'",
+            'source "$1"',
+            'typeset -f gk > /dev/null && echo "gk: function" || type gk',
+            'alias gk > /dev/null 2>&1 && echo "alias gk: kept" || echo "alias gk: gone"',
+          ].join("\n"),
+          shell,
+          join(ROOT, "shell", "agents.bashrc"),
+        ],
+        { env: { ...process.env, HOME: home, COPILOT_API_HOME: store } },
+      );
+      expect({ exitCode: proc.exitCode, stdout: proc.stdout, stderr: proc.stderr }).toEqual({
+        exitCode: 0,
+        stdout: "gk: function\nalias gk: gone\n",
+        stderr: "",
+      });
+    },
+  );
+}

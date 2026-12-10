@@ -39,6 +39,7 @@ gk  = agent profile launch grok      pins grok's home and credential from the pr
 ```
 
 - **Named profiles:** `ag --profile <name>` / `cl --profile <name>` / `cx --profile <name>` / `gk --profile <name>` launch under a [named profile](profiles.md#named-profiles) instead, the same as `agent profile <name> launch agy` / `claude` / `codex` / `grok`. Leading arguments only; the default setup is untouched.
+- **Over an alias (bash, zsh):** a launcher takes its name over an alias of the same name, so oh-my-zsh's git plugin alias `gk` (gitk) gives way to the grok launcher.
 - **Without the shell functions:** `agent profile launch <claude|codex|agy|grok|copilot> [--relaxed] -- <args...>` works directly too, and `agent profile <name> launch <claude|codex|agy|grok>` for a named profile (`copilot` takes no profile).
 
 Each has a more-permissive variant that adds the agent's most-relaxed flag (`agent profile launch ... --relaxed`):

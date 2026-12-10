@@ -341,24 +341,26 @@ skipWin(
   },
 );
 
-test("env emits the launcher functions only when the launchers config key is on, in each shell's own spelling", () => {
+test("env emits the launcher functions only when the launchers config key is on, in each shell's own spelling, the POSIX one over an alias of its name", () => {
   // The wrappers eval these lines verbatim (agents.ps1 line by line inside a function, hence
   // global:), so the spellings are external contracts. PowerShell quotes the `--` because a bare
-  // `--` token would be eaten.
+  // `--` token would be eaten. The POSIX line unaliases the name and defines the function in an
+  // eval of its own: oh-my-zsh's git plugin aliases `gk`, and an alias expands into a definition
+  // parsed by the same eval.
   isolate();
   expect(envLines()).toEqual([]); // default: opt-in, so nothing is defined
   new CopilotEnvConfig().set({ "shell.launchers": true });
   expect(envLines()).toEqual([
-    'ag() { agent profile launch agy -- "$@"; }',
-    'cl() { agent profile launch claude -- "$@"; }',
-    'co() { agent profile launch copilot -- "$@"; }',
-    'cx() { agent profile launch codex -- "$@"; }',
-    'gk() { agent profile launch grok -- "$@"; }',
-    'agx() { agent profile launch agy --relaxed -- "$@"; }',
-    'clx() { agent profile launch claude --relaxed -- "$@"; }',
-    'cox() { agent profile launch copilot --relaxed -- "$@"; }',
-    'cxx() { agent profile launch codex --relaxed -- "$@"; }',
-    'gkx() { agent profile launch grok --relaxed -- "$@"; }',
+    "unalias 'ag' 2>/dev/null || true; eval 'ag() { agent profile launch agy -- \"$@\"; }'",
+    "unalias 'cl' 2>/dev/null || true; eval 'cl() { agent profile launch claude -- \"$@\"; }'",
+    "unalias 'co' 2>/dev/null || true; eval 'co() { agent profile launch copilot -- \"$@\"; }'",
+    "unalias 'cx' 2>/dev/null || true; eval 'cx() { agent profile launch codex -- \"$@\"; }'",
+    "unalias 'gk' 2>/dev/null || true; eval 'gk() { agent profile launch grok -- \"$@\"; }'",
+    "unalias 'agx' 2>/dev/null || true; eval 'agx() { agent profile launch agy --relaxed -- \"$@\"; }'",
+    "unalias 'clx' 2>/dev/null || true; eval 'clx() { agent profile launch claude --relaxed -- \"$@\"; }'",
+    "unalias 'cox' 2>/dev/null || true; eval 'cox() { agent profile launch copilot --relaxed -- \"$@\"; }'",
+    "unalias 'cxx' 2>/dev/null || true; eval 'cxx() { agent profile launch codex --relaxed -- \"$@\"; }'",
+    "unalias 'gkx' 2>/dev/null || true; eval 'gkx() { agent profile launch grok --relaxed -- \"$@\"; }'",
   ]);
   expect(envLines(undefined, "powershell")).toEqual([
     "function global:ag { agent profile launch agy '--' @args }",

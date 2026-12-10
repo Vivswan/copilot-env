@@ -41,6 +41,7 @@ grok reads its config from `GROK_HOME` (default `~/.grok`). copilot-env writes m
 - **A seat that accepts none** renders no table and says so once; a later `gk` start creates none either and refuses with the sync. `agent init --proxy` carries grok through the daemon's identity, and health is red with that remedy until then.
 - **A credential Copilot refuses outright** (a 401 or 403 on the first probe) is reported as the credential, never as grok's identity: the pass writes nothing, so the tables and the token stand, and the line names `agent auth --provider <provider>`, then the sync (bare `agent auth` keeps a token that still resolves). Health probing a refused token is red with the same remedy, never the proxy.
 - **`grok` is installed by the vendor's own installer** through `agent shell clis` ([installing the CLIs](../install/clis.md)).
+- **An installed `grok` launches from a PATH without it:** `gk` looks in `~/.grok/bin` (`GROK_BIN_DIR` when set) after PATH, where the installer put it.
 
 ## The model picker
 

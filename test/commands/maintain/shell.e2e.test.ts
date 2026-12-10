@@ -1544,6 +1544,7 @@ interface CliInstallRow {
   opts: Parameters<typeof stageFixture>[0];
   args: Parameters<typeof runShell>[0];
   lines: (fixture: Fixture) => readonly string[];
+  plan?: (fixture: Fixture) => readonly string[];
   never: readonly string[];
   runs: readonly string[];
   launchers: boolean;
@@ -1894,35 +1895,39 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     wired: true,
   },
   {
-    name: "the dry run names every installer line, every write it would make, and the config write, and runs and writes nothing",
+    name: "the dry run names every installer line and the config write, carries every write the installers would make in the plan once, and runs and writes nothing",
     opts: {},
     args: { clis: INSTALL, dryRun: true },
     lines: (f) => [
       "Would install Claude Code CLI (latest) through its vendor's installer.",
       `runs: curl -fsSL ${CLAUDE_SH} | bash`,
-      `would link: ${join(f.vendorBin, "claude")} (to ${join(f.home, ".local", "share", "claude", "versions")}/<version>)`,
-      `would write: ${join(f.home, ".claude", "downloads")}/ (a download it removes again)`,
-      `would write: ${join(f.home, ".claude", ".claude.json")} (the install method it records)`,
       "Would install GitHub Copilot CLI (latest) through its vendor's installer.",
       `runs: curl -fsSL ${COPILOT_SH} | bash`,
-      `would write: ${join(f.home, ".profile")} (a PATH line it offers to append when its directory is not on PATH)`,
       "Would install Codex CLI (latest) through its vendor's installer.",
       `runs: curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh`,
-      `would link: ${join(f.vendorBin, "codex")} (to ${join(f.home, ".codex", "packages", "standalone", "current", "bin", "codex")})`,
       "Would install Antigravity CLI (latest) through its vendor's installer.",
       `runs: curl -fsSL ${AGY_SH} | bash`,
-      `would write: ${join(f.home, ".cache", "antigravity", "staging")}/ (a download it removes again)`,
       "Would install Grok CLI (latest) through its vendor's installer.",
       `runs: curl -fsSL ${GROK_SH} | bash`,
       `with PATH led by ${f.grokBin}, the rest this shell's`,
-      `would write: ${join(f.home, ".grok", "downloads")}/ (the binary, and the .tmp.<pid> it is renamed from)`,
-      `would link: ${join(f.grokBin, "agent")} (to ${join(f.home, ".grok", "downloads", "grok-<platform>")}, its second name)`,
-      `would write: ${join(f.home, ".bashrc")} (a PATH and completions block it appends)`,
       "Would set shell.launchers to true (`shell clis` turns the launchers on).",
       "Launchers: enabled (the shell.launchers config key)",
       "DRY RUN: nothing was written.",
     ],
-    never: ["Installing", "Set shell.launchers", "created ->", "linked ->"],
+    plan: (f) => [
+      `linked -> ${join(f.vendorBin, "claude")} (to ${join(f.home, ".local", "share", "claude", "versions")}/<version>, by the Claude Code CLI installer)`,
+      `created -> ${join(f.home, ".claude", "downloads")}/ (a download it removes again, by the Claude Code CLI installer)`,
+      `created -> ${join(f.home, ".claude", ".claude.json")} (the install method it records, by the Claude Code CLI installer)`,
+      `created -> ${join(f.home, ".profile")} (a PATH line it offers to append when its directory is not on PATH, by the GitHub Copilot CLI installer)`,
+      `linked -> ${join(f.vendorBin, "codex")} (to ${join(f.home, ".codex", "packages", "standalone", "current", "bin", "codex")}, by the Codex CLI installer)`,
+      `created -> ${join(f.home, ".cache", "antigravity", "staging")}/ (a download it removes again, by the Antigravity CLI installer)`,
+      `created -> ${join(f.home, ".grok", "downloads")}/ (the binary, and the .tmp.<pid> it is renamed from, by the Grok CLI installer)`,
+      `linked -> ${join(f.grokBin, "agent")} (to ${join(f.home, ".grok", "downloads", "grok-<platform>")}, its second name, by the Grok CLI installer)`,
+      // Codex's installer names ~/.bashrc first on Linux (its bash profile pick), so grok's row
+      // is a rewrite of it; on macOS Codex picks ~/.bash_profile, so grok's is the first.
+      `${process.platform === "darwin" ? "created" : "rewritten"} -> ${join(f.home, ".bashrc")} (a PATH and completions block it appends, by the Grok CLI installer)`,
+    ],
+    never: ["Installing", "Set shell.launchers", "would write", "would link"],
     runs: [],
     launchers: false,
     wired: false,
@@ -1932,17 +1937,18 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     // dry run that judged their edits by the file's existence at plan time hid them on an empty
     // HOME. Grok's conditional write is the .bak copy of ~/.bashrc on Linux; on macOS Codex plans
     // ~/.bash_profile instead, which grok's bash arm adds a line to.
-    name: "the dry run shows agy's edit, and grok's copy or line, of the profile file an earlier installer may create, as conditional",
+    name: "the dry run plans agy's edit, and grok's copy or line, of the profile file an earlier installer may create, as conditional, and the edit of that file as a rewrite",
     opts: { vendorOffPath: true },
     args: { clis: INSTALL, dryRun: true },
-    lines: (f) => [
-      `would write: ${join(f.home, CODEX_BASH_PROFILE)} (a PATH block it appends when its directory is not on PATH)`,
-      `would write: ${join(f.home, CODEX_BASH_PROFILE)} (a PATH line it appends, once the earlier installer creates the file)`,
+    lines: () => ["DRY RUN: nothing was written."],
+    plan: (f) => [
+      `created -> ${join(f.home, CODEX_BASH_PROFILE)} (a PATH block it appends when its directory is not on PATH, by the Codex CLI installer)`,
+      `rewritten -> ${join(f.home, CODEX_BASH_PROFILE)} (a PATH line it appends, once the earlier installer creates the file, by the Antigravity CLI installer)`,
       process.platform === "darwin"
-        ? `would write: ${join(f.home, ".bash_profile")} (a line sourcing ~/.bashrc, when it has none, once the earlier installer creates the file)`
-        : `would write: ${join(f.home, ".bashrc.bak.<timestamp>")} (a copy it keeps before its first block, once the earlier installer creates the file)`,
+        ? `rewritten -> ${join(f.home, ".bash_profile")} (a line sourcing ~/.bashrc, when it has none, once the earlier installer creates the file, by the Grok CLI installer)`
+        : `created -> ${join(f.home, ".bashrc.bak.<timestamp>")} (a copy it keeps before its first block, once the earlier installer creates the file, by the Grok CLI installer)`,
     ],
-    never: ["Installing", "created ->"],
+    never: ["Installing", "would write"],
     runs: [],
     launchers: false,
     wired: false,
@@ -2000,6 +2006,12 @@ test.skipIf(process.platform === "win32")(
         ).all;
         for (const line of row.lines(fixture)) expect(output, row.name).toContain(line);
         for (const line of row.never) expect(output, row.name).not.toContain(line);
+        // A plan row sits under the DRY RUN header and nowhere else: the headline never repeats it.
+        const header = output.indexOf("DRY RUN: nothing was written.");
+        for (const line of row.plan?.(fixture) ?? []) {
+          expect(output.split(`  ${line}\n`).length - 1, row.name).toBe(1);
+          expect(output.indexOf(line), row.name).toBeGreaterThan(header);
+        }
         expect(
           fixture.runs.map((command) => command.line),
           row.name,

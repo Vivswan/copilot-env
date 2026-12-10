@@ -53,11 +53,13 @@ flowchart LR
   overlay["dry run: src/lib/fs/overlay.ts<br>memfs Volume + the union (tombstones, fresh dirs, links, secrets)"]
   disk[("the disk")]
   report["src/lib/fs/dry_run.ts withDryRun()<br>src/lib/fs/dry_run_report.ts<br>diffOverlay() renderDryRun()"]
+  spawner["the code that would spawn a process<br>(a vendor's installer)<br>discloseToDryRun()"]
   writer --> seam
   seam -->|"no dry run"| real --> disk
   seam -->|"inside withDryRun"| overlay
   overlay -->|"reads it never planned"| real
   overlay -->|"at the end of the run"| report
+  spawner -->|"dry run: the writes its process would make"| report
 ```
 
 `src/lib/fs/disk.ts` is the one file in `src/` that touches the disk, reads included; the overlay and the report read the disk through it.
@@ -90,6 +92,8 @@ A declaration travels with the file through `rename` and `copyFile`, and outlive
 The stderr ledger stays in `src/lib/fs/report_write.ts`: `reportWrite` (a mutation made through another API), `hideWritesUnder`, `deferWriteReports`, `flushWriteReports`.
 
 The marker a dry run hands its children (`COPILOT_ENV_DRY_RUN`, `underDryRunMarker`, `spawnedByDryRun`) lives in `src/lib/fs/dry_run.ts` beside `withDryRun`, with `PLANNED_SECRET` (the stand-in a dry run lands for a login it never runs) and `promptRefusedInDryRun`.
+
+`discloseToDryRun` lives there too. A process the command would spawn (a vendor's installer under `agent shell clis`) writes outside the seam, so the code that would spawn it hands the run each write the process would make, with the ledger's verb and the detail the real run prints, and the plan carries it as a row. Outside a dry run the call throws: there is no plan to carry it.
 
 ## The overlay
 
@@ -157,8 +161,9 @@ The report's verdict for a planned link is `create`, `rewrite` (anything else at
 
 ## The report is a tree diff
 
-At the end of the run every touched path is compared with the disk, in first-touch order (an entry a tree removal dropped and a later write re-created takes the later place). The before-text is the disk's, the after-text the volume's.
+At the end of the run every touched path is compared with the disk, in first-touch order (an entry a tree removal dropped and a later write re-created takes the later place). The before-text is the disk's, the after-text the volume's. The writes disclosed for the processes the command would spawn lead the report, in disclosure order.
 
+- **Disclosed writes** print as the real run's ledger line, `created -> path (detail, by the X installer)` (or `rewritten`, `linked`), one row per disclosure: the overlay never saw them, so no verdict is judged and no diff follows.
 - **Verdict** per path: `create`, `rewrite`, `same` (printed `unchanged`), `delete`; a directory carries a trailing separator.
 - **Verdict edge cases:** a file rewritten with its own bytes is `same`; a mode-only change is a `rewrite` with no row; a path created and deleted within the run prints nothing.
 - **Trees:** a tree removed is one `delete` row, whatever the run removed below it first; a moved tree lists every entry under its new name.
@@ -166,7 +171,7 @@ At the end of the run every touched path is compared with the disk, in first-tou
 - **Redaction:** as declared at the write ([the API](#the-api)).
 - **Text rows** for every other planned text (an rc block, a launcher script): the changed lines as `- old` and `+ new`; past 40 changed lines, a count.
 - **Verdict alone:** a declared-secret file with no leaf rows, a planned link, a byte write, and a disk file the run carried print their verdict alone, as a whole-file secret does.
-- **Nothing touched** prints `Nothing would be written.`
+- **Nothing touched** and nothing disclosed prints `Nothing would be written.`
 
 `src/commands/dry_run.ts` runs a command's body under the marker and `withDryRun`, prints the rendered rows wrapped to the terminal, and rethrows a body's failure after printing what it planned before failing.
 

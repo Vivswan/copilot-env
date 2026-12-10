@@ -12,6 +12,7 @@ import {
 } from "../../install/resolve-release.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { errMessage } from "../../lib/errors/error.ts";
+import { discloseToDryRun } from "../../lib/fs/dry_run.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { reportValueWrite, reportWrite } from "../../lib/fs/report_write.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
@@ -590,29 +591,38 @@ function writeDetail(write: VendorWrite, tail?: string): string {
   return [target, write.detail, tail].filter((part) => part !== undefined).join(", ");
 }
 
-function wouldWrite(write: VendorWrite): string {
-  const detail = writeDetail(write);
-  const verb = write.kind === "link" ? "would link" : "would write";
-  return `${verb}: ${write.path}${detail === "" ? "" : ` (${detail})`}`;
+/** The ledger's verb for a write before the installer runs. A file an earlier installer may
+ *  create (`earlier`, InstallHost.planned: a dry run only) reads as rewritten, as the disk would
+ *  say once that installer ran. */
+function disclosedKind(
+  write: VendorWrite,
+  earlier: ReadonlySet<string>,
+): "created" | "rewritten" | "linked" {
+  switch (write.kind) {
+    case "file":
+      return fs.exists(write.path) || earlier.has(write.path) ? "rewritten" : "created";
+    case "link":
+      return "linked";
+    case "value":
+      return "rewritten";
+    default:
+      return assertNever(write);
+  }
 }
 
-/** On the ledger before the installer runs. */
-function discloseWrites(cli: AgentCli, command: InstallerCommand): void {
+/** On the ledger before the installer runs; under a dry run, on the plan: the installer is a
+ *  process outside the fs seam, so its writes reach the plan by this disclosure alone. */
+function discloseWrites(
+  cli: AgentCli,
+  command: InstallerCommand,
+  earlier: ReadonlySet<string> = new Set(),
+): void {
   for (const write of command.writes) {
     const detail = writeDetail(write, `by the ${cli.name} installer`);
-    switch (write.kind) {
-      case "file":
-        reportWrite(fs.exists(write.path) ? "rewritten" : "created", write.path, detail);
-        break;
-      case "link":
-        reportWrite("linked", write.path, detail);
-        break;
-      case "value":
-        reportValueWrite(write.path, detail);
-        break;
-      default:
-        assertNever(write);
-    }
+    const kind = disclosedKind(write, earlier);
+    if (fs.dryRunActive()) discloseToDryRun({ kind, path: write.path, detail });
+    else if (write.kind === "value") reportValueWrite(write.path, detail);
+    else reportWrite(kind, write.path, detail);
   }
 }
 
@@ -667,15 +677,13 @@ async function installCli(
     return;
   }
 
-  const plan = planCliInstall(cli, spelledPin(pin), hostAfterPlans(host, planned), setup.noSudo);
+  const planHost = hostAfterPlans(host, planned);
+  const plan = planCliInstall(cli, spelledPin(pin), planHost, setup.noSudo);
   if (plan.kind === "refused") {
     consola.warn(plan.message);
     return;
   }
   const { command } = plan;
-  for (const write of command.writes) {
-    if (write.kind !== "value") planned.add(write.path);
-  }
   const searchPath = hostSearchPath();
   if (command.kind === "winget") assertWingetAvailable(deps, searchPath);
 
@@ -688,12 +696,17 @@ async function installCli(
   consola.info(
     scannable({
       headline: `${dry ? "Would install" : "Installing"} ${cli.name} (${pin.label}) through its vendor's installer${dry ? "." : " ..."}`,
-      evidence: [`runs: ${command.line}`, ...lead, ...(dry ? command.writes.map(wouldWrite) : [])],
+      evidence: [`runs: ${command.line}`, ...lead],
     }),
   );
+  // Disclosed before this installer's own paths join `planned`: what it creates itself is no
+  // earlier installer's.
+  discloseWrites(cli, command, planHost.planned);
+  for (const write of command.writes) {
+    if (write.kind !== "value") planned.add(write.path);
+  }
   if (dry) return;
 
-  discloseWrites(cli, command);
   const verdict = judgeInstallerExit(command, deps.run(command));
   if (verdict.kind === "failed") throw new Error(verdict.detail);
   if (verdict.kind === "already-current") {

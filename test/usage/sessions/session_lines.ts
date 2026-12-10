@@ -1,5 +1,5 @@
-// Fixture lines spelled exactly the way the Codex and Claude CLIs write them, and the proxy's DB
-// the way the daemon writes it.
+// Fixture lines spelled exactly the way the Codex, Claude, Antigravity, and Grok CLIs write them,
+// and the proxy's DB the way the daemon writes it.
 
 import { Database } from "bun:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -144,10 +144,152 @@ export function writeBrainTranscript(brain: string, conversation: string, lines:
   );
 }
 
+// ---------- Grok ----------
+
+/** One model's share of a turn, as grok spells a `modelUsage` entry and the turn's own totals:
+ *  `inputTokens` INCLUDES the cache reads and the cache writes, so the line carries their sum. */
+export function grokUsage(
+  input: number,
+  output: number,
+  cacheRead = 0,
+  cacheCreation = 0,
+  calls = 1,
+): Record<string, number> {
+  return {
+    inputTokens: input + cacheRead + cacheCreation,
+    outputTokens: output,
+    totalTokens: input + cacheRead + cacheCreation + output,
+    cachedReadTokens: cacheRead,
+    cacheCreationTokens: cacheCreation,
+    reasoningTokens: 0,
+    modelCalls: calls,
+  };
+}
+
+/** The clocks grok writes on one line, each taken from `at` unless set here; null leaves one out.
+ *  `agent` is `_meta.agentTimestampMs`, the turn's own, which a fork's copy keeps; `us` is the
+ *  envelope's `timestamp_us` (grok 1.0.106); `seconds` is the envelope's `timestamp`, which every
+ *  build writes, 0 when its clock failed. */
+export interface GrokClocks {
+  agent?: string | null;
+  us?: string | null;
+  seconds?: string | 0;
+}
+
+interface GrokLineOptions {
+  method?: string;
+  clocks?: GrokClocks;
+}
+
+function stampMs(at: string, override: string | undefined): number {
+  return Date.parse(override ?? at);
+}
+
+/** One line of grok's updates.jsonl: the envelope around `update` with its clocks. */
+export function grokUpdateLine(
+  at: string,
+  sessionId: string,
+  update: Record<string, unknown>,
+  options: GrokLineOptions = {},
+): string {
+  const clocks = options.clocks ?? {};
+  const meta: Record<string, unknown> = { eventId: `${sessionId}-1` };
+  if (clocks.agent !== null) meta.agentTimestampMs = stampMs(at, clocks.agent);
+  const envelope: Record<string, unknown> = {
+    timestamp: clocks.seconds === 0 ? 0 : Math.floor(stampMs(at, clocks.seconds) / 1000),
+  };
+  if (clocks.us !== null) envelope.timestamp_us = stampMs(at, clocks.us) * 1000;
+  return JSON.stringify({
+    ...envelope,
+    method: options.method ?? "session/update",
+    params: { sessionId, update, _meta: meta },
+  });
+}
+
+/** The turn_completed update closing one prompt: each model's share under `modelUsage`, their sum
+ *  as the turn's own counts. `promptId` undefined leaves the prompt id out (a shape grok does not
+ *  write). */
+export function turnCompletedLine(
+  at: string,
+  sessionId: string,
+  promptId: string | undefined,
+  shares: Record<string, Record<string, number>>,
+  clocks: GrokClocks = {},
+): string {
+  const totals: Record<string, number> = {};
+  for (const share of Object.values(shares)) {
+    for (const [key, value] of Object.entries(share)) totals[key] = (totals[key] ?? 0) + value;
+  }
+  return grokUpdateLine(
+    at,
+    sessionId,
+    {
+      sessionUpdate: "turn_completed",
+      ...(promptId === undefined ? {} : { prompt_id: promptId }),
+      stop_reason: "end_turn",
+      usage: { ...totals, modelUsage: shares },
+      elapsed_ms: 1000,
+    },
+    { method: "_x.ai/session/update", clocks },
+  );
+}
+
+/** The session's updates log where grok writes it: `<root>/<url-encoded cwd>/<session id>`. */
+export function writeGrokUpdates(
+  root: string,
+  cwd: string,
+  sessionId: string,
+  lines: string[],
+): string {
+  return writeTranscript(join(root, encodeURIComponent(cwd), sessionId), "updates.jsonl", lines);
+}
+
+/** The update a parent writes when it spawns a child session; `parentPromptId` undefined leaves
+ *  the prompt pin out, as a child spawned outside a prompt is written. */
+export function subagentSpawnedLine(
+  at: string,
+  parentSessionId: string,
+  childSessionId: string,
+  parentPromptId: string | undefined,
+): string {
+  return grokUpdateLine(
+    at,
+    parentSessionId,
+    {
+      sessionUpdate: "subagent_spawned",
+      subagent_id: childSessionId,
+      parent_session_id: parentSessionId,
+      ...(parentPromptId === undefined ? {} : { parent_prompt_id: parentPromptId }),
+      child_session_id: childSessionId,
+      subagent_type: "general-purpose",
+      description: "task",
+    },
+    { method: "_x.ai/session/update" },
+  );
+}
+
+/** The session's summary.json beside its log; `kind` is its `session_kind`. */
+export function writeGrokSummary(
+  root: string,
+  cwd: string,
+  sessionId: string,
+  kind: string,
+): string {
+  const dir = join(root, encodeURIComponent(cwd), sessionId);
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "summary.json");
+  writeFileSync(
+    path,
+    JSON.stringify({ info: { id: sessionId, cwd }, session_kind: kind, current_model_id: "x" }),
+  );
+  return path;
+}
+
 // ---------- Proxy ----------
 
 /** One `token_usage_events` row as the daemon writes it: `at` is the moment it recorded the
- *  response's usage, and the counts are already split into the four buckets. */
+ *  response's usage, the counts are already split into the four buckets, and `userAgent` is the
+ *  client's User-Agent as the daemon keeps it (its first 64 chars; absent, the daemon's empty default). */
 export interface ProxyRow {
   at: string;
   model: string;
@@ -155,6 +297,7 @@ export interface ProxyRow {
   output: number;
   cacheRead?: number;
   cacheCreation?: number;
+  userAgent?: string;
 }
 
 /** The daemon's DB at `<home>/.run/<host>/copilot-api.sqlite`, the columns `agent cost` reads. */
@@ -171,9 +314,10 @@ export function writeProxyDb(home: string, host: string, rows: ProxyRow[]): stri
       cache_read_input_tokens INTEGER,
       cache_creation_input_tokens INTEGER,
       created_at_ms INTEGER,
-      created_at_utc TEXT
+      created_at_utc TEXT,
+      user_agent TEXT NOT NULL DEFAULT ''
     )`);
-    const insert = db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?)");
+    const insert = db.prepare("INSERT INTO token_usage_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
     for (const row of rows) {
       insert.run(
         row.model,
@@ -183,6 +327,7 @@ export function writeProxyDb(home: string, host: string, rows: ProxyRow[]): stri
         row.cacheCreation ?? 0,
         Date.parse(row.at),
         row.at,
+        row.userAgent ?? "",
       );
     }
   } finally {

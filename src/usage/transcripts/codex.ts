@@ -147,6 +147,7 @@ export const parseCodexWhole: ParseWhole<CodexContribution> = (file) => {
 export const parseCodexTail: ParseTail<CodexContribution> = (file, fromByte, prior) => {
   return parseCodexFrom(file, fromByte, {
     v: prior.v,
+    source: "codex",
     state: { ...prior.state },
     events: [...prior.events],
   });
@@ -309,6 +310,7 @@ function withoutBom(bytes: Uint8Array): Uint8Array {
 function emptyCodexContribution(): CodexContribution {
   return {
     v: CONTRIBUTION_VERSION,
+    source: "codex",
     state: { provider: DEFAULT_PROVIDER, model: UNKNOWN_MODEL },
     events: [],
   };

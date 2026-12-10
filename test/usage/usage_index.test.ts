@@ -139,6 +139,7 @@ function parseFrom(
   return {
     contribution: {
       v: CONTRIBUTION_VERSION,
+      source: "claude",
       occurrences: [...prior.occurrences, ...fresh.map(occurrenceOf)],
     },
     parsedThrough: bytes.length,
@@ -155,7 +156,11 @@ function fakeParsers(
     whole: (file) => {
       calls.whole.push(file.path);
       if (failing.has(file.path)) throw new Error("boom");
-      return parseFrom(file.path, 0, { v: CONTRIBUTION_VERSION, occurrences: [] });
+      return parseFrom(file.path, 0, {
+        v: CONTRIBUTION_VERSION,
+        source: "claude",
+        occurrences: [],
+      });
     },
     tail: (file, fromByte, prior) => {
       calls.tail.push({ path: file.path, fromByte, prior });
@@ -183,7 +188,8 @@ function fullStats(expected: Partial<IndexStats>): IndexStats {
 
 /** The reference every run must match. */
 function expectedContribution(path: string): ClaudeContribution {
-  return parseFrom(path, 0, { v: CONTRIBUTION_VERSION, occurrences: [] }).contribution;
+  return parseFrom(path, 0, { v: CONTRIBUTION_VERSION, source: "claude", occurrences: [] })
+    .contribution;
 }
 
 // --- inspection helpers ---------------------------------------------------------
@@ -779,6 +785,7 @@ test("rows are scoped per source: a claude walk never deletes codex rows", () =>
   const codexWhole: ParseWhole<CodexContribution> = (file) => ({
     contribution: {
       v: CONTRIBUTION_VERSION,
+      source: "codex",
       state: { provider: "openai", model: "gpt" },
       events: [[BASE_TS, "openai", "gpt", dedupKey(file.path), 1, 2, 3]],
     },

@@ -830,8 +830,367 @@
     "roots": 2
   },
   "dbCount": 0,
+  "grokSessions": {
+    "activeDayPercent": 83,
+    "activeDaySpan": 40,
+    "activeDays": 33,
+    "avgCostPerDayUsd": 0,
+    "medianCostPerDayUsd": 0,
+    "perDay": [
+      {
+        "cacheCreation": 11525,
+        "cacheRead": 15066,
+        "costUsd": 0,
+        "day": "2026-07-23",
+        "input": 11855,
+        "output": 424,
+        "requests": 6,
+        "total": 38870
+      },
+      {
+        "cacheCreation": 13550,
+        "cacheRead": 60429,
+        "costUsd": 0,
+        "day": "2026-07-24",
+        "input": 58269,
+        "output": 935,
+        "requests": 12,
+        "total": 133183
+      },
+      {
+        "cacheCreation": 55519,
+        "cacheRead": 345941,
+        "costUsd": 0,
+        "day": "2026-07-25",
+        "input": 237900,
+        "output": 6887,
+        "requests": 41,
+        "total": 646247
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 218249,
+        "costUsd": 0,
+        "day": "2026-07-26",
+        "input": 99107,
+        "output": 1296,
+        "requests": 14,
+        "total": 318652
+      },
+      {
+        "cacheCreation": 12517,
+        "cacheRead": 578931,
+        "costUsd": 0,
+        "day": "2026-07-27",
+        "input": 89379,
+        "output": 2129,
+        "requests": 33,
+        "total": 682956
+      },
+      {
+        "cacheCreation": 4737,
+        "cacheRead": 442631,
+        "costUsd": 0,
+        "day": "2026-07-29",
+        "input": 57903,
+        "output": 3628,
+        "requests": 18,
+        "total": 508899
+      },
+      {
+        "cacheCreation": 42150,
+        "cacheRead": 1418725,
+        "costUsd": 0,
+        "day": "2026-07-30",
+        "input": 675218,
+        "output": 20277,
+        "requests": 104,
+        "total": 2156370
+      },
+      {
+        "cacheCreation": 10009,
+        "cacheRead": 566171,
+        "costUsd": 0,
+        "day": "2026-07-31",
+        "input": 135944,
+        "output": 6531,
+        "requests": 29,
+        "total": 718655
+      },
+      {
+        "cacheCreation": 28736,
+        "cacheRead": 895351,
+        "costUsd": 0,
+        "day": "2026-08-01",
+        "input": 255641,
+        "output": 15667,
+        "requests": 57,
+        "total": 1195395
+      },
+      {
+        "cacheCreation": 42788,
+        "cacheRead": 960319,
+        "costUsd": 0,
+        "day": "2026-08-02",
+        "input": 402617,
+        "output": 10116,
+        "requests": 55,
+        "total": 1415840
+      },
+      {
+        "cacheCreation": 31031,
+        "cacheRead": 240744,
+        "costUsd": 0,
+        "day": "2026-08-03",
+        "input": 96635,
+        "output": 874,
+        "requests": 22,
+        "total": 369284
+      },
+      {
+        "cacheCreation": 42491,
+        "cacheRead": 236576,
+        "costUsd": 0,
+        "day": "2026-08-04",
+        "input": 179096,
+        "output": 10840,
+        "requests": 34,
+        "total": 469003
+      },
+      {
+        "cacheCreation": 9572,
+        "cacheRead": 27560,
+        "costUsd": 0,
+        "day": "2026-08-05",
+        "input": 38908,
+        "output": 72,
+        "requests": 1,
+        "total": 76112
+      },
+      {
+        "cacheCreation": 33018,
+        "cacheRead": 691254,
+        "costUsd": 0,
+        "day": "2026-08-07",
+        "input": 190698,
+        "output": 6749,
+        "requests": 56,
+        "total": 921719
+      },
+      {
+        "cacheCreation": 4156,
+        "cacheRead": 240650,
+        "costUsd": 0,
+        "day": "2026-08-08",
+        "input": 100340,
+        "output": 6040,
+        "requests": 18,
+        "total": 351186
+      },
+      {
+        "cacheCreation": 16774,
+        "cacheRead": 437466,
+        "costUsd": 0,
+        "day": "2026-08-10",
+        "input": 244190,
+        "output": 9156,
+        "requests": 44,
+        "total": 707586
+      },
+      {
+        "cacheCreation": 49702,
+        "cacheRead": 243501,
+        "costUsd": 0,
+        "day": "2026-08-11",
+        "input": 242896,
+        "output": 4313,
+        "requests": 21,
+        "total": 540412
+      },
+      {
+        "cacheCreation": 23979,
+        "cacheRead": 465265,
+        "costUsd": 0,
+        "day": "2026-08-12",
+        "input": 421332,
+        "output": 7232,
+        "requests": 65,
+        "total": 917808
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 212680,
+        "costUsd": 0,
+        "day": "2026-08-14",
+        "input": 2445,
+        "output": 116,
+        "requests": 1,
+        "total": 215241
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 26519,
+        "costUsd": 0,
+        "day": "2026-08-15",
+        "input": 45702,
+        "output": 3967,
+        "requests": 12,
+        "total": 76188
+      },
+      {
+        "cacheCreation": 367,
+        "cacheRead": 372570,
+        "costUsd": 0,
+        "day": "2026-08-17",
+        "input": 68025,
+        "output": 1125,
+        "requests": 20,
+        "total": 442087
+      },
+      {
+        "cacheCreation": 24743,
+        "cacheRead": 579439,
+        "costUsd": 0,
+        "day": "2026-08-18",
+        "input": 348035,
+        "output": 5340,
+        "requests": 48,
+        "total": 957557
+      },
+      {
+        "cacheCreation": 22924,
+        "cacheRead": 839958,
+        "costUsd": 0,
+        "day": "2026-08-19",
+        "input": 329996,
+        "output": 12601,
+        "requests": 60,
+        "total": 1205479
+      },
+      {
+        "cacheCreation": 6723,
+        "cacheRead": 166977,
+        "costUsd": 0,
+        "day": "2026-08-20",
+        "input": 42293,
+        "output": 3009,
+        "requests": 14,
+        "total": 219002
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 14196,
+        "costUsd": 0,
+        "day": "2026-08-22",
+        "input": 142259,
+        "output": 838,
+        "requests": 7,
+        "total": 157293
+      },
+      {
+        "cacheCreation": 50268,
+        "cacheRead": 1142285,
+        "costUsd": 0,
+        "day": "2026-08-24",
+        "input": 657612,
+        "output": 15494,
+        "requests": 79,
+        "total": 1865659
+      },
+      {
+        "cacheCreation": 13394,
+        "cacheRead": 267667,
+        "costUsd": 0,
+        "day": "2026-08-25",
+        "input": 71482,
+        "output": 2850,
+        "requests": 14,
+        "total": 355393
+      },
+      {
+        "cacheCreation": 74790,
+        "cacheRead": 2010730,
+        "costUsd": 0,
+        "day": "2026-08-26",
+        "input": 1007638,
+        "output": 22615,
+        "requests": 115,
+        "total": 3115773
+      },
+      {
+        "cacheCreation": 2429,
+        "cacheRead": 313545,
+        "costUsd": 0,
+        "day": "2026-08-27",
+        "input": 36823,
+        "output": 2720,
+        "requests": 19,
+        "total": 355517
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 120161,
+        "costUsd": 0,
+        "day": "2026-08-28",
+        "input": 4362,
+        "output": 4852,
+        "requests": 4,
+        "total": 129375
+      },
+      {
+        "cacheCreation": 0,
+        "cacheRead": 90419,
+        "costUsd": 0,
+        "day": "2026-08-29",
+        "input": 67563,
+        "output": 2861,
+        "requests": 12,
+        "total": 160843
+      },
+      {
+        "cacheCreation": 22659,
+        "cacheRead": 1098744,
+        "costUsd": 0,
+        "day": "2026-08-30",
+        "input": 356838,
+        "output": 5849,
+        "requests": 38,
+        "total": 1484090
+      },
+      {
+        "cacheCreation": 195,
+        "cacheRead": 59319,
+        "costUsd": 0,
+        "day": "2026-08-31",
+        "input": 39271,
+        "output": 1333,
+        "requests": 11,
+        "total": 100118
+      }
+    ],
+    "perModel": {},
+    "roots": 1,
+    "totalUsd": 0,
+    "unpriced": ["claude-haiku-5.5", "gpt-5.5-2026-06-01"],
+    "usageByModel": {
+      "claude-haiku-5.5": {
+        "cacheCreation": 650746,
+        "cacheRead": 9691922,
+        "events": 654,
+        "input": 4156032,
+        "output": 123272
+      },
+      "gpt-5.5-2026-06-01": {
+        "cacheCreation": 0,
+        "cacheRead": 5708116,
+        "events": 430,
+        "input": 2602240,
+        "output": 75464
+      }
+    }
+  },
   "medianCostPerDayUsd": null,
-  "note": "approximate numbers gathered from local logs and keyed by canonical model spellings (dashed/dated claude ids fold into the dotted form), priced at public OpenRouter rates, GitHub's own where the two differ (actual billing may differ); top-level keys cover proxied traffic only, while codexSessions/claudeSessions cover each agent's FULL traffic (proxy and Direct), so they overlap the proxy keys when an agent is proxy-wired -- never sum them",
+  "note": "approximate numbers gathered from local logs and keyed by canonical model spellings (dashed/dated claude ids fold into the dotted form), priced at public OpenRouter rates (actual billing may differ); top-level keys cover proxied traffic only, while codexSessions/claudeSessions cover each agent's FULL traffic (proxy and Direct), so they overlap the proxy keys when an agent is proxy-wired -- never sum them",
   "perDay": [],
   "perModel": {},
   "sinceMs": null,

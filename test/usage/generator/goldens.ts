@@ -8,7 +8,7 @@
 // the default all-time window holds every generated day with a constant `null`. On the four
 // 20 MiB trees of GOLDEN_MATRIX the old and the current implementation must agree; the split
 // case is the one known deviation, pinned as a quantified delta. A transcript source the recording
-// predates (every one outside RECORDED_TRANSCRIPTS: the old cli never read agy) has its block
+// predates (every one outside RECORDED_TRANSCRIPTS: the old cli never read agy or grok) has its block
 // GENERATED from the tree's ledger by withUnrecordedLedgers (buildSourceJson over estimateCost),
 // never recorded: its files lie over the recorded codex and claude bytes on their own stream, and
 // the compare holds the current cli's output for it to that ledger.
@@ -415,6 +415,7 @@ export function usageTreeEnv(root: string): Record<string, string> {
     USERPROFILE: root,
     CODEX_HOME: path.join(root, ".codex"),
     CLAUDE_CONFIG_DIR: path.join(root, ".claude"),
+    GROK_HOME: path.join(root, ".grok"),
     COPILOT_API_HOME: path.join(root, ".copilot-env"),
   };
 }

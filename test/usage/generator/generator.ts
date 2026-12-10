@@ -42,6 +42,7 @@ import {
   type ReadonlyUsageTotals,
   usageReport,
 } from "../../../src/usage/usage.ts";
+import { grokUsage } from "../sessions/session_lines.ts";
 import {
   type ModelProfile,
   type Profile,
@@ -399,7 +400,7 @@ function utcParts(ms: number): { date: string; time: string; y: string; m: strin
 // ---------- the generator ----------
 
 interface GenerateOptions {
-  /** Where the tree lands: `.codex`, `.claude`, and `.gemini` under it. */
+  /** Where the tree lands: `.codex`, `.claude`, `.gemini`, and `.grok` under it. */
   root: string;
 
   /** The tree's byte budget in MEGABYTE units, MIN_MB to MAX_MB. */
@@ -2121,6 +2122,192 @@ function generateAntigravity(g: Generator, root: string, budget: number, rng: Rn
   }
 }
 
+// ----- Grok -----
+
+/** grok's sessions under a HOME: `<home>/.grok/sessions/<url-encoded cwd>/<session id>/`. */
+const GROK_SESSIONS = [".grok", "sessions"] as const;
+
+/** The updates log's place inside a session directory (src/usage/transcripts/grok.ts). */
+const GROK_UPDATES = "updates.jsonl";
+
+/** The calls the scripted session's first turn makes: one record standing for three requests. */
+const GROK_SCRIPTED_CALLS = 3;
+
+/** A `-YYYY-MM-DD` snapshot suffix: the id shape Copilot answers grok with. */
+const DATED_MODEL_ID = /-\d{4}-\d{2}-\d{2}$/;
+
+/** One session being written: its id (the directory name), the url-encoded cwd directory above it, the lines so far, its clock, the model its prompts run on, and the prompts closed so far. */
+interface GrokSession {
+  id: string;
+  cwdDir: string;
+  buffer: LineBuffer;
+  nowMs: number;
+  model: string;
+  prompts: number;
+}
+
+/** What one turn departs from the sampled defaults: a fixed call count, a fixed model, a child to announce, or a turn the ledger must not book. */
+interface GrokTurnOptions {
+  calls?: number;
+  model?: string;
+  child?: string;
+  booked?: boolean;
+}
+
+/** A working directory as grok names its directory: the URL-encoding of the path. */
+function grokCwdDir(rng: Rng): string {
+  return encodeURIComponent(`/home/user/projects/${pick(rng, WORDS)}`);
+}
+
+/** One line of the updates log: the template for `kind` over the session's state, the three clocks
+ *  from `session.nowMs` (the turn's own in `_meta`, the envelope's microseconds and seconds), sized
+ *  from the profile's ladder for its kind, the clock advanced by a sampled gap first. */
+function grokLine(
+  g: Generator,
+  rng: Rng,
+  session: GrokSession,
+  kind: string,
+  extra: Record<string, Json> = {},
+): void {
+  const template = templates.grok.lines[kind];
+  if (template === undefined) throw new Error(`no grok template for ${kind}`);
+  const profile = g.profile.grok;
+  session.nowMs += Math.min(MAX_LINE_GAP_MS, sampleQuantile(rng, profile.gapMs));
+  const nowMs = Math.round(session.nowMs);
+  const ctx: Record<string, Json> = {
+    ...KEEP_FILL,
+    nowMs,
+    seconds: Math.floor(nowMs / 1000),
+    us: nowMs * 1000,
+    sessionId: session.id,
+    eventId: `${session.id}-${session.buffer.lines.length + 1}`,
+    model: session.model,
+    promptIndex: session.prompts,
+    ...extra,
+  };
+  const rendered = render(template, ctx);
+  const target = sampleQuantile(rng, profile.bytesPerLine[kind] ?? profile.fileBytes);
+  session.buffer.push(
+    serializeSized(rng, rendered, target, "prose", ""),
+    lineStamps(template, ctx),
+  );
+}
+
+/** The prompt, the agent loop (a tool call per request but the last, then the answer), and the
+ *  turn_completed that carries the turn's counts under its model: booked once as that many events,
+ *  the input bucket the prompt less the cache reads and writes, as the reader splits it. A child
+ *  announced here is grok's own fold: its log counts for nothing. */
+function grokTurn(g: Generator, rng: Rng, session: GrokSession, opts: GrokTurnOptions = {}): void {
+  const profile = g.profile.grok;
+  if (opts.model !== undefined) session.model = opts.model;
+  else if (chance(rng, 0.1)) session.model = weightedKey(rng, modelShares(profile.models));
+  const promptId = uuid(rng);
+  const calls = opts.calls ?? sampleCount(rng, profile.usageEventsPerTurn, 1);
+  grokLine(g, rng, session, "user_message_chunk", { fill: nextMarker(g) });
+  if (opts.child !== undefined) {
+    grokLine(g, rng, session, "subagent_spawned", { promptId, childSessionId: opts.child });
+  }
+  for (let call = 1; call < calls; call++) {
+    grokLine(g, rng, session, "tool_call", { toolCallId: `call-${session.prompts}-${call}` });
+  }
+  grokLine(g, rng, session, "agent_message_chunk");
+  const u = sampleUsage(rng, modelOf(profile, session.model));
+  // The share as the wire carries it (session_lines.ts): the whole prompt in inputTokens.
+  const share = grokUsage(u.input, u.output, u.cacheRead, u.cacheWrite, calls);
+  grokLine(g, rng, session, "turn_completed", {
+    promptId,
+    usage: { ...share, modelUsage: { [session.model]: share } },
+    elapsedMs: 1000 * calls,
+  });
+  session.prompts++;
+  if (opts.booked === false) return;
+  book(g.expected.grok, utcDay(session.nowMs), session.model, {
+    input: u.input,
+    output: u.output,
+    cacheRead: u.cacheRead,
+    cacheCreation: u.cacheWrite,
+    events: calls,
+  });
+}
+
+function grokSession(g: Generator, rng: Rng, startMs: number, cwdDir: string): GrokSession {
+  return {
+    id: uuid(rng),
+    cwdDir,
+    buffer: new LineBuffer(),
+    nowMs: startMs,
+    model: weightedKey(rng, modelShares(g.profile.grok.models)),
+    prompts: 0,
+  };
+}
+
+/** Sampled turns until the session reaches `targetBytes`. */
+function grokSampledTurns(g: Generator, rng: Rng, session: GrokSession, targetBytes: number): void {
+  const turns = sampleCount(rng, g.profile.grok.turnsPerSession, 1);
+  for (let turn = 0; turn < turns && session.buffer.bytes < targetBytes; turn++) {
+    grokTurn(g, rng, session);
+  }
+}
+
+/** The updates log at its fixed place under `sessions`. Only that file: every generated file is one
+ *  a reader walks (the index tests count them), and the summary and usage snapshot beside a real
+ *  log are files the reader never lists, pinned by the reader's own test instead. */
+function writeGrokSession(g: Generator, sessions: string, session: GrokSession): void {
+  session.buffer.noteSpan(g);
+  writeText(
+    g,
+    "grok",
+    path.join(sessions, session.cwdDir, session.id, GROK_UPDATES),
+    session.buffer.body(),
+  );
+}
+
+/** The scripted first session: a GROK_SCRIPTED_CALLS-call turn that spawns a child (the child's own
+ *  log is written and booked for nothing), a turn on the profile's dated id when it has one, then
+ *  sampled turns to size. */
+function writeScriptedGrokSession(
+  g: Generator,
+  rng: Rng,
+  sessions: string,
+  targetBytes: number,
+  startMs: number,
+): void {
+  const cwdDir = grokCwdDir(rng);
+  const parent = grokSession(g, rng, startMs, cwdDir);
+  const child = grokSession(g, rng, startMs, cwdDir);
+  grokTurn(g, rng, parent, { calls: GROK_SCRIPTED_CALLS, child: child.id });
+  grokTurn(g, rng, child, { booked: false });
+  const dated = Object.keys(g.profile.grok.models).find((id) => DATED_MODEL_ID.test(id));
+  if (dated !== undefined) grokTurn(g, rng, parent, { model: dated });
+  grokSampledTurns(g, rng, parent, targetBytes);
+  writeGrokSession(g, sessions, child);
+  writeGrokSession(g, sessions, parent);
+}
+
+/** Sessions under the home's sessions directory until `budget`; adversarially the first is the scripted one. */
+function generateGrok(g: Generator, root: string, budget: number, rng: Rng): void {
+  const sessions = path.join(root, ...GROK_SESSIONS);
+  const profile = g.profile.grok;
+  let first = true;
+  while (g.written < budget - MIN_FILE_BYTES) {
+    const remaining = budget - g.written;
+    const bytes = Math.max(
+      MIN_FILE_BYTES,
+      Math.min(MAX_FILE_BYTES, sampleQuantile(rng, profile.fileBytes), remaining),
+    );
+    const day = Number(weightedKey(rng, g.dayWeights.grok));
+    const start = g.startMs + day * MILLISECONDS_PER_DAY + rng() * MILLISECONDS_PER_DAY;
+    if (g.adversarial && first) {
+      writeScriptedGrokSession(g, rng, sessions, Math.min(bytes, SCRIPTED_MAX_BYTES), start);
+    } else {
+      const session = grokSession(g, rng, start, grokCwdDir(rng));
+      grokSampledTurns(g, rng, session, bytes);
+      writeGrokSession(g, sessions, session);
+    }
+    first = false;
+  }
+}
+
 /** SHA-256 over a tree: sorted root-relative paths with forward slashes, each followed by the
  *  file's bytes, a `.zst` member's decompressed (zstd encoders differ per runtime; the readers see
  *  only the inflated content). The recipe the generator smoke pins its corpus with and the goldens' recordings carry. */
@@ -2217,6 +2404,7 @@ const TRANSCRIPT_GENERATORS: Record<
 > = {
   claude: (g, root, budget) => generateClaude(g, path.join(root, ".claude"), budget),
   antigravity: generateAntigravity,
+  grok: generateGrok,
 };
 
 /** Each transcript source's reader roots under a tree, whether or not generated. */
@@ -2226,13 +2414,15 @@ const TRANSCRIPT_ROOTS: Record<TranscriptSourceId, (root: string) => string[]> =
     path.join(root, ...ANTIGRAVITY_BRAIN),
     path.join(root, ...ANTIGRAVITY_IDE_BRAIN),
   ],
+  grok: (root) => [path.join(root, ...GROK_SESSIONS)],
 };
 
 /**
  * Generate `.codex/sessions` + `.claude/projects` under `root` (absent or an empty directory),
  * about `mb` MiB split by the profile's codex and claude byte shares, then the Antigravity brain
- * (`.gemini/antigravity-cli/brain`) on top, its share of `mb`. Point the readers at it with
- * HOME=<root> CODEX_HOME=<root>/.codex CLAUDE_CONFIG_DIR=<root>/.claude COPILOT_API_HOME=<root>/.copilot-env.
+ * (`.gemini/antigravity-cli/brain`) and grok's sessions (`.grok/sessions`) on top, each its share
+ * of `mb`. Point the readers at it with HOME=<root> CODEX_HOME=<root>/.codex
+ * CLAUDE_CONFIG_DIR=<root>/.claude GROK_HOME=<root>/.grok COPILOT_API_HOME=<root>/.copilot-env.
  */
 export async function generateUsageTree(opts: GenerateOptions): Promise<GeneratedTree> {
   const profile = opts.profile ?? loadProfile();

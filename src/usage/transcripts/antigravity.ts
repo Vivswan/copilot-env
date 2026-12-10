@@ -11,12 +11,8 @@
 // that reappears with other counts (a retry rewriting the same index) is the same request and the
 // first row wins; unverified against agy's writer. The file names carry no date, so `--days` skips
 // a file by its mtime, which an append refreshes.
-import { type Dirent, readdirSync, type Stats, statSync } from "node:fs";
 import path from "node:path";
-import { consola } from "consola";
 import { antigravityBrainDirs } from "../../harness/antigravity/paths.ts";
-import { isEnoentOrNotdir } from "../../lib/fs/errno.ts";
-import { caught } from "../../lib/terminal/message.ts";
 import { parseJsonRecord } from "../../lib/text/json.ts";
 import { byCodeUnit } from "../../lib/text/order.ts";
 import {
@@ -43,7 +39,7 @@ import {
   type UsageReport,
   usageReport,
 } from "../usage.ts";
-import { existingDistinctDirs, walkedTranscript } from "./roots.ts";
+import { existingDistinctDirs, subdirectories, walkedTranscriptUnder } from "./roots.ts";
 
 /** The step type that carries a model response's counts. */
 const PLANNER_RESPONSE = "PLANNER_RESPONSE";
@@ -75,14 +71,18 @@ export async function readAntigravitySessions(
   return foldAntigravity(records, sinceMs, dayKey, onCounted);
 }
 
-/** Ascending by path: one transcript per conversation directory, at its fixed place. */
+/** Ascending by path: one transcript per conversation directory (each entry of a brain), at its
+ *  fixed place, so the full transcript and the chunk pieces beside it are never candidates. */
 export function walkAntigravitySessions(
   roots: string[],
   sinceMs: number | undefined,
 ): WalkedFile[] {
   const files: WalkedFile[] = [];
   for (const root of roots) {
-    collectTranscripts(root, sinceMs, files);
+    for (const conversation of subdirectories(root)) {
+      const file = walkedTranscriptUnder(conversation, TRANSCRIPT_SEGMENTS, sinceMs);
+      if (file !== null) files.push(file);
+    }
   }
   files.sort((a, b) => byCodeUnit(a.path, b.path));
   return files;
@@ -90,12 +90,20 @@ export function walkAntigravitySessions(
 
 /** A fresh contribution from byte 0; a missing, stale, or unmatched index row dispatches here. */
 export const parseAntigravityWhole: ParseWhole<AntigravityContribution> = (file) => {
-  return parseAntigravityFrom(file, 0, { v: CONTRIBUTION_VERSION, occurrences: [] });
+  return parseAntigravityFrom(file, 0, {
+    v: CONTRIBUTION_VERSION,
+    source: "antigravity",
+    occurrences: [],
+  });
 };
 
 /** A copy of `prior`'s occurrences: the index still holds `prior`. */
 export const parseAntigravityTail: ParseTail<AntigravityContribution> = (file, fromByte, prior) => {
-  return parseAntigravityFrom(file, fromByte, { v: prior.v, occurrences: [...prior.occurrences] });
+  return parseAntigravityFrom(file, fromByte, {
+    v: prior.v,
+    source: "antigravity",
+    occurrences: [...prior.occurrences],
+  });
 };
 
 /** Per occurrence: the window, then the step dedup (a step seen twice is a copy, not a request). */
@@ -131,33 +139,6 @@ function foldAntigravity(
 }
 
 // ---------- internals ----------
-
-/** Each entry of a brain is a conversation; its transcript is read where agy writes it, so the
- *  full transcript and the chunk pieces beside it are never candidates. */
-function collectTranscripts(root: string, sinceMs: number | undefined, out: WalkedFile[]): void {
-  let entries: Dirent[];
-  try {
-    entries = readdirSync(root, { withFileTypes: true });
-  } catch (e) {
-    consola.warn(caught(e, (message) => `could not list ${root} (${message}).`));
-    return;
-  }
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const full = path.join(root, entry.name, ...TRANSCRIPT_SEGMENTS);
-    let stat: Stats;
-    try {
-      stat = statSync(full);
-    } catch (e) {
-      // A conversation with no transcript yet is not an error; anything else is reported.
-      if (!isEnoentOrNotdir(e)) {
-        consola.warn(caught(e, (message) => `could not read ${full} (${message}).`));
-      }
-      continue;
-    }
-    out.push(walkedTranscript(full, stat, sinceMs));
-  }
-}
 
 function parseAntigravityFrom(
   file: WalkedFile,

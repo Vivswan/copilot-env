@@ -63,12 +63,23 @@ export interface UsageRequest {
   /** canonicalModelName's spelling, so a proxy row and a client line for one request agree. */
   model: string;
 
+  /** The product token of the client's User-Agent the daemon stored (`grok-shell` of `grok-shell/1.0.106 (linux; x86_64)`); `""` when the row has none. */
+  client: string;
+
   /** Each count floored by sanitizeTokenCount; a missing or hostile value reads as 0. */
   buckets: TokenBuckets;
 }
 
 function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** A User-Agent's product token: up to its first `/` or space (the product form of RFC 7231), the
+ *  whole value when it has neither; a value that is no string is no client. */
+function productToken(userAgent: unknown): string {
+  if (typeof userAgent !== "string") return "";
+  const end = userAgent.search(/[\s/]/);
+  return end === -1 ? userAgent : userAgent.slice(0, end);
 }
 
 /** The boundary between untyped SQLite output and the report: no later step re-checks for nulls
@@ -81,6 +92,7 @@ export function parseUsageRow(raw: unknown): UsageRequest | null {
   return {
     tsMs: numberOrNull(raw.tsMs),
     model: canonicalModelName(model),
+    client: productToken(raw.userAgent),
     buckets: {
       input: sanitizeTokenCount(numberOrNull(raw.input)),
       output: sanitizeTokenCount(numberOrNull(raw.output)),
@@ -339,6 +351,7 @@ export function readUsageRequests(dbPaths: string[], sinceMs?: number): UsageReq
   // `localtime`.
   const QUERY = `SELECT created_at_ms                AS tsMs,
                   model,
+                  user_agent                   AS userAgent,
                   input_tokens                 AS input,
                   output_tokens                AS output,
                   cache_read_input_tokens      AS cacheRead,

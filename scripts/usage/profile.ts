@@ -28,10 +28,23 @@ import { must } from "../../src/lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../../src/lib/fs/errno.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
 import { byCodeUnit } from "../../src/lib/text/order.ts";
-import type { UsageSource } from "../../src/usage/contribution.ts";
+import {
+  CONTRIBUTION_VERSION,
+  dedupKey,
+  type GrokContribution,
+  type UsageSource,
+} from "../../src/usage/contribution.ts";
 import { localDayKey } from "../../src/usage/day_key.ts";
 import { SYNTHETIC_MODEL } from "../../src/usage/transcripts/claude.ts";
 import { ROLLOUT_FILE } from "../../src/usage/transcripts/codex.ts";
+import {
+  grokNeedleLine,
+  grokSessionRootCandidates,
+  grokTurnClockMs,
+  isTaggedGrokChild,
+  parseGrokLine,
+  walkGrokSessions,
+} from "../../src/usage/transcripts/grok.ts";
 import {
   perTranscriptSource,
   TRANSCRIPT_SOURCE_IDS,
@@ -72,6 +85,9 @@ const ANTIGRAVITY_FILE = /^transcript\.jsonl$/;
 /** brain/<conversation>/.system_generated/logs/: the depth the transcript sits at. */
 const ANTIGRAVITY_MAX_DEPTH = 4;
 
+/** sessions/<cwd>/<session>/: the depth the reader's walk (walkGrokSessions) fixes the updates log at. */
+const GROK_FILE_DEPTH = 3;
+
 /** This checkout, symlinks resolved: the one place the profile must never be written. */
 const REPO_ROOT = realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -82,9 +98,10 @@ const program = new Command()
   .description(
     [
       "Walks the Codex session roots (sessions/, archived_sessions/ under every known",
-      "Codex home), the Claude transcript root (<claude-home>/projects), and agy's brains read-only",
-      "and writes a distributions-only profile to FILE. The profile is personal data",
-      "(this machine's usage fingerprint): FILE is required and must lie outside the",
+      "Codex home), the Claude transcript root (<claude-home>/projects), agy's brains, and grok's",
+      "sessions (under every grok home) read-only and writes a distributions-only profile to",
+      "FILE. The profile is personal data (this machine's usage fingerprint): FILE is required",
+      "and must lie outside the",
       "repository; a path inside this checkout is refused.",
     ].join(" "),
   )
@@ -412,10 +429,15 @@ function timestampMs(line: Record<string, unknown>): number | undefined {
 /** Per-file bookkeeping shared by both sources; the caller feeds it one parsed line at a time. */
 class FileTrace {
   lines = 0;
+
   firstMs?: number;
+
   lastMs?: number;
+
   resumed = false;
+
   turns = 0;
+
   usageEvents = 0;
 
   constructor(private readonly acc: SourceAccumulator) {}
@@ -433,7 +455,15 @@ class FileTrace {
     this.lastMs = ms;
   }
 
-  finish(fileBytes: number, depth: number, name: string, forked: boolean): void {
+  /** `session` false keeps the file out of the per-session distributions (turnsPerSession,
+   *  usageEventsPerTurn): a grok child's log is a file the reader walks, never a session of its own. */
+  finish(
+    fileBytes: number,
+    depth: number,
+    name: string,
+    forked: boolean,
+    opts: { session?: boolean } = {},
+  ): void {
     this.acc.files++;
     this.acc.bytes += fileBytes;
     this.acc.fileBytes.push(fileBytes);
@@ -442,9 +472,11 @@ class FileTrace {
     this.acc.filenameShapes.add(filenameShape(name));
     if (forked) this.acc.forks++;
     if (this.resumed) this.acc.resumes++;
-    const turns = Math.max(1, this.turns);
-    this.acc.turnsPerSession.push(turns);
-    this.acc.usageEventsPerTurn.push(this.usageEvents / turns);
+    if (opts.session !== false) {
+      const turns = Math.max(1, this.turns);
+      this.acc.turnsPerSession.push(turns);
+      this.acc.usageEventsPerTurn.push(this.usageEvents / turns);
+    }
     if (this.firstMs !== undefined && this.lastMs !== undefined) {
       this.acc.timedFiles++;
       if (localDayKey(this.firstMs) !== localDayKey(this.lastMs)) this.acc.crossings++;
@@ -796,10 +828,112 @@ async function profileAntigravityFile(
   trace.finish(statSync(file).size, depth, path.basename(file), false);
 }
 
+// ---------- Grok ----------
+
+/** One updates log as read: the reader's own contribution for it (parseGrokLine over the two kinds
+ *  it parses), its trace, and what finish() takes, held until the last log: only then is the set
+ *  of spawned children complete, and a child's turns shape no session distribution. */
+interface GrokFile {
+  trace: FileTrace;
+  contribution: GrokContribution;
+  bytes: number;
+  depth: number;
+  name: string;
+  tagged: boolean;
+}
+
+/** Each session's updates log in the reader's own order (walkGrokSessions: ascending by path),
+ *  so a turn copied between homes lands on the file the fold credits it to. */
+function selectedGrokFiles(roots: string[]): WalkEntry[] {
+  return walkGrokSessions(roots, undefined).map((file) => ({
+    file: file.path,
+    depth: GROK_FILE_DEPTH,
+  }));
+}
+
+/** Read one updates log: every line into the trace by its kind and the reader's clock, the lines
+ *  the reader's byte filter passes (grokNeedleLine) through the reader's own parser; a turn is a
+ *  line that yielded a share. */
+async function readGrokFile(
+  acc: SourceAccumulator,
+  file: string,
+  depth: number,
+): Promise<GrokFile> {
+  const trace = new FileTrace(acc);
+  const sessionDir = path.dirname(file);
+  const contribution: GrokContribution = {
+    v: CONTRIBUTION_VERSION,
+    source: "grok",
+    session: dedupKey(path.basename(sessionDir)),
+    spawned: [],
+    occurrences: [],
+  };
+  for await (const raw of lines(file)) {
+    if (raw.length === 0) continue;
+    const bytes = Buffer.byteLength(raw);
+    const parsed = parsedLine(raw, bytes, trace);
+    if (parsed === null) continue;
+    const type = TRANSCRIPT_LINE_TYPE.grok(parsed);
+    trace.line(type, bytes, grokTurnClockMs(parsed) ?? undefined);
+    if (!grokNeedleLine(raw)) continue;
+    const before = contribution.occurrences.length;
+    parseGrokLine(raw, contribution);
+    if (contribution.occurrences.length > before) {
+      trace.turns++;
+      acc.usageLines++;
+    }
+  }
+  return {
+    trace,
+    contribution,
+    bytes: statSync(file).size,
+    depth,
+    name: path.basename(file),
+    tagged: isTaggedGrokChild(sessionDir),
+  };
+}
+
+/** Book the read logs the way the fold counts them: a child (tagged, or named by any log's spawn)
+ *  is a file and no session; of the rest, each turn's share once across the homes under the
+ *  reader's key, standing for the turn's calls. */
+function bookGrokFiles(acc: SourceAccumulator, files: readonly GrokFile[]): void {
+  const spawned = new Set(files.flatMap((file) => file.contribution.spawned));
+  const seen = new Set<string>();
+  for (const { trace, contribution, bytes, depth, name, tagged } of files) {
+    const child = tagged || spawned.has(contribution.session);
+    if (child) {
+      trace.finish(bytes, depth, name, false, { session: false });
+      continue;
+    }
+    for (const [
+      idHash,
+      ,
+      rawModel,
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      calls,
+    ] of contribution.occurrences) {
+      if (seen.has(idHash)) {
+        acc.repeatedLines++;
+        continue;
+      }
+      seen.add(idHash);
+      trace.usageEvents += calls;
+      acc.usageEvent(modelLabel(rawModel), input, output, cacheRead, cacheWrite);
+      acc.repeatsPerUsageKey.add(1);
+    }
+    if (trace.firstMs !== undefined) acc.sessionsPerDay.add(localDayKey(trace.firstMs));
+    trace.finish(bytes, depth, name, false);
+  }
+}
+
 /** Each transcript source's candidate roots on this machine, by id; listed here so an unreadable one counts, never reads as absent. */
 const TRANSCRIPT_ROOT_CANDIDATES: Record<TranscriptSourceId, () => string[]> = {
   claude: () => [path.join(resolveClaudeHome(), "projects")],
   antigravity: () => antigravityBrainDirs(),
+  grok: () => grokSessionRootCandidates(),
 };
 
 /** The Claude pass: every transcript into the run-wide message ledger, then one sample per
@@ -843,6 +977,23 @@ async function profileAntigravityTranscripts(
   );
 }
 
+/** The Grok pass: every updates log read, then all of them booked at once (bookGrokFiles). The
+ *  reader's walk warns and skips a directory it cannot list, so `unreadable` gains nothing here. */
+async function profileGrokSessions(
+  acc: SourceAccumulator,
+  roots: string[],
+  _unreadable: string[],
+  failed: string[],
+): Promise<void> {
+  const files = selectedGrokFiles(roots);
+  console.error(`profiling ${files.length} grok updates logs`);
+  const read: GrokFile[] = [];
+  await profileEach("grok", files, failed, async (entry) => {
+    read.push(await readGrokFile(acc, entry.file, entry.depth));
+  });
+  bookGrokFiles(acc, read);
+}
+
 /** Each transcript source's pass, by id: the registry's entry is a compile error here until it has one. */
 const TRANSCRIPT_PROFILERS: Record<
   TranscriptSourceId,
@@ -850,6 +1001,7 @@ const TRANSCRIPT_PROFILERS: Record<
 > = {
   claude: profileClaudeTranscripts,
   antigravity: profileAntigravityTranscripts,
+  grok: profileGrokSessions,
 };
 
 // ---------- main ----------

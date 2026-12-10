@@ -19,7 +19,7 @@ import type { ReadonlyUsageTotals } from "../../../src/usage/usage.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
 import { canonicalLedger, type GeneratedTree, generateUsageTree, treeSha256 } from "./generator.ts";
 
-const PINNED_CORPUS_DIGEST = "36cec0be5430b07ac711c4229d840f45e5b84fbe855a7ad53552a254103b3048";
+const PINNED_CORPUS_DIGEST = "78aa526d92776769e00eb857c34823984a9ef5a659cc2f8835fc5afb3c7d69e6";
 
 /** The readers' reports over the tree: Codex's by provider, each transcript source's through the
  *  registry's own reader over the roots the tree wrote (both agy brains: the IDE copy counts once). */

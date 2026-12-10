@@ -8,6 +8,11 @@
 // so a run with and without the usage index pairs the same requests. The token counts do the
 // discriminating: two requests with identical counts in all four buckets within a minute of each
 // other are not seen in practice.
+//
+// A client whose log sums a turn's requests into one record (grok's turn_completed: every model
+// call of the turn, one clock) can never be paired by content. The daemon stores the client's
+// User-Agent per row, so such a client's rows are dropped by that identity instead
+// (dropRequestsOfClients), when its log was read this run: the log's record stands for them.
 
 import type { CountedUsage, OnCounted, TokenBuckets, UsageRequest } from "./usage.ts";
 
@@ -65,6 +70,21 @@ export class ClientRequests {
   all(): readonly ClientRequest[] {
     return this.#requests;
   }
+}
+
+/** Splits the proxy's requests into those whose client is not in `clients` (`kept`, in the order
+ *  given) and, per client in `clients`, how many were dropped. */
+export function dropRequestsOfClients(
+  proxy: readonly UsageRequest[],
+  clients: ReadonlySet<string>,
+): { kept: UsageRequest[]; dropped: Map<string, number> } {
+  const dropped = new Map<string, number>();
+  const kept = proxy.filter((request) => {
+    if (!clients.has(request.client)) return true;
+    dropped.set(request.client, (dropped.get(request.client) ?? 0) + 1);
+    return false;
+  });
+  return { kept, dropped };
 }
 
 function requestKey(model: string, b: TokenBuckets): string {

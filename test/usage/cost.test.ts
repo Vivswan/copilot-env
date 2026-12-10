@@ -64,13 +64,17 @@ import {
   assistantLine,
   claudeUsage,
   codexUsage,
+  grokUsage,
   type ProxyRow,
   plannerLine,
   sessionMeta,
   sessionRootsOf,
+  subagentSpawnedLine,
   tokenCount,
+  turnCompletedLine,
   turnContext,
   writeBrainTranscript,
+  writeGrokUpdates,
   writeProxyDb,
   writeRollout,
   writeTranscript,
@@ -587,6 +591,7 @@ interface CostJson {
   usageByModel: Record<string, ModelUsage>;
   claudeSessions: { totalUsd: number; billedUsd?: number };
   antigravitySessions: { totalUsd: number };
+  grokSessions: { roots: number; totalUsd: number; usageByModel: Record<string, ModelUsage> };
   note: string;
 }
 
@@ -624,6 +629,7 @@ test("runCost with no sources returns early and never asks for the price list", 
         "  no Codex session logs",
         "  no Claude transcripts",
         "  no Antigravity transcripts",
+        "  no Grok session logs",
         "Then:",
         "  agent start  start the proxy, then make some requests",
         "  agent cost   re-run",
@@ -1394,7 +1400,160 @@ test("ReconcileMeter sums every IndexStats field over both readers' reconciles",
   });
 });
 
-// What would drift silently: the footer's note on the four sources prints as the scannable shape
+// grok's turns through the command, beside the home's Claude transcript. What would drift
+// silently: a child session's log counting on its own (its parent's spawn names it), a dated id
+// going unpriced (it prices at its base's rate), and the places grok's figures sit: the JSON block
+// right after Antigravity's and the table after Claude's (HARNESS_IDS order), the combined header
+// naming the root.
+test("agent cost folds grok's sessions: a spawned child adds nothing, a dated id prices by its base, and the JSON key and table follow HARNESS_IDS", () =>
+  withCostHome(async ({ home, claudeRoot }) => {
+    const sessions = join(dirname(home), "grok-sessions");
+    const cwd = "/home/user/project";
+    // The parent's turn stands for three requests (its own and the child's) at 20 in / 20 out on
+    // opus; the next turn is 1M in on the snapshot id Copilot answered with.
+    writeGrokUpdates(sessions, cwd, "sess-parent", [
+      subagentSpawnedLine("2026-06-01T10:00:00Z", "sess-parent", "sess-child", "prompt-1"),
+      turnCompletedLine("2026-06-01T10:00:05Z", "sess-parent", "prompt-1", {
+        "claude-opus-4.8": grokUsage(20, 20, 0, 0, 3),
+      }),
+      turnCompletedLine("2026-06-02T10:00:00Z", "sess-parent", "prompt-2", {
+        "gpt-6-astra-2027-01-15": grokUsage(1_000_000, 0),
+      }),
+    ]);
+    writeGrokUpdates(sessions, cwd, "sess-child", [
+      turnCompletedLine("2026-06-01T10:00:03Z", "sess-child", "prompt-c", {
+        "claude-opus-4.8": grokUsage(500, 500),
+      }),
+    ]);
+    const priced = {
+      data: [
+        ...PRICED_BODY.data,
+        { id: "openai/gpt-6-astra", pricing: { prompt: "0.000001", completion: "0.000002" } },
+      ],
+    };
+    const deps = {
+      fetchImpl: jsonFetchStub(priced).fetch,
+      ...rootsOf({ claude: [claudeRoot], grok: [sessions] }),
+    };
+
+    // --json: opus at 20 in ($15/M) + 20 out ($75/M) = $0.0018, the snapshot's 1M in at the base's
+    // $1/M; the child's 500 / 500 nowhere.
+    const { payload } = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps);
+    const keys = Object.keys(payload);
+    expect(keys.indexOf("grokSessions")).toBe(keys.indexOf("antigravitySessions") + 1);
+    expect(payload.grokSessions.roots).toBe(1);
+    expect(payload.grokSessions.usageByModel).toEqual({
+      "claude-opus-4.8": { input: 20, output: 20, cacheRead: 0, cacheCreation: 0, events: 3 },
+      "gpt-6-astra-2027-01-15": {
+        input: 1_000_000,
+        output: 0,
+        cacheRead: 0,
+        cacheCreation: 0,
+        events: 1,
+      },
+    });
+    expect(payload.grokSessions.totalUsd).toBe(1.0018);
+
+    // --sources --per-day: grok's table after Claude's, its day block named by id.
+    const perSource = await captureChannels(() =>
+      runCost({ pricingUrl: PRICE_URL, noIndex: true, sources: true, perDay: true }, deps),
+    );
+    const claudeAt = perSource.stdout.indexOf("Claude sessions by model - all time | 1 root |");
+    const grokAt = perSource.stdout.indexOf(
+      "Grok sessions by model - all time | 1 root | 4 requests | 2 active days",
+    );
+    expect(claudeAt).toBeGreaterThanOrEqual(0);
+    expect(grokAt).toBeGreaterThan(claudeAt);
+    expect(perSource.stdout).toContain("Per-day breakdown (grok)");
+
+    // The combined view: the root in the header, five requests in the total, the child's none.
+    const combined = await captureChannels(() =>
+      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+    );
+    expect(combined.stdout).toContain(
+      "| 1 claude projects root + 1 grok sessions root | 5 requests | ",
+    );
+    expect(combined.stdout).toMatch(/^\s+TOTAL\s+5\s+/m);
+  }));
+
+// A grok turn through the proxy leaves one daemon row per model call under grok's own User-Agent
+// and ONE summed record in grok's log (the sum, the turn's end clock), which the content pairing
+// can never match, so the merge would count the turn twice. The combined view drops the proxy
+// rows by the client identity the daemon stored, when grok's log was read this run, and keeps
+// grok's records out of the content pairing (one record stands for several rows). What would
+// drift silently: the rows surviving (a double count), the drop firing with no grok root walked,
+// another client's rows being dropped by a rule meant for grok's, or a grok record taking another
+// client's row of equal counts.
+test("the combined view counts a grok turn the proxy served once, from its log, by the rows' client identity; without a grok root, or under another client's User-Agent, the rows stay", () =>
+  withCostHome(async ({ home }) => {
+    const sessions = join(dirname(home), "grok-sessions");
+    // Three calls of 1000/200, 1500/300, 2100/250 on opus: the log's one record is their sum.
+    writeGrokUpdates(sessions, "/home/user/project", "sess-a", [
+      turnCompletedLine("2026-06-01T10:01:36Z", "sess-a", "prompt-1", {
+        "claude-opus-4.8": grokUsage(4600, 750, 0, 0, 3),
+      }),
+    ]);
+    const calls = (userAgent: string): ProxyRow[] =>
+      [
+        ["2026-06-01T10:00:00.000Z", 1000, 200],
+        ["2026-06-01T10:00:40.000Z", 1500, 300],
+        ["2026-06-01T10:01:35.000Z", 2100, 250],
+      ].map(([at, input, output]) => ({
+        at: String(at),
+        model: "claude-opus-4.8",
+        input: Number(input),
+        output: Number(output),
+        userAgent,
+      }));
+    const grokShell = "grok-shell/1.0.106 (linux; x86_64)";
+    const report = (roots: Partial<Record<UsageSource, string[]>>, args: CostArgs = {}) =>
+      captureChannels(() =>
+        runCost(
+          { pricingUrl: PRICE_URL, noIndex: true, ...args },
+          { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf(roots) },
+        ),
+      );
+
+    // The rows under grok's identity with grok's log read: three requests, the log's record.
+    const dbFile = writeProxyDb(home, "work-bot", calls(grokShell));
+    const once = await report({ grok: [sessions] });
+    expect(once.stdout).toContain(
+      "| 1 proxy db + 1 grok sessions root | 3 requests (3 served to Grok, counted from its log) | ",
+    );
+    expect(once.stdout).toMatch(/^\s+TOTAL\s+3\s+4\.6K \|/m);
+    expect(once.stdout).toContain("  a proxy row a Grok log covers: counted from the log");
+    // --sources and --json report each source whole: the proxy's three rows and the log's record.
+    const whole = await report({ grok: [sessions] }, { sources: true });
+    expect(whole.stdout).toContain("Proxy usage by model - all time | 1 db | 3 requests | ");
+    expect(whole.stdout).toContain("Grok sessions by model - all time | 1 root | 3 requests | ");
+    const { payload } = await jsonRun(
+      { pricingUrl: PRICE_URL, noIndex: true },
+      { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf({ grok: [sessions] }) },
+    );
+    expect(payload.usageByModel["claude-opus-4.8"]?.events).toBe(3);
+    expect(payload.grokSessions.usageByModel["claude-opus-4.8"]?.events).toBe(3);
+
+    // Control: no grok root walked, the same rows stay (the proxy alone; no note).
+    const alone = await report({});
+    expect(alone.stdout).toContain("| 1 proxy db | 3 requests | ");
+
+    // Control: another client's row with a grok record's exact counts, 30 s apart, with grok's
+    // log read: no identity drop, and grok's record stays out of the content pairing, so the row
+    // is never taken for it: two requests, not one.
+    rmSync(dbFile, { maxRetries: 10, retryDelay: 100 });
+    const paired = join(dirname(home), "grok-paired");
+    writeGrokUpdates(paired, "/home/user/project", "sess-b", [
+      turnCompletedLine("2026-06-01T10:00:30Z", "sess-b", "prompt-1", {
+        "claude-opus-4.8": grokUsage(1000, 200),
+      }),
+    ]);
+    writeProxyDb(home, "work-bot", [{ ...must(calls("codex_exec/0.152.0")[0], "three calls") }]);
+    const other = await report({ grok: [paired] });
+    expect(other.stdout).toContain("| 1 proxy db + 1 grok sessions root | 2 requests | ");
+    expect(other.stdout).toMatch(/^\s+TOTAL\s+2\s+2\.0K \|/m);
+  }));
+
+// What would drift silently: the footer's note on the five sources prints as the scannable shape
 // at 80 columns in both views, its long evidence line wrapped under its own indent.
 test("the footer's note takes the scannable shape at 80 columns in the combined view and under --sources", () =>
   withCostHome(async ({ claudeRoot }) => {
@@ -1407,13 +1566,15 @@ test("the footer's note takes the scannable shape at 80 columns in the combined 
       const combined = await captureChannels(() => runCost(args, deps));
       expect(combined.stdout).toContain(
         [
-          "Four sources, merged into one table.",
+          "Five sources, merged into one table.",
           "  proxy DBs: proxied traffic",
           "  Codex session logs: Codex's full traffic, Direct included",
           "  Claude transcripts: Claude's full traffic, Direct included",
           "  Antigravity transcripts: agy's full traffic, Direct included",
+          "  Grok session logs: grok's full traffic, Direct included",
           "  a request in both the proxy and a client log (same model, token counts, and",
           "    time): counted once",
+          "  a proxy row a Grok log covers: counted from the log",
           "Then:",
           "  agent cost --sources  one table per source",
           "Prices are off: ",
@@ -1422,11 +1583,12 @@ test("the footer's note takes the scannable shape at 80 columns in the combined 
       const perSource = await captureChannels(() => runCost({ ...args, sources: true }, deps));
       expect(perSource.stdout).toContain(
         [
-          "Four sources, one table each.",
+          "Five sources, one table each.",
           "  proxy DBs: proxied traffic",
           "  Codex session logs: Codex's full traffic, Direct included",
           "  Claude transcripts: Claude's full traffic, Direct included",
           "  Antigravity transcripts: agy's full traffic, Direct included",
+          "  Grok session logs: grok's full traffic, Direct included",
           "  summed tables: proxied traffic counted twice",
           "  the default view: such a request counted once",
           "Prices are off: ",

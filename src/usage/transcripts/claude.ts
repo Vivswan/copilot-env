@@ -90,12 +90,16 @@ export function walkClaudeSessions(roots: string[], sinceMs: number | undefined)
 
 /** A fresh contribution from byte 0; a missing, stale, or unmatched index row dispatches here. */
 export const parseClaudeWhole: ParseWhole<ClaudeContribution> = (file) => {
-  return parseClaudeFrom(file, 0, { v: CONTRIBUTION_VERSION, occurrences: [] });
+  return parseClaudeFrom(file, 0, { v: CONTRIBUTION_VERSION, source: "claude", occurrences: [] });
 };
 
 /** A copy of `prior`'s occurrences: the index still holds `prior`. */
 export const parseClaudeTail: ParseTail<ClaudeContribution> = (file, fromByte, prior) => {
-  return parseClaudeFrom(file, fromByte, { v: prior.v, occurrences: [...prior.occurrences] });
+  return parseClaudeFrom(file, fromByte, {
+    v: prior.v,
+    source: "claude",
+    occurrences: [...prior.occurrences],
+  });
 };
 
 /** One message across its lines: the running per-bucket max, and the bill it carried. */

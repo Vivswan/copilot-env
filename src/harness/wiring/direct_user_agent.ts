@@ -14,7 +14,7 @@ export const FALLBACK_CODEX_UA_VERSION = "0.152.0";
 export const ANTIGRAVITY_USER_AGENT = "antigravity/cli";
 
 /** grok's own User-Agent family (`grok-shell/<version> (<os>; <arch>)`), not overridable through `extra_headers`. */
-const GROK_USER_AGENT = "grok-shell";
+export const GROK_USER_AGENT = "grok-shell";
 
 /** The version a machine without grok sends; the probed build keeps it plausible. */
 const FALLBACK_GROK_UA_VERSION = "1.0.106";

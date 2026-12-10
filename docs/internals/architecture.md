@@ -451,6 +451,7 @@ graph TD
   usage --> claude
   usage --> codex
   usage --> copilot
+  usage --> grok
   usage --> harness
   usage --> store
   usage --> lib

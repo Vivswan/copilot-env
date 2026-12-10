@@ -382,13 +382,15 @@ function providersFor(normalized: string, bare: string): string[] {
   return providers;
 }
 
+/** Each candidate under every provider before the next candidate: a listed snapshot under an
+ *  inferred provider beats its base under the id's own. */
 function exactCatalogId(
   catalogIds: Set<string>,
   providers: readonly string[],
   candidates: readonly string[],
 ): string | null {
-  for (const provider of providers) {
-    for (const candidate of candidates) {
+  for (const candidate of candidates) {
+    for (const provider of providers) {
       const id = `${provider}/${candidate}`;
       if (catalogIds.has(id)) {
         return id;
@@ -427,6 +429,14 @@ function bestPrefixMatch(
   return null;
 }
 
+/** Copilot answers with the snapshot it served (a Grok session logs `gpt-4o-mini-2024-07-18` for a
+ *  configured `gpt-4o-mini`), and OpenRouter may list only the base. The base never reaches the
+ *  prefix fallback: a sibling snapshot or edition is another price. */
+function exactSlugs(bare: string, candidates: readonly string[]): readonly string[] {
+  const base = bare.replace(/-\d{4}-\d{2}-\d{2}$/, "");
+  return base === bare ? candidates : [...candidates, base];
+}
+
 export function resolvePricingId(model: string, catalogIds: Set<string>): string | null {
   const normalized = normalizeModelName(model);
   const slash = normalized.indexOf("/");
@@ -438,7 +448,7 @@ export function resolvePricingId(model: string, catalogIds: Set<string>): string
   }
 
   const candidates = ANTHROPIC_FAMILY_SLUGS.has(bare) ? [`claude-${bare}`] : [bare];
-  const exact = exactCatalogId(catalogIds, providers, candidates);
+  const exact = exactCatalogId(catalogIds, providers, exactSlugs(bare, candidates));
   if (exact !== null) {
     return exact;
   }

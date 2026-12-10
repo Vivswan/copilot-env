@@ -20,6 +20,7 @@ import { openUsageIndex, USAGE_INDEX_DB_NAME } from "../../src/usage/index.ts";
 import { readAntigravitySessions } from "../../src/usage/transcripts/antigravity.ts";
 import { readClaudeSessions } from "../../src/usage/transcripts/claude.ts";
 import { readCodexSessions } from "../../src/usage/transcripts/codex.ts";
+import { readGrokSessions } from "../../src/usage/transcripts/grok.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { storedIndexPaths } from "./index/index_db.ts";
@@ -28,12 +29,15 @@ import {
   assistantLine,
   claudeUsage,
   codexUsage,
+  grokUsage,
   plannerLine,
   sessionMeta,
   sessionRootsOf,
   tokenCount,
+  turnCompletedLine,
   turnContext,
   writeBrainTranscript,
+  writeGrokUpdates,
   writeRollout,
   writeTranscript,
 } from "./sessions/session_lines.ts";
@@ -41,6 +45,7 @@ import {
   ANTIGRAVITY_SCENARIOS,
   CLAUDE_SCENARIOS,
   CODEX_SCENARIOS,
+  GROK_SCENARIOS,
 } from "./sessions/session_scenarios.ts";
 
 const dirs: string[] = [];
@@ -148,6 +153,18 @@ for (const scenario of ANTIGRAVITY_SCENARIOS) {
   });
 }
 
+for (const scenario of GROK_SCENARIOS) {
+  test(`grok fixture reads the same three ways: ${scenario.name}`, async () => {
+    const dir = trackedDir();
+    const { roots, sinceMs, timeZone } = scenario.build(dir);
+    scenario.check(
+      await assertThreeWaysAgree(dir, (reconcile) =>
+        readGrokSessions(roots, sinceMs, timeZone, reconcile),
+      ),
+    );
+  });
+}
+
 // ---------- change between runs ----------
 
 /** The index database is opened read-only. */
@@ -236,6 +253,25 @@ const APPEND_CASES = [
         file,
         read: (reconcile) => readAntigravitySessions([brain], undefined, undefined, reconcile),
         appended: `${plannerLine("2026-06-01T10:00:05Z", "claude-haiku-5.5", 3, antigravityUsage(1, 2))}\n`,
+      };
+    },
+    (report) => report.byModel.get("claude-haiku-5.5")?.events,
+  ),
+  appendCase(
+    "grok",
+    (dir) => {
+      const root = join(dir, "sessions");
+      const file = writeGrokUpdates(root, "/home/user/project", "sess-a", [
+        turnCompletedLine("2026-06-01T10:00:00Z", "sess-a", "prompt-1", {
+          "claude-haiku-5.5": grokUsage(10, 20),
+        }),
+      ]);
+      return {
+        file,
+        read: (reconcile) => readGrokSessions([root], undefined, undefined, reconcile),
+        appended: `${turnCompletedLine("2026-06-01T10:00:05Z", "sess-a", "prompt-2", {
+          "claude-haiku-5.5": grokUsage(1, 2),
+        })}\n`,
       };
     },
     (report) => report.byModel.get("claude-haiku-5.5")?.events,
@@ -335,7 +371,18 @@ test("agent cost --json is identical without the index, cold, and warm, except r
     writeBrainTranscript(brain, "conv-a", [
       plannerLine("2026-06-01T10:00:00Z", "claude-opus-4.8", 1, antigravityUsage(10, 20, 300)),
     ]);
-    const roots = { codex: [codexRoot], claude: [claudeRoot], antigravity: [brain] };
+    const grokRoot = join(dir, "grok-sessions");
+    writeGrokUpdates(grokRoot, "/home/user/project", "sess-a", [
+      turnCompletedLine("2026-06-01T10:00:00Z", "sess-a", "prompt-1", {
+        "claude-opus-4.8": grokUsage(10, 20, 300, 40, 2),
+      }),
+    ]);
+    const roots = {
+      codex: [codexRoot],
+      claude: [claudeRoot],
+      antigravity: [brain],
+      grok: [grokRoot],
+    };
 
     const plain = await costJson({ noIndex: true }, roots);
     const cold = await costJson({}, roots);
@@ -356,7 +403,7 @@ test("agent cost --json is identical without the index, cold, and warm, except r
     const runtimeOf = (payload: Record<string, unknown>) =>
       payload.runtime as { indexed: boolean; index: IndexStats };
     expect(runtimeOf(plain).indexed).toBe(false);
-    expect(runtimeOf(warm).index.filesReused).toBe(3);
+    expect(runtimeOf(warm).index.filesReused).toBe(4);
     expect(runtimeOf(warm).index.bytesRead).toBe(0);
   } finally {
     process.env.COPILOT_API_HOME = savedHome;

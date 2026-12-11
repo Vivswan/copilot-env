@@ -38,7 +38,7 @@ import {
   identityView,
   type UnlistedModels,
 } from "../../harness/identity_view.ts";
-import { MANAGED_MODE_DETAIL } from "../../harness/provider_mode.ts";
+import { MANAGED_MODE_DETAIL, providerModeDetail } from "../../harness/provider_mode.ts";
 import { harnessesNamed, harnessFor } from "../../harness/registry.ts";
 import {
   type DirectWiring,
@@ -290,16 +290,18 @@ export async function runIdentities(profile: Profile, token: string, json: boole
   printView(page);
 }
 
-function printModelTable(title: string, models: ModelListEntry[]): void {
+function printModelTable(heading: readonly string[], models: ModelListEntry[]): void {
   const width = terminalWidth();
-  for (const line of wrapLine(title, width)) console.log(line);
+  for (const line of heading) for (const wrapped of wrapLine(line, width)) console.log(wrapped);
   for (const line of modelTableLines(models, { width })) console.log(line);
 }
 
 /** `--<harness>`: the Direct listing read under that harness's own header set (its User-Agent and
  *  its identity; Copilot keys the catalog on both), narrowed to the rows the harness can call. Its
  *  own wiring's parser decides (Harness.callable), asked over the same catalog, so the list
- *  follows the wiring. */
+ *  follows the wiring. The read is Direct in every mode (the proxy sends one identity for every
+ *  client), so the heading names the read and the profile's own mode apart: the read's facts on
+ *  one line, the route on the next, so no label or identity length wraps a phrase at 80 columns. */
 export async function printHarnessModels(
   profile: Profile,
   harness: HarnessId,
@@ -337,8 +339,12 @@ export async function printHarnessModels(
     );
     return;
   }
+  const mode = new CopilotEnvState().readProfileSlot(profile).mode ?? "none";
   printModelTable(
-    `${modelCount(models.length)} for ${agent.label} as ${identity}, ${via}:`,
+    [
+      `${modelCount(models.length)} for ${agent.label} as ${identity}`,
+      `read from ${MANAGED_MODE_DETAIL.direct}; profile mode: ${providerModeDetail(mode)}:`,
+    ],
     models,
   );
 }
@@ -374,7 +380,7 @@ export async function printProxyModels(profile: Profile, json: boolean): Promise
     consola.warn(`No models in the catalog ${via}.`);
     return;
   }
-  printModelTable(`${modelCount(models.length)} ${via}:`, models);
+  printModelTable([`${modelCount(models.length)} ${via}:`], models);
 }
 
 /** The interactive pick, in a terminal: the view shows the rows, then the picker offers every

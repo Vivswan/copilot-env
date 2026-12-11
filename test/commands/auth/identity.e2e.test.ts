@@ -1809,7 +1809,8 @@ async function expectModelsUnderTheHarnessIdentity(): Promise<void> {
     captureStdout(() => listingAction({ antigravity: true }, null)),
   );
   expect(listing.trimEnd().split("\n")).toEqual([
-    `3 models for Antigravity as ${COPILOT_SANDBOX_INTEGRATION_ID}, via GitHub Copilot Direct:`,
+    `3 models for Antigravity as ${COPILOT_SANDBOX_INTEGRATION_ID}`,
+    "read from GitHub Copilot Direct; profile mode: direct (GitHub Copilot Direct):",
     "   Other",
     `     ${AGY_ONLY_MODEL}`,
     "     m0",

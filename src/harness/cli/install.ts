@@ -586,9 +586,13 @@ function unpinnedMessage(pin: Extract<Pin, { kind: "skipped" }>): ScannableMessa
   });
 }
 
-function writeDetail(write: VendorWrite, tail?: string): string {
+/** The ledger's parenthesis for a write: the link's target, the row's detail, then who makes it,
+ *  the installer unless the row is signed (VendorWrite.by). */
+function writeDetail(cli: AgentCli, write: VendorWrite): string {
   const target = write.kind === "link" ? `to ${write.target}` : undefined;
-  return [target, write.detail, tail].filter((part) => part !== undefined).join(", ");
+  const by =
+    write.kind === "remove" && write.by !== undefined ? write.by : `the ${cli.name} installer`;
+  return [target, write.detail, `by ${by}`].filter((part) => part !== undefined).join(", ");
 }
 
 /** The ledger's verb for a write before the installer runs. A file an earlier installer may
@@ -613,16 +617,22 @@ function disclosedKind(
 }
 
 /** On the ledger before the installer runs; under a dry run, on the plan: the installer is a
- *  process outside the fs seam, so its writes reach the plan by this disclosure alone. */
+ *  process outside the fs seam, so its writes reach the plan by this disclosure alone. A row
+ *  signed by copilot-env (VendorWrite.by) lands through the seam, which names it as it lands;
+ *  only the plan needs it told, since the entry the installer makes never reaches the overlay. */
 function discloseWrites(
   cli: AgentCli,
   command: InstallerCommand,
   earlier: ReadonlySet<string> = new Set(),
 ): void {
+  const dry = fs.dryRunActive();
   for (const write of command.writes) {
-    const detail = writeDetail(write, `by the ${cli.name} installer`);
+    const own = write.kind === "remove" && write.by !== undefined;
+    if (own && !dry) continue;
+
+    const detail = writeDetail(cli, write);
     const kind = disclosedKind(write, earlier);
-    if (fs.dryRunActive()) discloseToDryRun({ kind, path: write.path, detail });
+    if (dry) discloseToDryRun({ kind, path: write.path, detail });
     else if (write.kind === "value") reportValueWrite(write.path, detail);
     else reportWrite(kind, write.path, detail);
   }
@@ -656,6 +666,18 @@ function judgeInstalled(cli: AgentCli, pin: Pin, proof: Proof): void {
       );
     default:
       assertNever(proof);
+  }
+}
+
+/** The removals copilot-env itself makes once the installer finished (VendorWrite.by), each only
+ *  while the entry is the vendor's own alias (Vendor.ownsAlias), never over a file of someone
+ *  else's. The seam prints the ledger line as each lands, with the row's own detail. */
+function removeOwnAliases(cli: AgentCli, command: InstallerCommand, host: InstallHost): void {
+  const vendor: Vendor = VENDORS[cli.command];
+  for (const write of command.writes) {
+    if (write.kind !== "remove" || write.by === undefined) continue;
+    if (vendor.ownsAlias?.(host, write.path) !== true) continue;
+    fs.rm(write.path, { detail: writeDetail(cli, write) });
   }
 }
 
@@ -714,6 +736,7 @@ async function installCli(
   if (verdict.kind === "already-current") {
     consola.info(`winget reports ${cli.name} already installed and current (0x8A15002B).`);
   }
+  removeOwnAliases(cli, command, host);
 
   judgeInstalled(cli, pin, proveInstalled(cli, deps, hostSearchPath()));
 }

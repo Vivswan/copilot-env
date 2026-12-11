@@ -28,8 +28,10 @@ import { installProofTarget } from "../../src/harness/cli/install.ts";
 import {
   AGY_PROFILE_FILES,
   AGY_PROFILE_MARKER,
+  GROK_KEPT_NAMES,
   GROK_LINK_NAMES,
   GROK_PROFILE_MARKERS,
+  GROK_REMOVED_NAME,
   grokProfile,
   type InstallHost,
   VENDORS,
@@ -314,15 +316,16 @@ function resolveOrNull(link: string): string | null {
   }
 }
 
-/** The three symlinks in the Grok bin dir, each resolving to the one download under
- *  ~/.grok/downloads/, and none of the three names anywhere in ~/.local/bin or /usr/local/bin: the
- *  installer child's PATH leads with the bin dir, so the script's links into a PATH folder never
- *  land, and copilot-env's own `agent` there survives (the smoke installs under ~/.copilot-env, so a
- *  bare `agent` in either folder could only be Grok's). */
+/** The Grok bin dir as `agent shell clis` leaves it: GROK_KEPT_NAMES as symlinks, each resolving
+ *  to the one download under ~/.grok/downloads/, GROK_REMOVED_NAME gone (copilot-env takes its own
+ *  CLI's name out once the installer finished), and none of GROK_LINK_NAMES anywhere in
+ *  ~/.local/bin or /usr/local/bin: the installer child's PATH leads with the bin dir, so the
+ *  script's links into a PATH folder never land, and copilot-env's own `agent` there survives (the
+ *  smoke installs under ~/.copilot-env, so a bare `agent` in either folder could only be Grok's). */
 function assertGrokLinks(binDir: string, home: string): void {
   const downloads = realpathSync(join(home, ".grok", "downloads"));
   const resolved = new Set<string>();
-  for (const name of GROK_LINK_NAMES) {
+  for (const name of GROK_KEPT_NAMES) {
     const link = join(binDir, name);
     const target = linkTarget(link) === null ? null : resolveOrNull(link);
     if (target === null || dirname(target) !== downloads || !basename(target).startsWith("grok-")) {
@@ -335,13 +338,21 @@ function assertGrokLinks(binDir: string, home: string): void {
   }
   if (resolved.size !== 1) {
     console.error(
-      `::error::the three Grok names resolve to different files: ${[...resolved].join(", ")}`,
+      `::error::the kept Grok names resolve to different files: ${[...resolved].join(", ")}`,
     );
     process.exit(1);
   }
   console.log(
-    `the Grok installer linked ${GROK_LINK_NAMES.join(", ")} in ${binDir} to ${[...resolved][0]}`,
+    `the Grok installer linked ${GROK_KEPT_NAMES.join(", ")} in ${binDir} to ${[...resolved][0]}`,
   );
+  const removed = join(binDir, GROK_REMOVED_NAME);
+  if (entryAt(removed)) {
+    console.error(
+      `::error::${removed} exists: agent shell clis must remove Grok's ${GROK_REMOVED_NAME} once its installer finished`,
+    );
+    process.exit(1);
+  }
+  console.log(`agent shell clis removed ${removed}: Grok's link under copilot-env's own CLI name`);
   for (const dir of [join(home, ".local", "bin"), "/usr/local/bin"]) {
     for (const name of GROK_LINK_NAMES) {
       if (entryAt(join(dir, name))) {
@@ -353,7 +364,7 @@ function assertGrokLinks(binDir: string, home: string): void {
     }
   }
   console.log(
-    "the Grok installer left nothing named grok, agent, or gork in ~/.local/bin or /usr/local/bin",
+    `the Grok installer left nothing named ${GROK_LINK_NAMES.join(", ")} in ~/.local/bin or /usr/local/bin`,
   );
 }
 
@@ -376,9 +387,9 @@ function assertGrokProfileBlock(host: InstallHost): void {
   console.log(`the Grok installer fenced its block in ${rc}`);
 }
 
-/** The Grok installer's writes as the vendor row (VENDORS.grok) discloses them: its three names in
- *  its bin dir (links on POSIX, copies on Windows), the fenced block in the rc file SHELL picks,
- *  the user Path on Windows. */
+/** The Grok installer's writes as the vendor row (VENDORS.grok) discloses them: its names in its
+ *  bin dir (links on POSIX, copies on Windows) less the one `agent shell clis` removes again, the
+ *  fenced block in the rc file SHELL picks, the user Path on Windows. */
 async function verifyGrokInstallerWrites(): Promise<void> {
   const host = currentHost();
   const binDir = VENDORS.grok.binDir(host);
@@ -388,18 +399,25 @@ async function verifyGrokInstallerWrites(): Promise<void> {
     assertGrokProfileBlock(host);
     return;
   }
-  for (const name of GROK_LINK_NAMES) {
+  for (const name of GROK_KEPT_NAMES) {
     const exe = join(binDir, `${name}.exe`);
     if (!existsSync(exe)) {
       console.error(`::error::the Grok installer left no ${exe}`);
       process.exit(1);
     }
   }
-  // The three names are copies of the download, not merely files: the same bytes as it.
+  const removedExe = join(binDir, `${GROK_REMOVED_NAME}.exe`);
+  if (entryAt(removedExe)) {
+    console.error(
+      `::error::${removedExe} exists: agent shell clis must remove Grok's ${GROK_REMOVED_NAME}.exe once its installer finished`,
+    );
+    process.exit(1);
+  }
+  // The kept names are copies of the download, not merely files: the same bytes as it.
   const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
   const download = join(host.home, ".grok", "downloads", `grok-windows-${arch}.exe`);
   const expected = await fileSha256(download);
-  for (const name of GROK_LINK_NAMES) {
+  for (const name of GROK_KEPT_NAMES) {
     const exe = join(binDir, `${name}.exe`);
     if ((await fileSha256(exe)) !== expected) {
       console.error(`::error::${exe} is not a copy of the download ${download}`);
@@ -407,7 +425,7 @@ async function verifyGrokInstallerWrites(): Promise<void> {
     }
   }
   console.log(
-    `the Grok installer copied ${GROK_LINK_NAMES.join(", ")} into ${binDir}, each the bytes of ${download}`,
+    `the Grok installer copied ${GROK_KEPT_NAMES.join(", ")} into ${binDir}, each the bytes of ${download}; agent shell clis removed ${removedExe}`,
   );
   assertUserPathAdded(binDir, "the Grok installer");
 }

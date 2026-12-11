@@ -78,6 +78,12 @@ const GROK_OS: Partial<Record<NodeJS.Platform, string>> = { darwin: "macos", win
 /** The names the Grok installer gives one download in its bin dir (grok 1.0.106): `agent` collides with copilot-env's launcher wherever that dir leads PATH. */
 export const GROK_LINK_NAMES = ["grok", "agent", "gork"] as const;
 
+/** The one of GROK_LINK_NAMES copilot-env removes once the installer finished: its own CLI's name. */
+export const GROK_REMOVED_NAME = "agent" satisfies (typeof GROK_LINK_NAMES)[number];
+
+/** What an `agent shell clis` install leaves of GROK_LINK_NAMES in the bin dir. */
+export const GROK_KEPT_NAMES = GROK_LINK_NAMES.filter((name) => name !== GROK_REMOVED_NAME);
+
 /** The lines the Grok POSIX installer fences its rc block with; a re-run replaces the block. */
 export const GROK_PROFILE_MARKERS = [
   "# >>> grok installer >>>",
@@ -152,12 +158,13 @@ export interface InstallHost {
 }
 
 /** One write an installer makes outside copilot-env's homes; a `value` is a registry value, no
- *  file, and a `remove` a deletion. */
+ *  file, and a `remove` a deletion. A `remove` signed `by: "copilot-env"` is copilot-env's own,
+ *  made once the installer finished (Vendor.ownsAlias says when); the ledger credits it so. */
 export type VendorWrite =
   | { kind: "file"; path: string; detail?: string }
   | { kind: "link"; path: string; target: string; detail?: string }
   | { kind: "value"; path: string; detail: string }
-  | { kind: "remove"; path: string; detail: string };
+  | { kind: "remove"; path: string; detail: string; by?: "copilot-env" };
 
 /** What `--cooldown` can pin for a vendor: a GitHub release old enough (`version` spells its tag
  *  the way the installer takes it), an npm package whose `time` map dates the versions the
@@ -232,6 +239,11 @@ export interface Vendor {
   /** What the installer writes outside copilot-env's homes, in the order it lands them, `binary`
    *  (installedBinaryPath) among them. */
   writes(host: InstallHost, binary: string): VendorWrite[];
+
+  /** Whether the entry at `path`, a `remove` row of `writes` signed by copilot-env, is this
+   *  vendor's own alias now: the removal runs only then, never over a file of someone else's.
+   *  Absent for a vendor whose names collide with nothing. */
+  ownsAlias?(host: InstallHost, path: string): boolean;
 }
 
 export function pathOf(host: InstallHost): typeof posix | typeof win32 {
@@ -470,6 +482,16 @@ function grokOwnLink(host: InstallHost, link: string): boolean {
   return posix.dirname(target) === canonical && posix.basename(target).startsWith("grok-");
 }
 
+/** Whether the entry at `path`, one of the names the Grok installer gives its download in its bin
+ *  dir, is Grok's own: on POSIX a symlink reaching its download (grokOwnLink); on Windows a regular
+ *  file with grok.exe beside it, the rule grokForeignEntry tells a Windows alias by. */
+function grokOwnsAlias(host: InstallHost, path: string): boolean {
+  if (host.platform !== "win32") {
+    return host.entry(path).kind === "symlink" && grokOwnLink(host, path);
+  }
+  return host.isFile(path) && host.isFile(win32.join(win32.dirname(path), "grok.exe"));
+}
+
 /** The entry in the Grok bin dir its installer would replace that is not Grok's own, or null,
  *  each alias classified by one lstat. On POSIX `ln -sf` takes every one of its three names, so
  *  anything there but Grok's own link is in the way; on Windows Install-Exe copies over agent.exe
@@ -487,8 +509,8 @@ function grokForeignEntry(host: InstallHost, bin: string): string | null {
     return null;
   }
   if (host.entry(win32.join(bin, "grok.exe")).kind !== "absent") return null;
-  for (const name of ["agent.exe", "gork.exe"]) {
-    const path = win32.join(bin, name);
+  for (const name of GROK_LINK_NAMES.filter((name) => name !== "grok")) {
+    const path = win32.join(bin, `${name}.exe`);
     if (host.entry(path).kind !== "absent") return path;
   }
   return null;
@@ -534,6 +556,93 @@ function grokScratchWrite(host: InstallHost): VendorWrite {
     path: tree(host, knob(host, "TMPDIR") ?? "/tmp"),
     detail: `${staged}, removed again${picked}`,
   };
+}
+
+/** Grok's user guide: docs/ under GROK_HOME, else ~/.grok, written by the binary when the
+ *  installer runs it for `--version`. */
+function grokGuideWrite(host: InstallHost): VendorWrite {
+  const grokHome = pathOf(host).join(host.home, ".grok");
+  return {
+    kind: "file",
+    path: tree(host, knob(host, "GROK_HOME") ?? grokHome, "docs"),
+    detail: "its user guide, written by the binary when the installer runs it",
+  };
+}
+
+/** The [cli] block of ~/.grok/config.toml both Grok installers own. */
+function grokConfigWrite(host: InstallHost): VendorWrite {
+  return {
+    kind: "file",
+    path: pathOf(host).join(host.home, ".grok", "config.toml"),
+    detail:
+      "the [cli] block it owns: the installer, and the channel when it is alpha or enterprise",
+  };
+}
+
+/** copilot-env's own step once the Grok installer finished: grok's `agent` is the same name as
+ *  copilot-env's launcher, and a shell without the shell integration runs whichever leads PATH.
+ *  Removed after each `agent shell clis` install; grok's self-update may put it back, which
+ *  nothing watches. */
+function grokSecondNameRemoval(host: InstallHost): VendorWrite {
+  const name = host.platform === "win32" ? `${GROK_REMOVED_NAME}.exe` : GROK_REMOVED_NAME;
+  return {
+    kind: "remove",
+    path: pathOf(host).join(grokBinDir(host), name),
+    detail: "grok's second name, the same as copilot-env's agent; copilot-env removes it",
+    by: "copilot-env",
+  };
+}
+
+/** The Grok Windows installer's writes (install.ps1): Install-Exe copies the download under each
+ *  of its names, a copy in use renamed aside, its git helpers and MinGit best-effort, then the
+ *  User PATH; copilot-env's removal of the second name last. */
+function grokWindowsWrites(host: InstallHost, binary: string): VendorWrite[] {
+  const grokHome = win32.join(host.home, ".grok");
+  const bin = grokBinDir(host);
+  return [
+    {
+      kind: "file",
+      path: tree(host, grokHome, "downloads"),
+      detail: "the binary the copies are made from, and downloads it removes again",
+    },
+    grokGuideWrite(host),
+    {
+      kind: "file",
+      path: binary,
+      detail:
+        "a copy of the download; a copy in use is renamed aside as grok.exe.old, an older .old removed first",
+    },
+    {
+      kind: "file",
+      path: win32.join(bin, "agent.exe"),
+      detail: "its second name, agent.exe.old the same way",
+    },
+    {
+      kind: "file",
+      path: win32.join(bin, "gork.exe"),
+      detail: "its third name from a build that knows it, gork.exe.old the same way",
+    },
+    {
+      kind: "file",
+      path: win32.join(bin, "grove.exe"),
+      detail:
+        "its git hook helpers, grove-fsmonitor.exe and grove-credential.exe beside it, all three or none; an older set waits as <name>.exe.bak-<pid> meanwhile, one in use is renamed aside as <name>.exe.old",
+    },
+    {
+      kind: "file",
+      path: tree(host, host.localAppData, "grok", "git"),
+      detail: "a bundled MinGit, one directory per version, when the release ships one",
+    },
+    {
+      kind: "file",
+      path: tree(host, grokHome, "completions"),
+      detail: "its PowerShell completions",
+    },
+    grokConfigWrite(host),
+    ...grokDeploymentWrites(host, grokHome),
+    { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
+    grokSecondNameRemoval(host),
+  ];
 }
 
 export const VENDORS = {
@@ -847,6 +956,7 @@ export const VENDORS = {
     // misses its own BIN_DIR, so the child's PATH carries that exact spelling.
     leadPath: (host) => (host.platform === "win32" ? [] : [grokBinDirSpelled(host)]),
     refusal: grokRefusal,
+    ownsAlias: grokOwnsAlias,
     // GROK_VERSION in the shell is the user's pin, as GROK_CHANNEL is their channel: install.ps1
     // reads it when its line names no version, so the plan says so instead of announcing latest
     // and leaves the value for the script to read. install.sh takes a version on its line alone.
@@ -856,66 +966,11 @@ export const VENDORS = {
       return { variable: "GROK_VERSION", value };
     },
     writes: (host, binary) => {
-      const path = pathOf(host);
-      const grokHome = path.join(host.home, ".grok");
+      if (host.platform === "win32") return grokWindowsWrites(host, binary);
+
+      const grokHome = posix.join(host.home, ".grok");
       const bin = grokBinDir(host);
-      const guide: VendorWrite = {
-        kind: "file",
-        path: tree(host, knob(host, "GROK_HOME") ?? grokHome, "docs"),
-        detail: "its user guide, written by the binary when the installer runs it",
-      };
-      const config: VendorWrite = {
-        kind: "file",
-        path: path.join(grokHome, "config.toml"),
-        detail:
-          "the [cli] block it owns: the installer, and the channel when it is alpha or enterprise",
-      };
-      const deployment = grokDeploymentWrites(host, grokHome);
-      if (host.platform === "win32") {
-        return [
-          {
-            kind: "file",
-            path: tree(host, grokHome, "downloads"),
-            detail: "the binary the copies are made from, and downloads it removes again",
-          },
-          guide,
-          {
-            kind: "file",
-            path: binary,
-            detail:
-              "a copy of the download; a copy in use is renamed aside as grok.exe.old, an older .old removed first",
-          },
-          {
-            kind: "file",
-            path: win32.join(bin, "agent.exe"),
-            detail: "its second name, agent.exe.old the same way",
-          },
-          {
-            kind: "file",
-            path: win32.join(bin, "gork.exe"),
-            detail: "its third name from a build that knows it, gork.exe.old the same way",
-          },
-          {
-            kind: "file",
-            path: win32.join(bin, "grove.exe"),
-            detail:
-              "its git hook helpers, grove-fsmonitor.exe and grove-credential.exe beside it, all three or none; an older set waits as <name>.exe.bak-<pid> meanwhile, one in use is renamed aside as <name>.exe.old",
-          },
-          {
-            kind: "file",
-            path: tree(host, host.localAppData, "grok", "git"),
-            detail: "a bundled MinGit, one directory per version, when the release ships one",
-          },
-          {
-            kind: "file",
-            path: tree(host, grokHome, "completions"),
-            detail: "its PowerShell completions",
-          },
-          config,
-          ...deployment,
-          { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
-        ];
-      }
+      const config = grokConfigWrite(host);
       const download = posix.join(grokHome, "downloads", "grok-<platform>");
       const link = (name: string, detail?: string): VendorWrite => ({
         kind: "link",
@@ -923,15 +978,14 @@ export const VENDORS = {
         target: download,
         ...(detail === undefined ? {} : { detail }),
       });
-      const scratch = grokScratchWrite(host);
       return [
-        scratch,
+        grokScratchWrite(host),
         {
           kind: "file",
           path: tree(host, grokHome, "downloads"),
           detail: "the binary, and the .tmp.<pid> it is renamed from",
         },
-        guide,
+        grokGuideWrite(host),
         link("grok"),
         link("agent", "its second name"),
         link("gork", "its third name, from a build that knows it"),
@@ -956,8 +1010,9 @@ export const VENDORS = {
             ]
           : []),
         config,
-        ...deployment,
+        ...grokDeploymentWrites(host, grokHome),
         ...grokProfileWrites(host),
+        grokSecondNameRemoval(host),
       ];
     },
   },

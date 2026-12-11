@@ -85,6 +85,7 @@ const MINI: PickerModel = {
   name: "Mini",
   contextWindow: 1,
   reasoningEfforts: null,
+  maxOutput: null,
 };
 
 /** As the catalog lists grok-4.6. */
@@ -94,6 +95,7 @@ const GROK_LISTED: PickerModel = {
   name: "Grok 4.6",
   contextWindow: null,
   reasoningEfforts: GROK_EFFORTS,
+  maxOutput: null,
 };
 
 /** As the catalog lists claude-haiku-5.5. */
@@ -103,6 +105,7 @@ const HAIKU_LISTED: PickerModel = {
   name: "Claude Haiku 5.5",
   contextWindow: 200_000,
   reasoningEfforts: null,
+  maxOutput: null,
 };
 
 /** grok-4.6 with no catalog answer and nothing stored. */
@@ -112,6 +115,7 @@ const GROK_BARE: PickerModel = {
   name: null,
   contextWindow: null,
   reasoningEfforts: null,
+  maxOutput: null,
 };
 
 /** claude-haiku-5.5 the same way. */
@@ -132,10 +136,18 @@ test(
       name: "Claude Haiku 5.5",
       contextWindow: 200_000,
       reasoningEfforts: null,
+      maxOutput: null,
     };
     expect(pickerModels(CATALOG, CHAT_WIRE)).toEqual([
       { ...haiku, wire: "chat" },
-      { id: "mai-code-2", wire: "chat", name: null, contextWindow: null, reasoningEfforts: null },
+      {
+        id: "mai-code-2",
+        wire: "chat",
+        name: null,
+        contextWindow: null,
+        reasoningEfforts: null,
+        maxOutput: null,
+      },
     ]);
     expect(pickerModels(CATALOG, BOTH_WIRES)).toEqual([
       { ...haiku, wire: "chat" },
@@ -145,14 +157,23 @@ test(
         name: null,
         contextWindow: null,
         reasoningEfforts: null,
+        maxOutput: null,
       },
-      { id: "mai-code-2", wire: "chat", name: null, contextWindow: null, reasoningEfforts: null },
+      {
+        id: "mai-code-2",
+        wire: "chat",
+        name: null,
+        contextWindow: null,
+        reasoningEfforts: null,
+        maxOutput: null,
+      },
       {
         id: "grok-4.6",
         wire: "responses",
         name: "Grok 4.6",
         contextWindow: null,
         reasoningEfforts: GROK_EFFORTS,
+        maxOutput: null,
       },
     ]);
     expect(pickerModels({ data: [] }, BOTH_WIRES)).toEqual([]);

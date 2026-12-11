@@ -12,7 +12,7 @@ import type { CliCommand } from "./cli/clis.ts";
 // Narration order (Claude first: per-agent output and failure lists come out in this order).
 
 /** The managed agents: the one list every id-keyed record and union derives from. */
-export const HARNESS_IDS = ["claude", "codex", "antigravity", "grok"] as const;
+export const HARNESS_IDS = ["claude", "codex", "antigravity", "grok", "opencode"] as const;
 
 export type HarnessId = (typeof HARNESS_IDS)[number];
 

@@ -55,6 +55,7 @@ export interface ConfigValueTypes {
   "daemon.version": string;
   "grok.models": string;
   host: string;
+  "opencode.models": string;
   identity: string;
   passthrough: PassthroughPref;
   "probe.claude-model": string;
@@ -102,6 +103,7 @@ export const CONFIG_GROUPS = [
   "claude",
   "antigravity",
   "grok",
+  "opencode",
   "probe",
   "shell",
   "update",
@@ -749,6 +751,14 @@ const CONFIG_REGISTRY_LITERAL = [
       "running daemon keeps its identity until restarted).",
   },
   {
+    key: "opencode.models",
+    scope: "profile-default",
+    describe: "OpenCode models; auto=catalog",
+    ...MODEL_LIST_DOMAIN,
+    defaultValue: MODEL_LIST_AUTO,
+    applyHint: WIRING_HINT,
+  },
+  {
     key: "passthrough",
     scope: "profile",
     describe: "Send a PAT as-is; auto detects",
@@ -943,6 +953,7 @@ export type ProfileDefaultGroup = GroupOf<ProfileDefaultKey>;
 export const PROFILE_DEFAULT_CONSUMERS: Record<ProfileDefaultGroup, string> = {
   antigravity: "this profile's Antigravity rendering",
   grok: "this profile's Grok model tables",
+  opencode: "this profile's OpenCode provider entry",
   probe: "this profile's Direct probe",
   proxy: "this profile's daemon",
 };

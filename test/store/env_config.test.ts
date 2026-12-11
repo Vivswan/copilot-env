@@ -657,6 +657,7 @@ const ABS_CODEX_HOME = resolve("/srv/codex");
 const ROUND_TRIP_RAW: Record<ConfigKey, string> = {
   "antigravity.models": "gpt-4.1,gpt-4o-mini",
   "grok.models": "gpt-4.1,gpt-4o-mini",
+  "opencode.models": "gpt-4.1,gpt-4o-mini",
   "claude.desktop": "false",
   "claude.desktop-effort": "medium",
   "claude.wire-mcp": "false",

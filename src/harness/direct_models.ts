@@ -13,6 +13,7 @@ import type { Profile } from "../store/profile.ts";
 import { renderedAntigravityIntegrationId } from "./antigravity/env.ts";
 import { renderedGrokIntegrationId } from "./grok/inspect.ts";
 import type { HarnessId } from "./harness.ts";
+import { renderedOpencodeIntegrationId } from "./opencode/inspect.ts";
 import {
   type DirectWiring,
   directWiringFor,
@@ -27,6 +28,7 @@ const RENDERED_IDENTITIES: Record<HarnessId, ((profile: Profile) => string | nul
   codex: null,
   antigravity: renderedAntigravityIntegrationId,
   grok: renderedGrokIntegrationId,
+  opencode: renderedOpencodeIntegrationId,
 };
 
 /** The Direct rows and the identity they were read from. */

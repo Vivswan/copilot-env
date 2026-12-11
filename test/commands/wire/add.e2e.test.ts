@@ -51,6 +51,8 @@ function files(scratch: ScratchHome) {
     antigravity: join(scratch.home, "antigravity", "default.env.json"),
     grok: join(scratch.home, ".grok", "config.toml"),
     grokEnv: join(scratch.home, "grok", "default.env.json"),
+    opencode: join(scratch.home, ".config", "opencode", "opencode.json"),
+    opencodeKey: join(scratch.home, "opencode", "default.key"),
   };
 }
 
@@ -99,7 +101,8 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
   const desktop = join(seam.home, "claude-desktop");
   mkdirSync(join(desktop, "configLibrary"), { recursive: true });
   const scratch = { ...seam, env: { ...seam.env, [CLAUDE_DESKTOP_DIR_ENV]: desktop } };
-  const { store, claude, codex, antigravity, grok, grokEnv } = files(scratch);
+  const { store, claude, codex, antigravity, grok, grokEnv, opencode, opencodeKey } =
+    files(scratch);
   seedCredential(scratch);
   const twin = scratchHome();
   seedCredential(twin);
@@ -116,23 +119,28 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
     existsSync(claude),
     existsSync(antigravity),
     existsSync(grok),
-  ]).toEqual([true, false, false, false]);
+    existsSync(opencode),
+  ]).toEqual([true, false, false, false, false]);
   expect(first.stderr).toContain("Claude       →  unchanged (not selected)");
   expect(first.stderr).toContain("Antigravity  →  unchanged (not selected)");
   expect(first.stderr).toContain("Grok         →  unchanged (not selected)");
+  expect(first.stderr).toContain("OpenCode     →  unchanged (not selected)");
   expect(first.stderr).toContain("Codex        →  the local proxy");
   expect(observe(["profile", "check"], scratch).exitCode).toBe(2);
 
   // The rest, one at a time, under the record; the Claude pass writes the Desktop entry.
   expect(
-    observe(["init", "--claude", "--antigravity", "--grok", "--proxy"], scratch).exitCode,
+    observe(["init", "--claude", "--antigravity", "--grok", "--opencode", "--proxy"], scratch)
+      .exitCode,
   ).toBe(0);
   expect([
     existsSync(claude),
     existsSync(antigravity),
     existsSync(grok),
     existsSync(grokEnv),
-  ]).toEqual([true, true, true, true]);
+    existsSync(opencode),
+    existsSync(opencodeKey),
+  ]).toEqual([true, true, true, true, true, true]);
   const desktopEntries = contentTree(desktop);
   expect([...desktopEntries.values()].some((entry) => entry !== "d")).toBe(true);
 
@@ -148,7 +156,7 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
     ],
     [
       ["init", "--proxy", "--dry-run"],
-      [store, claude, codex, antigravity, grok, grokEnv],
+      [store, claude, codex, antigravity, grok, grokEnv, opencode, opencodeKey],
     ],
   ];
   for (const [args, named] of rows) {
@@ -159,7 +167,7 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
 
   // A real selected write leaves the others byte for byte, Claude Desktop's entry included: no
   // Claude pass runs, so neither its write nor its reconcile touches the library.
-  const others = [claude, antigravity, grok, grokEnv];
+  const others = [claude, antigravity, grok, grokEnv, opencode, opencodeKey];
   const before = others.map((file) => readFileSync(file, "utf8"));
   expect(observe(["init", "--codex", "--proxy"], scratch).exitCode).toBe(0);
   expect(others.map((file) => readFileSync(file, "utf8"))).toEqual(before);

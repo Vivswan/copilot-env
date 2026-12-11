@@ -249,10 +249,12 @@ function cliList(agents: readonly Harness[]): string {
   return list.format(agents.map((harness) => `\`${harness.cli}\``));
 }
 
-/** An always-static agent (the adapter's policy) carries its credential in the environment the
- *  launchers compose for it, so a bare start of its CLI needs the shell integration's exports. */
+/** An agent whose policy carries the credential in the environment the launchers compose for it
+ *  (the adapter's always-static policy, its `environment` carrier): a bare start of its CLI needs
+ *  the shell integration's exports; a file carrier reads its own files like the command shape. */
 function startsFromEnv(harness: Harness): boolean {
-  return harness.adapter.directCapable && harness.adapter.credentialPolicy.kind === "always-static";
+  const policy = harness.adapter.directCapable ? harness.adapter.credentialPolicy : null;
+  return policy?.kind === "always-static" && policy.carrier === "environment";
 }
 
 /** How such an agent is started: its launchers, or its own CLI inside the shell integration. */

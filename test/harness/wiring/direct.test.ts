@@ -94,6 +94,7 @@ test("a harness pin is the harness's own view: directWiring keys every harness, 
     codex: null,
     antigravity: PIN,
     grok: null,
+    opencode: null,
   });
   expect(new CopilotEnvState().readProfileDirectPair(WORK)).toEqual({
     integrationId: null,

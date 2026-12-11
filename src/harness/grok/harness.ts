@@ -151,7 +151,7 @@ function grokAdapter(): DirectCapableAdapterOf<AlwaysStaticPolicy> {
     id: "grok",
     label: "Grok",
     directCapable: true,
-    credentialPolicy: { kind: "always-static" },
+    credentialPolicy: { kind: "always-static", carrier: "environment" },
     check: () => printGrokCheck(null),
     detectDirect: detectGrokDirect,
     // The skeleton passes the token it already resolved so gh-cli is not spawned twice.

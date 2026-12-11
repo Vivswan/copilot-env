@@ -263,6 +263,7 @@ flowchart LR
   codex["src/harness/codex/harness.ts<br>codexHarness()"]
   antigravity["src/harness/antigravity/harness.ts<br>antigravityHarness()"]
   grok["src/harness/grok/harness.ts<br>grokHarness()"]
+  opencode["src/harness/opencode/harness.ts<br>opencodeHarness()"]
   wire["src/harness/wiring/named.ts<br>wireManagedAgents()"]
   defaults["src/harness/landing.ts<br>configureDefaultAgents() runAgentConfig()"]
   wiring["src/harness/wiring/routes.ts<br>defaultSetupNeedsProxy() proxyUnusedEverywhere()"]
@@ -277,6 +278,7 @@ flowchart LR
   codex --> registry
   antigravity --> registry
   grok --> registry
+  opencode --> registry
   registry -->|"every adapter"| wire
   registry -->|"every adapter"| defaults
   registry -->|"each default route"| wiring
@@ -292,7 +294,7 @@ flowchart LR
 - **The other records are keyed by the same id:** the Direct User-Agent each harness sends (`DIRECT_USER_AGENTS`, `src/harness/wiring/direct_user_agent.ts`), the health module per agent (`AGENT_HEALTH`), and the transcript reader per agent (`SOURCE_TABLE` in `src/usage/transcripts/sources.ts`, a reader or `null`; `TRANSCRIPT_SOURCES` holds the readers alone), each `Record<HarnessId, ...>` or `satisfies` it, so an id without an entry is a compile error, never a silent gap.
 - **No cross-cutting site names an agent:** the wiring, the launchers, the shell env, the profile verbs, the uninstall steps, the health rows and scopes, and the cost report iterate the registry. Narration order is `HARNESS_IDS` order; launcher functions sort alphabetically so the shell's order never depends on it.
 - **The Copilot CLI is a launch row, not a harness:** it is installed and launched (`co`), but nothing is wired or profiled for it, so it sits beside the registry as `COPILOT_LAUNCHER`.
-- **The contract the compiler cannot check** (a harness answering under its own id, unique launcher letters across the registry and the Copilot CLI, a `static-key` value per Direct-capable harness whose credential follows the preference; an always-static harness such as agy or grok is outside that scope) is pinned by one test.
+- **The contract the compiler cannot check** (a harness answering under its own id, unique launcher letters across the registry and the Copilot CLI, a `static-key` value per Direct-capable harness whose credential follows the preference; an always-static harness such as agy, grok, or OpenCode is outside that scope) is pinned by one test.
 
 Demonstrated by: [test/harness/registry.test.ts](../../test/harness/registry.test.ts), [test/commands/run/env.e2e.test.ts](../../test/commands/run/env.e2e.test.ts), [test/commands/maintain/uninstall.e2e.test.ts](../../test/commands/maintain/uninstall.e2e.test.ts).
 
@@ -374,6 +376,7 @@ graph TD
   codex["src/harness/codex/"]
   antigravity["src/harness/antigravity/"]
   grok["src/harness/grok/"]
+  opencode["src/harness/opencode/"]
   copilot["src/copilot/"]
   proxy["src/proxy/"]
   proxy_preload["src/proxy/preload/"]
@@ -407,6 +410,7 @@ graph TD
   harness --> codex
   harness --> copilot
   harness --> grok
+  harness --> opencode
   harness --> install
   harness --> proxy
   harness --> store
@@ -436,6 +440,7 @@ graph TD
   health --> codex
   health --> copilot
   health --> grok
+  health --> opencode
   health --> harness
   health --> proxy
   health --> shell
@@ -478,6 +483,11 @@ graph TD
   grok --> proxy
   grok --> store
   grok --> lib
+  opencode --> copilot
+  opencode --> harness
+  opencode --> proxy
+  opencode --> store
+  opencode --> lib
 ```
 
 <!-- END GENERATED: architecture-map -->

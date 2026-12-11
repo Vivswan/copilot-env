@@ -54,6 +54,7 @@ import {
   writeClaudeSettings,
   writeCodexConfigToml,
   writeGrokWiring,
+  writeOpencodeWiring,
   writeRunState,
 } from "../helpers/agent_files.ts";
 import { withColumns } from "../helpers/columns.ts";
@@ -824,6 +825,17 @@ function writeGrokDirect(grokHome: string): void {
   );
 }
 
+/** The default's Direct OpenCode wiring: the one entry in `configDir`'s opencode.json and the key file. */
+function writeOpencodeDirect(configDir: string): void {
+  writeOpencodeWiring(
+    configDir,
+    null,
+    { mode: "direct", baseUrl: DIRECT_HOST, integrationId: null },
+    ["gpt-4o-mini"],
+    "x",
+  );
+}
+
 interface IdentityRow {
   name: string;
   scope: HealthScope;
@@ -929,12 +941,20 @@ async function assertIdentityRow(row: IdentityRow): Promise<void> {
     if (row.claude) writeClaudeSettings(claudeHome, row.claude);
     const agyHome = join(root, "agy-home");
     const grokHome = join(root, "grok-home");
+    const opencodeHome = join(root, "opencode-home");
     if (row.antigravityDirect) {
       writeAntigravityDirect();
       writeGrokDirect(grokHome);
+      writeOpencodeDirect(opencodeHome);
     }
     const homes = {
-      ...agentDeps({ codex: codexHome, claude: claudeHome, antigravity: agyHome, grok: grokHome }),
+      ...agentDeps({
+        codex: codexHome,
+        claude: claudeHome,
+        antigravity: agyHome,
+        grok: grokHome,
+        opencode: opencodeHome,
+      }),
     };
     let identityCalls = 0;
     const facts = await gatherFacts(
@@ -1080,10 +1100,18 @@ test("gatherFacts derives proxy.floatSkips from the float's own predicate", asyn
     writeAntigravityDirect();
     const grokHome = join(root, "grok-home");
     writeGrokDirect(grokHome);
+    const opencodeHome = join(root, "opencode-home");
+    writeOpencodeDirect(opencodeHome);
 
     const overrides = {
       reach: async () => false,
-      ...agentDeps({ codex: codexHome, claude: claudeHome, antigravity: agyHome, grok: grokHome }),
+      ...agentDeps({
+        codex: codexHome,
+        claude: claudeHome,
+        antigravity: agyHome,
+        grok: grokHome,
+        opencode: opencodeHome,
+      }),
     };
     const direct = await gatherFacts("proxy", {}, overrides);
     expect(direct.proxy?.floatSkips).toBe(true);
@@ -1567,6 +1595,8 @@ describe("proxyFloatSkips", () => {
     writeAntigravityDirect();
     const grokHome = join(dir, "grok-home");
     writeGrokDirect(grokHome);
+    const opencodeHome = join(dir, "opencode-home");
+    writeOpencodeDirect(opencodeHome);
     try {
       const codexHome = join(dir, "codex-home");
       mkdirSync(codexHome, { recursive: true });
@@ -1580,7 +1610,13 @@ describe("proxyFloatSkips", () => {
           env: { ANTHROPIC_BASE_URL: "https://api.githubcopilot.com" },
         }),
       );
-      const homes = { codex: codexHome, claude: claudeHome, antigravity: agyHome, grok: grokHome };
+      const homes = {
+        codex: codexHome,
+        claude: claudeHome,
+        antigravity: agyHome,
+        grok: grokHome,
+        opencode: opencodeHome,
+      };
       expect(proxyFloatSkips(homes)).toBe(true);
       // An env pin is per-invocation intent: the float must run (and health's
       // bounds exemption must not fire) even on a direct-only machine.

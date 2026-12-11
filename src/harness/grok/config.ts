@@ -44,6 +44,7 @@ import { reportRendering, unfilledPickerLine } from "../wiring/rendering.ts";
 import { GROK_API_KEY_ENV, readGrokEnv, renderGrokEnv, writeGrokEnv } from "./env.ts";
 import {
   GROK_API_BACKENDS,
+  type GrokWire,
   MODEL_TABLES_KEY,
   MODELS_KEY,
   MODELS_ROLES,
@@ -149,11 +150,17 @@ function reasoningEffortRows(efforts: readonly string[]): Record<string, unknown
   return efforts.map((value) => (value === chosen ? { value, default: true } : { value }));
 }
 
+/** A picker model on a wire grok posts: the factory takes no messages-wire model. */
+type GrokPickerModel = PickerModel & { wire: GrokWire };
+
 /** One picker model's managed fields. `env_key` is the marker every table of ours carries
  *  (managedGrokTables); `api_backend` follows the model's wire; `context_window` and `name` ride
  *  only where the catalog listed them, and `reasoning_efforts` where it listed efforts (none
  *  listed: no rows, and the table declares no menu of its own). */
-export function managedGrokTable(model: PickerModel, route: GrokRoute): Record<string, unknown> {
+export function managedGrokTable(
+  model: GrokPickerModel,
+  route: GrokRoute,
+): Record<string, unknown> {
   const table: Record<string, unknown> = { model: model.id };
   if (model.name !== null) table.name = model.name;
   table.base_url = grokBaseUrl(route);
@@ -234,7 +241,7 @@ function headerLeaves(path: readonly string[], holder: Record<string, unknown>):
  *  names (one not ours reads as the chat wire; the write re-renders the field) and the name,
  *  limits, and efforts it carries, so a reuse and a configured list keep what the catalog once
  *  said. */
-function storedPicker(doc: Record<string, unknown>): PickerModel[] {
+function storedPicker(doc: Record<string, unknown>): GrokPickerModel[] {
   return managedGrokTables(doc).map(({ id, table }) => ({
     id,
     wire: wireOfBackend(table.api_backend) ?? "chat",
@@ -330,7 +337,7 @@ interface TablesPass {
 function settleTables(
   doc: Record<string, unknown>,
   configPath: string,
-  models: readonly PickerModel[],
+  models: readonly GrokPickerModel[],
   route: GrokRoute,
   ledger: OwnershipLedger,
   plan: LedgerPlan,
@@ -387,7 +394,7 @@ function partitionTables(
  *  user's entries kept). */
 function mergedTable(
   existing: unknown,
-  model: PickerModel,
+  model: GrokPickerModel,
   route: GrokRoute,
 ): Record<string, unknown> {
   const table: Record<string, unknown> = isTomlTable(existing) ? { ...existing } : {};
@@ -557,11 +564,13 @@ async function passTables(
   refresh: boolean,
   access: CatalogAccess,
   fetchImpl: Fetch | undefined,
-): Promise<PickerModel[]> {
+): Promise<GrokPickerModel[]> {
   if (tables === "none") return [];
   const stored = storedPicker(loadConfig(configPath));
   if (tables === "stored") return stored;
-  return await resolvePicker({
+  // The rule renders on grok's wires alone (GROK_PICKER_WIRES), so the narrowing drops nothing.
+  const onGrokWire = (model: PickerModel): model is GrokPickerModel => model.wire !== "messages";
+  const models = await resolvePicker({
     configured: configuredPicker("grok.models", profile),
     stored,
     refresh,
@@ -574,6 +583,7 @@ async function passTables(
           `stand in until \`${grokSyncCommand(profile)}\` (a listed id with no table lands on the chat route).`,
       ),
   });
+  return models.filter(onGrokWire);
 }
 
 /** What a settled document says, for the write ledger's line: the tables, the selection as it

@@ -361,11 +361,13 @@ test("env emits the launcher functions only when the launchers config key is on,
     "unalias 'co' 2>/dev/null || true; eval 'co() { agent profile launch copilot -- \"$@\"; }'",
     "unalias 'cx' 2>/dev/null || true; eval 'cx() { agent profile launch codex -- \"$@\"; }'",
     "unalias 'gk' 2>/dev/null || true; eval 'gk() { agent profile launch grok -- \"$@\"; }'",
+    "unalias 'oc' 2>/dev/null || true; eval 'oc() { agent profile launch opencode -- \"$@\"; }'",
     "unalias 'agx' 2>/dev/null || true; eval 'agx() { agent profile launch agy --relaxed -- \"$@\"; }'",
     "unalias 'clx' 2>/dev/null || true; eval 'clx() { agent profile launch claude --relaxed -- \"$@\"; }'",
     "unalias 'cox' 2>/dev/null || true; eval 'cox() { agent profile launch copilot --relaxed -- \"$@\"; }'",
     "unalias 'cxx' 2>/dev/null || true; eval 'cxx() { agent profile launch codex --relaxed -- \"$@\"; }'",
     "unalias 'gkx' 2>/dev/null || true; eval 'gkx() { agent profile launch grok --relaxed -- \"$@\"; }'",
+    "unalias 'ocx' 2>/dev/null || true; eval 'ocx() { agent profile launch opencode --relaxed -- \"$@\"; }'",
   ]);
   expect(envLines(undefined, "powershell")).toEqual([
     "function global:ag { agent profile launch agy '--' @args }",
@@ -373,11 +375,13 @@ test("env emits the launcher functions only when the launchers config key is on,
     "function global:co { agent profile launch copilot '--' @args }",
     "function global:cx { agent profile launch codex '--' @args }",
     "function global:gk { agent profile launch grok '--' @args }",
+    "function global:oc { agent profile launch opencode '--' @args }",
     "function global:agx { agent profile launch agy --relaxed '--' @args }",
     "function global:clx { agent profile launch claude --relaxed '--' @args }",
     "function global:cox { agent profile launch copilot --relaxed '--' @args }",
     "function global:cxx { agent profile launch codex --relaxed '--' @args }",
     "function global:gkx { agent profile launch grok --relaxed '--' @args }",
+    "function global:ocx { agent profile launch opencode --relaxed '--' @args }",
   ]);
   new CopilotEnvConfig().set({ "shell.launchers": false });
   expect(envLines()).toEqual([]); // stored false stays off, same as unset

@@ -75,6 +75,7 @@ const SOURCE_TABLE = {
     read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
       readGrokSessions(roots, sinceMs, timeZone, reconcile, onCounted),
   },
+  opencode: null,
 } satisfies Record<HarnessId, TranscriptSource | null>;
 
 /** The harnesses whose entry holds a reader, derived from the table: never a list by name. */

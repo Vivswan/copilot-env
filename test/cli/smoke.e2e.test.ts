@@ -483,14 +483,14 @@ test("claude exposes and runs check mode", () => {
 test("launch --help documents the contract; bad invocations are boundary rejections", () => {
   const help = helpScreen("profile", "launch", "--help");
   expect(help.exitCode).toBe(0);
-  for (const needle of ["claude | codex | agy | grok | copilot", "--relaxed"]) {
+  for (const needle of ["claude | codex | agy | grok | opencode | copilot", "--relaxed"]) {
     expect(help.output).toContain(needle);
   }
 
   const unknown = runCli(["profile", "launch", "cursor"], { env: isolatedEnv() });
   expect(unknown.exitCode).toBe(1);
   expect(unknown.stderr).toContain(
-    "unknown agent CLI 'cursor' (expected claude | codex | agy | grok | copilot)",
+    "unknown agent CLI 'cursor' (expected claude | codex | agy | grok | opencode | copilot)",
   );
 
   const copilotProfile = runCli(["profile", "work", "launch", "copilot"], {

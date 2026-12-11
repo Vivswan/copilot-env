@@ -223,67 +223,70 @@ test("`set <key>=<value>` is `set <key> <value>` on both faces: same output, sam
   // Nine cold CLI spawns; generous headroom for loaded Windows CI runners.
 }, 300_000);
 
-test("a wiring verb's dry run names the files its scope would touch and no other, and writes nothing: the agent flags, a name, and the default's two spellings", () => {
-  const scratch = scratchHome();
-  seedProxyProfiles(scratch);
-  const settings = join(scratch.home, ".claude", "settings.json");
-  const workSettings = join(scratch.home, ".claude", "settings-work.json");
-  const config = join(scratch.home, ".codex", "config.toml");
-  const workConfig = join(scratch.home, ".codex", "work.config.toml");
-  const store = join(scratch.home, "state.json");
-  const rendering = join(scratch.home, "antigravity", "default.env.json");
-  const workRendering = join(scratch.home, "antigravity", "work.env.json");
-  const grokConfig = join(scratch.home, ".grok", "config.toml");
-  const grokRendering = join(scratch.home, "grok", "default.env.json");
-  const workGrokConfig = join(scratch.home, "grok", "work", "config.toml");
-  const workGrokRendering = join(scratch.home, "grok", "work.env.json");
-  // A named profile's codex wiring is its own toml AND its selection into config.toml; its
-  // Claude wiring is its own settings file alone; its Antigravity wiring is its own rendering;
-  // its Grok wiring is the config.toml of its own home and its rendering, the tables claimed in
-  // the store (every Grok pass records its claims, so the store is in every plan that has one).
-  const grokDefault = [grokConfig, grokRendering, store];
-  const grokWork = [workGrokConfig, workGrokRendering, store];
-  const rows: [string[], string[]][] = [
-    [
-      ["profile", "sync", "--dry-run"],
-      [settings, config, rendering, ...grokDefault],
-    ],
-    [["profile", "sync", "--claude", "--dry-run"], [settings]],
-    [["profile", "sync", "--codex", "--dry-run"], [config]],
-    [["profile", "sync", "--antigravity", "--dry-run"], [rendering]],
+/** Every file a wiring verb's plan may name under `home`, by harness and profile. */
+function wiringFiles(home: string) {
+  return {
+    settings: join(home, ".claude", "settings.json"),
+    workSettings: join(home, ".claude", "settings-work.json"),
+    config: join(home, ".codex", "config.toml"),
+    workConfig: join(home, ".codex", "work.config.toml"),
+    store: join(home, "state.json"),
+    rendering: join(home, "antigravity", "default.env.json"),
+    workRendering: join(home, "antigravity", "work.env.json"),
+    grokConfig: join(home, ".grok", "config.toml"),
+    grokRendering: join(home, "grok", "default.env.json"),
+    workGrokConfig: join(home, "grok", "work", "config.toml"),
+    workGrokRendering: join(home, "grok", "work.env.json"),
+    opencodeConfig: join(home, ".config", "opencode", "opencode.json"),
+    opencodeKey: join(home, "opencode", "default.key"),
+    workOpencodeConfig: join(home, "opencode", "work", "opencode.json"),
+    workOpencodeKey: join(home, "opencode", "work.key"),
+  };
+}
+
+/** The plan each verb and scope names: a named profile's codex wiring is its own toml AND its
+ *  selection into config.toml; its Claude wiring is its own settings file alone; its Antigravity
+ *  wiring is its own rendering; its Grok wiring is the config.toml of its own home and its
+ *  rendering, the tables claimed in the store (every Grok pass records its claims, so the store is
+ *  in every plan that has one); its OpenCode wiring is the opencode.json of its own home and its
+ *  key file. */
+function dryRunRows(f: ReturnType<typeof wiringFiles>): [string[], string[]][] {
+  // One plan names each file once, however many passes claim the store.
+  const scope = (...lists: string[][]): string[] => [...new Set(lists.flat())];
+  const grokDefault = [f.grokConfig, f.grokRendering, f.store];
+  const grokWork = [f.workGrokConfig, f.workGrokRendering, f.store];
+  // An OpenCode re-render records no new claim, so its own plan names its two files alone.
+  const opencodeDefault = [f.opencodeConfig, f.opencodeKey];
+  const opencodeWork = [f.workOpencodeConfig, f.workOpencodeKey];
+  const defaults = scope([f.settings, f.config, f.rendering], grokDefault, opencodeDefault);
+  const work = scope(
+    [f.workSettings, f.config, f.workConfig, f.workRendering],
+    grokWork,
+    opencodeWork,
+  );
+  return [
+    [["profile", "sync", "--dry-run"], defaults],
+    [["profile", "sync", "--claude", "--dry-run"], [f.settings]],
+    [["profile", "sync", "--codex", "--dry-run"], [f.config]],
+    [["profile", "sync", "--antigravity", "--dry-run"], [f.rendering]],
     [["profile", "sync", "--grok", "--dry-run"], grokDefault],
+    [["profile", "sync", "--opencode", "--dry-run"], opencodeDefault],
     // Several flags select several, one family with `init`'s.
     [
       ["profile", "sync", "--claude", "--codex", "--dry-run"],
-      [settings, config],
+      [f.settings, f.config],
     ],
-    [
-      ["profile", "work", "sync", "--dry-run"],
-      [workSettings, config, workConfig, workRendering, ...grokWork],
-    ],
-    [
-      ["sync", "--dry-run"],
-      [
-        settings,
-        config,
-        workSettings,
-        workConfig,
-        rendering,
-        workRendering,
-        ...grokDefault,
-        workGrokConfig,
-        workGrokRendering,
-      ],
-    ],
-    [
-      ["profile", "work", "add", "--proxy", "--dry-run"],
-      [store, workSettings, config, workConfig, workRendering, workGrokConfig, workGrokRendering],
-    ],
-    [
-      ["profile", "add", "--proxy", "--dry-run"],
-      [store, settings, config, rendering, grokConfig, grokRendering],
-    ],
+    [["profile", "work", "sync", "--dry-run"], work],
+    [["sync", "--dry-run"], scope(defaults, work)],
+    [["profile", "work", "add", "--proxy", "--dry-run"], work],
+    [["profile", "add", "--proxy", "--dry-run"], defaults],
   ];
+}
+
+test("a wiring verb's dry run names the files its scope would touch and no other, and writes nothing: the agent flags, a name, and the default's two spellings", () => {
+  const scratch = scratchHome();
+  seedProxyProfiles(scratch);
+  const rows = dryRunRows(wiringFiles(scratch.home));
   const before = treeContents(scratch.home);
   for (const [args, named] of rows) {
     const proc = observe(args, scratch);
@@ -426,6 +429,7 @@ test("add and del ask before a change: a script without --yes is refused, --yes 
       "  cl --profile work         launch Claude",
       "  cx --profile work         launch Codex",
       "  gk --profile work         launch Grok",
+      "  oc --profile work         launch OpenCode",
       "  agent profile work start  start its proxy daemon by hand",
       "  agent profile work stop   stop it",
     ].join("\n"),
@@ -898,7 +902,13 @@ function expectScopedExports(scratch: ScratchHome): string {
   expect(named.credential).toEqual({ githubToken: null, authProvider: null, ghUser: null });
   expect(Object.keys(named.profiles)).toEqual(["work"]);
   expect(named.profiles.work).toMatchObject({ mode: "proxy", authProvider: "gh-token" });
-  expect(named.modes).toEqual({ codex: "none", claude: "none", antigravity: "none", grok: "none" });
+  expect(named.modes).toEqual({
+    codex: "none",
+    claude: "none",
+    antigravity: "none",
+    grok: "none",
+    opencode: "none",
+  });
 
   const byDefault = JSON.parse(
     observe(["profile", "settings", "export"], scratch).stdout,
@@ -918,6 +928,7 @@ function expectScopedExports(scratch: ScratchHome): string {
     claude: "proxy",
     antigravity: "proxy",
     grok: "proxy",
+    opencode: "proxy",
   });
 
   const whole = observe(["settings", "export"], scratch).stdout;
@@ -966,6 +977,7 @@ function expectNamedImportLandsAlone(scratch: ScratchHome, twin: ScratchHome): s
     claude: "none",
     antigravity: "none",
     grok: "none",
+    opencode: "none",
   });
   return bundleFile;
 }
@@ -1062,7 +1074,7 @@ function expectSlotlessBundlesRefused(twin: ScratchHome): void {
       config: { global: {}, profiles: {} },
       credential: { githubToken: null, authProvider: null, ghUser: null },
       profiles: {},
-      modes: { codex: "none", claude: "none", antigravity: "none", grok: "none" },
+      modes: { codex: "none", claude: "none", antigravity: "none", grok: "none", opencode: "none" },
     }),
   );
   const beforeEmpty = observe(["settings", "export"], twin).stdout;

@@ -7,6 +7,7 @@
     "codex": ["src/harness/codex/"],
     "antigravity": ["src/harness/antigravity/"],
     "grok": ["src/harness/grok/"],
+    "opencode": ["src/harness/opencode/"],
     "copilot": ["src/copilot/"],
     "proxy": ["src/proxy/"],
     "proxy_preload": ["src/proxy/preload/"],
@@ -45,6 +46,7 @@
       "codex",
       "copilot",
       "grok",
+      "opencode",
       "install",
       "proxy",
       "store",
@@ -63,6 +65,7 @@
       "codex",
       "copilot",
       "grok",
+      "opencode",
       "harness",
       "proxy",
       "shell",
@@ -86,6 +89,7 @@
       "lib"
     ],
     "antigravity": ["copilot", "harness", "proxy", "store", "lib"],
-    "grok": ["copilot", "harness", "proxy", "store", "lib"]
+    "grok": ["copilot", "harness", "proxy", "store", "lib"],
+    "opencode": ["copilot", "harness", "proxy", "store", "lib"]
   }
 }

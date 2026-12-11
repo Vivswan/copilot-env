@@ -35,8 +35,11 @@ export const MODELS_ROLES = ["default", "session_summary"] as const;
 
 export type ModelsRole = (typeof MODELS_ROLES)[number];
 
+/** The wires grok posts: the shared picker's, less the messages wire grok has no backend for. */
+export type GrokWire = Exclude<PickerWire, "messages">;
+
 /** grok's `api_backend` name per Copilot wire (grok 1.0.106). */
-export const GROK_API_BACKENDS: Readonly<Record<PickerWire, string>> = {
+export const GROK_API_BACKENDS: Readonly<Record<GrokWire, string>> = {
   chat: "chat_completions",
   responses: "responses",
 };
@@ -305,9 +308,9 @@ function authorizationHeader(holder: Record<string, unknown>, section: string): 
 
 /** The wire a table's `api_backend` names: absent is grok's own default, the chat wire; null for
  *  a backend that is not one of ours (grok's `messages`, a typo). */
-export function wireOfBackend(backend: unknown): PickerWire | null {
+export function wireOfBackend(backend: unknown): GrokWire | null {
   if (backend === undefined) return "chat";
-  const wires = Object.keys(GROK_API_BACKENDS) as PickerWire[];
+  const wires = Object.keys(GROK_API_BACKENDS) as GrokWire[];
   return wires.find((wire) => GROK_API_BACKENDS[wire] === backend) ?? null;
 }
 

@@ -54,11 +54,13 @@ cl --profile work        # Claude under the profile (its own proxy daemon, own p
 cx --profile work        # Codex under the same profile
 ag --profile work        # Antigravity under the same profile
 gk --profile work        # Grok under the same profile (its own GROK_HOME)
+oc --profile work        # OpenCode under the same profile (its own config dir and database)
 agent profile work del --yes  # stop its daemon, clear its credential, strip every agent's wiring
 ```
 
 - **No fallback:** a named profile hard-fails rather than falling back to the default credential. Re-authenticate one with `agent profile <name> auth`.
 - **Own daemon:** a proxy-mode profile runs its own daemon on its own port: `agent profile <name> start` / `stop`.
-- **Own files:** Claude and Codex each read the profile's own config file, `ag --profile <name>` hands Antigravity its own, and `gk --profile <name>` runs Grok in a home of its own. All are on the [files page](../reference/files.md). Your own keys in Codex's profile file survive a rewire.
+- **Own files:** Claude and Codex each read the profile's own config file, `ag --profile <name>` hands Antigravity its own, `gk --profile <name>` runs Grok in a home of its own, and `oc --profile <name>` OpenCode in its own. All are on the [files page](../reference/files.md). Your own keys in Codex's profile file survive a rewire.
+- **Nothing of OpenCode's in `agent profile env`:** it never activates a named OpenCode profile; the named config dir and database follow the profile's launch alone (`oc --profile <name>`, `ocx --profile <name>`, `agent profile <name> launch opencode`).
 - **Web-search caveat:** a DIRECT profile over a PROXY default has no search path in Claude. The builtin 400s on Direct, and the machine-global MCP server is only registered while the default wiring is direct ([web search](../agents/claude.md#web-search-for-claude-code)).
 - **Workaround:** register the server by hand there, under a name other than `copilot-env`. A hand-written entry under that name would stop a later default wiring from registering its own.

@@ -77,7 +77,7 @@ A state key is refused by `set` and `unset` by name, naming the command that own
 | `static-key`  | `profile` | `none`                        | Which configs bake the token   |
 
 - **`passthrough`:** a PAT cannot do the proxy's token exchange, so `agent start` sends it as the bearer itself. `auto` detects a PAT; `on` / `off` force it.
-- **`static-key`:** which agents' configs carry the credential value in place of a helper command: `none`, `claude`, `codex`, or `all`. Antigravity's and Grok's renderings always carry it ([how agy is wired](../agents/antigravity.md#how-agy-is-wired), [how grok is wired](../agents/grok.md#how-grok-is-wired)).
+- **`static-key`:** which agents' configs carry the credential value in place of a helper command: `none`, `claude`, `codex`, or `all`. Antigravity's and Grok's renderings always carry it ([how agy is wired](../agents/antigravity.md#how-agy-is-wired), [how grok is wired](../agents/grok.md#how-grok-is-wired)); OpenCode's lives in the key file its config references, in both modes ([OpenCode](../agents/opencode.md)).
 - **A baked value does not follow `agent auth`** on the default profile: re-run `agent init` after it.
 
 ## daemon
@@ -154,6 +154,14 @@ A state key is refused by `set` and `unset` by name, naming the command that own
 | `grok.models` | `profile-default` | `auto`  | grok model list; auto=catalog |
 
 `grok.models` is the set of Copilot tables grok's picker gains, the [Grok page](../agents/grok.md#the-model-picker) says why they are rendered at all: `auto` lists the catalog's chat models on a route grok posts, each table on the route the model lists (`chat_completions`, or `responses` for a model on `/responses` alone), a comma list names the tables (grok's built-ins stay in its picker).
+
+## opencode
+
+| Key               | Scope             | Default | Effect                        |
+| ----------------- | ----------------- | ------- | ----------------------------- |
+| `opencode.models` | `profile-default` | `auto`  | OpenCode models; auto=catalog |
+
+`opencode.models` is the set of Copilot models OpenCode's `copilot-env` provider lists, the [OpenCode page](../agents/opencode.md) says why they are rendered at all: `auto` lists the catalog's chat models on a route OpenCode posts, each on the route the model lists (`/v1/messages`, else `/responses`, else `/chat/completions`), a comma list names the models (OpenCode's own providers stay).
 
 ## probe
 

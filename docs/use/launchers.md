@@ -6,7 +6,7 @@ order: 2
 
 # Shell integration and launchers
 
-The installer wires the `agent` wrapper into your shell and exports the proxy env; the `ag` / `cl` / `co` / `cx` / `gk` launchers are opt-in shell functions over `agent profile launch`.
+The installer wires the `agent` wrapper into your shell and exports the proxy env; the `ag` / `cl` / `co` / `cx` / `gk` / `oc` launchers are opt-in shell functions over `agent profile launch`.
 
 ## Shell integration
 
@@ -36,11 +36,13 @@ cx  = agent profile launch codex     reads the configured Codex provider; a prox
 co  = agent profile launch copilot   runs Copilot
 gk  = agent profile launch grok      pins grok's home and credential from the profile's wiring; a
                                       proxy-backed or unconfigured setup starts the proxy first
+oc  = agent profile launch opencode  runs opencode --standalone on the profile's entry and key file; a
+                                      proxy-backed or unconfigured setup starts the proxy first
 ```
 
-- **Named profiles:** `ag --profile <name>` / `cl --profile <name>` / `cx --profile <name>` / `gk --profile <name>` launch under a [named profile](profiles.md#named-profiles) instead, the same as `agent profile <name> launch agy` / `claude` / `codex` / `grok`. Leading arguments only; the default setup is untouched.
+- **Named profiles:** `ag --profile <name>` / `cl --profile <name>` / `cx --profile <name>` / `gk --profile <name>` / `oc --profile <name>` launch under a [named profile](profiles.md#named-profiles) instead, the same as `agent profile <name> launch agy` / `claude` / `codex` / `grok` / `opencode`. Leading arguments only; the default setup is untouched.
 - **Over an alias (bash, zsh):** a launcher takes its name over an alias of the same name, so oh-my-zsh's git plugin alias `gk` (gitk) gives way to the grok launcher.
-- **Without the shell functions:** `agent profile launch <claude|codex|agy|grok|copilot> [--relaxed] -- <args...>` works directly too, and `agent profile <name> launch <claude|codex|agy|grok>` for a named profile (`copilot` takes no profile).
+- **Without the shell functions:** `agent profile launch <claude|codex|agy|grok|opencode|copilot> [--relaxed] -- <args...>` works directly too, and `agent profile <name> launch <claude|codex|agy|grok|opencode>` for a named profile (`copilot` takes no profile).
 
 Each has a more-permissive variant that adds the agent's most-relaxed flag (`agent profile launch ... --relaxed`):
 
@@ -51,5 +53,6 @@ Each has a more-permissive variant that adds the agent's most-relaxed flag (`age
 | `cox`    | `--allow-all`                    |
 | `cxx`    | two bypass flags, below          |
 | `gkx`    | `--always-approve`               |
+| `ocx`    | `--auto`                         |
 
 - **`cxx`** adds `--dangerously-bypass-approvals-and-sandbox` and `--dangerously-bypass-hook-trust`.

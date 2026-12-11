@@ -23,6 +23,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { consola } from "consola";
 import { RenameRefusedError } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
+import { underRealAncestor } from "../lib/fs/real_ancestor.ts";
 import { userHomeDir } from "../lib/os/home.ts";
 import {
   ASSET_ROOT,
@@ -82,6 +83,7 @@ export const MATERIALIZED_ASSET_FILES = [
   "src/lib/fs/disk.ts",
   "src/lib/fs/facade.ts",
   "src/lib/fs/overlay.ts",
+  "src/lib/fs/real_ancestor.ts",
   "src/lib/os/home.ts",
   "src/lib/os/hostname.ts",
   "src/lib/text/json.ts",
@@ -443,24 +445,16 @@ export type InstallPlan =
 
 /** Canonicalize for the unsafe-target guard: the longest existing prefix resolved physically
  *  (symlinks; on Windows also junctions and 8.3 short names, via the OS realpath), the
- *  not-yet-existing tail re-appended lexically. Null when the prefix cannot be resolved (a
- *  dangling symlink, a loop, an unreadable parent), so the guard refuses rather than trust a
- *  path it cannot prove. */
+ *  not-yet-existing tail re-appended lexically (underRealAncestor, probing by directory entry so
+ *  a dangling link is the prefix). Null when the prefix cannot be resolved (a dangling symlink, a
+ *  loop, an unreadable parent), so the guard refuses rather than trust a path it cannot prove. */
 function canonicalizeForGuard(path: string): string | null {
-  let base = resolve(path);
-  const tail: string[] = [];
-  while (fs.entryAbsent(base)) {
-    const parent = dirname(base);
-    if (parent === base) break; // walked off the root; realpath below decides
-    tail.unshift(basename(base));
-    base = parent;
-  }
+  const entryProbes = { exists: (entry: string) => !fs.entryAbsent(entry), realpath: fs.realpath };
   try {
-    base = fs.realpath(base);
+    return underRealAncestor(resolve(path), entryProbes);
   } catch {
     return null;
   }
-  return tail.length > 0 ? join(base, ...tail) : base;
 }
 
 /** The REAL canonical twin of the shell installers' pre-download check: they only absolutize

@@ -31,6 +31,7 @@ import type { ShownValue } from "./disk.ts";
 import * as disk from "./disk.ts";
 import { type DirEntry, type EntryStats, errno, rmDirectoryRefused } from "./disk.ts";
 import { RenameRefusedError } from "./errno.ts";
+import { realpathProbes, underRealAncestor } from "./real_ancestor.ts";
 
 /** What the run holds at a key, for the report: a planned file (its text when the run wrote it as
  *  text, else its bytes alone), a directory (fresh: the disk below it is hidden), a link, or a
@@ -624,15 +625,11 @@ export class Overlay {
     const key = this.key(path, "lstat");
     if (this.view(key, "lstat", path) === null) throw errno("ENOENT", "lstat", path);
     if (!WINDOWS) return key;
-    const tail: string[] = [];
-    for (let cur = key; ; cur = dirname(cur)) {
-      try {
-        return join(disk.realpath(cur), ...tail);
-      } catch {
-        // Not on the disk (planned, or under a fresh directory): its parent may be.
-      }
-      if (dirname(cur) === cur) return key;
-      tail.unshift(basename(cur));
+    try {
+      return underRealAncestor(key, realpathProbes(disk.realpath));
+    } catch {
+      // Nothing of it on the disk down to the root (an absent drive): the key is the spelling.
+      return key;
     }
   }
 

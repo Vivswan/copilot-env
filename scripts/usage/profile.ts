@@ -26,6 +26,7 @@ import { resolveClaudeHome } from "../../src/harness/claude/paths.ts";
 import { knownCodexHomes } from "../../src/harness/codex/home.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../../src/lib/fs/errno.ts";
+import { realpathProbes, underRealAncestor } from "../../src/lib/fs/real_ancestor.ts";
 import { isRecord, positiveNumber } from "../../src/lib/text/json.ts";
 import { byCodeUnit } from "../../src/lib/text/order.ts";
 import {
@@ -135,20 +136,14 @@ interface Args {
 }
 
 /** `file` resolved against the cwd with the symlinks of its longest existing prefix followed:
- *  a link into the checkout, whether the file itself or a directory above it, names the checkout. */
+ *  a link into the checkout, whether the file itself or a directory above it, names the checkout.
+ *  A root that cannot be resolved (an absent drive) leaves the lexical path. */
 function realTarget(file: string): string {
-  let existing = path.resolve(file);
-  const missing: string[] = [];
-  for (;;) {
-    try {
-      return path.join(realpathSync(existing), ...missing);
-    } catch {
-      const parent = path.dirname(existing);
-      // A root that cannot be resolved (an absent drive): the lexical path is all there is.
-      if (parent === existing) return path.join(existing, ...missing);
-      missing.unshift(path.basename(existing));
-      existing = parent;
-    }
+  const resolved = path.resolve(file);
+  try {
+    return underRealAncestor(resolved, realpathProbes(realpathSync));
+  } catch {
+    return resolved;
   }
 }
 

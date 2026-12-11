@@ -252,9 +252,9 @@ export interface Vendor {
   /** The vendor's documented one-liner for a POSIX shell. */
   posixLine(pin: string | null): string;
 
-  /** The vendor's PowerShell installer, winget where that is all it offers, or copilot-env's PowerShell steps where it ships only archives. */
+  /** The vendor's PowerShell installer, winget where that is all it offers, or copilot-env's own PowerShell steps (`steps`) where it ships no native PowerShell installer. */
   windows:
-    | { kind: "powershell"; line(pin: string | null, host: InstallHost): string }
+    | { kind: "powershell" | "steps"; line(pin: string | null, host: InstallHost): string }
     | { kind: "winget"; id: string; manualDownload: string };
 
   /** The directory the installer puts the binary in, as its script resolves it from `host`
@@ -781,20 +781,23 @@ function opencodeProfileRule(host: InstallHost): OpencodeProfileRule | null {
 /** The OpenCode installer's rc edit: its PATH line appended to the first of the shell's
  *  candidates that is a regular file, or that a dry run's earlier plan may create (disclosed as
  *  conditional), in the script's order; else the file it makes for zsh or fish; else nothing. The
- *  script's `-f` and `>>` go through a symlinked rc file, so the row names the file the link
- *  reaches (followLinks). It edits only when its bin dir is not on the PATH it inherits, which
- *  copilot-env leaves as the shell's. */
+ *  script's `-f` and `>>` go through a symlinked rc file, so the row names the file the kernel
+ *  resolves it to (host.realpath: a relative link against its own directory's real path). It edits
+ *  only when its bin dir is not on the PATH it inherits, which copilot-env leaves as the shell's. */
 function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
   const rule = opencodeProfileRule(host);
   if (rule === null) return [];
   const detail = `a ${rule.label} line it appends when its directory is not on PATH`;
 
   for (const candidate of rule.candidates) {
-    const path = followLinks(host, candidate);
-    if (host.isFile(candidate)) return [{ kind: "file", path, detail }];
+    if (host.isFile(candidate)) return [{ kind: "file", path: host.realpath(candidate), detail }];
     if (host.planned?.has(candidate)) {
       return [
-        { kind: "file", path, detail: `${detail}, once the earlier installer creates the file` },
+        {
+          kind: "file",
+          path: candidate,
+          detail: `${detail}, once the earlier installer creates the file`,
+        },
       ];
     }
   }
@@ -802,7 +805,7 @@ function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
   return [
     {
       kind: "file",
-      path: followLinks(host, rule.made),
+      path: rule.made,
       detail: `made when the shell has none of its rc files (a new Mac), its ${rule.label} line appended when its directory is not on PATH`,
     },
   ];
@@ -864,17 +867,16 @@ function githubPathWrite(host: InstallHost): VendorWrite[] {
   ];
 }
 
-/** copilot-env's PowerShell steps for OpenCode, where the vendor ships no Windows installer: its
- *  bash script's own procedure (install lines 31-239 and 353-417), one statement each, in
- *  single-quoted strings so the line travels through `-Command` as the other vendors' do. The
- *  version is the pin, else VERSION, else the pointer's; the build is windows-x64 or
- *  windows-arm64 (the script's processor reads), never `-baseline`; the tarball is unpacked by the
- *  tar Windows ships in the runtime's temp dir (the plan's own, so the disclosure names the same
- *  one) and opencode.exe copied into the bin dir, the staging dir removed on any exit; then the
- *  shim beside it, the bin dir first on the User Path as the Codex and Grok installers put theirs,
- *  and under GitHub Actions the GITHUB_PATH append. The User Path goes through the .NET pair the
- *  vendors' Windows installers use: the setter broadcasts the change a new terminal needs, and the
- *  pair stores a REG_EXPAND_SZ value back expanded, as REG_SZ. */
+/** `text` as a PowerShell expression with no double quote in it, since the line travels through
+ *  `-Command`: single-quoted pieces, [char]34 between them. */
+function powershellText(text: string): string {
+  const pieces = text.split('"').map(quotePowerShell);
+  return pieces.length === 1 ? quotePowerShell(text) : `(${pieces.join(" + [char]34 + ")})`;
+}
+
+/** copilot-env's PowerShell steps for OpenCode, where the vendor ships no native PowerShell
+ *  installer: its bash script's own procedure (install lines 31-239 and 353-417), one statement
+ *  each, every double quote as [char]34 (powershellText), since the line travels through `-Command`. */
 function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
   const version =
     pin === null
@@ -889,6 +891,7 @@ function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
     "Copy-Item -Force -Path (Join-Path $tmp 'package\\bin\\opencode.exe') -Destination (Join-Path $bin 'opencode.exe')",
   ].join("; ");
   const shim = `Join-Path $bin '${OPENCODE_SHIM_NAME}.cmd'`;
+  const shimLines = OPENCODE_SHIM_CMD.split("\n").map(powershellText).join(", ");
   const older = `(Join-Path $bin '${OPENCODE_SHIM_NAME}'), (Join-Path $bin '${OPENCODE_SHIM_NAME}.exe')`;
   return [
     "$ErrorActionPreference = 'Stop'",
@@ -902,7 +905,9 @@ function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
     "New-Item -ItemType Directory -Force -Path $bin, $tmp | Out-Null",
     `try { ${staged} } finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -Path $tmp }`,
     `Remove-Item -Force -ErrorAction SilentlyContinue -Path ${older}`,
-    `[IO.File]::WriteAllText((${shim}), (('@echo off', ([char]34 + '%~dp0opencode.exe' + [char]34 + ' %*'), 'exit /b %errorlevel%', '') -join [char]10))`,
+    `[IO.File]::WriteAllText((${shim}), ((${shimLines}) -join [char]10))`,
+    // The .NET pair the vendors' Windows installers use: its setter broadcasts the change a new
+    // terminal needs; the getter expands a REG_EXPAND_SZ value, so the setter writes it back as REG_SZ.
     "$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')",
     "$entries = if ($userPath) { $userPath -split ';' | Where-Object { $_ -ne '' } } else { @() }",
     "if ($entries -notcontains $bin) { [Environment]::SetEnvironmentVariable('Path', ((@($bin) + $entries) -join ';'), 'User') }",
@@ -1325,14 +1330,14 @@ export const VENDORS = {
   // OpenCode 2's installer (read 2026-12-10) unpacks one npm tarball in its staging dir, moves the
   // binary into ~/.opencode/bin, writes the opencode2 shim beside it, and appends a PATH line to
   // the rc file $SHELL names when its bin dir is off the PATH it inherits: copilot-env leaves that
-  // PATH as the shell's, so the edit lands as the vendor documents it. The vendor ships no Windows
-  // installer, so the Windows arm is copilot-env's PowerShell port of the script's own steps.
+  // PATH as the shell's, so the edit lands as the vendor documents it. The vendor ships no native
+  // PowerShell installer, so the Windows arm is copilot-env's PowerShell port of the script's steps.
   opencode: {
     releases: { kind: "npm", package: OPENCODE_NPM_PACKAGE, artifacts: opencodeArtifacts },
     npmPackage: OPENCODE_NPM_PACKAGE,
     posixLine: (pin) =>
       `curl -fsSL ${OPENCODE_INSTALL_SH} | bash${pin === null ? "" : ` -s -- --version ${pin}`}`,
-    windows: { kind: "powershell", line: opencodeWindowsLine },
+    windows: { kind: "steps", line: opencodeWindowsLine },
     binDir: opencodeBinDir,
     // `requested_version=${VERSION:-}` (install line 31): a VERSION in the shell is the pin when
     // the line names none, on Windows through the same read in copilot-env's steps.

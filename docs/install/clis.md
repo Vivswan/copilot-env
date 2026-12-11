@@ -25,7 +25,7 @@ winget install --id GitHub.Copilot --scope user --location "$env:LOCALAPPDATA\Mi
 irm https://chatgpt.com/codex/install.ps1 | iex                                  # Codex CLI
 irm https://antigravity.google/cli/install.ps1 | iex                             # Antigravity CLI
 irm https://x.ai/cli/install.ps1 | iex                                           # Grok CLI
-# OpenCode ships no Windows installer: agent shell clis unpacks its npm build itself (below)
+# OpenCode ships no native PowerShell installer: agent shell clis unpacks its npm build itself (below)
 ```
 
 - **No Node.js or npm is needed.** The Claude installer removes an older `npm install -g @anthropic-ai/claude-code` itself when npm is on PATH; the other vendors' npm copies stay until you remove them:
@@ -36,13 +36,13 @@ npm uninstall -g @github/copilot @openai/codex @xai-official/grok @opencode/cli
 
 - **Every run prints** the installer line it runs and names every file that installer writes outside copilot-env's homes, the shell profile it may add a PATH line to included.
 - **On Linux and macOS, `agent shell clis` runs the Grok line with its bin dir (`GROK_BIN_DIR`, else `~/.grok/bin`) led onto the installer's PATH.** Run by hand with that directory off PATH, the script links `agent` into the first of `~/.local/bin` and `/usr/local/bin` that exists, is writable, and is on PATH, over a copilot-env launcher sitting there; the PowerShell installer has no such step.
-- **On Windows, `agent shell clis` installs OpenCode through copilot-env's PowerShell port of the vendor's install steps** (the vendor ships no installer there): it downloads OpenCode's npm build for your CPU, unpacks `opencode.exe` from it with the `tar` Windows 10 build 17063 or newer ships, writes the `opencode2.cmd` shim beside it under `%USERPROFILE%\.opencode\bin`, and adds that directory to your User Path, first, when it is not there yet.
+- **On Windows, `agent shell clis` installs OpenCode through copilot-env's PowerShell port of the vendor's install steps** (the vendor ships no native PowerShell installer): it downloads OpenCode's npm build for your CPU, unpacks `opencode.exe` from it with the `tar` Windows 10 build 17063 or newer ships, writes the `opencode2.cmd` shim beside it under `%USERPROFILE%\.opencode\bin`, and adds that directory to your User Path, first, when it is not there yet.
 
 ## Flags
 
 - **`--cooldown N`:** an older release per vendor, by the rule below. Without it, each vendor installs its latest, or the version an exported shell variable of its own already pins (OpenCode's `VERSION`, below).
 - **`--no-sudo`:** skips winget, the Copilot CLI's only installer on Windows. The other installers are user-local everywhere.
-- **`--no-prereqs`:** only reports which CLIs are installed, with their versions; the `--version` run is a CLI's first run where it has had none, and the ledger names what that makes (OpenCode's files below).
+- **`--no-prereqs`:** only reports which CLIs are installed, with their versions; the `--version` run is a CLI's first run where it has had none, and the ledger names what that makes (OpenCode's files below). Under `--dry-run` a CLI whose first run writes files (OpenCode) is named by its path, its files planned and its version unchecked.
 - **`--no-rc`:** the installs and the report, and copilot-env's [shell integration](../use/launchers.md#shell-integration) block written to no rc file; on Windows the execution policy stays as it is. You source the block from a file of your own, one allowed to load it. The vendors' own profile edits are theirs; the ledger names them.
 
 What `--cooldown N` selects:

@@ -4,6 +4,8 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -1601,9 +1603,11 @@ function opencodePlan(at: InstallHost): InstallerCommand {
   return plan.command;
 }
 
-/** The rc rows of OpenCode's plan: the rows at a path of the shell's, not one of OpenCode's own. */
-function opencodeRcRows(at: InstallHost): VendorWrite[] {
-  return opencodePlan(at).writes.filter((write) => !write.path.includes("opencode"));
+/** The rc rows of OpenCode's plan, as paths: the rows at a path of the shell's, not one of OpenCode's own. */
+function opencodeRcRows(at: InstallHost): string[] {
+  return opencodePlan(at)
+    .writes.filter((write) => !write.path.includes("opencode"))
+    .map((write) => write.path);
 }
 
 /** A host's `isFile` answering yes for `present` alone. */
@@ -1611,20 +1615,12 @@ function rcFiles(...present: string[]): InstallHost["isFile"] {
   return (path) => present.includes(path);
 }
 
-/** The detail of OpenCode's rc row on a file that exists. */
-const RC_LINE = "a PATH line it appends when its directory is not on PATH";
-
-/** The detail of OpenCode's rc row on the file it makes for a zsh or fish host with none. */
-function rcMade(kind: string): string {
-  return `made when the shell has none of its rc files (a new Mac), its ${kind} line appended when its directory is not on PATH`;
-}
-
-/** The rc row the OpenCode plan carries per shell and files present (the test below says the rule). */
-const OPENCODE_RC_ROWS: Array<[string, InstallHost, VendorWrite[]]> = [
+/** The rc file the OpenCode plan names per shell and files present (the test below says the rule). */
+const OPENCODE_RC_ROWS: Array<[string, InstallHost, string[]]> = [
   [
     "bash, .profile alone",
     host("linux", { env: { SHELL: "/bin/bash" }, isFile: rcFiles("/home/user/.profile") }),
-    [{ kind: "file", path: "/home/user/.profile", detail: RC_LINE }],
+    ["/home/user/.profile"],
   ],
   [
     "bash, .bash_profile before .profile",
@@ -1632,7 +1628,7 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, VendorWrite[]]> = [
       env: { SHELL: "/bin/bash" },
       isFile: rcFiles("/home/user/.bash_profile", "/home/user/.profile"),
     }),
-    [{ kind: "file", path: "/home/user/.bash_profile", detail: RC_LINE }],
+    ["/home/user/.bash_profile"],
   ],
   [
     "bash under XDG_CONFIG_HOME",
@@ -1640,7 +1636,7 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, VendorWrite[]]> = [
       env: { SHELL: "/bin/bash", XDG_CONFIG_HOME: "/home/user/cfg" },
       isFile: rcFiles("/home/user/cfg/bash/.bashrc"),
     }),
-    [{ kind: "file", path: "/home/user/cfg/bash/.bashrc", detail: RC_LINE }],
+    ["/home/user/cfg/bash/.bashrc"],
   ],
   ["bash with none", host("linux", { env: { SHELL: "/bin/bash" } }), []],
   [
@@ -1651,7 +1647,7 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, VendorWrite[]]> = [
   [
     "zsh with none makes .zshrc",
     host("darwin", { env: { SHELL: "/bin/zsh" } }),
-    [{ kind: "file", path: "/home/user/.zshrc", detail: rcMade("PATH") }],
+    ["/home/user/.zshrc"],
   ],
   [
     "zsh under ZDOTDIR",
@@ -1659,27 +1655,21 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, VendorWrite[]]> = [
       env: { SHELL: "/bin/zsh", ZDOTDIR: "/home/user/.config/zsh" },
       isFile: rcFiles("/home/user/.config/zsh/.zshenv"),
     }),
-    [{ kind: "file", path: "/home/user/.config/zsh/.zshenv", detail: RC_LINE }],
+    ["/home/user/.config/zsh/.zshenv"],
   ],
   [
     "zsh through a symlinked .zshrc",
     host("linux", {
       env: { SHELL: "/usr/bin/zsh" },
       isFile: rcFiles("/home/user/.zshrc"),
-      entry: entriesOf([], { "/home/user/.zshrc": "dotfiles/zshrc" }),
+      realpath: (path) => (path === "/home/user/.zshrc" ? "/home/user/dotfiles/zshrc" : path),
     }),
-    [{ kind: "file", path: "/home/user/dotfiles/zshrc", detail: RC_LINE }],
+    ["/home/user/dotfiles/zshrc"],
   ],
   [
     "fish with none makes config.fish",
     host("linux", { env: { SHELL: "/usr/bin/fish" } }),
-    [
-      {
-        kind: "file",
-        path: "/home/user/.config/fish/config.fish",
-        detail: rcMade("fish_add_path"),
-      },
-    ],
+    ["/home/user/.config/fish/config.fish"],
   ],
   [
     "fish",
@@ -1687,18 +1677,12 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, VendorWrite[]]> = [
       env: { SHELL: "/usr/bin/fish" },
       isFile: rcFiles("/home/user/.config/fish/config.fish"),
     }),
-    [
-      {
-        kind: "file",
-        path: "/home/user/.config/fish/config.fish",
-        detail: "a fish_add_path line it appends when its directory is not on PATH",
-      },
-    ],
+    ["/home/user/.config/fish/config.fish"],
   ],
   [
     "sh takes /etc/profile",
     host("linux", { env: { SHELL: "/bin/sh" }, isFile: rcFiles("/etc/profile") }),
-    [{ kind: "file", path: "/etc/profile", detail: RC_LINE }],
+    ["/etc/profile"],
   ],
   [
     "ksh gets no edit",
@@ -1708,18 +1692,12 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, VendorWrite[]]> = [
   [
     "no SHELL takes the login shell",
     host("linux", { loginShell: () => "/usr/bin/zsh", isFile: rcFiles("/home/user/.zshrc") }),
-    [{ kind: "file", path: "/home/user/.zshrc", detail: RC_LINE }],
+    ["/home/user/.zshrc"],
   ],
   [
     "an earlier plan's .bashrc",
     host("linux", { env: { SHELL: "/bin/bash" }, planned: new Set(["/home/user/.bashrc"]) }),
-    [
-      {
-        kind: "file",
-        path: "/home/user/.bashrc",
-        detail: `${RC_LINE}, once the earlier installer creates the file`,
-      },
-    ],
+    ["/home/user/.bashrc"],
   ],
 ];
 
@@ -1738,6 +1716,38 @@ test(
   () => {
     for (const [name, at, expected] of OPENCODE_RC_ROWS) {
       expect(opencodeRcRows(at), name).toEqual(expected);
+    }
+  },
+);
+
+// The script's `>>` goes through the kernel, which resolves a relative link against the real path
+// of the link's own directory. A hand-made tree: ZDOTDIR is a link to a dotfiles dir whose .zshrc
+// is a relative link into a sibling dir, so a normalization of the link's text under ZDOTDIR would
+// name a file that does not exist.
+test.skipIf(process.platform === "win32")(
+  "the OpenCode rc row names the file a chain of links reaches as the kernel resolves it: a relative link under a linked ZDOTDIR lands beside the link's real directory",
+  () => {
+    let dir = tempDir("copilot-setup-rc-links-");
+    try {
+      mkdirSync(join(dir, "dotfiles", "shared"), { recursive: true });
+      mkdirSync(join(dir, "dotfiles", "zsh"), { recursive: true });
+      mkdirSync(join(dir, ".config"), { recursive: true });
+      writeFileSync(join(dir, "dotfiles", "shared", "zshrc"), "");
+      symlinkSync(join("..", "shared", "zshrc"), join(dir, "dotfiles", "zsh", ".zshrc"));
+      symlinkSync(join(dir, "dotfiles", "zsh"), join(dir, ".config", "zsh"));
+      const at = host("linux", {
+        home: dir,
+        env: { SHELL: "/bin/zsh", ZDOTDIR: join(dir, ".config", "zsh") },
+        isFile: (path) => existsSync(path) && statSync(path).isFile(),
+        realpath: realpathSync,
+      });
+      // The rc row by its file name: the temp dir's own path may hold the word opencode.
+      const rcRows = opencodePlan(at)
+        .writes.map((write) => write.path)
+        .filter((path) => path.endsWith("zshrc"));
+      expect(rcRows).toEqual([join(realpathSync(dir), "dotfiles", "shared", "zshrc")]);
+    } finally {
+      dir = removeDir(dir);
     }
   },
 );
@@ -2589,6 +2599,26 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     runs: [],
     launchers: false,
     wired: true,
+  },
+  {
+    name: "--no-prereqs under --dry-run plans a found binary's first-run rows and does not run it, still probes a binary with none, and writes nothing",
+    opts: { preinstalled: ["claude", "opencode"] },
+    args: { clis: VERIFY, dryRun: true },
+    lines: (f) => [
+      // A binary with no first-run rows is probed as ever: nothing of it writes.
+      `Claude Code CLI: claude 9.9.9 (fake) (${join(f.pathBin, "claude")}).`,
+      `OpenCode CLI: ${join(f.pathBin, "opencode")}, its version unchecked in the dry run (a run would write the files the plan names).`,
+      "DRY RUN: nothing was written.",
+    ],
+    plan: (f) => [
+      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, made by the binary when copilot-env runs it for --version, its version unchecked in the dry run, by the OpenCode CLI installer)`,
+      `created -> ${join(f.dir, "tmp", "opencode")}${sep} (a temp dir of its own, left empty, made by the binary when copilot-env runs it for --version, its version unchecked in the dry run, by the OpenCode CLI installer)`,
+    ],
+    // The fake prints its version when run, and a probe that fails warns: neither line, so no spawn.
+    never: ["Installing", "Would install", "opencode 9.9.9", "'opencode --version' did not run"],
+    runs: [],
+    launchers: false,
+    wired: false,
   },
   {
     name: "--no-prereqs reads an npm .cmd shim on PATH as broken by its extension, with the uninstall line, and never spawns it",

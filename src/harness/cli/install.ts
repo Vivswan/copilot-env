@@ -125,6 +125,9 @@ type Proof =
   | { kind: "broken"; path: string; detail: string }
   | { kind: "absent"; candidate: string };
 
+/** The verify-only pass's outcomes: a Proof, or a dry run's found binary with first-run writes, planned and not run. */
+type VerifyProof = Proof | { kind: "unchecked"; path: string };
+
 /** What `--cooldown` resolved for one vendor (see Vendor): the vendor's latest, a channel the
  *  installer takes in a version's place, a version the proof compares against (`env`: the
  *  installer's own variable already names it, so the line stays bare), or the headline saying why
@@ -181,7 +184,7 @@ export function planCliInstall(
   }
 
   const windows = vendor.windows;
-  if (windows.kind === "powershell") {
+  if (windows.kind !== "winget") {
     const line = windows.line(pin, host);
     return {
       kind: "run",
@@ -333,33 +336,68 @@ function proveBinary(
   return { kind: "found", version: proof.line };
 }
 
-/** The binary's first-run writes (Vendor.firstRun) on the ledger before `--no-prereqs` runs it,
- *  as the install pass puts the plan's before its installer; nothing for a vendor without them. */
-function discloseFirstRun(cli: AgentCli, host: InstallHost): void {
+/** The verify-only probe of a binary found at `path`: its first-run writes (Vendor.firstRun) on
+ *  the ledger first, as the install pass puts the plan's before its installer. A dry run plans
+ *  them and runs no binary that has any, since the run would make them in the real home; a binary
+ *  with none is probed, as nothing of it writes. */
+function proveFound(
+  cli: AgentCli,
+  deps: CliInstallDeps,
+  host: InstallHost,
+  path: string,
+  searchPath: string,
+  tail: string,
+): VerifyProof {
   const vendor: Vendor = VENDORS[cli.command];
-  discloseWrites(cli, vendor.firstRun?.(host) ?? []);
+  const firstRun = vendor.firstRun?.(host) ?? [];
+  const unchecked = fs.dryRunActive() && firstRun.length > 0;
+  const clause = "its version unchecked in the dry run";
+  discloseWrites(
+    cli,
+    unchecked
+      ? firstRun.map((write) => ({
+          ...write,
+          detail: write.detail === undefined ? clause : `${write.detail}, ${clause}`,
+        }))
+      : firstRun,
+  );
+  if (unchecked) return { kind: "unchecked", path };
+  return proveBinary(cli, deps, path, searchPath, tail);
 }
 
-/** For a CLI nobody just installed; the vendor's path is tried after PATH, since an installer's
- *  PATH edit lands in new shells, not this process. */
+/** For a CLI nobody just installed: the look over PATH, then over the vendor's bin dir (an
+ *  installer's PATH edit lands in new shells, not this process), the same look resolveAgentCli
+ *  takes, so a directory or an unrunnable file at the vendor's path reads as absent, never as a
+ *  binary. */
 function proveOnPath(
   cli: AgentCli,
   deps: CliInstallDeps,
   searchPath: string,
   host: InstallHost,
-): Proof {
-  const look = classifyAgentCli(cli.command, deps.look(cli.command, searchPath));
-  if (look.kind === "command-script") return { kind: "broken", path: look.path, detail: look.note };
-  if (look.kind === "found") {
-    discloseFirstRun(cli, host);
-    return proveBinary(cli, deps, look.path, searchPath, ".");
+): VerifyProof {
+  const vendor: Vendor = VENDORS[cli.command];
+  const onPath = classifyAgentCli(cli.command, deps.look(cli.command, searchPath));
+  const offPath = onPath.kind === "absent";
+  const look = offPath
+    ? classifyAgentCli(cli.command, deps.look(cli.command, vendor.binDir(host)))
+    : onPath;
+  switch (look.kind) {
+    case "command-script":
+      return { kind: "broken", path: look.path, detail: look.note };
+    case "absent":
+      return { kind: "absent", candidate: installedBinaryPath(cli, host) };
+    case "found":
+      return proveFound(
+        cli,
+        deps,
+        host,
+        look.path,
+        searchPath,
+        offPath ? notOnPathTail(look.path) : ".",
+      );
+    default:
+      return assertNever(look);
   }
-
-  const candidate = installedBinaryPath(cli, host);
-  if (!fs.exists(candidate)) return { kind: "absent", candidate };
-
-  discloseFirstRun(cli, host);
-  return proveBinary(cli, deps, candidate, searchPath, notOnPathTail(candidate));
 }
 
 /** After an install the destination is proven, never an older copy ahead on PATH: an npm copy
@@ -739,9 +777,15 @@ async function installCli(
     command.leadPath.length === 0
       ? []
       : [`with PATH led by ${command.leadPath.join(delimiter)}, the rest this shell's`];
+  // The headline names who assembled the command: the vendor, or copilot-env where it has no PowerShell installer.
+  const vendor: Vendor = VENDORS[cli.command];
+  const through =
+    host.platform === "win32" && vendor.windows.kind === "steps"
+      ? "copilot-env's PowerShell port of its vendor's install steps"
+      : "its vendor's installer";
   consola.info(
     scannable({
-      headline: `${dry ? "Would install" : "Installing"} ${cli.name} (${pin.label}) through its vendor's installer${dry ? "." : " ..."}`,
+      headline: `${dry ? "Would install" : "Installing"} ${cli.name} (${pin.label}) through ${through}${dry ? "." : " ..."}`,
       evidence: [`runs: ${command.line}`, ...lead],
     }),
   );
@@ -763,6 +807,31 @@ async function installCli(
   judgeInstalled(cli, pin, proveInstalled(cli, deps, hostSearchPath()));
 }
 
+/** The verify-only pass's line for one CLI; a found one already spoke for itself (proveBinary). */
+function reportVerifyProof(cli: AgentCli, proof: VerifyProof): void {
+  switch (proof.kind) {
+    case "found":
+      return;
+    case "unchecked":
+      consola.info(
+        `${cli.name}: ${proof.path}, its version unchecked in the dry run (a run would write the files the plan names).`,
+      );
+      return;
+    case "broken":
+      consola.warn(
+        `${cli.name}: ${proof.path} is installed, but '${cli.command} --version' did not run (${proof.detail}).`,
+      );
+      return;
+    case "absent":
+      consola.warn(
+        `${cli.name} ('${cli.command}') is not installed; \`agent shell clis\` installs it.`,
+      );
+      return;
+    default:
+      assertNever(proof);
+  }
+}
+
 /** Best-effort per CLI: a vendor installer that fails, or a CLI that cannot be proven, warns and
  *  the pass goes on, so the surrounding `agent shell` run still wires the integration. */
 export async function installAgentClis(
@@ -774,17 +843,7 @@ export async function installAgentClis(
       const searchPath = hostSearchPath();
       const host = deps.host();
       for (const cli of AGENT_CLIS) {
-        const proof = proveOnPath(cli, deps, searchPath, host);
-        if (proof.kind === "broken") {
-          consola.warn(
-            `${cli.name}: ${proof.path} is installed, but '${cli.command} --version' did not run (${proof.detail}).`,
-          );
-        }
-        if (proof.kind === "absent") {
-          consola.warn(
-            `${cli.name} ('${cli.command}') is not installed; \`agent shell clis\` installs it.`,
-          );
-        }
+        reportVerifyProof(cli, proveOnPath(cli, deps, searchPath, host));
       }
       return;
     }

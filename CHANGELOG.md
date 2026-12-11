@@ -1,5 +1,27 @@
 # Changelog
 
+## [5.0.8](https://github.com/Vivswan/copilot-env/compare/v5.0.7...v5.0.8) (2026-12-11)
+
+
+### Features
+
+* **clis:** install and probe the Grok CLI ([#626](https://github.com/Vivswan/copilot-env/issues/626)) ([904c60d](https://github.com/Vivswan/copilot-env/commit/904c60d3cc09cc8f6f55ce76fa165c9cbc2d0245))
+* **cost:** fold Grok sessions into agent cost ([#627](https://github.com/Vivswan/copilot-env/issues/627)) ([b5215bb](https://github.com/Vivswan/copilot-env/commit/b5215bbc3a3f7af79455a31a8a554654d369ab89))
+* **grok:** every Copilot chat model as a table, on the route it lists ([#638](https://github.com/Vivswan/copilot-env/issues/638)) ([ef899c4](https://github.com/Vivswan/copilot-env/commit/ef899c49e6cd0963017bfb4edb72126de7b41dbf))
+* **grok:** wire grok to Copilot as a fourth harness, Direct or proxy ([#628](https://github.com/Vivswan/copilot-env/issues/628)) ([590fb0e](https://github.com/Vivswan/copilot-env/commit/590fb0ef948c8f0b630a0d837470b56c22f7a16c))
+
+
+### Bug Fixes
+
+* **antigravity:** form agy's Direct identity under its own User-Agent ([#635](https://github.com/Vivswan/copilot-env/issues/635)) ([90b18b5](https://github.com/Vivswan/copilot-env/commit/90b18b559df6a4a276547601a4b43d1ca9d54827))
+* **clis:** copilot-env removes grok's second name "agent" after installing grok ([#640](https://github.com/Vivswan/copilot-env/issues/640)) ([b401433](https://github.com/Vivswan/copilot-env/commit/b40143368a992c5f456a902649f204dedf644292))
+* **clis:** the Claude and Antigravity disclosures match their installers ([#630](https://github.com/Vivswan/copilot-env/issues/630)) ([9dd476b](https://github.com/Vivswan/copilot-env/commit/9dd476b906a6739be6f529874ee153a4c3477975))
+* **dry-run:** the plan names what each installer would write ([#629](https://github.com/Vivswan/copilot-env/issues/629)) ([62c036b](https://github.com/Vivswan/copilot-env/commit/62c036b7eca5292eb68e066acb9915ebd694b366))
+* **health:** health and init find grok at its install dir, one look for every site ([#641](https://github.com/Vivswan/copilot-env/issues/641)) ([7c127e2](https://github.com/Vivswan/copilot-env/commit/7c127e2955cae84e73fc5faf441377b913cfa4d8))
+* **identity:** the view shows the identity each harness sends ([#634](https://github.com/Vivswan/copilot-env/issues/634)) ([3e44c7c](https://github.com/Vivswan/copilot-env/commit/3e44c7c3e3c9945e0a4b2829eb755be004476d62))
+* **launch:** grok is found at its install dir when PATH lacks it ([#637](https://github.com/Vivswan/copilot-env/issues/637)) ([71d190c](https://github.com/Vivswan/copilot-env/commit/71d190cd61284cc7123a8794e4f4d69beb694569))
+* **shell:** a launcher takes its name over a bash or zsh alias of the same name ([#636](https://github.com/Vivswan/copilot-env/issues/636)) ([6a23324](https://github.com/Vivswan/copilot-env/commit/6a23324a9972a12ec9596b6f5f8e13e6d0c13070))
+
 ## [5.0.7](https://github.com/Vivswan/copilot-env/compare/v5.0.6...v5.0.7) (2026-12-08)
 
 

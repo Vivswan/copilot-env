@@ -46,8 +46,8 @@ export const GROK_SCRUB_ENV = [
   "GROK_AUTH_PROVIDER_COMMAND",
 ] as const;
 
-/** A headless one-shot never checks for a grok update (grok 1.0.106's one quiet-run knob). */
-export const GROK_HEADLESS_ENV = { GROK_DISABLE_AUTOUPDATER: "1" } as const;
+/** grok 1.0.106's auto-updater off: its ACP start (`grok agent stdio`) otherwise re-links `agent`, copilot-env's own command, in its bin dir, and `[cli] auto_update = false` does not stop it (2026-12-10). */
+export const GROK_UPDATER_OFF_ENV = { GROK_DISABLE_AUTOUPDATER: "1" } as const;
 
 /** The environment a start composes its child from: the profile's home and the rendered credential. */
 type GrokLaunchEnv = Record<typeof GROK_HOME_ENV, string> & GrokEnv;
@@ -325,7 +325,7 @@ export const grokLaunch: HarnessLaunch = {
     return {
       command: "grok",
       args: [...(relaxed ? [GROK_RELAXED_FLAG] : []), ...args],
-      env: launchGrokEnv(profile, choice).env,
+      env: { ...launchGrokEnv(profile, choice).env, ...GROK_UPDATER_OFF_ENV },
       scrub: [...GROK_SCRUB_ENV],
     };
   },
@@ -354,7 +354,7 @@ function grokAnswered(stdout: string): boolean {
 export function grokLiveLaunch(launchable: GrokLaunchable): LiveLaunch {
   return {
     args: ["-p", PROBE_PROMPT, "-m", launchable.model, "--output-format", "json"],
-    env: { ...launchable.env, ...GROK_HEADLESS_ENV },
+    env: { ...launchable.env, ...GROK_UPDATER_OFF_ENV },
     omitEnv: [...GROK_SCRUB_ENV, GROK_DEFAULT_MODEL_ENV],
     answered: grokAnswered,
   };

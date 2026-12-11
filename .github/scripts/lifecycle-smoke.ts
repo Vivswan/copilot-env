@@ -9,6 +9,7 @@ import { writeSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { GATEWAY_MODELS_ENV } from "../../src/harness/antigravity/env.ts";
 import { GROK_API_KEY_ENV } from "../../src/harness/grok/env.ts";
+import { GROK_UPDATER_OFF_ENV } from "../../src/harness/grok/launch.ts";
 import { GROK_HOME_ENV, grokProfileHome } from "../../src/harness/grok/paths.ts";
 import { pidLiveness } from "../../src/lib/os/pid.ts";
 import { ProxyConfig } from "../../src/proxy/proxy_config.ts";
@@ -76,8 +77,8 @@ function withoutKeys(text: string): string {
 }
 
 /** The profile's `env` must export grok's credential variable with the profile daemon's own key
- *  (compared, never printed: a failure names the variable and the line count alone) and, for a
- *  named profile, its own GROK_HOME. */
+ *  (compared, never printed: a failure names the variable and the line count alone), the knob
+ *  that turns grok's auto-updater off beside it, and, for a named profile, its own GROK_HOME. */
 function assertGrokExports(profile: Profile): void {
   const args = profile === null ? ["profile", "env"] : ["profile", profile, "env"];
   const lines = cliOrExit(args, { stdout: "piped" }).split(/\r?\n/);
@@ -87,6 +88,13 @@ function assertGrokExports(profile: Profile): void {
     failOn(
       `${args.join(" ")} did not export ${GROK_API_KEY_ENV} with the daemon's key (${lines.length} lines printed)`,
     );
+  }
+  for (const [name, value] of Object.entries(GROK_UPDATER_OFF_ENV)) {
+    const knob = `export ${name}='${value}'`;
+    if (!lines.includes(knob)) {
+      writeSync(1, withoutKeys(lines.join("\n")));
+      failOn(`${args.join(" ")} did not export grok's auto-updater knob (${knob})`);
+    }
   }
   if (profile === null) return;
   const home = `export ${GROK_HOME_ENV}='${grokProfileHome(profile)}'`;

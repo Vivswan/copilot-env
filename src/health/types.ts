@@ -97,6 +97,7 @@ const CHECK_DESCRIPTORS = {
     group: "claude",
     scopes: agentScopes("claude"),
   },
+  "setup.grok-alias": { label: "Grok agent alias", group: "grok", scopes: agentScopes("grok") },
   "setup.autoupdate": { label: "Autoupdate", group: "setup", scopes: SETUP_SCOPES },
 } as const satisfies Record<string, CheckDescriptor>;
 

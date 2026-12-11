@@ -67,7 +67,9 @@ test("the rendering reads back three-way: absent, a rendering, malformed (an emp
   }
 });
 
-test("the directives: a wired profile exports its value and clears every other steering variable (a named one its home too); an empty picker or a refused override exports nothing of ours, said on stderr; unwired, ours are cleared quietly", async () => {
+// What would drift silently: a wired shell's own grok start (an editor's `grok agent stdio`) with
+// grok's auto-updater on, which re-links `agent` over copilot-env's own command on 1.0.106.
+test("the directives: a wired profile exports its value, turns grok's auto-updater off, and clears every other steering variable; an empty picker or a refused override exports nothing of ours; unwired, ours are cleared quietly", async () => {
   dir = isolateProxyHome("copilot-grok-env-");
   delete process.env[GROK_HOME_ENV];
   delete process.env.COPILOT_ENV_GROK_API_KEY;
@@ -98,6 +100,7 @@ test("the directives: a wired profile exports its value and clears every other s
     expect(wired.COPILOT_ENV_GROK_API_KEY).toEqual({ value: "gho_x" });
     expect(wired.XAI_API_KEY).toEqual({ unset: true });
     expect(wired.GROK_CONFIG_PATH).toEqual({ unset: true });
+    expect(wired.GROK_DISABLE_AUTOUPDATER).toEqual({ value: "1" });
     // The shell's GROK_DEFAULT_MODEL is judged as the start judges it: outside the picker, nothing
     // of ours is handed out (grok would answer through its own sign-in with our credential beside
     // it), and the start's reason is said on stderr.
@@ -118,6 +121,7 @@ test("the directives: a wired profile exports its value and clears every other s
     expect(env(WORK)).toMatchObject({
       [GROK_HOME_ENV]: { value: grokProfileHome(WORK) },
       COPILOT_ENV_GROK_API_KEY: { value: "gho_w" },
+      GROK_DISABLE_AUTOUPDATER: { value: "1" },
     });
 
     // An empty picker (a rendering beside no table) exports nothing and says so on stderr.

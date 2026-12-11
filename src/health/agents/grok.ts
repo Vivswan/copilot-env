@@ -1,7 +1,9 @@
 // Grok's health: the wiring facts gathered from grok's config.toml (the managed tables and the
-// `[models]` selection) and the profile's rendered env, and the rows those facts earn.
-// Registered in registry.ts; the Direct-auth vocabulary it shares with the other agents is
-// shared.ts's.
+// `[models]` selection) and the profile's rendered env, the rows those facts earn, and the alias
+// row over grok's bin dir. Registered in registry.ts; the Direct-auth vocabulary it shares with
+// the other agents is shared.ts's.
+import { currentHost } from "../../harness/cli/clis.ts";
+import { grokSecondNamePath, VENDORS } from "../../harness/cli/vendors.ts";
 import {
   bakedGrokToken,
   displayUrl,
@@ -11,6 +13,7 @@ import {
   inspectGrokProfile,
   MODELS_KEY,
 } from "../../harness/grok/inspect.ts";
+import { GROK_UPDATER_OFF_ENV } from "../../harness/grok/launch.ts";
 import {
   EMPTY_PICKER_EVIDENCE,
   GROK_DEFAULT_MODEL,
@@ -34,6 +37,17 @@ import {
   directRefusalOutcome,
   ownIdentityLine,
 } from "./shared.ts";
+
+/** grok's second name in its bin dir (`GROK_BIN_DIR` honored), read once on the whole-environment
+ *  run at the path the install's removal names (grokSecondNamePath), by its rule
+ *  (VENDORS.grok.ownsAlias). */
+interface GrokAliasFacts {
+  /** `agent` (`agent.exe` on Windows) in grok's bin dir. */
+  path: string;
+
+  /** Whether the entry there is grok's own alias now: a link to its download, on Windows a copy beside grok.exe. */
+  grokOwns: boolean;
+}
 
 /** The wiring plus the store facts the check frames a credential miss with; the credential is
  *  always the value in the rendering, so `provider` is omitted as for every static wiring and
@@ -63,6 +77,9 @@ export type GrokFacts = GrokWiringStatus &
 
     /** Whether the baked value still equals what a rewire would bake now. */
     bakedCredential?: BakedCredentialFreshness;
+
+    /** Whole-environment runs only: grok's bin dir is the account's, never a profile's. */
+    alias?: GrokAliasFacts;
   };
 
 /** The identity a re-render would resolve under grok's own User-Agent (ProbeRun.ownIdentityFacts)
@@ -79,6 +96,13 @@ function grokIdentityFacts(
   return run.ownIdentityFacts("grok", direct, bakedGrokToken(status), status.integrationId);
 }
 
+/** The entry the install's removal takes out, judged by the removal's own rule. */
+function grokAliasFacts(): GrokAliasFacts {
+  const host = currentHost();
+  const path = grokSecondNamePath(host);
+  return { path, grokOwns: VENDORS.grok.ownsAlias(host, path) };
+}
+
 async function gatherGrok(run: ProbeRun, facts: HealthFacts): Promise<void> {
   const profile = run.profile;
   // A named profile's home is its own, under copilot-env's root; the seam answers the default's.
@@ -90,7 +114,7 @@ async function gatherGrok(run: ProbeRun, facts: HealthFacts): Promise<void> {
   // The default's slot records a mode too (the one every harness shares); the launch holds the
   // wiring to it, so the row does as well.
   const expectedMode = new CopilotEnvState().readProfileSlot(profile).mode;
-  facts.grok = {
+  const grok: GrokFacts = {
     home,
     configPath,
     envPath,
@@ -102,6 +126,9 @@ async function gatherGrok(run: ProbeRun, facts: HealthFacts): Promise<void> {
     ...run.bakedCredentialFacts(status, () => bakedGrokToken(status)),
     ...(await grokIdentityFacts(run, status, expectedMode)),
   };
+  // The bin dir is the account's, so the alias is judged once, on the whole-environment run.
+  if (profile === null) grok.alias = grokAliasFacts();
+  facts.grok = grok;
 }
 
 /** The wiring's mode against the slot's recorded one, for the default and a named profile alike
@@ -358,10 +385,33 @@ export function nameGrokLiveFailure(facts: LiveProbeFacts): LiveProbeFacts {
   return facts;
 }
 
-/** The Grok rows in report order: the wiring, then its live probe. */
+/** grok's `agent` back in its bin dir (its installer makes it, and with the auto-updater on a start
+ *  outside a wired shell re-makes it): a shell without the integration whose PATH leads with that
+ *  dir then runs grok as `agent`, so the row names the likely cause and the install's own removal
+ *  as the repair. Nothing there, or someone else's `agent`, is ok and goes unnamed. */
+function checkGrokAlias(f: GrokAliasFacts): CheckResult {
+  const base = {
+    ...meta("setup.grok-alias"),
+    profile: null,
+    value: { path: f.path, grokOwns: f.grokOwns },
+  };
+  if (!f.grokOwns) return { ...base, status: "ok", detail: `nothing of grok's at ${f.path}` };
+  const knob = Object.entries(GROK_UPDATER_OFF_ENV)
+    .map(([name, value]) => `${name}=${value}`)
+    .join(" ");
+  return {
+    ...base,
+    status: "warn",
+    detail: `${f.path} is grok's own and shadows copilot-env's agent where grok's bin dir leads PATH; grok's auto-updater re-links it, which a wired shell's ${knob} prevents`,
+    fix: "agent shell clis",
+  };
+}
+
+/** The Grok rows in report order: the wiring, the alias, then its live probe. */
 function grokChecks(facts: HealthFacts, profile: Profile): CheckResult[] {
   const out: CheckResult[] = [];
   if (facts.grok) out.push(checkGrok(facts.grok, profile));
+  if (facts.grok?.alias) out.push(checkGrokAlias(facts.grok.alias));
   if (facts.live?.grok) out.push(checkAgentLive("grok", facts.live.grok, profile));
   return out;
 }

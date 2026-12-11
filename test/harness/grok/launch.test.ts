@@ -56,7 +56,10 @@ function refusal(profile: Profile, choice: LaunchChoice = PLAIN): string {
   throw new Error("expected a refusal");
 }
 
-test("the plan pins the profile's home and lays its rendered credential over the child; the default's home is grok's own under HOME even when the shell's GROK_HOME names a home of ours", () => {
+// What would drift silently: a `gk` start with grok's auto-updater on, which re-links `agent`
+// (copilot-env's own command) in grok's bin dir on 1.0.106; `agent shell clis --cooldown` is the
+// version policy for the CLIs copilot-env installs.
+test("the plan pins the profile's home, lays its rendered credential over the child, and turns grok's auto-updater off; the default's home is grok's own under HOME even when the shell's GROK_HOME names a home of ours", () => {
   dir = isolateProxyHome("copilot-grok-launch-");
   delete process.env[GROK_HOME_ENV];
   delete process.env.GROK_DEFAULT_MODEL;
@@ -71,7 +74,11 @@ test("the plan pins the profile's home and lays its rendered credential over the
     });
     expect(plan.command).toBe("grok");
     expect(plan.args).toEqual(["--resume"]);
-    expect(plan.env).toEqual({ [GROK_HOME_ENV]: home, COPILOT_ENV_GROK_API_KEY: "gho_w" });
+    expect(plan.env).toEqual({
+      [GROK_HOME_ENV]: home,
+      COPILOT_ENV_GROK_API_KEY: "gho_w",
+      GROK_DISABLE_AUTOUPDATER: "1",
+    });
     // The scrub covers the two names the plan sets, so a shell export never outranks them.
     expect(plan.scrub).toContain(GROK_HOME_ENV);
     expect(plan.scrub).toContain("COPILOT_ENV_GROK_API_KEY");

@@ -30,7 +30,14 @@ import {
 import { detectGrokDirect } from "./direct_probe.ts";
 import { GROK_API_KEY_ENV } from "./env.ts";
 import { displayUrl, grokRouteExpectation, inspectGrokProfile, MODELS_KEY } from "./inspect.ts";
-import { envChoice, GROK_SCRUB_ENV, grokLaunch, grokLaunchable, grokLiveLaunch } from "./launch.ts";
+import {
+  envChoice,
+  GROK_SCRUB_ENV,
+  GROK_UPDATER_OFF_ENV,
+  grokLaunch,
+  grokLaunchable,
+  grokLiveLaunch,
+} from "./launch.ts";
 import { GROK_PICKER_WIRES, grokPickerReadiness } from "./models.ts";
 import {
   defaultGrokHome,
@@ -109,12 +116,13 @@ function managedHomeClear(): ManagedEnvValue {
 
 /** The `agent profile env` directives: while the wiring is one the start would take (the shell's
  *  GROK_DEFAULT_MODEL judged as the start judges it), the home (a named profile's own; the default
- *  keeps grok's) and the rendered credential set, and every other variable the start scrubs
- *  cleared, so a bare `grok` after the eval runs what `gk` runs. Otherwise a clear of the
- *  credential variable (ours by name) and of a GROK_HOME that names one of our homes (ours by
- *  shape), nothing else, and the reason on stderr (the wrappers silence startup stderr; by hand it
- *  shows): the empty picker in its own words, any other refusal in the start's. Nothing of ours
- *  yet is the state before the first wiring and says nothing. */
+ *  keeps grok's) and the rendered credential set, grok's auto-updater off (GROK_UPDATER_OFF_ENV,
+ *  as the `gk` plan, the health live probe, and the Direct detect set it), and every other
+ *  variable the start scrubs cleared, so a bare `grok` after the eval runs what `gk` runs.
+ *  Otherwise a clear of the credential variable (ours by name) and of a GROK_HOME that names one
+ *  of our homes (ours by shape), nothing else, and the reason on stderr (the wrappers silence
+ *  startup stderr; by hand it shows): the empty picker in its own words, any other refusal in the
+ *  start's. Nothing of ours yet is the state before the first wiring and says nothing. */
 function managedGrokEnv(profile: Profile): Record<string, ManagedEnvValue> {
   const { status } = inspectGrokProfile(grokHomeFor(profile), profile);
   const picker = grokPickerReadiness(status.models, profile);
@@ -133,6 +141,7 @@ function managedGrokEnv(profile: Profile): Record<string, ManagedEnvValue> {
   directives[GROK_HOME_ENV] =
     profile === null ? managedHomeClear() : { value: launchable.env[GROK_HOME_ENV] };
   directives[GROK_API_KEY_ENV] = { value: launchable.env[GROK_API_KEY_ENV] };
+  for (const [name, value] of Object.entries(GROK_UPDATER_OFF_ENV)) directives[name] = { value };
   return directives;
 }
 

@@ -26,6 +26,7 @@ import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { CopilotApiPaths } from "../../../src/store/paths.ts";
 import { parseProfileName } from "../../../src/store/profile.ts";
 import {
+  stageGrokBinary,
   writeClaudeSettings,
   writeCodexConfigToml,
   writeGrokWiring,
@@ -370,19 +371,6 @@ test("copilot: the managed flag set verbatim, --relaxed adds --allow-all", async
 });
 
 // --- the grok CLI at its install dir -------------------------------------------------
-
-/** The grok binary as its installer names it inside `dir`. */
-function grokBinary(dir: string): string {
-  return join(dir, process.platform === "win32" ? "grok.exe" : "grok");
-}
-
-/** An empty executable where a grok install would be; a dry run spawns nothing. */
-function stageGrokBinary(dir: string): string {
-  const binary = grokBinary(dir);
-  mkdirSync(dirname(binary), { recursive: true });
-  writeFileSync(binary, "", { mode: 0o755 });
-  return binary;
-}
 
 // The Grok installer links grok into ~/.grok/bin (GROK_BIN_DIR moves it) and puts ~/.grok/bin on
 // PATH through the rc file $SHELL names, so a shell $SHELL does not name (zsh under a bash $SHELL)

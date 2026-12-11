@@ -66,7 +66,6 @@ export const antigravityLaunch: HarnessLaunch = {
  *  launcher scrubs it. */
 export function antigravityLiveLaunch(env: GatewayEnv): LiveLaunch {
   return {
-    cli: "agy",
     args: ["--mode", "plan", "--output-format", "json", "-p", PROBE_PROMPT],
     env,
     omitEnv: GATEWAY_ENV_NAMES,

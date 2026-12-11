@@ -28,11 +28,16 @@ import type { DirectSmoke } from "../copilot/endpoint_smoke.ts";
 import { removeScratchDir, type ScratchDir, scratchDir } from "../lib/fs/facade.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { childEndReason, waitForChild } from "../lib/os/child_wait.ts";
-import { type CommandLook, childEnv, findCommand } from "../lib/os/command.ts";
+import { childEnv, currentPath, findCommand } from "../lib/os/command.ts";
 import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { caught } from "../lib/terminal/message.ts";
 import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
-import { type AgentCliLook, type CliCommand, classifyAgentCli } from "./cli/clis.ts";
+import {
+  type AgentCliLook,
+  type CliCommand,
+  type CommandFind,
+  resolveAgentCli,
+} from "./cli/clis.ts";
 import { harnessByCli } from "./registry.ts";
 
 // Narration goes to stderr, never stdout: the machine-readable `--check` / `env` paths stay clean.
@@ -64,7 +69,7 @@ function isModelRejection(detail: string | undefined, model: string): boolean {
  *  user's real launch, and builds its own argv in each harness's launch.ts; an isolating flag
  *  added here must never be copied there. */
 export interface ProbeDescriptor {
-  /** Looked up on PATH, classified by classifyAgentCli, and named in narration and the refusal. */
+  /** Looked up by resolveAgentCli (PATH, then grok's install dir), and named in narration and the refusal. */
   cli: CliCommand;
 
   /** Re-set to the throwaway home AFTER the provider-prefix clear, which otherwise drops it. */
@@ -128,8 +133,8 @@ export interface ProbeOutcome {
 
 /** Injectable I/O so unit tests decide the probe outcome without real model calls. */
 export interface DirectProbeDeps {
-  /** The PATH lookup behind classifyAgentCli; a fake decides whether a CLI is present at all. */
-  findCommand?: (cmd: string) => CommandLook;
+  /** The raw look resolveAgentCli takes for the CLI, and the gh look; a fake decides whether a CLI is present at all. */
+  findCommand?: CommandFind;
 
   /** Runs the smoke prompt at the RESOLVED path (ok = exit 0); `cwd` is the throwaway home. */
   runProbe?: (
@@ -388,7 +393,7 @@ export async function probeDirectWorks(
   // A dry run takes the same arms: the plan is the real decision, and the CLI's auth helper (this
   // CLI, as a silent dry run) reads the credential the store already holds, since a dry run never
   // lands one it does not have.
-  const cliLook = classifyAgentCli(descriptor.cli, find(descriptor.cli));
+  const cliLook = resolveAgentCli(descriptor.cli, { find });
   if (cliLook.kind !== "found") return await probeThroughEndpoint(descriptor, cliLook, smoke);
   if (smoke === null) {
     logger.log("    • no stored credential to smoke with → using the local proxy");
@@ -400,7 +405,7 @@ export async function probeDirectWorks(
     return false;
   }
   const cliPath = anchorToCallerCwd(cliLook.path);
-  const ghLook = find("gh");
+  const ghLook = find("gh", currentPath());
   const ghDir = ghLook.kind === "found" ? binDir(anchorToCallerCwd(ghLook.path)) : null;
 
   let tmpHome: ScratchDir | null = null;

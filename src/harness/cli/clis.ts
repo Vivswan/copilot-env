@@ -50,6 +50,10 @@ export type AgentCliLook =
   | { kind: "absent" }
   | { kind: "command-script"; path: string; note: string };
 
+/** findCommand's shape: the raw look resolveAgentCli takes over PATH, then over grok's install
+ *  dir; a test injects one. */
+export type CommandFind = (command: string, path: string) => CommandLook;
+
 /** The line that removes a vendor's npm copy, or null for a vendor that ships no npm package. */
 export function npmUninstallLine(command: CliCommand): string | null {
   const { npmPackage } = VENDORS[command];
@@ -124,17 +128,20 @@ export function currentHost(): InstallHost {
   };
 }
 
-/** The look for an agent CLI: `searchPath`, then for grok alone (OFF_PATH_CLI) the same look over
- *  its installer's bin dir, for a shell whose PATH lacks it. The Grok installer puts ~/.grok/bin on
- *  PATH through the rc file $SHELL names, so a shell $SHELL does not name (zsh under a bash $SHELL)
- *  can have the binary and not the entry. The path found is the one spawned. */
+/** The look for an agent CLI: PATH (`searchPath`), then for grok alone (OFF_PATH_CLI) the same look
+ *  over its installer's bin dir, for a shell whose PATH lacks it. The Grok installer puts ~/.grok/bin
+ *  on PATH through the rc file $SHELL names, so a shell $SHELL does not name (zsh under a bash
+ *  $SHELL) can have the binary and not the entry. The path found is the one spawned. Every presence
+ *  read of an agent CLI outside the installer's own PATH check is this look, over `find` (the raw
+ *  look, findCommand; a test injects one). */
 export function resolveAgentCli(
   command: CliCommand,
-  searchPath: string = currentPath(),
+  opts: { searchPath?: string; find?: CommandFind } = {},
 ): AgentCliLook {
-  let look = findCommand(command, searchPath);
+  const { searchPath = currentPath(), find = findCommand } = opts;
+  let look = find(command, searchPath);
   if (look.kind === "absent" && command === OFF_PATH_CLI) {
-    look = findCommand(command, VENDORS[command].binDir(currentHost()));
+    look = find(command, VENDORS[command].binDir(currentHost()));
   }
   return classifyAgentCli(command, look);
 }

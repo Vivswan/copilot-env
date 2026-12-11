@@ -2,7 +2,6 @@ import { describe } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { directHelperCommand } from "../../src/harness/claude/config.ts";
-import { codexLiveLaunch } from "../../src/harness/codex/launch.ts";
 import { checkClaude } from "../../src/health/agents/claude.ts";
 import type { CodexFacts } from "../../src/health/agents/codex.ts";
 import { checkCodex } from "../../src/health/agents/codex.ts";
@@ -38,7 +37,7 @@ import {
   type WatchdogFacts,
 } from "../../src/health/facts.ts";
 import { gatherFacts, proxyFloatSkips } from "../../src/health/probe.ts";
-import { type ProbeDeps, runLiveCli } from "../../src/health/probe_deps.ts";
+import { agentProbeDepsFor, type ProbeDeps } from "../../src/health/probe_deps.ts";
 import { renderReport } from "../../src/health/report.ts";
 import type { CheckId, CheckResult, CheckStatus, HealthScope } from "../../src/health/types.ts";
 import type { CommandLook } from "../../src/lib/os/command.ts";
@@ -1393,18 +1392,17 @@ test("checkAuth: a gh-cli verdict names the account it is about and the gh call 
 
 // --- live (--live) checks ---------------------------------------------------
 
-test("runLiveCli: a CLI absent from PATH skips as not-installed", async () => {
-  const launch = codexLiveLaunch("/tmp", null);
-  expect(await runLiveCli(launch, () => ({ kind: "absent" }))).toEqual({
+test("the live seam skips an absent CLI as not-installed before any wiring is read", async () => {
+  expect(await agentProbeDepsFor(() => ({ kind: "absent" })).codex.live(null)).toEqual({
     kind: "skipped",
     reason: "not-installed",
   });
 });
 
 // On Windows an npm install leaves a `codex.cmd` shim, which a direct spawn turns into a bare EINVAL.
-test("runLiveCli: an npm .cmd shim on PATH is a failed probe carrying the note, never spawned", async () => {
-  const launch = codexLiveLaunch("/tmp", null);
-  expect(await runLiveCli(launch, () => ({ kind: "found", path: "C:\\npm\\codex.cmd" }))).toEqual({
+test("the live seam fails an npm .cmd shim with its note before any wiring is read, never spawning it", async () => {
+  const shim = agentProbeDepsFor(() => ({ kind: "found", path: "C:\\npm\\codex.cmd" })).codex;
+  expect(await shim.live(null)).toEqual({
     kind: "failed",
     cli: "C:\\npm\\codex.cmd",
     detail:

@@ -81,7 +81,6 @@ export function claudeLiveOmitEnv(profile: Profile): readonly string[] {
  *  gets the launcher's `--settings` file; the saved model is under test, so none is pinned. */
 export function claudeLiveLaunch(home: string, profile: Profile): LiveLaunch {
   return {
-    cli: "claude",
     args: [
       ...(profile === null ? [] : ["--settings", settingsPathFor(home, profile)]),
       "--print",

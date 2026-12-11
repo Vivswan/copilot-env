@@ -1,6 +1,5 @@
 // The command look and the child environment every CLI probe and launch share. Its own module
-// under lib/, which imports nothing above it: the probe (src/harness/live_probe.ts) and both
-// launches (src/harness/claude/launch.ts, src/harness/codex/launch.ts) reach it with no cycle.
+// under lib/, which imports nothing above it, so every layer reaches it with no cycle.
 import { spawn } from "node:child_process";
 import { delimiter } from "node:path";
 import { waitForChild } from "./child_wait.ts";

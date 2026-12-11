@@ -119,7 +119,11 @@ type Presence =
  *  and the pass cannot disagree. */
 function cliPresence(cli: AgentCli): Presence {
   const searchPath = hostSearchPath();
-  const target = installProofTarget(cli, currentHost(), resolveAgentCli(cli.command, searchPath));
+  const target = installProofTarget(
+    cli,
+    currentHost(),
+    resolveAgentCli(cli.command, { searchPath }),
+  );
   if (target.kind === "absent") return { kind: "absent" };
   const proof = cliVersion(target.path, searchPath);
   return proof.kind === "failed"

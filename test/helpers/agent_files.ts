@@ -128,6 +128,15 @@ export function writeGrokWiring(
   return configPath;
 }
 
+/** An empty executable where a grok install would be, named as the installer names it inside
+ *  `dir`; a test that stages one spawns nothing. Returns its path. */
+export function stageGrokBinary(dir: string): string {
+  const binary = join(dir, process.platform === "win32" ? "grok.exe" : "grok");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(binary, "", { mode: 0o755 });
+  return binary;
+}
+
 export function writeRunState(
   patch: Parameters<CopilotEnvRunState["set"]>[0],
   profile?: ProfileName,

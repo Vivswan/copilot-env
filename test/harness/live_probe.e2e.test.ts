@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { ghAuthVerdict, ghTokenFromEnv } from "../../src/copilot/auth/gh_cli.ts";
@@ -15,9 +15,10 @@ import {
   summarizeProbeFailure,
 } from "../../src/harness/live_probe.ts";
 import type { CommandLook } from "../../src/lib/os/command.ts";
-import { envSnapshot } from "../helpers/env.ts";
+import { stageGrokBinary } from "../helpers/agent_files.ts";
+import { envSnapshot, isolateAgentHomes } from "../helpers/env.ts";
 import { captureAllWrites, captureChannels } from "../helpers/output.ts";
-import { expect, step, test } from "../helpers/testing.ts";
+import { expect, removeDir, step, test } from "../helpers/testing.ts";
 
 // The one catalog-noise filter shared by summarizeProbeFailure and formatLiveFailure
 // (src/health/probe_deps.ts).
@@ -650,5 +651,52 @@ test("probeDirectWorks strips the probed harness's own env families, leaves anot
     expect(env.PATH).toBeTruthy();
   } finally {
     restoreEnv();
+  }
+});
+
+// --- the presence read: the launch's look -----------------------------------------
+
+// The Grok installer puts ~/.grok/bin on PATH through the rc file $SHELL names, so a zsh under a
+// bash $SHELL can have the binary and no PATH entry: the Direct detect read grok as not installed
+// and asked the endpoint instead, while `gk` launched it. The presence read is the launch's look
+// (resolveAgentCli: PATH, then the install dir), so the start runs the binary found there; with
+// nothing at either the endpoint answers (its one ping). grok is the one CLI with an install-dir
+// fallback, so only the descriptor's name differs from the claude fake.
+test("probeDirectWorks starts a grok found at its install dir when PATH lacks it; with nothing there the endpoint answers and nothing starts", async () => {
+  const restoreEnv = envSnapshot(["PATH", "GROK_BIN_DIR"]);
+  const homes = isolateAgentHomes("copilot-probe-grok-off-path-");
+  try {
+    const emptyBin = join(homes.dir, "empty-bin");
+    mkdirSync(emptyBin);
+    process.env.PATH = emptyBin;
+    // The runner's own knob would move the install dir outside the fixture.
+    delete process.env.GROK_BIN_DIR;
+    const grok: ProbeDescriptor = { ...FAKE_DESCRIPTOR, cli: "grok" };
+    const smoke = fakeSmoke();
+    const started: string[] = [];
+    // No look is faked: PATH and the install dir decide, and the start is recorded, never run.
+    const deps = {
+      runProbe: (cliPath: string): ProbeOutcome => {
+        started.push(cliPath);
+        return { ok: true };
+      },
+    };
+    const { stderr } = await captureChannels(async () => {
+      expect(await probeDirectWorks(grok, () => {}, smoke, deps)).toBe(true);
+    });
+    expect(started).toEqual([]);
+    expect(smoke.pings).toBe(1);
+    expect(stderr).toContain("grok CLI not found");
+
+    const installed = stageGrokBinary(join(homes.grokHome, "bin"));
+    await captureChannels(async () => {
+      expect(await probeDirectWorks(grok, () => {}, smoke, deps)).toBe(true);
+    });
+    expect(started).toEqual([installed]);
+    // A CLI that ran is the verdict: the endpoint is not asked again.
+    expect(smoke.pings).toBe(1);
+  } finally {
+    restoreEnv();
+    removeDir(homes.dir);
   }
 });

@@ -162,9 +162,6 @@ export interface Harness {
  *  UserPromptSubmit hook that stops the prompt exits 0 after zero model turns, so `answered`
  *  reads the stream instead. */
 export interface LiveLaunch {
-  /** Looked up on PATH by name (runLiveCli); an npm shim or an absent CLI never spawns. */
-  cli: CliCommand;
-
   /** The launcher's argv minus interactivity: a one-shot run with PROBE_PROMPT last. */
   args: string[];
 

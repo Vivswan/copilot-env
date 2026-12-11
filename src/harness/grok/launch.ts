@@ -353,7 +353,6 @@ function grokAnswered(stdout: string): boolean {
  *  credits our wiring, so our model is the one that answers. */
 export function grokLiveLaunch(launchable: GrokLaunchable): LiveLaunch {
   return {
-    cli: "grok",
     args: ["-p", PROBE_PROMPT, "-m", launchable.model, "--output-format", "json"],
     env: { ...launchable.env, ...GROK_HEADLESS_ENV },
     omitEnv: [...GROK_SCRUB_ENV, GROK_DEFAULT_MODEL_ENV],

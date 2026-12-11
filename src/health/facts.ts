@@ -354,7 +354,7 @@ export interface HealthFacts extends Partial<AgentFactsById> {
   /** SETUP_SCOPES, whole-environment runs only. */
   shell?: ShellFacts;
 
-  /** SETUP_SCOPES, whole-environment runs only: each AGENT_CLIS entry's PATH look. */
+  /** SETUP_SCOPES, whole-environment runs only: each AGENT_CLIS entry's look (resolveAgentCli). */
   clis?: CliFacts[];
 
   /** AUTH_SCOPES: the run's credential line, the default's or the narrowed profile's own slot. */

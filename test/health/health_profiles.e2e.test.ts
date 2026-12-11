@@ -31,7 +31,6 @@ import { gatherFacts } from "../../src/health/probe.ts";
 import { runLiveCli } from "../../src/health/probe_deps.ts";
 import type { CheckId, CheckResult, CheckStatus } from "../../src/health/types.ts";
 import { must } from "../../src/lib/errors/assert.ts";
-import type { CommandLook } from "../../src/lib/os/command.ts";
 import { openaiBaseUrl, proxyLoopbackOrigin } from "../../src/proxy/port.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { CopilotApiPaths, profileHome } from "../../src/store/paths.ts";
@@ -754,8 +753,8 @@ test("a --live exit 0 counts only when the stream carries the model's answer", a
   }
   // The mechanism: runLiveCli turns an exit 0 without an answer into a failed probe that shows why.
   // The stream rides an env var, so no argv quoting is involved.
-  // The look seam answers this runtime for `claude`, so the launch's own name stays typed.
-  const asThisRuntime = (): CommandLook => ({ kind: "found", path: process.execPath });
+  // This runtime stands in for the CLI at the spawn.
+  const asThisRuntime = process.execPath;
   const hookStopped = await runLiveCli(
     {
       ...claudeLiveLaunch("/h", null),
@@ -797,13 +796,12 @@ test("a named Claude live probe scrubs ANTHROPIC_BASE_URL; the default scrubs no
   try {
     const probe = (omitEnv: readonly string[]) => {
       const launch: LiveLaunch = {
-        cli: "claude",
         args: ["-e", "process.exit(process.env.ANTHROPIC_BASE_URL ? 1 : 0)"],
         env: { CLAUDE_CONFIG_DIR: tempDir("copilot-health-profiles-") },
         omitEnv,
         answered: () => true,
       };
-      return runLiveCli(launch, () => ({ kind: "found", path: process.execPath }));
+      return runLiveCli(launch, process.execPath);
     };
     expect((await probe(claudeLiveOmitEnv(P))).kind).toBe("ok");
     expect((await probe(claudeLiveOmitEnv(null))).kind).toBe("failed");

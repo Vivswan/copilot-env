@@ -280,7 +280,6 @@ test("the live launch pins the managed default, drops the shell's GROK_DEFAULT_M
     env: { [GROK_HOME_ENV]: "/home/user/.grok", COPILOT_ENV_GROK_API_KEY: "gho_x" },
     model: "claude-haiku-5.5",
   });
-  expect(live.cli).toBe("grok");
   expect(live.args).toEqual([
     "-p",
     "Reply with the single word OK.",

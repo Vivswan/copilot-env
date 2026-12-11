@@ -40,7 +40,7 @@ npm uninstall -g @github/copilot @openai/codex @xai-official/grok @opencode/cli
 
 ## Flags
 
-- **`--cooldown N`:** an older release per vendor, by the rule below. Without it, each vendor installs its latest, or the version a shell variable of its own already pins (OpenCode's `VERSION`, below).
+- **`--cooldown N`:** an older release per vendor, by the rule below. Without it, each vendor installs its latest, or the version an exported shell variable of its own already pins (OpenCode's `VERSION`, below).
 - **`--no-sudo`:** skips winget, the Copilot CLI's only installer on Windows. The other installers are user-local everywhere.
 - **`--no-prereqs`:** only reports which CLIs are installed, with their versions.
 - **`--no-rc`:** the installs and the report, and copilot-env's [shell integration](../use/launchers.md#shell-integration) block written to no rc file; on Windows the execution policy stays as it is. You source the block from a file of your own, one allowed to load it. The vendors' own profile edits are theirs; the ledger names them.
@@ -54,7 +54,7 @@ What `--cooldown N` selects:
 - **Grok CLI:** the newest `@xai-official/grok` version on npm at least N days old, no newer than its `latest` tag (`bash -s <version>` / `$env:GROK_VERSION`); a version x.ai holds no build of for this machine is skipped, never swapped for a fresher one.
 - **Grok CLI on Windows without `--cooldown`:** a `GROK_VERSION` already set in the shell is the pin; the plan announces it and leaves it for the installer to read.
 - **OpenCode:** the newest `@opencode/cli` version on npm at least N days old, no newer than its `latest` tag (`bash -s -- --version <v>`); a version npm holds no build of for this machine is skipped, never swapped for a fresher one.
-- **OpenCode without `--cooldown`:** a `VERSION` already set in the shell is the pin, on every OS; the plan announces it and leaves it for the installer to read. On Linux and macOS the Copilot CLI's installer reads the same variable as its own pin.
+- **OpenCode without `--cooldown`:** a `VERSION` exported in the shell, or set in the command's environment, is the pin, on every OS; the plan announces it and leaves it for the installer to read. On Linux and macOS the Copilot CLI's installer reads the same variable as its own pin.
 - **A vendor with no release that old** (among its newest 500 on GitHub, or every version on npm) is skipped rather than pinned to a fresher one.
 
 ## What each installer writes
@@ -134,11 +134,12 @@ Beside the files:
 - **The Grok installer appends a block** fenced by `# >>> grok installer >>>` and `# <<< grok installer <<<` to the rc file `SHELL` names: `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/config.fish`, at the target of a symlinked one. A re-run replaces the block.
 - **`agent shell clis` removes Grok's `agent` alias** (the link; on Windows the `agent.exe` copy) from Grok's bin dir right after each install, and the ledger says so: it is the name of copilot-env's own CLI, and a shell without the shell integration (a script, an agent tool's shell, cron) runs whichever comes first on PATH. `grok` and `gork` stay.
 - **Grok's auto-updater may put `agent` back** on a start outside a wired shell (grok 1.0.106's `grok agent stdio`, 2026-12-10); a wired shell exports `GROK_DISABLE_AUTOUPDATER=1`, so its starts do not. `agent health --scope grok` names a re-linked `agent`, and `agent shell clis` removes it again; run both from a shell with copilot-env's integration loaded, where `agent` is copilot-env's.
-- **The OpenCode installer's rc files, by `SHELL`:** bash `~/.bashrc`, `~/.bash_profile`, `~/.profile`, then `$XDG_CONFIG_HOME/bash/`'s pair; zsh `~/.zshrc`, `~/.zshenv`, then `$XDG_CONFIG_HOME/zsh/`'s pair (`ZDOTDIR` over `~`); fish `~/.config/fish/config.fish`; sh and ash `~/.ashrc`, `~/.profile`, `/etc/profile`.
+- **The OpenCode installer's rc files, by `SHELL`:** bash `~/.bashrc`, `~/.bash_profile`, `~/.profile`, then `$XDG_CONFIG_HOME/bash/`'s pair (`~/.config` when unset); zsh `~/.zshrc`, `~/.zshenv`, then `$XDG_CONFIG_HOME/zsh/`'s pair (`ZDOTDIR` over `~`, `~/.config` the same); fish `~/.config/fish/config.fish`; sh and ash `~/.ashrc`, `~/.profile`, `/etc/profile`.
 - **It appends `export PATH=<your home>/.opencode/bin:$PATH`** (fish: `fish_add_path`) under a `# opencode` comment to the first of those that is a regular file, when that directory is not on PATH and the line is not there yet. A symlinked file is written through to its target; one you cannot write to gets the line printed for you to add instead.
 - **A zsh or fish user with none of those files** gets `~/.zshrc` (`$ZDOTDIR/.zshrc`) or `~/.config/fish/config.fish` created, the line appended under the same rule; a bash user with none, or another shell, gets no edit.
 - **Under GitHub Actions** the OpenCode installer also appends `~/.opencode/bin` to `$GITHUB_PATH`; so do the Windows steps.
-- **Under the OS temp dir** the OpenCode installer stages `opencode_install_<pid>/`, removed again (on Windows `agent shell clis` stages there itself); opencode's first run leaves an empty `opencode/` there.
+- **Under `$TMPDIR`, else `/tmp`,** the OpenCode installer stages `opencode_install_<pid>/`, removed again.
+- **Under the temp dir opencode's own runtime reads** (`TMPDIR`, `TMP`, `TEMP`, else `/tmp`; `%TEMP%` on Windows) its first run leaves an empty `opencode/`; on Windows `agent shell clis` stages its download there too.
 - **Grok's rc block prepends the default `~/.grok/bin`** for bash and zsh, whatever `GROK_BIN_DIR` says (a custom bin dir needs your own PATH entry); fish's `fish_add_path` leaves an existing entry where it is, and so does an existing Windows User Path entry.
 - **Grok's knobs:** `GROK_BIN_DIR` moves its bin dir, `GROK_HOME` its user guide, and `GROK_CHANNEL` picks `stable`, `alpha`, or `enterprise`.
 - **A bin dir already holding something of someone else's** makes `agent shell clis` leave Grok alone and say so: on Linux and macOS any `grok`, `agent`, or `gork` there that is not a link to Grok's download (a dangling link counts); on Windows an `agent.exe` or `gork.exe` with no `grok.exe` beside it.

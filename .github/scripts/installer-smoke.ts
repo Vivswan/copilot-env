@@ -495,7 +495,7 @@ function assertOpencodeBinDir(host: InstallHost, binDir: string): void {
     );
     process.exit(1);
   }
-  if (!isWindows && (lstatSync(shim).mode & 0o755) !== 0o755) {
+  if (!isWindows && (lstatSync(shim).mode & 0o777) !== 0o755) {
     console.error(`::error::${shim} is not mode 755, as the OpenCode installer chmods its shim`);
     process.exit(1);
   }
@@ -517,7 +517,8 @@ function assertOpencodeBinDir(host: InstallHost, binDir: string): void {
  *  probe cannot make it; assertOpencodeControls proved it absent before setup. */
 function assertOpencodeFirstRunLog(home: string): void {
   const log = opencodeLog(home);
-  if (!entryAt(log) || !lstatSync(log).isFile()) {
+  const stats = lstatSync(log, { throwIfNoEntry: false });
+  if (stats === undefined || !stats.isFile()) {
     console.error(
       `::error::${log} is missing: the row says the binary writes it when agent shell clis runs it for --version`,
     );

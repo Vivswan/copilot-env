@@ -6,7 +6,7 @@ order: 5
 
 # OpenCode
 
-What OpenCode (`opencode`, OpenCode 2) gets beyond the wiring every harness shares: a provider entry in its own `opencode.json`, one model per Copilot model, and a credential that reaches OpenCode through a key file the entry names. The key is the `opencode.*` group of `agent config`; the launchers are `oc` and `ocx`. Every OpenCode behavior here was observed on OpenCode 2.5.1 (2026-12-10 and 2026-12-11), never promised by the vendor.
+What OpenCode (`opencode`, OpenCode 2) gets beyond the wiring every harness shares: a provider entry in its own `opencode.json`, one model per Copilot model, and a credential reaching OpenCode through a key file the entry names. The key is the `opencode.*` group of `agent config`; the launchers are `oc` and `ocx`. Every OpenCode behavior here was observed in a scratch HOME on Linux (OpenCode 2.5.1, 2026-12-11), never a vendor promise.
 
 ## How OpenCode is wired
 

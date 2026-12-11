@@ -697,6 +697,15 @@ function grokGuideWrite(host: InstallHost): VendorWrite {
   };
 }
 
+/** How the POSIX installer writes a config.toml with no `[cli]` line: `>` makes one where no regular
+ *  file is, `>>` appends to one, through the file's own link where it is one (a regular file under
+ *  a symlinked directory is appended to in place). */
+function grokConfigWriteThrough(host: InstallHost, config: string, resolved: string): string {
+  if (!host.isFile(config)) return "the file made";
+  if (host.entry(config).kind !== "symlink") return "appended to";
+  return `appended through the link to ${resolved}`;
+}
+
 /** The POSIX installer's config.toml rows (install lines 511-528): a regular file holding a
  *  `[cli]` line is rewritten through a `.tmp.<pid>` sibling moved over the entry, the link itself
  *  where the file is one, so those two rows name the entry; any other state is written through
@@ -710,13 +719,9 @@ function grokConfigWrites(host: InstallHost): VendorWrite[] {
   // grep's `^`: the start of the file or a literal LF before, never another line terminator.
   const rewritten = host.isFile(config) && /(^|\n)\[cli\]/.test(host.readText(config) ?? "");
   if (!rewritten) {
-    return [
-      {
-        kind: "file",
-        path: physicalPath(host, config),
-        detail: `${GROK_CONFIG_DETAIL}; made, or appended to, at the file the path resolves to`,
-      },
-    ];
+    const resolved = physicalPath(host, config);
+    const how = grokConfigWriteThrough(host, config, resolved);
+    return [{ kind: "file", path: resolved, detail: `${GROK_CONFIG_DETAIL}; ${how}` }];
   }
   return [
     {

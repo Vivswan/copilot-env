@@ -893,6 +893,7 @@ test("the Grok config.toml rows name the entry and its staging sibling where a [
     host("linux", {
       shell: () => null,
       exists: (path) => path === config,
+      entry: entriesOf([], { [config]: target }),
       isFile: rcFiles(config),
       readText: (path) => (path === config ? text : null),
       realpath: (path) => (path === config ? target : path),
@@ -907,6 +908,29 @@ test("the Grok config.toml rows name the entry and its staging sibling where a [
     `${config}.tmp.<pid>`,
     config,
   ]);
+  // The detail says which write: through the link to its target, or onto a plain regular file.
+  const detailOf = (at: InstallHost, path: string): string | undefined =>
+    grokPlan(at).writes.find((write) => write.path === path)?.detail;
+  expect(detailOf(linked("[model]\n"), target)).toContain(`appended through the link to ${target}`);
+  const plain = host("linux", {
+    shell: () => null,
+    exists: (path) => path === config,
+    isFile: rcFiles(config),
+    readText: () => "[model]\n",
+  });
+  expect(detailOf(plain, config)).toContain("; appended to");
+  // A regular file under a symlinked directory (~/.grok -> /srv/dotfiles/grok): the open follows the
+  // directory's link, the file itself is none, so the row sits under the directory's target and
+  // reads as a plain append.
+  const linkedDir = host("linux", {
+    shell: () => null,
+    exists: (path) => path === "/home/user/.grok" || path === config,
+    entry: entriesOf([config]),
+    isFile: rcFiles(config),
+    readText: () => "[model]\n",
+    realpath: (path) => path.replace("/home/user/.grok", "/srv/dotfiles/grok"),
+  });
+  expect(detailOf(linkedDir, "/srv/dotfiles/grok/config.toml")).toContain("; appended to");
 });
 
 // The plan's link and removal rows under a bin dir that is itself a link: the boundary's parent rule
@@ -2404,7 +2428,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `linked -> ${join(f.grokBin, "gork")} (to ${join(f.home, ".grok", "downloads", "grok-<platform>")}, its third name, from a build that knows it, by the Grok CLI installer)`,
       `created -> ${join(f.home, ".grok", "completions")}/ (its bash and zsh completions, by the Grok CLI installer)`,
       `created -> ${join(f.home, ".config", "fish", "completions", "grok.fish")} (its fish completions, gork.fish beside it, by the Grok CLI installer)`,
-      `created -> ${join(f.home, ".grok", "config.toml")} (the [cli] block it owns: the installer, and the channel when it is alpha or enterprise; made, or appended to, at the file the path resolves to, by the Grok CLI installer)`,
+      `created -> ${join(f.home, ".grok", "config.toml")} (the [cli] block it owns: the installer, and the channel when it is alpha or enterprise; the file made, by the Grok CLI installer)`,
       // The ledger names a path once: on Linux Codex's row named ~/.bashrc first; on macOS Codex
       // picks ~/.bash_profile, so grok's line is the first for ~/.bashrc.
       ...(process.platform === "darwin"

@@ -2,6 +2,7 @@
 // and self-update, and every write its installer makes outside copilot-env's homes is named here.
 import { posix, win32 } from "node:path";
 import type { ReleaseRepo } from "../../install/resolve-release.ts";
+import { underRealAncestor } from "../../lib/fs/real_ancestor.ts";
 import { type ScannableMessage, scannable } from "../../lib/terminal/message.ts";
 import { quotePowerShell } from "../../lib/text/shell_quote.ts";
 import type { CliCommand } from "./clis.ts";
@@ -479,20 +480,14 @@ function followLinks(host: InstallHost, path: string): string {
 
 /** The canonical path a write at `path` lands at: the realpath of the whole path where it reaches
  *  a file or directory, else the end of its link chain (followLinks) under the realpath of its
- *  nearest existing ancestor. The Grok installer resolves its rc file so (`pwd -P` per hop), the
- *  other installers' `>>` reaches the same file; the planning boundary (install.ts) puts every
- *  file row through it, and a dry run's `planned` set holds and is asked these, so a symlinked
- *  home (/home -> /var/home) compares equal on both sides. */
+ *  nearest existing ancestor. A write through a dangling leaf resolves the link's target first,
+ *  as the Grok installer resolves a relative link target (`pwd -P` per hop), then walks that
+ *  target's ancestors, so a symlinked home (/home -> /var/home) compares equal on both sides of
+ *  a dry run. */
 export function physicalPath(host: InstallHost, path: string): string {
   if (host.exists(path)) return host.realpath(path);
 
-  const tail: string[] = [];
-  let ancestor = followLinks(host, path);
-  while (!host.exists(ancestor) && posix.dirname(ancestor) !== ancestor) {
-    tail.unshift(posix.basename(ancestor));
-    ancestor = posix.dirname(ancestor);
-  }
-  return posix.join(host.realpath(ancestor), ...tail);
+  return underRealAncestor(followLinks(host, path), host, posix);
 }
 
 /** Whether a dry run's earlier plan creates `path` as a file (`physical`: its canonical path, where

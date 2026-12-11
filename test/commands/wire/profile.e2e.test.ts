@@ -559,16 +559,16 @@ test("add runs the credential step on a profile without one: headless it refuses
   const scratch = scratchHome();
   const before = treeContents(scratch.home);
   // Headless, no credential, no flag: refused BEFORE the mode lands (named and default alike).
-  // The needles stop at the backticked command: consola's CI reporter keeps the backticks, the
-  // interactive one strips them.
+  // Each needle closes the command and its line: observe refuses color, so the basic reporter keeps
+  // the backticks, and the command stands alone with no flag list after it.
   const named = observe(["profile", "work", "add", "--proxy"], scratch);
   expect(named.exitCode).toBe(1);
   expect(named.stderr).toContain("pass --no-auth to record the mode alone");
-  expect(named.stderr).toContain("agent profile work auth --provider");
+  expect(named.stderr).toContain("then `agent profile work auth`\n");
   const init = observe(["init", "--proxy"], scratch);
   expect(init.exitCode).toBe(1);
   expect(init.stderr).toContain("pass --no-auth to record the mode alone");
-  expect(init.stderr).toContain("agent auth --provider");
+  expect(init.stderr).toContain("then `agent auth`\n");
   expect(treeContents(scratch.home)).toEqual(before);
   // --dry-run, headless: the bare sign-in would prompt, so the dry run refuses as the real run
   // does, before planning anything (a terminal's bare dry run names the step instead).
@@ -580,7 +580,7 @@ test("add runs the credential step on a profile without one: headless it refuses
   // --no-auth: the mode lands, the step is printed.
   const noAuth = observe(["profile", "work", "add", "--proxy", "--no-auth"], scratch);
   expect(noAuth.exitCode).toBe(0);
-  expect(noAuth.stderr).toContain("Next:  agent profile work auth --provider");
+  expect(noAuth.stderr).toContain("Next:  agent profile work auth\n");
   expect(observe(["profile", "work", "show"], scratch).stdout).toContain("provider: no credential");
   // The default's add records its mode like a named profile's: headless, a bare dry run refuses
   // as the real run does; --no-auth lands the record and prints the one next step.
@@ -591,7 +591,7 @@ test("add runs the credential step on a profile without one: headless it refuses
   expect(treeContents(scratch.home)).toEqual(afterNamed);
   const initNoAuth = observe(["init", "--proxy", "--no-auth"], scratch);
   expect(initNoAuth.exitCode).toBe(0);
-  expect(initNoAuth.stderr).toContain("Next:  agent auth --provider");
+  expect(initNoAuth.stderr).toContain("Next:  agent auth\n");
   expect(initNoAuth.stderr).not.toContain("then:");
   const store = JSON.parse(readFileSync(join(scratch.home, "state.json"), "utf8")) as {
     profiles?: { default?: { mode?: string } };

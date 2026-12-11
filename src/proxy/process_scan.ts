@@ -11,23 +11,16 @@ import { resolveRootHome } from "../store/paths.ts";
 import { proxyHome, proxyInstallDir } from "./float/home.ts";
 import { PROXY_PACKAGE_NAME } from "./float/version.ts";
 
-// THE daemon signature, pinned by test/proxy/spawn.e2e.test.ts. The sweep SIGKILLs what it matches, so every
-// tolerance below biases against false positives: a substring match once killed an agent CLI whose prompt
-// text mentioned copilot-api and start. A match needs a whole daemon-shaped invocation:
-//   runtime (DAEMON_RUNTIMES)  -> from the process table, never argv text
-//   MIDDLE_TOKEN*              -> every token up to the entry is invocation-shaped
-//   ENTRY_TOKEN                -> a path segment starting with `copilot-api`
-//   `start`                    -> the very next token
+// THE daemon signature, pinned by test/proxy/spawn.e2e.test.ts. The sweep signals what it matches (TERM,
+// then KILL for a survivor), so every tolerance below biases against false positives: a substring match
+// once killed an agent CLI whose prompt text mentioned copilot-api and start.
 // Accepted residual: a runtime whose flag VALUE is a copilot-api-segment path followed by a literal `start`.
 //
-// MIDDLE_TOKEN's alternatives each consume exactly one whitespace-delimited token and the classes are
-// disjoint (a fragment may not start with a dash, or it would overlap the flag class), so middle parsing
-// never backtracks combinatorially. A bare word breaks the match: every tolerance for bare words
-// re-admits crafted impostor argv.
+// The bare-word rule (MIDDLE_TOKEN), on two runtime paths:
 //   `/Users/John Smith/.bun/bin/bun`  -> two slash fragments, still matches
 //   `/x/Bun Runtime Tools/bun`        -> the slash-less `Runtime` breaks it: accepted loss
-// ENTRY_TOKEN is the installed package's directory or a COPILOT_API_ENTRY file; a POSIX entry whose own
-// name contains a space is an accepted loss.
+// ENTRY_TOKEN says nothing of ownership: DaemonOwnership is the separate check on the preload and entry roots.
+// A POSIX entry whose own name contains a space is an accepted loss.
 
 /** The executable names both scans gate on (isDaemonProcess); a binary renamed on copy is an accepted loss. */
 export const DAEMON_RUNTIMES = ["bun", "copilot-env"] as const;

@@ -368,17 +368,11 @@ async function smokeThroughCli(
  *  PATH with its anchored dir: a gh-cli credential's helper calls `gh` by name from inside the
  *  temp home, where a relative PATH entry no longer resolves; a stored token needs no gh.
  *
- *  `smoke` is the caller's credential bound to Copilot's own endpoint. Its catalog pick names the
- *  model for BOTH arms; its ping decides ONLY when no CLI ran, since a CLI that ran and failed is
- *  the final verdict (an endpoint that answers cannot prove the CLI's own auth path). Null (no
- *  credential) leaves nothing to smoke with, so it is the proxy. Any failure inside the temp home
- *  is caught as false; its removal is best effort (removeScratchDir reports a path left behind).
+ *  `smoke`'s ping decides ONLY when no CLI ran, since a CLI that ran and failed is the final
+ *  verdict (an endpoint that answers cannot prove the CLI's own auth path).
  *
- *  The child's environment: the probed harness's provider env families are dropped (an api key, an
- *  org, a base url, a config override) and the home var re-set after the clear; GH_ / GITHUB_ stay, so a
- *  gh-cli credential still resolves through gh. The health probe (src/health/probe.ts) strips none
- *  of these; it tests the real environment, dropping only ANTHROPIC_BASE_URL for a named profile
- *  (claudeLiveOmitEnv). */
+ *  The probed harness's provider env families are dropped; GH_ / GITHUB_ stay, so a gh-cli
+ *  credential still resolves through gh. */
 export async function probeDirectWorks(
   descriptor: ProbeDescriptor,
   writeDirectConfig: (tmpHome: string) => void,
@@ -440,7 +434,7 @@ export async function probeDirectWorks(
       try {
         removeScratchDir(tmpHome);
       } catch {
-        // best-effort cleanup
+        // best-effort cleanup: removeScratchDir reports a path left behind
       }
     }
   }

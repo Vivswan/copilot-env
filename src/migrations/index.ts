@@ -31,12 +31,6 @@ import { v505AntigravityGatewayKey } from "./5.0.5.ts";
  * One step, named for the release it migrates AWAY FROM (authored against the current release, with
  * no future number to predict). It runs when an update leaves that version behind:
  * oldVersion <= version < newVersion. `run` must be IDEMPOTENT: an update can be retried.
- *
- *   `layout`       -> RELOCATES the shared stores the others read, so dueMigrations hoists every
- *                     selected one to the FRONT of the run, ahead of older versions' steps too, which
- *                     read those stores through the NEW code and so at the new paths;
- *                     version-then-registry order still applies within each half
- *   `installRoot`  -> the runner's own, as every other install-root write takes it from its caller
  */
 export interface Migration {
   /** The release this migrates away from, as a bare "X.Y.Z" (the file name). */

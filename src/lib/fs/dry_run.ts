@@ -82,18 +82,9 @@ const DRY_RUN_MARKER_HOLD = "held";
 
 /**
  * Runs `body` with a dry run's marker minted, held, and exported (DRY_RUN_ENV), so every process
- * the body spawns (the Direct probes' agent CLIs, whose auth helper is this CLI again) inherits it
- * and runs as a silent dry run: nothing this CLI does on the child's behalf lands behind the plan
- * either. When the body ends the lock is released, the marker removed, and the variable restored,
- * so no value outlives the run that minted it. The marker is real disk (a child probes its lock),
- * so it is minted beside the seam, never through it.
- *
- * The value is the marker's path: a scratch directory named with a fresh nonce, whose hold file
- * this run keeps as its lock (src/lib/fs/file_lock.ts: the file names the minting pid) for as long
- * as it collects. A child honours the value only while the process the hold names lives
- * (spawnedByDryRun), so a value that reached an environment any other way (`=1` exported in a
- * shell, a pid, a nonce with no run behind it, a directory made by hand, a marker a crashed run
- * left behind) names nothing and changes nothing.
+ * the body spawns (the Direct probes' agent CLIs, whose auth helper is this CLI again) inherits
+ * it. The marker is real disk (a child probes its lock), so it is minted beside the seam, never
+ * through it.
  */
 export async function underDryRunMarker<T>(body: () => Promise<T>): Promise<T> {
   const marker = join(

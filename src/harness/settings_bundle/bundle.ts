@@ -126,10 +126,7 @@ export function serializeSettingsBundle(bundle: SettingsBundle): string {
 // reset a preference or wipe a credential. Error messages carry only text this parser owns
 // (section paths, expected shapes, validated profile names); no bundle value or unknown KEY is
 // echoed, since either could be a pasted token: every node below names its own wording
-// (valibot's defaults echo the received value) and bundleError prefixes the dotted path.
-// The default profile's section admits the profile-only keys alone (DEFAULT_SECTION_DEFS): its
-// proxy knobs are the global map, what `--set` writes without `--profile`, so an override there
-// could be removed by no command.
+// (valibot's defaults echo the received value).
 
 /** The wording every object-shaped section rejects a non-object with, the top level included. */
 const JSON_OBJECT = "must be a JSON object";
@@ -258,7 +255,7 @@ const GLOBAL_DEFS = CONFIG_REGISTRY.filter((def) => def.scope !== "profile");
 /** A named profile's section keys: every registry key but the global-only ones. */
 const PROFILE_DEFS = CONFIG_REGISTRY.filter((def) => def.scope !== "global");
 
-/** The default's section: the profile-only keys; its proxy knobs are the global map (see above). */
+/** The default's section: the profile-only keys; its proxy knobs are the global map (PROFILE_SECTIONS says why). */
 const DEFAULT_SECTION_DEFS = CONFIG_REGISTRY.filter((def) => def.scope === "profile");
 
 /** One map of the preference store, each value judged by its registry domain (env_config owns the
@@ -294,6 +291,9 @@ const PROFILE_SECTIONS = v.pipe(
   ),
   v.objectWithRest(
     {
+      // The default's unset verbs reach the profile-only keys here (host, identity, ...) but route a
+      // proxy knob to the global map, so a proxy knob stored here could be removed by no per-key verb;
+      // only `agent settings import`, which replaces the section whole, clears it.
       [DEFAULT_PROFILE_NAME]: v.optional(strictMap<ProfileConfigData>(DEFAULT_SECTION_DEFS)),
     },
     strictMap<ProfileConfigData>(PROFILE_DEFS),

@@ -133,18 +133,13 @@ function catalogView(
 
 /**
  * The model the POST names, from the one `proxy.message-websearch-model` value the proxy reads
- * too (start.ts), so both surfaces agree:
- *   a configured value       -> resolved as an alias the way the proxy does; with no alias for it,
- *                               sent as-is (generateAliases skips identity mappings)
- *   nothing configured       -> the catalog view's default (DEFAULT_WEB_SEARCH_MODEL while the
- *                               catalog lists it, else its cheapest Responses model), said on
- *                               stderr as the daemon says its own pick at `agent start`
- *   the catalog fetch fails  -> warn and send the raw value
- *
- * DEFAULT_WEB_SEARCH_MODEL is the model the proxy defaults to on its Messages-API web-search path,
- * so one stored key and one default drive both surfaces. It must stay a RAW catalog id: the default
- * is looked up in the catalog as it is, with no alias resolution, and gives way to the catalog's
- * cheapest Responses model when the catalog lacks it (catalogModelPick).
+ * too (start.ts):
+ *   a configured value       -> resolved through the catalog's alias map here; the proxy's Messages
+ *                               web search resolves provider-qualified aliases alone and sends a plain
+ *                               model as the Responses model, once `proxy.responses.websearch` is on
+ *                               and the request carries web-search tools alone
+ *   nothing configured       -> the catalog view's default; a substitute for DEFAULT_WEB_SEARCH_MODEL
+ *                               is said on stderr as `agent start` says its own (reportCatalogStandIns)
  */
 async function resolveWebSearchModel(
   configured: string | null,

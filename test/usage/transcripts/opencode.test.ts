@@ -88,7 +88,9 @@ test("parseOpencodeWhole books one occurrence per request the managed provider a
   };
   const dbPath = writeOpencodeDb(join(dir, "opencode.db"), [
     userMessage(session, 1, AT),
-    assistantMessage(session, 2, AT, "gpt-6-astra", usage(10, 1, 300, 20, 7)),
+    assistantMessage(session, 2, AT, "gpt-6-astra", usage(10, 1, 300, 20, 7), {
+      durationMs: 90_000,
+    }),
     assistantMessage(session, 4, AT, "claude-haiku-5.5", usage(5, 2), { provider: "anthropic" }),
     torn,
     assistantMessage(session, 6, AT, "gpt-6-astra", null),
@@ -96,7 +98,9 @@ test("parseOpencodeWhole books one occurrence per request the managed provider a
       ownClock: false,
     }),
     assistantMessage(session, 8, "1970-01-01T00:00:00Z", "gpt-6-astra", usage(1, 1)),
-    compactionMessage(session, 9, "2026-06-01T10:30:00Z", "gpt-6-astra", usage(1000, 50, 0, 0, 9)),
+    compactionMessage(session, 9, "2026-06-01T10:30:00Z", "gpt-6-astra", usage(1000, 50, 0, 0, 9), {
+      durationMs: 40_000,
+    }),
     compactionMessage(session, 10, "2026-06-01T10:31:00Z", "gpt-6-astra", null),
   ]);
   let contribution: OpencodeContribution = {
@@ -109,12 +113,22 @@ test("parseOpencodeWhole books one occurrence per request the managed provider a
   });
   expect(output).toBe("");
   const occurrences = contribution.occurrences;
-  // The RAW model id (the fold canonicalizes); the undated message sorts first by its zero clock.
+  // The RAW model id (the fold canonicalizes); the undated message sorts first by its zero clock;
+  // the end clock is a response's stream end or a compaction's completion write, none for a row
+  // with no `time` at all.
   expect(occurrences.map((o) => o.slice(1))).toEqual([
-    [null, "gpt-6-astra", 1, 1, 0, 0],
-    [Date.parse(AT), "gpt-6-astra", 10, 8, 300, 20],
-    [Date.parse("2026-06-01T10:30:00Z"), "gpt-6-astra", 1000, 59, 0, 0],
-    [Date.parse("2026-06-02T10:00:00Z"), "gpt-6-astra", 4, 3, 0, 0],
+    [null, "gpt-6-astra", 1, 1, 0, 0, null],
+    [Date.parse(AT), "gpt-6-astra", 10, 8, 300, 20, Date.parse(AT) + 90_000],
+    [
+      Date.parse("2026-06-01T10:30:00Z"),
+      "gpt-6-astra",
+      1000,
+      59,
+      0,
+      0,
+      Date.parse("2026-06-01T10:30:00Z") + 40_000,
+    ],
+    [Date.parse("2026-06-02T10:00:00Z"), "gpt-6-astra", 4, 3, 0, 0, null],
   ]);
   expect(new Set(occurrences.map((o) => o[0])).size).toBe(4);
   expect(JSON.stringify(contribution)).not.toContain("secret");
@@ -129,7 +143,7 @@ test("parseOpencodeWhole books one occurrence per request the managed provider a
 // seq (projector.ts): every row before the boundary row, or through it; the fork's own rows take
 // the next seq. A parent deleted later takes its rows with it (cascade), and the fork's copies are
 // then the only record.
-test("a fork's copied history is skipped up to its boundary, a before boundary's own row at the boundary's seq kept and a through boundary's copy of it dropped, a fork whose parent rows are gone keeps its copies, and one database under two roots counts once", () => {
+test("a fork's copied history is skipped up to its boundary, before and through told apart, a fork whose parent rows are gone keeps its copies, and one database under two roots counts once", () => {
   const dir = tempDir("opencode-db-");
   const parent = [
     userMessage("ses_parent", 1, AT),

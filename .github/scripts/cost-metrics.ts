@@ -396,6 +396,7 @@ function treeEnv(treeHome: string, copilotEnvHome: string, cache: string): Recor
     CODEX_HOME: join(treeHome, ".codex"),
     CLAUDE_CONFIG_DIR: join(treeHome, ".claude"),
     GROK_HOME: join(treeHome, ".grok"),
+    OPENCODE_DB: join(treeHome, ".local", "share", "opencode", "opencode.db"),
     COPILOT_API_HOME: copilotEnvHome,
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: cache,
   });

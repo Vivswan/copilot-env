@@ -36,10 +36,12 @@ function parseArgs(argv: string[]): Args {
     .description(
       [
         "Writes <DIR>/.codex/sessions/..., <DIR>/.claude/projects/..., the Antigravity brain",
-        "<DIR>/.gemini/antigravity-cli/brain/..., and grok's sessions <DIR>/.grok/sessions/...",
-        "totalling about N MiB (the brain and the sessions on top, their shares), deterministic",
-        "for a given seed. Point agent cost at the tree with HOME=<DIR> CODEX_HOME=<DIR>/.codex",
-        "CLAUDE_CONFIG_DIR=<DIR>/.claude GROK_HOME=<DIR>/.grok COPILOT_API_HOME=<DIR>/.copilot-env.",
+        "<DIR>/.gemini/antigravity-cli/brain/..., grok's sessions <DIR>/.grok/sessions/..., and",
+        "OpenCode's database <DIR>/.local/share/opencode/opencode.db, totalling about N MiB (the",
+        "brain, the sessions, and the database on top, their shares), deterministic for a given",
+        "seed. Point agent cost at the tree with HOME=<DIR> CODEX_HOME=<DIR>/.codex",
+        "CLAUDE_CONFIG_DIR=<DIR>/.claude GROK_HOME=<DIR>/.grok",
+        "OPENCODE_DB=<DIR>/.local/share/opencode/opencode.db COPILOT_API_HOME=<DIR>/.copilot-env.",
       ].join(" "),
     )
     .requiredOption("--out <dir>", "the tree's root")

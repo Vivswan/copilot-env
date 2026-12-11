@@ -318,10 +318,11 @@ export function sqliteSidecarPath(path: string, suffix: string): string {
   return `${base}${suffix}`;
 }
 
-/** `query` over a temp copy of the database and its sidecars, so whatever sidecar the reader's
- *  connection creates lands beside the copy, never beside a database in a directory that is not
- *  ours (a read-only open leaves an empty -wal and -shm behind), and a read-only filesystem reads
- *  all the same. */
+/** `query` over a temp copy of the database and its sidecars: whatever sidecar the connection
+ *  creates lands beside the copy, never beside a database in a directory that is not ours, and a
+ *  read-only filesystem reads all the same. The copy is opened read-write, since it is ours and a
+ *  read-only open of a copy carrying a -wal without its -shm failed with SQLITE_CANTOPEN on this
+ *  repository's macOS CI (2026-12-11; macOS's SQLite keeps the -wal past a close). */
 export function withDbCopy<T>(path: string, query: (db: Database) => T): T {
   const dir = fs.scratchDir(join(tmpdir(), "copilot-usage-"));
   try {
@@ -332,12 +333,13 @@ export function withDbCopy<T>(path: string, query: (db: Database) => T): T {
       try {
         fs.copyFile(sidecar, `${copy}${suffix}`);
       } catch (e) {
-        // A PROVEN-absent sidecar means the writer checkpointed; one that is there but would not
-        // copy must not be dropped, or the read would silently omit its rows.
+        // A missing sidecar copies nothing; one that is there but would not copy must not be
+        // dropped, or the read would silently omit its rows.
         if (!fs.entryAbsent(sidecar)) throw e;
       }
     }
-    return withReadOnlyDb(copy, query);
+    using db = new Database(copy);
+    return query(db);
   } finally {
     fs.removeScratchDir(dir);
   }

@@ -1,7 +1,7 @@
 // Fixture lines spelled exactly the way the Codex, Claude, Antigravity, and Grok CLIs write them,
 // OpenCode's database the way it writes it, and the proxy's DB the way the daemon writes it.
 
-import { Database } from "bun:sqlite";
+import { constants, Database } from "bun:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PROVIDER_ID } from "../../../src/harness/opencode/inspect.ts";
@@ -300,13 +300,15 @@ export function opencodeUsage(
   return { input, output, reasoning, cache: { read: cacheRead, write: cacheWrite } };
 }
 
-/** One `session_message` row; `data` is the JSON OpenCode stores, or a string written as is (a torn row). */
+/** One `session_message` row; `data` is the JSON OpenCode stores, or a string written as is (a torn
+ *  row); `timeUpdated` is the row's last write (a compaction's completion), `timeCreated` unless set. */
 export interface OpencodeMessage {
   id: string;
   sessionId: string;
   type: "user" | "assistant" | "idle" | "compaction";
   seq: number;
   timeCreated: number;
+  timeUpdated?: number;
   data: Record<string, unknown> | string;
 }
 
@@ -323,6 +325,9 @@ interface AssistantMessageOptions {
 
   /** False leaves `data.time` out, so the row's `time_created` is the one clock. */
   ownClock?: boolean;
+
+  /** How long the response streamed: `time.streamed` and `time.completed` sit this far after `created`. */
+  durationMs?: number;
 }
 
 /** The fixture's message id for the row at `seq` of `session`: distinct per session, as a fork's copy is. */
@@ -342,8 +347,11 @@ export function assistantMessage(
   opts: AssistantMessageOptions = {},
 ): OpencodeMessage {
   const createdMs = Date.parse(at);
+  const endMs = createdMs + (opts.durationMs ?? 0);
   const clock =
-    tokens === null ? { created: createdMs } : { created: createdMs, completed: createdMs };
+    tokens === null
+      ? { created: createdMs }
+      : { created: createdMs, streamed: endMs, completed: endMs };
   return {
     id: opencodeMessageId(session, seq),
     sessionId: session,
@@ -374,13 +382,15 @@ export function userMessage(session: string, seq: number, at: string): OpencodeM
 }
 
 /** The compaction row at `seq` of `session`: OpenCode's own summarizing request, billed to `model`
- *  with `tokens` (null while it still runs: no model, no counts yet), as 2.5.1 writes it. */
+ *  with `tokens` (null while it still runs: no model, no counts yet), as 2.5.1 writes it; its
+ *  completion write lands `durationMs` after its start (the row's `time_updated`). */
 export function compactionMessage(
   session: string,
   seq: number,
   at: string,
   model: string,
   tokens: Record<string, unknown> | null,
+  opts: { durationMs?: number } = {},
 ): OpencodeMessage {
   const createdMs = Date.parse(at);
   const settled =
@@ -393,12 +403,12 @@ export function compactionMessage(
     type: "compaction",
     seq,
     timeCreated: createdMs,
+    timeUpdated: createdMs + (opts.durationMs ?? 0),
     data: { time: { created: createdMs }, reason: "auto", summary: "", ...settled },
   };
 }
 
-/** The DDL subset the reader reads of OpenCode 2.5.1's tables: `session_message` whole but for its
- *  indexes, and of `session_v2` the parent and fork columns. */
+/** The DDL subset the reader reads of OpenCode 2.5.1's tables: `session_message` whole but for its indexes, and of `session_v2` the parent and fork columns. */
 const OPENCODE_DDL = [
   `CREATE TABLE "session_v2" (
     "id" TEXT PRIMARY KEY,
@@ -419,7 +429,9 @@ const OPENCODE_DDL = [
 ];
 
 /** OpenCode's database at `path` in WAL mode, as OpenCode runs it: a plain session row for every
- *  session `messages` name, `sessions` overriding one with its parent or fork, then the rows. */
+ *  session `messages` name, `sessions` overriding one with its parent or fork, then the rows. Closed
+ *  through Bun's documented sequence (persistent WAL off, a truncating checkpoint), so no sidecar
+ *  stays behind on any build: the tree holds the database alone. */
 export function writeOpencodeDb(
   path: string,
   messages: OpencodeMessage[],
@@ -445,6 +457,8 @@ export function writeOpencodeDb(
     insertSession.run(session.id, session.parentId ?? null, fork?.of ?? null, boundary);
   }
   for (const message of messages) insertOpencodeMessage(db, message);
+  db.fileControl(constants.SQLITE_FCNTL_PERSIST_WAL, 0);
+  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
   return path;
 }
 
@@ -457,9 +471,28 @@ export function insertOpencodeMessage(db: Database, message: OpencodeMessage): v
     message.type,
     message.seq,
     message.timeCreated,
-    message.timeCreated,
+    message.timeUpdated ?? message.timeCreated,
     data,
   ]);
+}
+
+/** The rows the reader reads, as one JSON text in `(session_id, seq)` order: a database's identity
+ *  for a digest, since its bytes vary by SQLite build (macOS links the system one). Opened
+ *  read-write: the file is a fixture of ours, and a read-only connection cannot rebuild the -shm a
+ *  persistent -wal needs. */
+export function dumpOpencodeDb(path: string): string {
+  using db = new Database(path);
+  const sessions = db
+    .prepare(
+      'SELECT "id", "parent_id", "fork_session_id", "fork_boundary" FROM "session_v2" ORDER BY "id"',
+    )
+    .all();
+  const messages = db
+    .prepare(
+      'SELECT "id", "session_id", "type", "seq", "time_created", "data" FROM "session_message" ORDER BY "session_id", "seq"',
+    )
+    .all();
+  return JSON.stringify({ sessions, messages });
 }
 
 // ---------- Proxy ----------

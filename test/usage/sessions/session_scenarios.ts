@@ -1,19 +1,30 @@
 // One catalog per source, so the reader tests and the index equivalence tests can never drift
 // apart.
-import { appendFileSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { localDayKey } from "../../../src/usage/day_key.ts";
-import { type UsageReport, undatedUsage } from "../../../src/usage/usage.ts";
+import { SQLITE_WAL_SUFFIX, type UsageReport, undatedUsage } from "../../../src/usage/usage.ts";
 import { expect } from "../../helpers/testing.ts";
 import {
   antigravityUsage,
   assistantLine,
+  assistantMessage,
   claudeUsage,
   codexUsage,
+  compactionMessage,
   type GrokClocks,
   grokUpdateLine,
   grokUsage,
+  opencodeMessageId,
+  opencodeUsage,
   plannerLine,
   rolloutLine,
   sessionMeta,
@@ -21,9 +32,11 @@ import {
   tokenCount,
   turnCompletedLine,
   turnContext,
+  userMessage,
   writeBrainTranscript,
   writeGrokSummary,
   writeGrokUpdates,
+  writeOpencodeDb,
   writeRollout,
   writeTranscript,
 } from "./session_lines.ts";
@@ -1515,6 +1528,143 @@ export const GROK_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
         cacheRead: 0,
         ...NO_CACHE_CREATION,
         events: 3,
+      });
+    },
+  },
+];
+
+// ---------- OpenCode ----------
+
+function opencodeHaikuRow(report: UsageReport) {
+  return report.byModel.get(HAIKU);
+}
+
+/** The instant most fixture rows carry. */
+const OPENCODE_AT = "2026-06-01T10:00:00Z";
+
+/** The database and its -wal (a build with persistent sidecars keeps one past the close) aged
+ *  together, so the walk's identity is the aged one on every platform. */
+function ageDatabase(path: string, iso: string): void {
+  for (const file of [path, `${path}${SQLITE_WAL_SUFFIX}`]) {
+    if (existsSync(file)) ageFile(file, iso);
+  }
+}
+
+export const OPENCODE_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
+  {
+    name: "maps the five counts per row (the cache beside the input, the reasoning folded into the output), counts a completed compaction, skips a running one, another provider's row, and a row with no counts yet, and buckets by local day or by none",
+    build(dir) {
+      const db = writeOpencodeDb(join(dir, "opencode.db"), [
+        userMessage("ses_a", 1, OPENCODE_AT),
+        assistantMessage("ses_a", 2, OPENCODE_AT, HAIKU, opencodeUsage(10, 20, 300, 7, 4)),
+        assistantMessage("ses_a", 3, "2026-06-01T10:01:00Z", HAIKU, opencodeUsage(5, 2), {
+          provider: "anthropic",
+        }),
+        assistantMessage("ses_a", 4, "2026-06-01T10:02:00Z", HAIKU, null),
+        compactionMessage("ses_a", 5, "2026-06-02T10:00:00Z", HAIKU, opencodeUsage(1000, 50)),
+        compactionMessage("ses_a", 6, "2026-06-02T10:01:00Z", HAIKU, null),
+        assistantMessage("ses_a", 7, "1970-01-01T00:00:00Z", HAIKU, opencodeUsage(1, 1)),
+      ]);
+      return { roots: [db] };
+    },
+    check(report) {
+      expect(opencodeHaikuRow(report)).toEqual({
+        input: 1011,
+        output: 75,
+        cacheRead: 300,
+        cacheCreation: 7,
+        events: 3,
+      });
+      expect([...report.perDay.keys()].sort()).toEqual([
+        localDayKey(Date.parse(OPENCODE_AT)),
+        localDayKey(Date.parse("2026-06-02T10:00:00Z")),
+      ]);
+      expect(undatedUsage(report).get(HAIKU)).toEqual({
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheCreation: 0,
+        events: 1,
+      });
+    },
+  },
+  ...[
+    { zone: "America/New_York", day: "2026-06-01" },
+    { zone: "UTC", day: "2026-06-02" },
+  ].map(
+    ({ zone, day }): ReaderScenario<UsageReport> => ({
+      name: `buckets by the user's local day in ${zone}, not the UTC day`,
+      build(dir) {
+        const db = writeOpencodeDb(join(dir, "opencode.db"), [
+          assistantMessage("ses_a", 1, "2026-06-02T01:00:00Z", HAIKU, opencodeUsage(1, 2)),
+        ]);
+        return { roots: [db], timeZone: zone };
+      },
+      check(report) {
+        expect([...report.perDay.keys()]).toEqual([day]);
+      },
+    }),
+  ),
+  {
+    name: "counts a row once across two databases (a copy into a named profile's home) and a fork's copied history once, the fork's own turn on its own",
+    build(dir) {
+      const parent = [
+        userMessage("ses_p", 1, OPENCODE_AT),
+        assistantMessage("ses_p", 2, OPENCODE_AT, HAIKU, opencodeUsage(10, 20)),
+      ];
+      const first = writeOpencodeDb(
+        join(dir, "data", "opencode.db"),
+        [
+          ...parent,
+          ...parent.map((row) => ({
+            ...row,
+            id: opencodeMessageId("ses_f", row.seq),
+            sessionId: "ses_f",
+          })),
+          assistantMessage("ses_f", 3, "2026-06-01T11:00:00Z", HAIKU, opencodeUsage(1, 2)),
+        ],
+        [
+          {
+            id: "ses_f",
+            fork: { of: "ses_p", boundary: "through", messageId: opencodeMessageId("ses_p", 2) },
+          },
+        ],
+      );
+      mkdirSync(join(dir, "work"));
+      const second = join(dir, "work", "opencode.db");
+      copyFileSync(first, second);
+      return { roots: [first, second] };
+    },
+    check(report) {
+      expect(opencodeHaikuRow(report)).toEqual({
+        input: 11,
+        output: 22,
+        cacheRead: 0,
+        cacheCreation: 0,
+        events: 2,
+      });
+    },
+  },
+  {
+    name: "applies the sinceMs cutoff per row, by the row's clock, and skips a stale database by mtime",
+    build(dir) {
+      const fresh = writeOpencodeDb(join(dir, "fresh", "opencode.db"), [
+        assistantMessage("ses_a", 1, OPENCODE_AT, HAIKU, opencodeUsage(10, 20)),
+        assistantMessage("ses_a", 2, "2026-06-02T10:00:00Z", HAIKU, opencodeUsage(1, 2)),
+      ]);
+      const stale = writeOpencodeDb(join(dir, "stale", "opencode.db"), [
+        assistantMessage("ses_b", 1, "2026-06-02T10:00:00Z", HAIKU, opencodeUsage(100, 200)),
+      ]);
+      ageDatabase(stale, "2026-01-01T00:00:00Z");
+      return { roots: [fresh, stale], sinceMs: JUNE_2 };
+    },
+    check(report) {
+      expect(opencodeHaikuRow(report)).toEqual({
+        input: 1,
+        output: 2,
+        cacheRead: 0,
+        cacheCreation: 0,
+        events: 1,
       });
     },
   },

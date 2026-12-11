@@ -8,7 +8,11 @@
 //                            buckets beside it, never inside
 //   data.tokens.output    -> the visible output with `reasoning` split out of it, so the output
 //                            bucket is their sum
-//   data.time.created     -> the message's own clock; the row's `time_created` stands in
+//   data.time.created     -> the message's own clock, its day; the row's `time_created` stands in
+//   data.time.streamed    -> the end of a response's stream (`completed` when absent): what a
+//                            proxy row, stamped at the stream's end, is paired against; a
+//                            compaction keeps the running row's clock, so its completion write
+//                            (the row's `time_updated`) stands in
 // A fork copies the parent's settled messages into the new session as new rows (new ids, the same
 // seq and data) up to its `fork_boundary`, so the copies are known by their seq and skipped at
 // parse; a fork whose boundary row is gone (the parent deleted) keeps its copies as the only
@@ -30,9 +34,10 @@ import {
   type OpencodeContribution,
   type OpencodeOccurrence,
   type ParseWhole,
+  type Reconcile,
   type WalkedFile,
 } from "../contribution.ts";
-import type { DayKey } from "../day_key.ts";
+import { type DayKey, dayKeyIn } from "../day_key.ts";
 import { canonicalModelNames, LONG_CONTEXT_PROMPT_TOKENS } from "../pricing.ts";
 import {
   inWindow,
@@ -47,11 +52,17 @@ import {
 } from "../usage.ts";
 import { existingDistinctFiles, walkedDatabase } from "./roots.ts";
 
+/** The row kind a response is; its stream's end is its own clock. */
+const ASSISTANT = "assistant";
+
+/** The row kind a compaction is; its completion is the row's update. */
+const COMPACTION = "compaction";
+
 /** The row kinds that carry a request's counts; `user` and `idle` rows carry none. */
-const COUNTED_TYPES = ["assistant", "compaction"];
+const COUNTED_TYPES: readonly unknown[] = [ASSISTANT, COMPACTION];
 
 /** Every counted row in clock order, ties by id, so the fold sums in one order whatever order the writer committed. */
-const COUNTED_ROWS_SQL = `SELECT "id", "session_id" AS sessionId, "seq", "time_created" AS timeCreated, "data"
+const COUNTED_ROWS_SQL = `SELECT "id", "session_id" AS sessionId, "type", "seq", "time_created" AS timeCreated, "time_updated" AS timeUpdated, "data"
   FROM "session_message"
   WHERE "type" IN (${COUNTED_TYPES.map((type) => `'${type}'`).join(", ")})
   ORDER BY "time_created", "id"`;
@@ -64,6 +75,9 @@ const BOUNDARY_SEQ_SQL = `SELECT "seq" FROM "session_message" WHERE "id" = ?`;
 
 /** The boundary kind whose row itself stays with the parent; `through` copies it too. */
 const FORK_BEFORE = "before";
+
+/** The pairing increment that only moves a request's clock. */
+const NO_TOKENS: TokenBuckets = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
 
 /** One read of a database: the counted rows the query returns, and per forked session the last
  *  seq its copies reach. */
@@ -83,6 +97,23 @@ export function discoverOpencodeDbRoots(paths: string[] = opencodeDbCandidates()
   return existingDistinctFiles(paths);
 }
 
+/** `timeZone` exists so the per-day slicing is assertable without pinning the process `TZ`.
+ *  `onCounted` sees every row the fold records. */
+export async function readOpencodeSessions(
+  roots: string[],
+  sinceMs: number | undefined,
+  timeZone: string | undefined,
+  reconcile: Reconcile,
+  onCounted?: OnCounted,
+): Promise<UsageReport> {
+  // Before any file read: an unknown zone must fail here, not inside the per-file parse catch.
+  const dayKey = dayKeyIn(timeZone);
+  const walked = walkOpencodeDbs(roots, sinceMs);
+  // A database has no tail (it walks as not resumable), so the whole parse fills both slots.
+  const { records } = reconcile("opencode", walked, parseOpencodeWhole, parseOpencodeWhole);
+  return foldOpencode(records, sinceMs, dayKey, onCounted);
+}
+
 /** Ascending by path: the one walked file per root is the database itself, with its -wal. */
 export function walkOpencodeDbs(roots: string[], sinceMs: number | undefined): WalkedFile[] {
   const files: WalkedFile[] = [];
@@ -94,8 +125,7 @@ export function walkOpencodeDbs(roots: string[], sinceMs: number | undefined): W
   return files;
 }
 
-/** A fresh contribution from the whole database: the one parse there is, since a row may have
- *  changed in place behind any byte, so the reconcile is handed it as the tail parse too. */
+/** A fresh contribution from the whole database: the one parse there is (a row may change in place behind any byte), so the reconcile is handed it as the tail parse too. */
 export const parseOpencodeWhole: ParseWhole<OpencodeContribution> = (file) => {
   const contribution: OpencodeContribution = {
     v: CONTRIBUTION_VERSION,
@@ -112,7 +142,8 @@ export const parseOpencodeWhole: ParseWhole<OpencodeContribution> = (file) => {
 
 /** Per occurrence: the window, then the id dedup (the same database under two roots is one
  *  database). The long-context tier is cut on the message's whole prompt: input, cache reads, and
- *  cache writes. */
+ *  cache writes. The pairing sees the counts at the stream's end and a zero increment at the start,
+ *  so the request's span runs from the one to the other. */
 export function foldOpencode(
   records: readonly FileRecord<OpencodeContribution>[],
   sinceMs: number | undefined,
@@ -125,7 +156,7 @@ export function foldOpencode(
   const canonical = canonicalModelNames();
   for (const { contribution } of records) {
     for (const occurrence of contribution.occurrences) {
-      const [idHash, tsMs, rawModel, input, output, cacheRead, cacheCreation] = occurrence;
+      const [idHash, tsMs, rawModel, input, output, cacheRead, cacheCreation, endMs] = occurrence;
       if (!inWindow(tsMs, sinceMs) || seen.has(idHash)) continue;
       seen.add(idHash);
       const model = canonical(rawModel);
@@ -138,7 +169,10 @@ export function foldOpencode(
         { ...buckets, events: 1 },
         { longContext: input + cacheRead + cacheCreation > LONG_CONTEXT_PROMPT_TOKENS },
       );
-      onCounted?.({ id: idHash, tsMs, model, buckets });
+      onCounted?.({ id: idHash, tsMs: endMs ?? tsMs, model, buckets });
+      if (endMs !== null && tsMs !== null && tsMs !== endMs) {
+        onCounted?.({ id: idHash, tsMs, model, buckets: NO_TOKENS });
+      }
     }
   }
   return report;
@@ -158,8 +192,8 @@ function readOpencodeRows(path: string): OpencodeRows {
 
 /** Per forked session, the last seq the fork copied from its parent: the boundary row's seq, less
  *  one when the boundary is `before`. A fork whose boundary row is gone is left out, so its copies
- *  count. */
-function forkCopiedThrough(db: Database): Map<string, number> {
+ *  count. Exported for the profiler, which reads every row itself. */
+export function forkCopiedThrough(db: Database): Map<string, number> {
   const copied = new Map<string, number>();
   const boundarySeq = db.prepare(BOUNDARY_SEQ_SQL);
   for (const fork of db.prepare(FORKS_SQL).all()) {
@@ -178,29 +212,38 @@ function forkCopiedThrough(db: Database): Map<string, number> {
 /** One row into `occurrences`: a request the managed provider answered, with its counts. A fork's
  *  copy (its seq within `copiedThrough` for its session), another provider's row, a torn `data`,
  *  or a row with no `tokens` yet (a response still streaming, a compaction still running)
- *  contributes nothing. */
-function parseOpencodeMessage(
+ *  contributes nothing. Exported for the profiler, which hands it the rows the reader reads. */
+export function parseOpencodeMessage(
   row: unknown,
   copiedThrough: ReadonlyMap<string, number>,
   occurrences: OpencodeOccurrence[],
 ): void {
   if (!isRecord(row) || typeof row.id !== "string" || typeof row.data !== "string") return;
-  if (isForkCopy(row, copiedThrough)) return;
+  if (!COUNTED_TYPES.includes(row.type) || isForkCopy(row, copiedThrough)) return;
   const data = parseJsonRecord(row.data);
   if (data === null || !isRecord(data.model) || data.model.providerID !== PROVIDER_ID) return;
   if (!isRecord(data.tokens)) return;
 
   const tokens = data.tokens;
   const cache = isRecord(tokens.cache) ? tokens.cache : {};
+  const time = isRecord(data.time) ? data.time : {};
   occurrences.push([
     dedupKey(row.id),
-    messageClockMs(data, row.timeCreated),
+    positiveNumber(time.created) ?? positiveNumber(row.timeCreated),
     typeof data.model.id === "string" ? data.model.id : "unknown",
     sanitizeTokenCount(tokens.input),
     sanitizeTokenCount(tokens.output) + sanitizeTokenCount(tokens.reasoning),
     sanitizeTokenCount(cache.read),
     sanitizeTokenCount(cache.write),
+    endClockMs(row, time),
   ]);
+}
+
+/** When the request ended, for the pairing: a response's stream end (`completed` when absent), a
+ *  compaction's completion write (its `time` holds the running row's start alone). */
+function endClockMs(row: Record<string, unknown>, time: Record<string, unknown>): number | null {
+  if (row.type === COMPACTION) return positiveNumber(row.timeUpdated);
+  return positiveNumber(time.streamed) ?? positiveNumber(time.completed);
 }
 
 /** Whether `row` is one of its session's copied rows: a forked session, and a seq the copy reached. */
@@ -211,10 +254,4 @@ function isForkCopy(
   if (typeof row.sessionId !== "string" || typeof row.seq !== "number") return false;
   const last = copiedThrough.get(row.sessionId);
   return last !== undefined && row.seq <= last;
-}
-
-/** The message's own `time.created`, else the row's `time_created`; null when neither is a clock. */
-function messageClockMs(data: Record<string, unknown>, rowCreated: unknown): number | null {
-  const own = isRecord(data.time) ? positiveNumber(data.time.created) : null;
-  return own ?? positiveNumber(rowCreated);
 }

@@ -1,0 +1,1 @@
+test/usage/generator/generator.ts # one pass per source in one file, the siblings one template; a split of all five passes is a pure-move PR of its own

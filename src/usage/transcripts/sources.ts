@@ -10,6 +10,7 @@ import type { OnCounted, UsageReport } from "../usage.ts";
 import { discoverAntigravitySessionRoots, readAntigravitySessions } from "./antigravity.ts";
 import { discoverClaudeSessionRoots, readClaudeSessions } from "./claude.ts";
 import { discoverGrokSessionRoots, readGrokSessions } from "./grok.ts";
+import { discoverOpencodeDbRoots, readOpencodeSessions } from "./opencode.ts";
 
 /** The cost report's words and reads for one transcript source; its id (the record key) is the
  *  lowercase word in "Per-day breakdown (<id>)" and the stem of the `<id>Sessions` JSON key. */
@@ -75,7 +76,16 @@ const SOURCE_TABLE = {
     read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
       readGrokSessions(roots, sinceMs, timeZone, reconcile, onCounted),
   },
-  opencode: null,
+  opencode: {
+    label: "OpenCode",
+    sourceLine: "OpenCode sessions: opencode's traffic through copilot-env, Direct included",
+    missing: "no OpenCode sessions",
+    rootNoun: "opencode database",
+    proxyClient: null,
+    discoverRoots: () => discoverOpencodeDbRoots(),
+    read: (roots, sinceMs, reconcile, onCounted, timeZone) =>
+      readOpencodeSessions(roots, sinceMs, timeZone, reconcile, onCounted),
+  },
 } satisfies Record<HarnessId, TranscriptSource | null>;
 
 /** The harnesses whose entry holds a reader, derived from the table: never a list by name. */

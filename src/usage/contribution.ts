@@ -161,7 +161,8 @@ export interface GrokContribution extends SourceTag<"grok"> {
 
 /** One counted row: an assistant message, or a completed compaction (whose counts sum its retries,
  *  so its prompt is the row's whole). `idHash` is `dedupKey(<message id>)`, unique per row (a fork's
- *  copies are skipped at parse by their boundary, never here); `input` is the non-cached prompt as
+ *  copies are skipped at parse by their boundary, never here); `tsMs` is the row's start (its day),
+ *  `endMs` the end of its stream (what the proxy pairs against); `input` is the non-cached prompt as
  *  OpenCode stores it, and `output` folds the reasoning count in, since the buckets have no slot
  *  for it. */
 export type OpencodeOccurrence = [
@@ -172,6 +173,7 @@ export type OpencodeOccurrence = [
   output: number,
   cacheRead: number,
   cacheCreation: number,
+  endMs: number | null,
 ];
 
 export interface OpencodeContribution extends SourceTag<"opencode"> {

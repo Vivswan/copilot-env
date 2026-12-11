@@ -416,6 +416,7 @@ export function usageTreeEnv(root: string): Record<string, string> {
     CODEX_HOME: path.join(root, ".codex"),
     CLAUDE_CONFIG_DIR: path.join(root, ".claude"),
     GROK_HOME: path.join(root, ".grok"),
+    OPENCODE_DB: path.join(root, ".local", "share", "opencode", "opencode.db"),
     COPILOT_API_HOME: path.join(root, ".copilot-env"),
   };
 }

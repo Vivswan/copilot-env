@@ -17,12 +17,14 @@ import {
   readdirSync,
   readFileSync,
   type Stats,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import * as v from "valibot";
+import { PROVIDER_ID } from "../../../src/harness/opencode/inspect.ts";
 import { must } from "../../../src/lib/errors/assert.ts";
 import { sha256Hex } from "../../../src/lib/text/digest.ts";
 import { isRecord } from "../../../src/lib/text/json.ts";
@@ -42,7 +44,15 @@ import {
   type ReadonlyUsageTotals,
   usageReport,
 } from "../../../src/usage/usage.ts";
-import { grokUsage } from "../sessions/session_lines.ts";
+import {
+  dumpOpencodeDb,
+  grokUsage,
+  type OpencodeMessage,
+  type OpencodeSession as OpencodeSessionRow,
+  opencodeMessageId,
+  opencodeUsage,
+  writeOpencodeDb,
+} from "../sessions/session_lines.ts";
 import {
   type ModelProfile,
   type Profile,
@@ -2308,6 +2318,260 @@ function generateGrok(g: Generator, root: string, budget: number, rng: Rng): voi
   }
 }
 
+// ----- OpenCode -----
+
+/** OpenCode's database under a HOME: `<home>/.local/share/opencode/opencode.db` (XDG_DATA_HOME is `<home>/.local/share`). */
+const OPENCODE_DB = [".local", "share", "opencode", "opencode.db"] as const;
+
+/** A provider OpenCode may answer with that is not ours: the scripted session's row the reader skips. */
+const OPENCODE_OTHER_PROVIDER = "anthropic";
+
+/** The reasoning count the scripted session's first response carries: folded into the output bucket by the reader. */
+const OPENCODE_SCRIPTED_REASONING = 5;
+
+/** The bytes a row costs beyond its data text (the key columns and the indexes), for the budget's sake. */
+const OPENCODE_ROW_OVERHEAD = 96;
+
+/** One session being written: its rows so far, its clock, the model its prompts run on, the next seq, and the bytes its rows add up to. */
+interface OpencodeDraftSession {
+  id: string;
+  rows: OpencodeMessage[];
+  nowMs: number;
+  model: string;
+  seq: number;
+  bytes: number;
+}
+
+/** What one turn departs from the sampled defaults: a fixed call count, another provider (whose rows the ledger never books), or a reasoning count. */
+interface OpencodeTurnOptions {
+  calls?: number;
+  provider?: string;
+  reasoning?: number;
+}
+
+/** The one database's rows before they are written: every session row, then every message. */
+interface OpencodeDbDraft {
+  sessions: OpencodeSessionRow[];
+  messages: OpencodeMessage[];
+}
+
+/** One row of `kind` (a template key) into `session`: the clock advanced by a sampled gap, the
+ *  data rendered over the session's state and `extra`, sized from the profile's ladder for the row's
+ *  type (the template key up to its first underscore), the tree's span noted. */
+function opencodeRow(
+  g: Generator,
+  rng: Rng,
+  session: OpencodeDraftSession,
+  kind: string,
+  extra: Record<string, Json> = {},
+): void {
+  const template = templates.opencode.lines[kind];
+  if (template === undefined) throw new Error(`no opencode template for ${kind}`);
+  const profile = g.profile.opencode;
+  session.nowMs += Math.min(MAX_LINE_GAP_MS, sampleQuantile(rng, profile.gapMs));
+  const nowMs = Math.round(session.nowMs);
+  const type = must(
+    kind.split("_")[0],
+    "a template key has a first segment",
+  ) as OpencodeMessage["type"];
+  const ctx: Record<string, Json> = {
+    ...KEEP_FILL,
+    nowMs,
+    completedMs: nowMs,
+    model: session.model,
+    provider: PROVIDER_ID,
+    ...extra,
+  };
+  const target = sampleQuantile(rng, profile.bytesPerLine[type] ?? profile.fileBytes);
+  const data = serializeSized(rng, render(template, ctx), target, "prose", "");
+  session.rows.push({
+    id: opencodeMessageId(session.id, session.seq),
+    sessionId: session.id,
+    type,
+    seq: session.seq,
+    timeCreated: nowMs,
+    data,
+  });
+  session.seq++;
+  session.bytes += Buffer.byteLength(data) + OPENCODE_ROW_OVERHEAD;
+  g.firstEventMs = Math.min(g.firstEventMs, nowMs);
+  g.lastEventMs = Math.max(g.lastEventMs, nowMs);
+}
+
+/** The prompt, then one assistant row per call (OpenCode writes a message per step), each with its
+ *  own counts, booked once as one request with the reasoning count folded into the output, as the
+ *  reader books it. */
+function opencodeTurn(
+  g: Generator,
+  rng: Rng,
+  session: OpencodeDraftSession,
+  opts: OpencodeTurnOptions = {},
+): void {
+  const profile = g.profile.opencode;
+  if (chance(rng, 0.1)) session.model = weightedKey(rng, modelShares(profile.models));
+  const calls = opts.calls ?? sampleCount(rng, profile.usageEventsPerTurn, 1);
+  const reasoning = opts.reasoning ?? 0;
+  const provider = opts.provider ?? PROVIDER_ID;
+  opencodeRow(g, rng, session, "user", { fill: nextMarker(g) });
+  for (let call = 0; call < calls; call++) {
+    const u = sampleUsage(rng, modelOf(profile, session.model));
+    opencodeRow(g, rng, session, "assistant", {
+      provider,
+      tokens: opencodeUsage(u.input, u.output, u.cacheRead, u.cacheWrite, reasoning) as Json,
+    });
+    // Booked by the provider the row names: another provider's row is not Copilot traffic.
+    if (provider !== PROVIDER_ID) continue;
+    book(g.expected.opencode, utcDay(session.nowMs), session.model, {
+      input: u.input,
+      output: u.output + reasoning,
+      cacheRead: u.cacheRead,
+      cacheCreation: u.cacheWrite,
+      events: 1,
+    });
+  }
+}
+
+/** A compaction on the session's model: completed, with its own counts, booked as one request;
+ *  `running` writes the row before its counts land, booked for nothing. */
+function opencodeCompaction(
+  g: Generator,
+  rng: Rng,
+  session: OpencodeDraftSession,
+  running = false,
+): void {
+  if (running) {
+    opencodeRow(g, rng, session, "compaction_running");
+    return;
+  }
+  const u = sampleUsage(rng, modelOf(g.profile.opencode, session.model));
+  opencodeRow(g, rng, session, "compaction", {
+    fill: nextMarker(g),
+    tokens: opencodeUsage(u.input, u.output, u.cacheRead, u.cacheWrite) as Json,
+  });
+  book(g.expected.opencode, utcDay(session.nowMs), session.model, {
+    input: u.input,
+    output: u.output,
+    cacheRead: u.cacheRead,
+    cacheCreation: u.cacheWrite,
+    events: 1,
+  });
+}
+
+function opencodeSession(g: Generator, rng: Rng, startMs: number): OpencodeDraftSession {
+  return {
+    id: `ses_${hex(rng, 26)}`,
+    rows: [],
+    nowMs: startMs,
+    model: weightedKey(rng, modelShares(g.profile.opencode.models)),
+    seq: 1,
+    bytes: 0,
+  };
+}
+
+/** Sampled turns until the session reaches `targetBytes`. */
+function opencodeSampledTurns(
+  g: Generator,
+  rng: Rng,
+  session: OpencodeDraftSession,
+  targetBytes: number,
+): void {
+  const turns = sampleCount(rng, g.profile.opencode.turnsPerSession, 1);
+  for (let turn = 0; turn < turns && session.bytes < targetBytes; turn++) {
+    opencodeTurn(g, rng, session);
+  }
+}
+
+/** The scripted first sessions, their bytes returned: a parent whose first response carries a
+ *  reasoning count, a completed compaction and a running one, a response another provider answered,
+ *  then its own turn; a fork `through` that turn's response, whose copies count for nothing and
+ *  whose own turn counts; a child session (counted like any other); and sampled turns to size. */
+function writeScriptedOpencodeSessions(
+  g: Generator,
+  rng: Rng,
+  draft: OpencodeDbDraft,
+  targetBytes: number,
+  startMs: number,
+): number {
+  const parent = opencodeSession(g, rng, startMs);
+  opencodeTurn(g, rng, parent, { calls: 1, reasoning: OPENCODE_SCRIPTED_REASONING });
+  opencodeCompaction(g, rng, parent);
+  opencodeCompaction(g, rng, parent, true);
+  opencodeTurn(g, rng, parent, { calls: 1, provider: OPENCODE_OTHER_PROVIDER });
+  opencodeTurn(g, rng, parent, { calls: 1 });
+  const boundary = must(parent.rows.at(-1), "a turn wrote rows").id;
+  const fork = opencodeSession(g, rng, parent.nowMs);
+  fork.rows = parent.rows.map((row) => ({
+    ...row,
+    id: opencodeMessageId(fork.id, row.seq),
+    sessionId: fork.id,
+  }));
+  fork.seq = parent.seq;
+  fork.bytes = parent.bytes;
+  opencodeTurn(g, rng, fork, { calls: 1 });
+  const child = opencodeSession(g, rng, parent.nowMs);
+  opencodeTurn(g, rng, child, { calls: 1 });
+  opencodeSampledTurns(g, rng, parent, targetBytes);
+  draft.sessions.push(
+    { id: parent.id },
+    { id: fork.id, fork: { of: parent.id, boundary: "through", messageId: boundary } },
+    { id: child.id, parentId: parent.id },
+  );
+  draft.messages.push(...parent.rows, ...fork.rows, ...child.rows);
+  return parent.bytes + fork.bytes + child.bytes;
+}
+
+/** The one database at its place under `root`, booked as the one file the reader walks, by its size on disk. */
+function writeOpencodeDatabase(g: Generator, root: string, draft: OpencodeDbDraft): void {
+  const file = writeOpencodeDb(path.join(root, ...OPENCODE_DB), draft.messages, draft.sessions);
+  const entry = { path: file, source: "opencode" as const, bytes: statSync(file).size };
+  g.files.push(entry);
+  g.written += entry.bytes;
+}
+
+/** Sessions into the home's one database until `budget`, their rows' bytes the measure while the
+ *  file is unwritten; adversarially the first are the scripted ones. */
+function generateOpencode(g: Generator, root: string, budget: number, rng: Rng): void {
+  const profile = g.profile.opencode;
+  const draft: OpencodeDbDraft = { sessions: [], messages: [] };
+  let planned = 0;
+  let first = true;
+  while (g.written + planned < budget - MIN_FILE_BYTES) {
+    const remaining = budget - g.written - planned;
+    const bytes = Math.max(
+      MIN_FILE_BYTES,
+      Math.min(MAX_FILE_BYTES, sampleQuantile(rng, profile.fileBytes), remaining),
+    );
+    const day = Number(weightedKey(rng, g.dayWeights.opencode));
+    const start = g.startMs + day * MILLISECONDS_PER_DAY + rng() * MILLISECONDS_PER_DAY;
+    if (g.adversarial && first) {
+      planned += writeScriptedOpencodeSessions(
+        g,
+        rng,
+        draft,
+        Math.min(bytes, SCRIPTED_MAX_BYTES),
+        start,
+      );
+    } else {
+      const session = opencodeSession(g, rng, start);
+      opencodeSampledTurns(g, rng, session, bytes);
+      draft.sessions.push({ id: session.id });
+      draft.messages.push(...session.rows);
+      planned += session.bytes;
+    }
+    first = false;
+  }
+  if (draft.messages.length > 0) writeOpencodeDatabase(g, root, draft);
+}
+
+/** What the digest reads of one file: a `.zst` member decompressed (zstd encoders differ per
+ *  runtime), a `.db` as the rows the reader reads (SQLite builds differ in their bytes: macOS links
+ *  the system one), anything else its bytes. */
+function digestedContent(rel: string, file: string): Uint8Array | string {
+  if (rel.endsWith(".zst")) return zstdDecompressSync(readFileSync(file));
+  if (rel.endsWith(".db")) return dumpOpencodeDb(file);
+  return readFileSync(file);
+}
+
 /** SHA-256 over a tree: sorted root-relative paths with forward slashes, each followed by the
  *  file's bytes, a `.zst` member's decompressed (zstd encoders differ per runtime; the readers see
  *  only the inflated content). The recipe the generator smoke pins its corpus with and the goldens' recordings carry. */
@@ -2318,11 +2582,7 @@ export function treeSha256(tree: GeneratedTree): string {
   const hash = createHash("sha256");
   for (const entry of entries) {
     hash.update(`${entry.rel}\n`);
-    hash.update(
-      entry.rel.endsWith(".zst")
-        ? zstdDecompressSync(readFileSync(entry.path))
-        : readFileSync(entry.path),
-    );
+    hash.update(digestedContent(entry.rel, entry.path));
   }
   return hash.digest("hex");
 }
@@ -2405,6 +2665,7 @@ const TRANSCRIPT_GENERATORS: Record<
   claude: (g, root, budget) => generateClaude(g, path.join(root, ".claude"), budget),
   antigravity: generateAntigravity,
   grok: generateGrok,
+  opencode: generateOpencode,
 };
 
 /** Each transcript source's reader roots under a tree, whether or not generated. */
@@ -2415,14 +2676,16 @@ const TRANSCRIPT_ROOTS: Record<TranscriptSourceId, (root: string) => string[]> =
     path.join(root, ...ANTIGRAVITY_IDE_BRAIN),
   ],
   grok: (root) => [path.join(root, ...GROK_SESSIONS)],
+  opencode: (root) => [path.join(root, ...OPENCODE_DB)],
 };
 
 /**
  * Generate `.codex/sessions` + `.claude/projects` under `root` (absent or an empty directory),
  * about `mb` MiB split by the profile's codex and claude byte shares, then the Antigravity brain
- * (`.gemini/antigravity-cli/brain`) and grok's sessions (`.grok/sessions`) on top, each its share
- * of `mb`. Point the readers at it with HOME=<root> CODEX_HOME=<root>/.codex
- * CLAUDE_CONFIG_DIR=<root>/.claude GROK_HOME=<root>/.grok COPILOT_API_HOME=<root>/.copilot-env.
+ * (`.gemini/antigravity-cli/brain`), grok's sessions (`.grok/sessions`), and OpenCode's database
+ * (`.local/share/opencode/opencode.db`) on top, each its share of `mb`. Point the readers at it
+ * with HOME=<root> CODEX_HOME=<root>/.codex CLAUDE_CONFIG_DIR=<root>/.claude GROK_HOME=<root>/.grok
+ * OPENCODE_DB=<root>/.local/share/opencode/opencode.db COPILOT_API_HOME=<root>/.copilot-env.
  */
 export async function generateUsageTree(opts: GenerateOptions): Promise<GeneratedTree> {
   const profile = opts.profile ?? loadProfile();

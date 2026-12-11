@@ -106,11 +106,27 @@ const GROK_LINE_TYPES: ReadonlySet<string> = new Set([
   "user_message_chunk",
 ]);
 
+/** The row kinds OpenCode's `session_message.type` carries (SessionMessage.Type, 2.5.1), a CLOSED set; the reader counts `assistant` and `compaction`. */
+const OPENCODE_LINE_TYPES: ReadonlySet<string> = new Set([
+  "agent-switched",
+  "assistant",
+  "compaction",
+  "idle",
+  "location-switched",
+  "model-switched",
+  "shell",
+  "skill",
+  "synthetic",
+  "system",
+  "user",
+]);
+
 /** Each transcript source's closed line-type set, by id: the registry's entry is a compile error here until it has one. */
 const TRANSCRIPT_LINE_TYPES: Record<TranscriptSourceId, ReadonlySet<string>> = {
   claude: CLAUDE_LINE_TYPES,
   antigravity: ANTIGRAVITY_LINE_TYPES,
   grok: GROK_LINE_TYPES,
+  opencode: OPENCODE_LINE_TYPES,
 };
 
 /** Where a model id outside the vendor-id pattern (MODEL_ID) folds. */
@@ -187,7 +203,7 @@ function sourceProfileSchema(lineTypes: ReadonlySet<string>) {
     models: v.record(ModelKeySchema, ModelProfileSchema),
     /** Sessions started per calendar day, over the days that had any. */
     sessionsPerDay: QuantilesSchema,
-    /** Milliseconds between consecutive timestamped lines of one file. */
+    /** Milliseconds between consecutive timestamped lines of one file (OpenCode: of one session; its database holds many). */
     gapMs: QuantilesSchema,
     turnsPerSession: QuantilesSchema,
     usageEventsPerTurn: QuantilesSchema,
@@ -321,6 +337,12 @@ function grokLineType(line: Record<string, unknown>): string {
 }
 
 /** Each transcript source's line classifier, by id (the profiler reads lines through it). */
+/** The profile label of an OpenCode row: its `type` column; one outside OPENCODE_LINE_TYPES folds to OTHER_LINE_TYPE. */
+function opencodeLineType(row: Record<string, unknown>): string {
+  const type = typeof row.type === "string" ? row.type : "";
+  return OPENCODE_LINE_TYPES.has(type) ? type : OTHER_LINE_TYPE;
+}
+
 export const TRANSCRIPT_LINE_TYPE: Record<
   TranscriptSourceId,
   (line: Record<string, unknown>) => string
@@ -328,6 +350,7 @@ export const TRANSCRIPT_LINE_TYPE: Record<
   claude: claudeLineType,
   antigravity: antigravityLineType,
   grok: grokLineType,
+  opencode: opencodeLineType,
 };
 
 export function modelLabel(model: unknown): string {
@@ -349,6 +372,6 @@ export function filenameShape(name: string): string {
   }
   if (name.endsWith(".jsonl") && UUID.test(name.slice(0, -".jsonl".length))) return "UUID.jsonl";
   if (/^agent-[^/]+\.jsonl$/.test(name)) return "agent-ID.jsonl";
-  if (name === "journal.jsonl") return name;
+  if (name === "journal.jsonl" || name === "opencode.db") return name;
   return "other.jsonl";
 }

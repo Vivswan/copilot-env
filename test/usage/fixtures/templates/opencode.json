@@ -1,0 +1,35 @@
+{
+  "lines": {
+    "user": {
+      "time": { "created": "@nowMs" },
+      "text": "@fill",
+      "files": []
+    },
+    "assistant": {
+      "time": { "created": "@nowMs", "completed": "@completedMs" },
+      "agent": "build",
+      "model": { "id": "@model", "providerID": "@provider", "variant": "default" },
+      "content": [],
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": "@tokens"
+    },
+    "compaction": {
+      "time": { "created": "@nowMs" },
+      "status": "completed",
+      "reason": "auto",
+      "model": { "id": "@model", "providerID": "@provider" },
+      "summary": "@fill",
+      "cost": 0,
+      "tokens": "@tokens"
+    },
+    "compaction_running": {
+      "time": { "created": "@nowMs" },
+      "status": "running",
+      "reason": "auto",
+      "summary": ""
+    }
+  },
+  "blocks": {}
+}

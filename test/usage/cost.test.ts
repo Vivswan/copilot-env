@@ -62,9 +62,11 @@ import { indexDbFile, storedIndexPaths } from "./index/index_db.ts";
 import {
   antigravityUsage,
   assistantLine,
+  assistantMessage,
   claudeUsage,
   codexUsage,
   grokUsage,
+  opencodeUsage,
   type ProxyRow,
   plannerLine,
   sessionMeta,
@@ -75,6 +77,7 @@ import {
   turnContext,
   writeBrainTranscript,
   writeGrokUpdates,
+  writeOpencodeDb,
   writeProxyDb,
   writeRollout,
   writeTranscript,
@@ -592,6 +595,7 @@ interface CostJson {
   claudeSessions: { totalUsd: number; billedUsd?: number };
   antigravitySessions: { totalUsd: number };
   grokSessions: { roots: number; totalUsd: number; usageByModel: Record<string, ModelUsage> };
+  opencodeSessions: { roots: number; totalUsd: number; usageByModel: Record<string, ModelUsage> };
   note: string;
 }
 
@@ -630,6 +634,7 @@ test("runCost with no sources returns early and never asks for the price list", 
         "  no Claude transcripts",
         "  no Antigravity transcripts",
         "  no Grok session logs",
+        "  no OpenCode sessions",
         "Then:",
         "  agent start  start the proxy, then make some requests",
         "  agent cost   re-run",
@@ -1476,6 +1481,104 @@ test("agent cost folds grok's sessions: a spawned child adds nothing, a dated id
     expect(combined.stdout).toMatch(/^\s+TOTAL\s+5\s+/m);
   }));
 
+// OpenCode's database through the command, beside the home's Claude transcript. What would drift
+// silently: the places its figures sit (the JSON block right after grok's and the table after
+// Grok's, HARNESS_IDS order; the combined header naming the database), and a message the proxy
+// served counting twice: one message is one request, so the content pairing drops the daemon's
+// row, as it does a Claude message's, while another client's row of other counts stays.
+test("agent cost folds OpenCode's database: the JSON key and table follow HARNESS_IDS, the header names the database, and a proxied message pairs with the daemon's row by content", () =>
+  withCostHome(async ({ home, claudeRoot }) => {
+    // The opus response streams for 65 seconds: the daemon stamps its row at the stream's end.
+    const db = writeOpencodeDb(join(dirname(home), "opencode", "opencode.db"), [
+      assistantMessage(
+        "ses_a",
+        1,
+        "2026-06-01T10:00:05Z",
+        "claude-opus-4.8",
+        opencodeUsage(20, 20),
+        {
+          durationMs: 65_000,
+        },
+      ),
+      assistantMessage(
+        "ses_a",
+        2,
+        "2026-06-02T10:00:00Z",
+        "gpt-6-astra",
+        opencodeUsage(1_000_000, 0),
+      ),
+    ]);
+    const priced = {
+      data: [
+        ...PRICED_BODY.data,
+        { id: "openai/gpt-6-astra", pricing: { prompt: "0.000001", completion: "0.000002" } },
+      ],
+    };
+    const deps = {
+      fetchImpl: jsonFetchStub(priced).fetch,
+      ...rootsOf({ claude: [claudeRoot], opencode: [db] }),
+    };
+
+    // --json: opus at 20 in ($15/M) + 20 out ($75/M) = $0.0018, 1M in at $1/M.
+    const { payload } = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps);
+    const keys = Object.keys(payload);
+    expect(keys.indexOf("opencodeSessions")).toBe(keys.indexOf("grokSessions") + 1);
+    expect(payload.opencodeSessions.roots).toBe(1);
+    expect(payload.opencodeSessions.usageByModel).toEqual({
+      "claude-opus-4.8": { input: 20, output: 20, cacheRead: 0, cacheCreation: 0, events: 1 },
+      "gpt-6-astra": { input: 1_000_000, output: 0, cacheRead: 0, cacheCreation: 0, events: 1 },
+    });
+    expect(payload.opencodeSessions.totalUsd).toBe(1.0018);
+
+    // --sources --per-day: OpenCode's table after Claude's, its day block named by id.
+    const perSource = await captureChannels(() =>
+      runCost({ pricingUrl: PRICE_URL, noIndex: true, sources: true, perDay: true }, deps),
+    );
+    const claudeAt = perSource.stdout.indexOf("Claude sessions by model - all time | 1 root |");
+    const opencodeAt = perSource.stdout.indexOf(
+      "OpenCode sessions by model - all time | 1 root | 2 requests | 2 active days",
+    );
+    expect(claudeAt).toBeGreaterThanOrEqual(0);
+    expect(opencodeAt).toBeGreaterThan(claudeAt);
+    expect(perSource.stdout).toContain("Per-day breakdown (opencode)");
+
+    // The combined view: the database in the header, three requests in the total.
+    const combined = await captureChannels(() =>
+      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+    );
+    expect(combined.stdout).toContain(
+      "| 1 claude projects root + 1 opencode database | 3 requests | ",
+    );
+    expect(combined.stdout).toMatch(/^\s+TOTAL\s+3\s+/m);
+
+    // The proxy served the opus message (its row stamped 70 s after the message's start, 5 s after
+    // its stream ended) and another client's request of other counts: the message's row pairs on
+    // the end clock and drops, the other row stays: four requests over the proxy and the two logs.
+    writeProxyDb(home, "work-bot", [
+      {
+        at: "2026-06-01T10:01:15.000Z",
+        model: "claude-opus-4.8",
+        input: 20,
+        output: 20,
+        userAgent: "opencode/latest/2.5.1/cli",
+      },
+      {
+        at: "2026-06-01T10:00:07.000Z",
+        model: "claude-opus-4.8",
+        input: 7,
+        output: 7,
+        userAgent: "codex_exec/0.152.0",
+      },
+    ]);
+    const merged = await captureChannels(() =>
+      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+    );
+    expect(merged.stdout).toContain(
+      "| 1 proxy db + 1 claude projects root + 1 opencode database | 4 requests (1 seen in both a proxy row and a client log, counted once) | ",
+    );
+    expect(merged.stdout).toMatch(/^\s+TOTAL\s+4\s+/m);
+  }));
+
 // A grok turn through the proxy leaves one daemon row per model call under grok's own User-Agent
 // and ONE summed record in grok's log (the sum, the turn's end clock), which the content pairing
 // can never match, so the merge would count the turn twice. The combined view drops the proxy
@@ -1566,12 +1669,13 @@ test("the footer's note takes the scannable shape at 80 columns in the combined 
       const combined = await captureChannels(() => runCost(args, deps));
       expect(combined.stdout).toContain(
         [
-          "Five sources, merged into one table.",
+          "Six sources, merged into one table.",
           "  proxy DBs: proxied traffic",
           "  Codex session logs: Codex's full traffic, Direct included",
           "  Claude transcripts: Claude's full traffic, Direct included",
           "  Antigravity transcripts: agy's full traffic, Direct included",
           "  Grok session logs: grok's full traffic, Direct included",
+          "  OpenCode sessions: opencode's traffic through copilot-env, Direct included",
           "  a request in both the proxy and a client log (same model, token counts, and",
           "    time): counted once",
           "  a proxy row a Grok log covers: counted from the log",
@@ -1583,12 +1687,13 @@ test("the footer's note takes the scannable shape at 80 columns in the combined 
       const perSource = await captureChannels(() => runCost({ ...args, sources: true }, deps));
       expect(perSource.stdout).toContain(
         [
-          "Five sources, one table each.",
+          "Six sources, one table each.",
           "  proxy DBs: proxied traffic",
           "  Codex session logs: Codex's full traffic, Direct included",
           "  Claude transcripts: Claude's full traffic, Direct included",
           "  Antigravity transcripts: agy's full traffic, Direct included",
           "  Grok session logs: grok's full traffic, Direct included",
+          "  OpenCode sessions: opencode's traffic through copilot-env, Direct included",
           "  summed tables: proxied traffic counted twice",
           "  the default view: such a request counted once",
           "Prices are off: ",

@@ -1,5 +1,31 @@
 # Changelog
 
+## [5.0.9](https://github.com/Vivswan/copilot-env/compare/v5.0.8...v5.0.9) (2026-12-11)
+
+
+### Features
+
+* **clis:** install and probe the OpenCode CLI ([#646](https://github.com/Vivswan/copilot-env/issues/646)) ([ae7fb85](https://github.com/Vivswan/copilot-env/commit/ae7fb85ae84c9226129f665b6136d3b7becac153))
+* **cost:** fold OpenCode sessions into agent cost ([#651](https://github.com/Vivswan/copilot-env/issues/651)) ([3ea363a](https://github.com/Vivswan/copilot-env/commit/3ea363a5cbaf1319503258dfa94b2fd1f6d9ced6))
+* **grok:** every table declares the reasoning efforts Copilot lists for its model ([#642](https://github.com/Vivswan/copilot-env/issues/642)) ([6a7750c](https://github.com/Vivswan/copilot-env/commit/6a7750cac3976599ede9bc980e8388a9c1bdaf4b))
+* **opencode:** wire OpenCode to Copilot as a fifth harness, Direct or proxy ([#647](https://github.com/Vivswan/copilot-env/issues/647)) ([2598778](https://github.com/Vivswan/copilot-env/commit/2598778116ac1e77a93d58ef2c35f297f0223011))
+
+
+### Bug Fixes
+
+* **auth:** an already-authenticated profile prints the fact, not a flag menu ([#662](https://github.com/Vivswan/copilot-env/issues/662)) ([e4af2b8](https://github.com/Vivswan/copilot-env/commit/e4af2b8e69b77c290e09ea343b20085712b52442))
+* **clis:** the Copilot and Grok rc rows plan from the login shell when SHELL is unset ([#649](https://github.com/Vivswan/copilot-env/issues/649)) ([080b580](https://github.com/Vivswan/copilot-env/commit/080b5808e705fb01d1fc0d672dc34bd0fb973173))
+* **clis:** the live ledger names every installer's rc append, as the dry run plans them ([#657](https://github.com/Vivswan/copilot-env/issues/657)) ([fa217e9](https://github.com/Vivswan/copilot-env/commit/fa217e9b88b78ea8bf39075eecec519f4ea35d0d))
+* **cost:** the report ends at the disclaimer; the sources explanation and the flag hint go ([#661](https://github.com/Vivswan/copilot-env/issues/661)) ([92526b3](https://github.com/Vivswan/copilot-env/commit/92526b3a5c15c63431e95b0c3e642e019c150f66))
+* **grok:** a wired shell stops grok re-linking agent, and health reports the link ([#643](https://github.com/Vivswan/copilot-env/issues/643)) ([f9e01d0](https://github.com/Vivswan/copilot-env/commit/f9e01d06952a95c7c4f9d0a9f04cfe0f14b9a728))
+* **identity:** the identity view drops its three mechanism notes ([#664](https://github.com/Vivswan/copilot-env/issues/664)) ([cba0acd](https://github.com/Vivswan/copilot-env/commit/cba0acd23779b010af6822932f473d7dbe15db42))
+* **init:** the closing box lists each agent's launchers on its row and drops the run, cost, and profile sections ([#655](https://github.com/Vivswan/copilot-env/issues/655)) ([896f6f0](https://github.com/Vivswan/copilot-env/commit/896f6f043f86769fad654b58589b59e20a3b707d))
+* **models:** the models listing names the route the profile is wired to ([#652](https://github.com/Vivswan/copilot-env/issues/652)) ([866638d](https://github.com/Vivswan/copilot-env/commit/866638d53963bec7764bf2573aaf35b50873ff16))
+* **profile:** a named check or health on a Direct profile never resolves a proxy port ([#659](https://github.com/Vivswan/copilot-env/issues/659)) ([758967f](https://github.com/Vivswan/copilot-env/commit/758967f2241327dfc1401efd059f6a1db5fd530b))
+* **proxy:** agent start names the device id file the proxy creates on its first start ([#656](https://github.com/Vivswan/copilot-env/issues/656)) ([30a6005](https://github.com/Vivswan/copilot-env/commit/30a6005758c5a5e90ee9c3c310cfe0aaf25f2743))
+* **wire:** named launches heal, identical in-place writes read unchanged, one OpenCode key order ([#658](https://github.com/Vivswan/copilot-env/issues/658)) ([b2044fa](https://github.com/Vivswan/copilot-env/commit/b2044fa79bca1498e6a680a42bbf01c176741fbb))
+* **wire:** the next-step line after add and init names the auth command without its flags ([#663](https://github.com/Vivswan/copilot-env/issues/663)) ([0383588](https://github.com/Vivswan/copilot-env/commit/0383588aacb31f8c8db12ec275b56458832fb50d))
+
 ## [5.0.8](https://github.com/Vivswan/copilot-env/compare/v5.0.7...v5.0.8) (2026-12-11)
 
 

@@ -162,7 +162,7 @@ export function planCliInstall(
 
   // The binary's own first-run rows (Vendor.firstRun) follow the installer's: the proof runs it.
   const binary = installedBinaryPath(cli, host);
-  const writes = [...vendor.writes(host, binary), ...(vendor.firstRun?.(host) ?? [])];
+  const writes = [...vendor.writes(host, binary), ...vendor.firstRun(host)];
   const leadPath = vendor.leadPath?.(host) ?? [];
   const env: Record<string, string> =
     host.platform === "win32" ? { USERPROFILE: host.home } : { HOME: host.home };
@@ -349,7 +349,7 @@ function proveFound(
   tail: string,
 ): VerifyProof {
   const vendor: Vendor = VENDORS[cli.command];
-  const firstRun = vendor.firstRun?.(host) ?? [];
+  const firstRun = vendor.firstRun(host);
   const unchecked = fs.dryRunActive() && firstRun.length > 0;
   const clause = "its version unchecked in the dry run";
   discloseWrites(
@@ -646,13 +646,19 @@ function unpinnedMessage(pin: Extract<Pin, { kind: "skipped" }>): ScannableMessa
   });
 }
 
-/** The ledger's parenthesis for a write: the link's target, the row's detail, then who makes it,
- *  the installer unless the row is signed (VendorWrite.by). */
+/** Who makes a write: the installer, unless the row signs it copilot-env's own removal or the binary's first run (VendorWrite.by). */
+function writer(cli: AgentCli, write: VendorWrite): string {
+  if (write.kind === "remove" && write.by !== undefined) return write.by;
+  if (write.kind === "file" && write.by === "first-run") return `the ${cli.name}'s first run`;
+  return `the ${cli.name} installer`;
+}
+
+/** The ledger's parenthesis for a write: the link's target, the row's detail, then who makes it (writer). */
 function writeDetail(cli: AgentCli, write: VendorWrite): string {
   const target = write.kind === "link" ? `to ${write.target}` : undefined;
-  const by =
-    write.kind === "remove" && write.by !== undefined ? write.by : `the ${cli.name} installer`;
-  return [target, write.detail, `by ${by}`].filter((part) => part !== undefined).join(", ");
+  return [target, write.detail, `by ${writer(cli, write)}`]
+    .filter((part) => part !== undefined)
+    .join(", ");
 }
 
 /** The ledger's verb for a write before the installer runs. A file an earlier installer may

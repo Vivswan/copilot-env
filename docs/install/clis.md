@@ -6,7 +6,7 @@ order: 2
 
 # Installing the CLIs
 
-`agent shell clis` runs each vendor's own installer, proves the result with `<cli> --version`, and turns `shell.launchers` on ([launchers](../use/launchers.md#launchers)).
+`agent shell clis` runs each vendor's own installer (OpenCode on Windows: copilot-env's PowerShell port of the vendor's install steps), proves the result with `<cli> --version`, and turns `shell.launchers` on ([launchers](../use/launchers.md#launchers)).
 
 ```bash
 # Linux / macOS
@@ -42,7 +42,7 @@ npm uninstall -g @github/copilot @openai/codex @xai-official/grok @opencode/cli
 
 - **`--cooldown N`:** an older release per vendor, by the rule below. Without it, each vendor installs its latest, or the version an exported shell variable of its own already pins (OpenCode's `VERSION`, below).
 - **`--no-sudo`:** skips winget, the Copilot CLI's only installer on Windows. The other installers are user-local everywhere.
-- **`--no-prereqs`:** only reports which CLIs are installed, with their versions; the `--version` run is a CLI's first run where it has had none, and the ledger names what that makes (OpenCode's files below). Under `--dry-run` a CLI whose first run writes files (OpenCode) is named by its path, its files planned and its version unchecked.
+- **`--no-prereqs`:** only reports which CLIs are installed, with their versions; the `--version` run is a CLI's first run where it has had none, and the ledger names what that makes (the first-run files below). Under `--dry-run` a CLI whose first run writes files is named by its path, its files planned and its version unchecked.
 - **`--no-rc`:** the installs and the report, and copilot-env's [shell integration](../use/launchers.md#shell-integration) block written to no rc file; on Windows the execution policy stays as it is. You source the block from a file of your own, one allowed to load it. The vendors' own profile edits are theirs; the ledger names them.
 
 What `--cooldown N` selects:

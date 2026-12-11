@@ -75,6 +75,12 @@ const GROK_ARTIFACT_BASES = [
 /** The installer's `os` word per platform; anything else is `linux`. */
 const GROK_OS: Partial<Record<NodeJS.Platform, string>> = { darwin: "macos", win32: "windows" };
 
+/** The OS word of Codex's per-run helper dir, `tmp/arg0-<os>` under CODEX_HOME: Rust's std::env::consts::OS (its arg0 crate); anything else is `linux`. */
+const CODEX_ARG0_OS: Partial<Record<NodeJS.Platform, string>> = {
+  darwin: "macos",
+  win32: "windows",
+};
+
 /** The names the Grok installer gives one download in its bin dir (grok 1.0.106): `agent` collides with copilot-env's launcher wherever that dir leads PATH. */
 export const GROK_LINK_NAMES = ["grok", "agent", "gork"] as const;
 
@@ -126,6 +132,16 @@ const OPENCODE_OS: Partial<Record<NodeJS.Platform, string>> = {
 
 /** OpenCode's second name: the shim the installer writes beside the binary (install lines 396-417). */
 const OPENCODE_SHIM_NAME = "opencode2";
+
+/** The names the installer removes before writing the shim (install line 403), so an existing link is not written through; copilot-env's Windows steps remove the same. */
+const OPENCODE_SHIM_NAMES = [
+  OPENCODE_SHIM_NAME,
+  `${OPENCODE_SHIM_NAME}.exe`,
+  `${OPENCODE_SHIM_NAME}.cmd`,
+] as const;
+
+/** The rows' "a, b, or c" of OPENCODE_SHIM_NAMES. */
+const OR_LIST = new Intl.ListFormat("en-US", { style: "long", type: "disjunction" });
 
 /** The POSIX shim's bytes, as the script's heredoc writes them (install lines 412-415); the installer smoke reads the file back against it. */
 export const OPENCODE_SHIM_SH = '#!/bin/sh\nexec "$(dirname "$0")/opencode" "$@"\n';
@@ -199,12 +215,17 @@ export interface InstallHost {
 
 /** One write an installer makes outside copilot-env's homes; a `value` is a registry value, no
  *  file, and a `remove` a deletion. A `remove` signed `by: "copilot-env"` is copilot-env's own,
- *  made once the installer finished (Vendor.ownsAlias says when); the ledger credits it so. */
+ *  made once the installer finished (Vendor.ownsAlias says when); a `file` signed
+ *  `by: "first-run"` is the binary's, at the `--version` run (Vendor.firstRun); the ledger credits
+ *  each so. */
 export type VendorWrite =
-  | { kind: "file"; path: string; detail?: string }
+  | { kind: "file"; path: string; detail?: string; by?: "first-run" }
   | { kind: "link"; path: string; target: string; detail?: string }
   | { kind: "value"; path: string; detail: string }
   | { kind: "remove"; path: string; detail: string; by?: "copilot-env" };
+
+/** A row of Vendor.firstRun: a file the binary's first run makes, signed so; no other row can be one. */
+type FirstRunWrite = Extract<VendorWrite, { kind: "file" }> & { by: "first-run" };
 
 /** What `--cooldown` can pin for a vendor: a GitHub release old enough (`version` spells its tag
  *  the way the installer takes it), an npm package whose `time` map dates the versions the
@@ -279,8 +300,8 @@ export interface Vendor {
    *  (installedBinaryPath) among them. */
   writes(host: InstallHost, binary: string): VendorWrite[];
 
-  /** What the binary itself writes at its first run, which copilot-env's `--version` proof is: the install plan carries them after `writes`, and `--no-prereqs` discloses them before it runs the binary. */
-  firstRun?(host: InstallHost): VendorWrite[];
+  /** What the binary writes at the `--version` copilot-env runs as its proof (its first run, or every run): the plan carries them after `writes`, `--no-prereqs` discloses them before the run, a dry run plans them and skips the run; `[]` declares none. */
+  firstRun(host: InstallHost): FirstRunWrite[];
 
   /** Whether the entry at `path`, a `remove` row of `writes` signed by copilot-env, is this
    *  vendor's own alias now: the removal runs only then, never over a file of someone else's.
@@ -819,37 +840,41 @@ function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
  *  XDG_CONFIG_HOME (OPENCODE_CONFIG_DIR over it), and XDG_STATE_HOME, each else its ~/.local/share,
  *  ~/.cache, ~/.config, ~/.local/state default on every OS; the temp dir is the runtime's
  *  (InstallHost.tmpdir). */
-function opencodeFirstRunWrites(host: InstallHost): VendorWrite[] {
+function opencodeFirstRunWrites(host: InstallHost): FirstRunWrite[] {
   const path = pathOf(host);
   const root = (name: string, ...fallback: string[]): string =>
     knob(host, name) ?? path.join(host.home, ...fallback);
   const data = path.join(root("XDG_DATA_HOME", ".local", "share"), "opencode");
   const config =
     knob(host, "OPENCODE_CONFIG_DIR") ?? path.join(root("XDG_CONFIG_HOME", ".config"), "opencode");
-  const made = "made by the binary when copilot-env runs it for --version";
+  const by = "first-run";
   return [
-    { kind: "file", path: path.join(data, "log", "opencode.log"), detail: `its log, ${made}` },
+    { kind: "file", by, path: path.join(data, "log", "opencode.log"), detail: "its log" },
     {
       kind: "file",
+      by,
       path: tree(host, data, "log", "opencode.log.trim"),
-      detail: `a lock dir its logger makes and removes again, ${made}`,
+      detail: "a lock dir its logger makes and removes again",
     },
-    { kind: "file", path: tree(host, data, "repos"), detail: `empty, ${made}` },
+    { kind: "file", by, path: tree(host, data, "repos"), detail: "empty" },
     {
       kind: "file",
+      by,
       path: tree(host, root("XDG_CACHE_HOME", ".cache"), "opencode", "bin"),
-      detail: `empty, ${made}`,
+      detail: "empty",
     },
-    { kind: "file", path: `${config}${path.sep}`, detail: `empty, ${made}` },
+    { kind: "file", by, path: `${config}${path.sep}`, detail: "empty" },
     {
       kind: "file",
+      by,
       path: tree(host, root("XDG_STATE_HOME", ".local", "state"), "opencode"),
-      detail: `empty, ${made}`,
+      detail: "empty",
     },
     {
       kind: "file",
+      by,
       path: tree(host, host.tmpdir, "opencode"),
-      detail: `a temp dir of its own, left empty, ${made}`,
+      detail: "a temp dir of its own, left empty",
     },
   ];
 }
@@ -876,7 +901,8 @@ function powershellText(text: string): string {
 
 /** copilot-env's PowerShell steps for OpenCode, where the vendor ships no native PowerShell
  *  installer: its bash script's own procedure (install lines 31-239 and 353-417), one statement
- *  each, every double quote as [char]34 (powershellText), since the line travels through `-Command`. */
+ *  each, every double quote as [char]34 (powershellText), since the line travels through `-Command`;
+ *  every path of ours as -LiteralPath, so a `[` in a profile or temp path globs nothing. */
 function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
   const version =
     pin === null
@@ -888,11 +914,11 @@ function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
     `Invoke-WebRequest -UseBasicParsing -Uri (${tarball}) -OutFile $tgz`,
     "tar -xzf $tgz -C $tmp",
     "if ($LASTEXITCODE -ne 0) { throw ('tar exited ' + $LASTEXITCODE) }",
-    "Copy-Item -Force -Path (Join-Path $tmp 'package\\bin\\opencode.exe') -Destination (Join-Path $bin 'opencode.exe')",
+    "Copy-Item -Force -LiteralPath (Join-Path $tmp 'package\\bin\\opencode.exe') -Destination (Join-Path $bin 'opencode.exe')",
   ].join("; ");
   const shim = `Join-Path $bin '${OPENCODE_SHIM_NAME}.cmd'`;
   const shimLines = OPENCODE_SHIM_CMD.split("\n").map(powershellText).join(", ");
-  const older = `(Join-Path $bin '${OPENCODE_SHIM_NAME}'), (Join-Path $bin '${OPENCODE_SHIM_NAME}.exe')`;
+  const older = OPENCODE_SHIM_NAMES.map((name) => `(Join-Path $bin '${name}')`).join(", ");
   return [
     "$ErrorActionPreference = 'Stop'",
     "$ProgressPreference = 'SilentlyContinue'",
@@ -903,15 +929,15 @@ function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
     "$bin = Join-Path $env:USERPROFILE '.opencode\\bin'",
     `$tmp = Join-Path ${quotePowerShell(host.tmpdir)} ('opencode_install_' + $PID)`,
     "New-Item -ItemType Directory -Force -Path $bin, $tmp | Out-Null",
-    `try { ${staged} } finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -Path $tmp }`,
-    `Remove-Item -Force -ErrorAction SilentlyContinue -Path ${older}`,
+    `try { ${staged} } finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $tmp }`,
+    `Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath ${older}`,
     `[IO.File]::WriteAllText((${shim}), ((${shimLines}) -join [char]10))`,
     // The .NET pair the vendors' Windows installers use: its setter broadcasts the change a new
     // terminal needs; the getter expands a REG_EXPAND_SZ value, so the setter writes it back as REG_SZ.
     "$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')",
     "$entries = if ($userPath) { $userPath -split ';' | Where-Object { $_ -ne '' } } else { @() }",
     "if ($entries -notcontains $bin) { [Environment]::SetEnvironmentVariable('Path', ((@($bin) + $entries) -join ';'), 'User') }",
-    "if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_PATH) { Add-Content -Path $env:GITHUB_PATH -Value $bin }",
+    "if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_PATH) { Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin }",
   ].join("; ");
 }
 
@@ -919,13 +945,14 @@ function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
  *  shim beside it (a #!/bin/sh exec, or a cmd), and the PATH edit (the rc line, or the User Path). */
 function opencodeOsWrites(host: InstallHost, binary: string): VendorWrite[] {
   const bin = opencodeBinDir(host);
+  const removed = `an older ${OR_LIST.format(OPENCODE_SHIM_NAMES)} removed first`;
   if (host.platform === "win32") {
     return [
       { kind: "file", path: binary, detail: "a copy of the tarball's opencode.exe" },
       {
         kind: "file",
         path: win32.join(bin, `${OPENCODE_SHIM_NAME}.cmd`),
-        detail: `its second name, a cmd shim of opencode.exe; an older ${OPENCODE_SHIM_NAME} or ${OPENCODE_SHIM_NAME}.exe removed first`,
+        detail: `its second name, a cmd shim of opencode.exe; ${removed}`,
       },
       { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
     ];
@@ -935,7 +962,7 @@ function opencodeOsWrites(host: InstallHost, binary: string): VendorWrite[] {
     {
       kind: "file",
       path: posix.join(bin, OPENCODE_SHIM_NAME),
-      detail: `its second name, a #!/bin/sh exec of opencode; an older ${OPENCODE_SHIM_NAME}, ${OPENCODE_SHIM_NAME}.exe, or ${OPENCODE_SHIM_NAME}.cmd removed first`,
+      detail: `its second name, a #!/bin/sh exec of opencode; ${removed}`,
     },
     ...opencodeProfileWrites(host),
   ];
@@ -953,6 +980,65 @@ function opencodeWrites(host: InstallHost, binary: string): VendorWrite[] {
     },
     ...opencodeOsWrites(host, binary),
     ...githubPathWrite(host),
+  ];
+}
+
+/** The Copilot CLI's cache dir as its bootstrap resolves it (copilot 1.0.124): COPILOT_PKG_CACHE_HOME,
+ *  then COPILOT_CACHE_HOME, else the OS's: ~/Library/Caches/copilot on macOS, %LOCALAPPDATA%\copilot
+ *  on Windows, $XDG_CACHE_HOME/copilot (else ~/.cache/copilot) elsewhere. */
+function copilotCacheDir(host: InstallHost): string {
+  const path = pathOf(host);
+  const knobbed = knob(host, "COPILOT_PKG_CACHE_HOME") ?? knob(host, "COPILOT_CACHE_HOME");
+  if (knobbed !== undefined) return knobbed;
+  if (host.platform === "darwin") return path.join(host.home, "Library", "Caches", "copilot");
+  if (host.platform === "win32") return path.join(host.localAppData, "copilot");
+  return path.join(knob(host, "XDG_CACHE_HOME") ?? path.join(host.home, ".cache"), "copilot");
+}
+
+/** What the Copilot CLI writes at its first `--version` (copilot 1.0.124 in a scratch HOME on
+ *  Linux, 2026-12-11; the knobs observed): its package unpacked under its cache dir
+ *  (copilotCacheDir), an empty logs dir under COPILOT_HOME (else ~/.copilot), and its node's
+ *  compile cache (NODE_COMPILE_CACHE, else node-compile-cache under the OS temp dir); a later run
+ *  adds nothing. */
+function copilotFirstRunWrites(host: InstallHost): FirstRunWrite[] {
+  const path = pathOf(host);
+  const copilotHome = knob(host, "COPILOT_HOME") ?? path.join(host.home, ".copilot");
+  const compileCache =
+    knob(host, "NODE_COMPILE_CACHE") ?? path.join(host.tmpdir, "node-compile-cache");
+  return [
+    {
+      kind: "file",
+      by: "first-run",
+      path: tree(host, copilotCacheDir(host), "pkg", "<os>-<arch>", "<version>"),
+      detail:
+        "its package, unpacked beside it as .extracting-<version>-<pid>-<time>-<attempt> first, then renamed, once; older .extracting-* and .replaced-* dirs beside it may be removed",
+    },
+    { kind: "file", by: "first-run", path: tree(host, copilotHome, "logs"), detail: "empty" },
+    {
+      kind: "file",
+      by: "first-run",
+      path: `${compileCache}${path.sep}`,
+      detail: "its node's compile cache",
+    },
+  ];
+}
+
+/** What the Codex CLI writes at every run, `--version` included (codex 0.177.1 in a scratch HOME
+ *  on Linux, 2026-12-11, CODEX_HOME honoured): a dir of its helper command names and a lock under
+ *  CODEX_HOME's tmp, the OS word from its arg0 crate (CODEX_ARG0_OS); `--version` leaves it
+ *  behind, and a run sweeps an older one whose lock is free. */
+function codexFirstRunWrites(host: InstallHost): FirstRunWrite[] {
+  const path = pathOf(host);
+  const codexHome = knob(host, "CODEX_HOME") ?? path.join(host.home, ".codex");
+  const os = CODEX_ARG0_OS[host.platform] ?? "linux";
+  return [
+    {
+      kind: "file",
+      by: "first-run",
+      path: tree(host, codexHome, "tmp", `arg0-${os}`, "codex-arg0<random>"),
+      detail:
+        "its helper command names and a lock, made at every run and left behind; an older helper dir left unlocked by a finished codex may be removed",
+    },
   ];
 }
 
@@ -974,6 +1060,8 @@ export const VENDORS = {
           : `& ([scriptblock]::Create((irm ${CLAUDE_INSTALL_PS1}))) ${pin}`,
     },
     binDir: (host) => pathOf(host).join(host.home, ".local", "bin"),
+    // `claude --version` wrote nothing in a scratch HOME (claude 2.1.345, Linux, 2026-12-11).
+    firstRun: () => [],
     // install.sh (read 2026-12-10) makes the download dir itself and hands over to the binary's
     // `install` step; the POSIX rows are what that step landed in a scratch home, the Windows rows
     // the vendor's documented %USERPROFILE% homes, checked against install.ps1's text alone. The
@@ -1069,6 +1157,7 @@ export const VENDORS = {
       manualDownload: `${COPILOT_RELEASES_URL} (copilot-x64.msi, or copilot-win32-x64.zip onto PATH)`,
     },
     binDir: copilotBinDir,
+    firstRun: copilotFirstRunWrites,
     writes: (host, binary) => {
       if (host.platform !== "win32") {
         return [
@@ -1152,6 +1241,7 @@ export const VENDORS = {
         }`,
     },
     binDir: codexBinDir,
+    firstRun: codexFirstRunWrites,
     // The visible command is a link into the release the standalone tree's `current` link
     // selects: on Windows the bin directory itself is a junction (its install.ps1 Ensure-Junction),
     // holding codex.exe and rg.exe; on POSIX codex, and on macOS codex-code-mode-host, are symlinks
@@ -1217,6 +1307,8 @@ export const VENDORS = {
       host.platform === "win32"
         ? win32.join(host.localAppData, "agy", "bin")
         : posix.join(host.home, ".local", "bin"),
+    // `agy --version` wrote nothing in a scratch HOME (agy 1.5.29, Linux, 2026-12-11).
+    firstRun: () => [],
     writes: (host, binary) => {
       const installed = host.platform === "win32" ? host.exists(binary) : host.isFile(binary);
       if (installed) return [];
@@ -1263,6 +1355,8 @@ export const VENDORS = {
           : `$env:GROK_VERSION = ${quotePowerShell(pin)}; irm ${GROK_INSTALL_PS1} | iex`,
     },
     binDir: grokBinDir,
+    // The installer runs `grok --version` itself (grokGuideWrite); the run copilot-env makes after it wrote nothing in a scratch HOME (grok 1.0.106, Linux, 2026-12-11).
+    firstRun: () => [],
     // The script links into ~/.local/bin or /usr/local/bin only when its string-match PATH test
     // misses its own BIN_DIR, so the child's PATH carries that exact spelling.
     leadPath: (host) => (host.platform === "win32" ? [] : [grokBinDirSpelled(host)]),

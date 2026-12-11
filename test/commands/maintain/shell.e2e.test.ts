@@ -425,7 +425,8 @@ test(
     // The Codex POSIX installer symlinks codex (and on macOS codex-code-mode-host) into the release
     // its `current` link selects.
     const plan = planCliInstall(CODEX, null, host("darwin", { env: { SHELL: "/bin/zsh" } }), false);
-    expect(plan.kind === "run" ? plan.command.writes : []).toEqual([
+    const writes = plan.kind === "run" ? plan.command.writes : [];
+    expect(writes.slice(0, 4)).toEqual([
       {
         kind: "link",
         path: "/home/user/.local/bin/codex",
@@ -442,6 +443,10 @@ test(
         path: "/home/user/.zprofile",
         detail: "a PATH block it appends when its directory is not on PATH",
       },
+    ]);
+    // The binary's own per-run dir follows the installer's rows; its OS word is Rust's (macos).
+    expect(writes.slice(4).map((write) => write.path)).toEqual([
+      "/home/user/.codex/tmp/arg0-macos/codex-arg0<random>/",
     ]);
   },
 );
@@ -887,10 +892,9 @@ test("the Grok plan ends with copilot-env's removal of grok's agent, signed as i
   expect(VENDORS.grok.ownsAlias(windows([grokExe]), agentExe)).toBe(false);
 });
 
-/** The PATH edit a vendor's script discloses: the last write of its plan. */
+/** The PATH edit a vendor's script discloses: the last write of its installer (the plan puts the binary's first-run rows after it). */
 function pathEdit(cli: AgentCli, at: InstallHost): VendorWrite | undefined {
-  const plan = planCliInstall(cli, null, at, false);
-  return plan.kind === "run" ? plan.command.writes.at(-1) : undefined;
+  return VENDORS[cli.command].writes(at, installedBinaryPath(cli, at)).at(-1);
 }
 
 /** A Linux bash host on which exactly `present` exist. */
@@ -939,6 +943,16 @@ const COPILOT_PROFILE_ROWS: Array<[string, InstallHost, string]> = [
     "/home/user/cfg/fish/conf.d/copilot.fish",
   ],
   ["no SHELL (sh)", host("linux"), "/home/user/.profile"],
+];
+
+/** The paths of the binaries' own rows the plan puts after the installer's (Vendor.firstRun), on the Windows hosts above. */
+const CODEX_WINDOWS_FIRST_RUN_PATHS = [
+  "C:\\Users\\user\\.codex\\tmp\\arg0-windows\\codex-arg0<random>\\",
+];
+const COPILOT_WINDOWS_FIRST_RUN_PATHS = [
+  "C:\\Users\\user\\AppData\\Local\\copilot\\pkg\\<os>-<arch>\\<version>\\",
+  "C:\\Users\\user\\.copilot\\logs\\",
+  "C:\\Users\\user\\AppData\\Local\\Temp\\node-compile-cache\\",
 ];
 
 /** The visible bin dir is a junction (its Ensure-Junction) into the standalone tree's current release. */
@@ -1036,9 +1050,12 @@ test("the disclosed profile file is the one each vendor's script picks from the 
       detail: "a PATH line it offers to append when its directory is not on PATH",
     });
   }
+  // The plan's rows: the installer's, then the binary's own (Vendor.firstRun), pinned by path.
   const codexWindows = planCliInstall(CODEX, null, host("win32"), false);
-  expect(codexWindows.kind === "run" ? codexWindows.command.writes : null).toEqual(
-    CODEX_WINDOWS_WRITES,
+  const codexWrites = codexWindows.kind === "run" ? codexWindows.command.writes : [];
+  expect(codexWrites.slice(0, CODEX_WINDOWS_WRITES.length)).toEqual(CODEX_WINDOWS_WRITES);
+  expect(codexWrites.slice(CODEX_WINDOWS_WRITES.length).map((write) => write.path)).toEqual(
+    CODEX_WINDOWS_FIRST_RUN_PATHS,
   );
   const winget = planCliInstall(
     COPILOT,
@@ -1046,7 +1063,11 @@ test("the disclosed profile file is the one each vendor's script picks from the 
     host("win32", { env: { ProgramFiles: "D:\\Program Files" } }),
     false,
   );
-  expect(winget.kind === "run" ? winget.command.writes : null).toEqual(WINGET_WRITES);
+  const wingetWrites = winget.kind === "run" ? winget.command.writes : [];
+  expect(wingetWrites.slice(0, WINGET_WRITES.length)).toEqual(WINGET_WRITES);
+  expect(wingetWrites.slice(WINGET_WRITES.length).map((write) => write.path)).toEqual(
+    COPILOT_WINDOWS_FIRST_RUN_PATHS,
+  );
 });
 
 // --cooldown pins a release; the proof's `--version` line names whatever landed. A substring
@@ -2155,13 +2176,13 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       "created -> /tmp/opencode_install_<pid>/ (the npm tarball and the package it unpacks, removed again, by the OpenCode CLI installer)",
       `created -> ${join(f.opencodeBin, "opencode")} (the tarball's opencode, moved into place, by the OpenCode CLI installer)`,
       `created -> ${join(f.opencodeBin, "opencode2")} (its second name, a #!/bin/sh exec of opencode; an older opencode2, opencode2.exe, or opencode2.cmd removed first, by the OpenCode CLI installer)`,
-      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
-      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log.trim")}/ (a lock dir its logger makes and removes again, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
-      `created -> ${join(f.home, ".local", "share", "opencode", "repos")}/ (empty, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
-      `created -> ${join(f.home, ".cache", "opencode", "bin")}/ (empty, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
-      `created -> ${join(f.home, ".config", "opencode")}/ (empty, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
-      `created -> ${join(f.home, ".local", "state", "opencode")}/ (empty, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
-      `created -> ${join(f.dir, "tmp", "opencode")}/ (a temp dir of its own, left empty, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
+      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log.trim")}/ (a lock dir its logger makes and removes again, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.home, ".local", "share", "opencode", "repos")}/ (empty, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.home, ".cache", "opencode", "bin")}/ (empty, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.home, ".config", "opencode")}/ (empty, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.home, ".local", "state", "opencode")}/ (empty, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.dir, "tmp", "opencode")}/ (a temp dir of its own, left empty, by the OpenCode CLI's first run)`,
       `Claude Code CLI: claude 9.9.9 (fake) (${join(f.vendorBin, "claude")}).`,
       `GitHub Copilot CLI: copilot 9.9.9 (fake) (${join(f.vendorBin, "copilot")}).`,
       `Codex CLI: codex 9.9.9 (fake) (${join(f.vendorBin, "codex")}).`,
@@ -2590,8 +2611,8 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       "Antigravity CLI ('agy') is not installed; `agent shell clis` installs it.",
       "Grok CLI ('grok') is not installed; `agent shell clis` installs it.",
       // The --version probe is the binary's first run: its writes are named before it runs, as the install pass names them.
-      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
-      `created -> ${join(f.dir, "tmp", "opencode")}${sep} (a temp dir of its own, left empty, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
+      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.dir, "tmp", "opencode")}${sep} (a temp dir of its own, left empty, by the OpenCode CLI's first run)`,
       `OpenCode CLI: opencode 9.9.9 (fake) (${join(f.pathBin, "opencode")}).`,
       "Launchers: disabled (the shell.launchers config key)",
     ],
@@ -2611,8 +2632,8 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       "DRY RUN: nothing was written.",
     ],
     plan: (f) => [
-      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, made by the binary when copilot-env runs it for --version, its version unchecked in the dry run, by the OpenCode CLI installer)`,
-      `created -> ${join(f.dir, "tmp", "opencode")}${sep} (a temp dir of its own, left empty, made by the binary when copilot-env runs it for --version, its version unchecked in the dry run, by the OpenCode CLI installer)`,
+      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, its version unchecked in the dry run, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.dir, "tmp", "opencode")}${sep} (a temp dir of its own, left empty, its version unchecked in the dry run, by the OpenCode CLI's first run)`,
     ],
     // The fake prints its version when run, and a probe that fails warns: neither line, so no spawn.
     never: ["Installing", "Would install", "opencode 9.9.9", "'opencode --version' did not run"],

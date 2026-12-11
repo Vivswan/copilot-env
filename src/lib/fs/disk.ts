@@ -14,6 +14,7 @@
 //   a recipe's transient side (a temp file)      -> silent
 //   a write that failed                          -> only what a before/after look PROVES changed
 
+import { Buffer } from "node:buffer";
 import { once } from "node:events";
 import {
   chmodSync,
@@ -301,7 +302,58 @@ export function writeBytes(path: string, bytes: Uint8Array, options: WriteOption
   else writeStaged(path, bytes, options);
 }
 
+/** The mode the platform reports for `mode`. Windows keeps one bit, read-only: stat there says
+ *  0666 for anything writable and 0444 otherwise, for a directory too. The dry-run overlay
+ *  (overlay.ts) lands its modes through the same fold, so the two sides agree on a write. */
+export function platformMode(mode: number): number {
+  if (process.platform === "win32") return (mode & 0o222) === 0 ? 0o444 : 0o666;
+  return mode & 0o777;
+}
+
+/** What a holder's compare reads: the entry's stat (throws when nothing is there) and its bytes.
+ *  The disk probes the filesystem (alreadyLanded), the dry-run overlay its own view (holdsBytes). */
+export interface HeldProbes {
+  stat(): { isFile(): boolean; mode: number; size: number };
+  read(): Uint8Array;
+}
+
+/** The in-place rule both sides share: whether what `probes` reach is a regular file already
+ *  holding `bytes` and, when a mode is asked, carrying it as the platform reports it
+ *  (platformMode; the dry run's rule too: a same-bytes write is a rewrite only where the mode it
+ *  lands differs): the size first, then the mode, then the bytes. */
+export function alreadyHolds(
+  probes: HeldProbes,
+  bytes: Uint8Array,
+  mode: number | undefined,
+): boolean {
+  const stat = probes.stat();
+  if (!stat.isFile() || stat.size !== bytes.byteLength) return false;
+  if (mode !== undefined && (stat.mode & 0o777) !== platformMode(mode)) return false;
+  return Buffer.compare(probes.read(), bytes) === 0;
+}
+
+/** The disk's probes for alreadyHolds; a look that fails reads as not landed, so the write runs
+ *  and raises its own error. */
+function alreadyLanded(path: string, data: string | Uint8Array, mode: number | undefined): boolean {
+  const bytes = typeof data === "string" ? Buffer.from(data) : data;
+  try {
+    return alreadyHolds(
+      { stat: () => statSync(path), read: () => readFileSync(path) },
+      bytes,
+      mode,
+    );
+  } catch {
+    return false;
+  }
+}
+
 function writeInPlace(path: string, data: string | Uint8Array, options: WriteOptions): void {
+  // A file already holding the bytes is not written, so its mtime stands and the ledger says
+  // `unchanged` (a re-render of Claude's settings-<name>.json read as `rewritten`, 2026-12-11).
+  if (alreadyLanded(path, data, options.mode)) {
+    reportWrite("unchanged", path, options.detail);
+    return;
+  }
   const was = look(path);
   try {
     writeFileSync(path, data, { mode: options.mode });

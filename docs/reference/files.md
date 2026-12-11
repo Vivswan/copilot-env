@@ -183,7 +183,7 @@ What each holds:
 
 When each is written and removed:
 
-- **`opencode.json`:** written by every default OpenCode wiring pass. `agent uninstall` removes the `copilot-env` entry, and the `model` selection while it still names it, nothing else.
+- **`opencode.json`:** written by every default OpenCode wiring pass. `agent uninstall` removes the managed fields of the `copilot-env` entry and leaves your own keys inside it (the entry goes once nothing remains); `model` goes only while it still holds the exact string copilot-env wrote.
 - **`<name>/`:** written by every named OpenCode wiring pass. `agent profile <name> del` and `agent uninstall` remove it whole, the database inside included.
 - **`<name>.key`:** written by every OpenCode wiring pass, one per profile. `agent profile <name> del` and `agent uninstall` remove it.
 
@@ -193,7 +193,7 @@ The writers:
 - `oc` / `oc --profile` (the proxy or unwired default, and every named profile), and a named launch of any other harness (`cl --profile <name>`, say, re-renders every harness's wiring for that profile).
 - `agent profile [<name>] set identity` (the Direct resync), `agent settings import`, `agent profile [<name>] settings import`.
 
-The explicit passes name the entry they wrote, created or rewritten or unchanged; the launchers' reuse of a stored wiring is quiet.
+The explicit passes name the entry they wrote, created or rewritten or unchanged; the launchers reuse a stored wiring quietly, except that a default proxy launch (`oc`) re-renders it and may print an `unchanged` line for `opencode.json`.
 
 ## Shell profiles
 

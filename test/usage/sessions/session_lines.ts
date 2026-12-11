@@ -1,9 +1,10 @@
 // Fixture lines spelled exactly the way the Codex, Claude, Antigravity, and Grok CLIs write them,
-// and the proxy's DB the way the daemon writes it.
+// OpenCode's database the way it writes it, and the proxy's DB the way the daemon writes it.
 
 import { Database } from "bun:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { PROVIDER_ID } from "../../../src/harness/opencode/inspect.ts";
 import { RUN_DIR_NAME, SQLITE_DB_FILENAME } from "../../../src/store/paths.ts";
 import type { UsageSource } from "../../../src/usage/contribution.ts";
 import type { SessionRootDiscovery } from "../../../src/usage/cost.ts";
@@ -283,6 +284,182 @@ export function writeGrokSummary(
     JSON.stringify({ info: { id: sessionId, cwd }, session_kind: kind, current_model_id: "x" }),
   );
   return path;
+}
+
+// ---------- OpenCode ----------
+
+/** An assistant message's `data.tokens` as OpenCode 2.5.1 stores it: `input` EXCLUDES the cache
+ *  buckets and `output` EXCLUDES the reasoning count, each beside it. */
+export function opencodeUsage(
+  input: number,
+  output: number,
+  cacheRead = 0,
+  cacheWrite = 0,
+  reasoning = 0,
+): Record<string, unknown> {
+  return { input, output, reasoning, cache: { read: cacheRead, write: cacheWrite } };
+}
+
+/** One `session_message` row; `data` is the JSON OpenCode stores, or a string written as is (a torn row). */
+export interface OpencodeMessage {
+  id: string;
+  sessionId: string;
+  type: "user" | "assistant" | "idle" | "compaction";
+  seq: number;
+  timeCreated: number;
+  data: Record<string, unknown> | string;
+}
+
+/** A `session_v2` row as the reader reads it: a fork names its parent and the boundary it copied up to. */
+export interface OpencodeSession {
+  id: string;
+  parentId?: string;
+  fork?: { of: string; boundary: "before" | "through"; messageId: string };
+}
+
+interface AssistantMessageOptions {
+  /** The provider that answered; the managed entry's id unless set. */
+  provider?: string;
+
+  /** False leaves `data.time` out, so the row's `time_created` is the one clock. */
+  ownClock?: boolean;
+}
+
+/** The fixture's message id for the row at `seq` of `session`: distinct per session, as a fork's copy is. */
+export function opencodeMessageId(session: string, seq: number): string {
+  return `msg_${session}_${seq}`;
+}
+
+/** The assistant row at `seq` of `session`, at `at`, with `tokens`, its data spelled as OpenCode
+ *  2.5.1 writes it; null `tokens` is the row while the response still streams: created, no
+ *  completion, no finish, no cost, no counts yet. */
+export function assistantMessage(
+  session: string,
+  seq: number,
+  at: string,
+  model: string,
+  tokens: Record<string, unknown> | null,
+  opts: AssistantMessageOptions = {},
+): OpencodeMessage {
+  const createdMs = Date.parse(at);
+  const clock =
+    tokens === null ? { created: createdMs } : { created: createdMs, completed: createdMs };
+  return {
+    id: opencodeMessageId(session, seq),
+    sessionId: session,
+    type: "assistant",
+    seq,
+    timeCreated: createdMs,
+    data: {
+      ...(opts.ownClock === false ? {} : { time: clock }),
+      agent: "build",
+      model: { id: model, providerID: opts.provider ?? PROVIDER_ID, variant: "default" },
+      content: [],
+      ...(tokens === null ? {} : { finish: "stop", cost: 0, tokens }),
+    },
+  };
+}
+
+/** The user row at `seq` of `session`: the prompt text, no counts. */
+export function userMessage(session: string, seq: number, at: string): OpencodeMessage {
+  const createdMs = Date.parse(at);
+  return {
+    id: opencodeMessageId(session, seq),
+    sessionId: session,
+    type: "user",
+    seq,
+    timeCreated: createdMs,
+    data: { time: { created: createdMs }, text: "hi", files: [] },
+  };
+}
+
+/** The compaction row at `seq` of `session`: OpenCode's own summarizing request, billed to `model`
+ *  with `tokens` (null while it still runs: no model, no counts yet), as 2.5.1 writes it. */
+export function compactionMessage(
+  session: string,
+  seq: number,
+  at: string,
+  model: string,
+  tokens: Record<string, unknown> | null,
+): OpencodeMessage {
+  const createdMs = Date.parse(at);
+  const settled =
+    tokens === null
+      ? { status: "running" }
+      : { status: "completed", model: { id: model, providerID: PROVIDER_ID }, cost: 0, tokens };
+  return {
+    id: opencodeMessageId(session, seq),
+    sessionId: session,
+    type: "compaction",
+    seq,
+    timeCreated: createdMs,
+    data: { time: { created: createdMs }, reason: "auto", summary: "", ...settled },
+  };
+}
+
+/** The DDL subset the reader reads of OpenCode 2.5.1's tables: `session_message` whole but for its
+ *  indexes, and of `session_v2` the parent and fork columns. */
+const OPENCODE_DDL = [
+  `CREATE TABLE "session_v2" (
+    "id" TEXT PRIMARY KEY,
+    "parent_id" TEXT,
+    "fork_session_id" TEXT,
+    "fork_boundary" TEXT
+  )`,
+  `CREATE TABLE "session_message" (
+    "id" TEXT PRIMARY KEY,
+    "session_id" TEXT NOT NULL REFERENCES "session_v2"("id"),
+    "type" TEXT NOT NULL,
+    "seq" INTEGER NOT NULL,
+    "time_created" INTEGER NOT NULL,
+    "time_updated" INTEGER NOT NULL,
+    "data" TEXT NOT NULL,
+    UNIQUE ("session_id", "seq")
+  )`,
+];
+
+/** OpenCode's database at `path` in WAL mode, as OpenCode runs it: a plain session row for every
+ *  session `messages` name, `sessions` overriding one with its parent or fork, then the rows. */
+export function writeOpencodeDb(
+  path: string,
+  messages: OpencodeMessage[],
+  sessions: OpencodeSession[] = [],
+): string {
+  mkdirSync(dirname(path), { recursive: true });
+  using db = new Database(path);
+  db.run("PRAGMA journal_mode = WAL");
+  for (const ddl of OPENCODE_DDL) db.run(ddl);
+  const bySession = new Map(sessions.map((session) => [session.id, session]));
+  for (const message of messages) {
+    if (!bySession.has(message.sessionId)) {
+      bySession.set(message.sessionId, { id: message.sessionId });
+    }
+  }
+  const insertSession = db.prepare('INSERT INTO "session_v2" VALUES (?, ?, ?, ?)');
+  for (const session of bySession.values()) {
+    const fork = session.fork;
+    const boundary =
+      fork === undefined
+        ? null
+        : JSON.stringify({ type: fork.boundary, messageID: fork.messageId });
+    insertSession.run(session.id, session.parentId ?? null, fork?.of ?? null, boundary);
+  }
+  for (const message of messages) insertOpencodeMessage(db, message);
+  return path;
+}
+
+/** `message` into an open database, as a live writer appends a turn. */
+export function insertOpencodeMessage(db: Database, message: OpencodeMessage): void {
+  const data = typeof message.data === "string" ? message.data : JSON.stringify(message.data);
+  db.run('INSERT INTO "session_message" VALUES (?, ?, ?, ?, ?, ?, ?)', [
+    message.id,
+    message.sessionId,
+    message.type,
+    message.seq,
+    message.timeCreated,
+    message.timeCreated,
+    data,
+  ]);
 }
 
 // ---------- Proxy ----------

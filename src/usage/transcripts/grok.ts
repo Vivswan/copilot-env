@@ -46,6 +46,7 @@ import { scanLines } from "../scan.ts";
 import {
   inWindow,
   type OnCounted,
+  positiveNumber,
   record,
   sanitizeTokenCount,
   type TokenBuckets,
@@ -273,9 +274,4 @@ export function grokTurnClockMs(line: Record<string, unknown>): number | null {
   if (us !== null) return Math.floor(us / 1000);
   const seconds = positiveNumber(line.timestamp);
   return seconds === null ? null : seconds * 1000;
-}
-
-/** The writer stamps 0 when its clock fails, so only a positive count is a clock. */
-function positiveNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }

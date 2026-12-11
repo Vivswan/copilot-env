@@ -34,6 +34,12 @@ export function sanitizeTokenCount(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
 }
 
+/** The one clock rule the session readers share: a writer stamps 0 when its clock fails, so only a
+ *  positive, finite number is a clock. */
+export function positiveNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
 export interface ModelUsage extends TokenBuckets {
   events: number;
 }
@@ -292,32 +298,43 @@ export function discoverUsageDbs(home: string = resolveHome()): string[] {
   });
 }
 
+/** One read-only connection around `query`, closed when it returns (Symbol.dispose is `close(true)`);
+ *  the open and the query throw as SQLite does (a missing file, no database, a missing table). */
 function withReadOnlyDb<T>(path: string, query: (db: Database) => T): T {
-  const db = new Database(path, { readonly: true });
-  try {
-    return query(db);
-  } finally {
-    db.close(true);
-  }
+  using db = new Database(path, { readonly: true });
+  return query(db);
 }
 
-/** A missing sidecar just means there is nothing un-checkpointed to replay. */
-const SQLITE_SIDECAR_SUFFIXES = ["-wal", "-shm"] as const;
+/** SQLite's write-ahead log beside a database: the rows a live writer has not checkpointed yet. */
+export const SQLITE_WAL_SUFFIX = "-wal";
 
-/** A read-only filesystem lets SQLite consult a -wal only if it can create the -shm beside it,
- *  which it can in a temp copy. */
-function withDbCopy<T>(path: string, query: (db: Database) => T): T {
+/** A missing sidecar just means there is nothing un-checkpointed to replay. */
+const SQLITE_SIDECAR_SUFFIXES = [SQLITE_WAL_SUFFIX, "-shm"] as const;
+
+/** Where SQLite keeps a database's sidecar `suffix`: beside the resolved target on unix, whose VFS
+ *  follows a symlink (sqlite.org/howtocorrupt.html), and beside the path as given on Windows, whose VFS does not. */
+export function sqliteSidecarPath(path: string, suffix: string): string {
+  const base = process.platform === "win32" ? path : fs.realpath(path);
+  return `${base}${suffix}`;
+}
+
+/** `query` over a temp copy of the database and its sidecars, so whatever sidecar the reader's
+ *  connection creates lands beside the copy, never beside a database in a directory that is not
+ *  ours (a read-only open leaves an empty -wal and -shm behind), and a read-only filesystem reads
+ *  all the same. */
+export function withDbCopy<T>(path: string, query: (db: Database) => T): T {
   const dir = fs.scratchDir(join(tmpdir(), "copilot-usage-"));
   try {
     const copy = join(dir, basename(path));
     fs.copyFile(path, copy);
     for (const suffix of SQLITE_SIDECAR_SUFFIXES) {
+      const sidecar = sqliteSidecarPath(path, suffix);
       try {
-        fs.copyFile(`${path}${suffix}`, `${copy}${suffix}`);
+        fs.copyFile(sidecar, `${copy}${suffix}`);
       } catch (e) {
-        // A PROVEN-absent sidecar means the daemon checkpointed; one that is there but would not
+        // A PROVEN-absent sidecar means the writer checkpointed; one that is there but would not
         // copy must not be dropped, or the read would silently omit its rows.
-        if (fs.readTextResult(`${path}${suffix}`).kind !== "absent") throw e;
+        if (!fs.entryAbsent(sidecar)) throw e;
       }
     }
     return withReadOnlyDb(copy, query);

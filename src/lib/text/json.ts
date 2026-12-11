@@ -1,4 +1,5 @@
 import jsonStableStringify from "json-stable-stringify";
+import * as v from "valibot";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -12,6 +13,14 @@ export function asRecord(value: unknown): Record<string, unknown> {
 
 /** A parsed JSON or TOML document edited in place: keys unknown, each value judged where read. */
 export type Doc = Record<string, unknown>;
+
+/** A clock, a count, or a limit as a parsed document carries it: a writer stamps 0 when its clock fails, so only a positive, finite number is one. */
+export const POSITIVE_NUMBER_SCHEMA = v.pipe(v.number(), v.finite(), v.gtValue(0));
+
+/** `value` when POSITIVE_NUMBER_SCHEMA admits it, else null. */
+export function positiveNumber(value: unknown): number | null {
+  return v.is(POSITIVE_NUMBER_SCHEMA, value) ? value : null;
+}
 
 /** `actual` is a parsed document's field, so a non-array is a plain false, never a throw. */
 export function sameStrings(actual: unknown, expected: readonly string[]): boolean {

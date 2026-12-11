@@ -458,6 +458,7 @@ graph TD
   usage --> copilot
   usage --> grok
   usage --> harness
+  usage --> opencode
   usage --> store
   usage --> lib
   shell --> lib

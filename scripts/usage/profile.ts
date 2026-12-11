@@ -26,12 +26,13 @@ import { resolveClaudeHome } from "../../src/harness/claude/paths.ts";
 import { knownCodexHomes } from "../../src/harness/codex/home.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../../src/lib/fs/errno.ts";
-import { isRecord } from "../../src/lib/text/json.ts";
+import { isRecord, positiveNumber } from "../../src/lib/text/json.ts";
 import { byCodeUnit } from "../../src/lib/text/order.ts";
 import {
   CONTRIBUTION_VERSION,
   dedupKey,
   type GrokContribution,
+  type OpencodeOccurrence,
   type UsageSource,
 } from "../../src/usage/contribution.ts";
 import { localDayKey } from "../../src/usage/day_key.ts";
@@ -46,11 +47,18 @@ import {
   walkGrokSessions,
 } from "../../src/usage/transcripts/grok.ts";
 import {
+  forkCreations,
+  opencodeDbCandidates,
+  parseOpencodeMessage,
+} from "../../src/usage/transcripts/opencode.ts";
+import { walkedDatabase } from "../../src/usage/transcripts/roots.ts";
+import {
   perTranscriptSource,
   TRANSCRIPT_SOURCE_IDS,
   type TranscriptSourceId,
   USAGE_SOURCES,
 } from "../../src/usage/transcripts/sources.ts";
+import { withDbCopy } from "../../src/usage/usage.ts";
 import { mulberry32, type Rng } from "../../test/usage/generator/generator.ts";
 import {
   codexLineType,
@@ -98,8 +106,9 @@ const program = new Command()
   .description(
     [
       "Walks the Codex session roots (sessions/, archived_sessions/ under every known",
-      "Codex home), the Claude transcript root (<claude-home>/projects), agy's brains, and grok's",
-      "sessions (under every grok home) read-only and writes a distributions-only profile to",
+      "Codex home), the Claude transcript root (<claude-home>/projects), agy's brains, grok's",
+      "sessions (under every grok home), and OpenCode's databases (the default and every named",
+      "profile's) read-only and writes a distributions-only profile to",
       "FILE. The profile is personal data (this machine's usage fingerprint): FILE is required",
       "and must lie outside the",
       "repository; a path inside this checkout is refused.",
@@ -929,11 +938,115 @@ function bookGrokFiles(acc: SourceAccumulator, files: readonly GrokFile[]): void
   }
 }
 
+// ---------- OpenCode ----------
+
+/** The database is the one file the reader walks, at the data dir's depth. */
+const OPENCODE_FILE_DEPTH = 1;
+
+/** The row that opens a turn: one prompt, then the responses the agent loop made for it. */
+const OPENCODE_PROMPT_ROW = "user";
+
+/** The filename shape every OpenCode database is recorded under (profile_contract.ts's closed set). */
+const OPENCODE_DB_NAME = "opencode.db";
+
+/** Every row in `(session_id, seq)` order: the profiler measures what OpenCode stored (rows of every kind, the prompts that make a turn), while the cost attribution runs each row through the reader's own parser. */
+const OPENCODE_ALL_ROWS_SQL = `SELECT "id", "session_id" AS sessionId, "type", "seq", "time_created" AS timeCreated, "time_updated" AS timeUpdated, "data"
+  FROM "session_message"
+  ORDER BY "session_id", "seq"`;
+
+/** What a database's sessions add up to: the prompts and the requests per session, each session's first clock, and the session the rows are in. */
+interface OpencodeSessions {
+  prompts: Counter;
+  requests: Counter;
+  first: Map<string, number>;
+  current: string;
+}
+
+/** One row: into the trace by its type and the row's own clock and into its session's counts, then
+ *  through the reader's parser; an occurrence is a request, booked once across the databases
+ *  (`seen`: a database copied into a named profile's home repeats ids) under its model. */
+function profileOpencodeRow(
+  acc: SourceAccumulator,
+  trace: FileTrace,
+  row: unknown,
+  forks: ReadonlyMap<string, number>,
+  seen: Set<string>,
+  sessions: OpencodeSessions,
+): void {
+  if (!isRecord(row)) return;
+  const bytes = typeof row.data === "string" ? Buffer.byteLength(row.data) : 0;
+  const clock = positiveNumber(row.timeCreated) ?? undefined;
+  const session = typeof row.sessionId === "string" ? row.sessionId : "";
+  // The rows come session by session: a gap is measured within one, never across two.
+  if (session !== sessions.current) {
+    sessions.current = session;
+    trace.lastMs = undefined;
+  }
+  trace.line(TRANSCRIPT_LINE_TYPE.opencode(row), bytes, clock);
+  if (clock !== undefined && !sessions.first.has(session)) sessions.first.set(session, clock);
+  if (row.type === OPENCODE_PROMPT_ROW) sessions.prompts.add(session);
+
+  const occurrences: OpencodeOccurrence[] = [];
+  parseOpencodeMessage(row, forks, occurrences);
+  const occurrence = occurrences[0];
+  if (occurrence === undefined) return;
+  acc.usageLines++;
+  const [idHash, , rawModel, input, output, cacheRead, cacheWrite] = occurrence;
+  if (seen.has(idHash)) {
+    acc.repeatedLines++;
+    return;
+  }
+  seen.add(idHash);
+
+  sessions.requests.add(session);
+  acc.usageEvent(modelLabel(rawModel), input, output, cacheRead, cacheWrite);
+  acc.repeatsPerUsageKey.add(1);
+}
+
+/** One database from a temp copy (withDbCopy, as the reader reads it), row by row, with the
+ *  reader's fork map. The sessions are the rows' own, so the per-session distributions are booked
+ *  here, not by finish(): a session's turns are its prompts, its events the requests they drew. */
+function profileOpencodeDatabase(acc: SourceAccumulator, file: string, seen: Set<string>): void {
+  const trace = new FileTrace(acc);
+  const { rows, forks } = withDbCopy(file, (db) => ({
+    rows: db.prepare(OPENCODE_ALL_ROWS_SQL).all(),
+    forks: forkCreations(db),
+  }));
+  const sessions: OpencodeSessions = {
+    prompts: new Counter(),
+    requests: new Counter(),
+    first: new Map(),
+    current: "",
+  };
+  for (const row of rows) profileOpencodeRow(acc, trace, row, forks, seen, sessions);
+  for (const session of new Set([
+    ...sessions.prompts.counts.keys(),
+    ...sessions.requests.counts.keys(),
+  ])) {
+    const turns = Math.max(1, sessions.prompts.counts.get(session) ?? 0);
+    acc.turnsPerSession.push(turns);
+    acc.usageEventsPerTurn.push((sessions.requests.counts.get(session) ?? 0) / turns);
+  }
+  for (const first of sessions.first.values()) acc.sessionsPerDay.add(localDayKey(first));
+  // The database is OpenCode's whatever OPENCODE_DB names it: the kind, not the basename; its bytes
+  // are the reader's walked figure, so a live session's uncheckpointed rows weigh in.
+  trace.finish(
+    walkedDatabase(file, undefined)?.size ?? 0,
+    OPENCODE_FILE_DEPTH,
+    OPENCODE_DB_NAME,
+    false,
+    {
+      session: false,
+    },
+  );
+}
+
 /** Each transcript source's candidate roots on this machine, by id; listed here so an unreadable one counts, never reads as absent. */
 const TRANSCRIPT_ROOT_CANDIDATES: Record<TranscriptSourceId, () => string[]> = {
   claude: () => [path.join(resolveClaudeHome(), "projects")],
   antigravity: () => antigravityBrainDirs(),
   grok: () => grokSessionRootCandidates(),
+  opencode: () => opencodeDbCandidates(),
 };
 
 /** The Claude pass: every transcript into the run-wide message ledger, then one sample per
@@ -994,6 +1107,24 @@ async function profileGrokSessions(
   bookGrokFiles(acc, read);
 }
 
+/** The OpenCode pass: each database read whole through the reader, every request once across the
+ *  databases. The roots are files (a missing one was skipped by sessionRoots), so `unreadable` gains
+ *  nothing here. */
+async function profileOpencodeDatabases(
+  acc: SourceAccumulator,
+  roots: string[],
+  _unreadable: string[],
+  failed: string[],
+): Promise<void> {
+  const files = roots.map((file) => ({ file, depth: OPENCODE_FILE_DEPTH }));
+  console.error(`profiling ${files.length} opencode databases`);
+  const seen = new Set<string>();
+  await profileEach("opencode", files, failed, (entry) => {
+    profileOpencodeDatabase(acc, entry.file, seen);
+    return Promise.resolve();
+  });
+}
+
 /** Each transcript source's pass, by id: the registry's entry is a compile error here until it has one. */
 const TRANSCRIPT_PROFILERS: Record<
   TranscriptSourceId,
@@ -1002,6 +1133,7 @@ const TRANSCRIPT_PROFILERS: Record<
   claude: profileClaudeTranscripts,
   antigravity: profileAntigravityTranscripts,
   grok: profileGrokSessions,
+  opencode: profileOpencodeDatabases,
 };
 
 // ---------- main ----------

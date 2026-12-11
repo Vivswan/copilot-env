@@ -74,7 +74,17 @@
     ],
     "install": ["store", "shell", "lib"],
     "autoupdate": ["install", "store", "lib"],
-    "usage": ["antigravity", "claude", "codex", "copilot", "grok", "harness", "store", "lib"],
+    "usage": [
+      "antigravity",
+      "claude",
+      "codex",
+      "copilot",
+      "grok",
+      "harness",
+      "opencode",
+      "store",
+      "lib"
+    ],
     "shell": ["lib"],
     "mcp": ["copilot", "store", "lib"],
     "migrations": [

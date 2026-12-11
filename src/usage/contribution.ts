@@ -1,8 +1,8 @@
 // The index stores contributions, never results: per file, exactly the facts a fresh fold needs to
 // reproduce the cross-file dedup (Codex fork prefixes, Claude streaming repeats, Antigravity step
-// copies, Grok fork copies) and nothing a session's owner might delete for privacy: no text, no
-// raw ids (every id is hashed), no paths inside the contribution itself. Nothing here pulls in
-// SQLite, the scanner, or a reader.
+// copies, Grok and OpenCode fork copies) and nothing a session's owner might delete for privacy: no
+// text, no raw ids (every id is hashed), no paths inside the contribution itself. Nothing here
+// pulls in SQLite, the scanner, or a reader.
 //
 // A parser change that alters the output for the same bytes (a new field, a fixed bug in what
 // counts) bumps CONTRIBUTION_VERSION; a pure speedup never does.
@@ -16,7 +16,7 @@ import type { TranscriptSourceId } from "./transcripts/sources.ts";
 export type UsageSource = "codex" | TranscriptSourceId;
 
 /** Every stored contribution with another version is parsed whole again. */
-export const CONTRIBUTION_VERSION = 4;
+export const CONTRIBUTION_VERSION = 5;
 
 /** 128 bits of SHA-256: equality is all the dedup needs, collisions stay out of any realistic
  *  corpus (about 4e-30 at 50k keys), and the truncation halves the index's key bytes. */
@@ -157,6 +157,30 @@ export interface GrokContribution extends SourceTag<"grok"> {
   occurrences: GrokOccurrence[];
 }
 
+// ---------- OpenCode ----------
+
+/** One counted row: an assistant message, or a completed compaction (whose counts sum its retries,
+ *  so its prompt is the row's whole). `idHash` is `dedupKey(<message id>)`, unique per row (a fork's
+ *  copies are skipped at parse by their boundary, never here); `tsMs` is the row's start (its day),
+ *  `endMs` the end of its stream (what the proxy pairs against); `input` is the non-cached prompt as
+ *  OpenCode stores it, and `output` folds the reasoning count in, since the buckets have no slot
+ *  for it. */
+export type OpencodeOccurrence = [
+  idHash: string,
+  tsMs: number | null,
+  rawModel: string,
+  input: number,
+  output: number,
+  cacheRead: number,
+  cacheCreation: number,
+  endMs: number | null,
+];
+
+export interface OpencodeContribution extends SourceTag<"opencode"> {
+  v: typeof CONTRIBUTION_VERSION;
+  occurrences: OpencodeOccurrence[];
+}
+
 /** The contribution each source's reader produces. Keyed by every UsageSource: a harness with no
  *  entry here is a compile error at `ContributionOf`. */
 interface ContributionBySource {
@@ -164,6 +188,7 @@ interface ContributionBySource {
   claude: ClaudeContribution;
   antigravity: AntigravityContribution;
   grok: GrokContribution;
+  opencode: OpencodeContribution;
 }
 
 /** Every entry's type, its source registered or not yet: a reader's parsers type-check before its

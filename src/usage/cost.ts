@@ -83,7 +83,7 @@ const LOGGED_CLIENT_LINES = TRANSCRIPT_SOURCE_IDS.filter(
 /** Indexed by count; the sources headline spells its count out. */
 const COUNT_WORDS = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 
-/** The proxy, Codex, and every transcript source: "Five" for the four harnesses. */
+/** The proxy, Codex, and every transcript source: "Six" for the five harnesses. */
 const SOURCE_COUNT_WORD = must(COUNT_WORDS[SOURCE_LINES.length], "a word for the source count");
 
 /** Codex's block in the payload; a transcript source's key derives from its id (sessionsKey). */

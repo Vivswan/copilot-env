@@ -3,8 +3,9 @@
 // the three reports must be identical. The IndexStats of each run are the
 // oracle for what the index did (parsed whole, reused, tail-parsed, deleted).
 
+import { Database } from "bun:sqlite";
 import { afterEach } from "bun:test";
-import { appendFileSync, rmSync } from "node:fs";
+import { appendFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
 import {
@@ -21,15 +22,19 @@ import { readAntigravitySessions } from "../../src/usage/transcripts/antigravity
 import { readClaudeSessions } from "../../src/usage/transcripts/claude.ts";
 import { readCodexSessions } from "../../src/usage/transcripts/codex.ts";
 import { readGrokSessions } from "../../src/usage/transcripts/grok.ts";
+import { readOpencodeSessions, walkOpencodeDbs } from "../../src/usage/transcripts/opencode.ts";
 import { captureAllWrites } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { storedIndexPaths } from "./index/index_db.ts";
 import {
   antigravityUsage,
   assistantLine,
+  assistantMessage,
   claudeUsage,
   codexUsage,
   grokUsage,
+  insertOpencodeMessage,
+  opencodeUsage,
   plannerLine,
   sessionMeta,
   sessionRootsOf,
@@ -38,6 +43,7 @@ import {
   turnContext,
   writeBrainTranscript,
   writeGrokUpdates,
+  writeOpencodeDb,
   writeRollout,
   writeTranscript,
 } from "./sessions/session_lines.ts";
@@ -46,6 +52,7 @@ import {
   CLAUDE_SCENARIOS,
   CODEX_SCENARIOS,
   GROK_SCENARIOS,
+  OPENCODE_SCENARIOS,
 } from "./sessions/session_scenarios.ts";
 
 const dirs: string[] = [];
@@ -160,6 +167,18 @@ for (const scenario of GROK_SCENARIOS) {
     scenario.check(
       await assertThreeWaysAgree(dir, (reconcile) =>
         readGrokSessions(roots, sinceMs, timeZone, reconcile),
+      ),
+    );
+  });
+}
+
+for (const scenario of OPENCODE_SCENARIOS) {
+  test(`opencode fixture reads the same three ways: ${scenario.name}`, async () => {
+    const dir = trackedDir();
+    const { roots, sinceMs, timeZone } = scenario.build(dir);
+    scenario.check(
+      await assertThreeWaysAgree(dir, (reconcile) =>
+        readOpencodeSessions(roots, sinceMs, timeZone, reconcile),
       ),
     );
   });
@@ -283,6 +302,40 @@ for (const { source, check } of APPEND_CASES) {
     check(trackedDir()));
 }
 
+// A database changes in place (a live writer's row lands in its -wal while the main file stands
+// still), never by an append the index could resume from, so a change is parsed whole again: no
+// tail parse, no probe read, the file and its -wal read as they are now, the writer still open.
+test("a changed opencode database is parsed whole again, never from a tail, its live writer's row read from the -wal", async () => {
+  const dir = trackedDir();
+  const indexDir = join(dir, "index");
+  const dbPath = writeOpencodeDb(join(dir, "opencode.db"), [
+    assistantMessage("ses_1", 1, "2026-06-01T10:00:00Z", "claude-haiku-5.5", opencodeUsage(10, 20)),
+  ]);
+  const read = (reconcile: Reconcile) =>
+    readOpencodeSessions([dbPath], undefined, undefined, reconcile);
+  using writer = new Database(dbPath);
+  // A build with persistent sidecars keeps a stale -wal past the fixture's close: emptied first.
+  writer.run("PRAGMA wal_checkpoint(TRUNCATE)");
+  await readIndexed(read, indexDir);
+  const mainBefore = statSync(dbPath);
+
+  insertOpencodeMessage(
+    writer,
+    assistantMessage("ses_1", 2, "2026-06-01T10:00:05Z", "claude-haiku-5.5", opencodeUsage(1, 2)),
+  );
+
+  const [walked] = walkOpencodeDbs([dbPath], undefined);
+  const warm = await readIndexed(read, indexDir);
+  // Both halves of the walked identity on the main file stand still: the -wal alone moved it.
+  const mainAfter = statSync(dbPath);
+  expect([mainAfter.size, mainAfter.mtimeMs]).toEqual([mainBefore.size, mainBefore.mtimeMs]);
+  expect(warm.stats.filesParsedWhole).toBe(1);
+  expect(warm.stats.filesParsedTail).toBe(0);
+  expect(warm.stats.bytesRead).toBe(walked?.size);
+  expect(warm.report).toEqual((await readWith(read, parseEveryCandidate)).report);
+  expect(warm.report.byModel.get("claude-haiku-5.5")?.events).toBe(2);
+});
+
 test("a deleted transcript leaves the next report and the database", async () => {
   const dir = trackedDir();
   const indexDir = join(dir, "index");
@@ -377,11 +430,21 @@ test("agent cost --json is identical without the index, cold, and warm, except r
         "claude-opus-4.8": grokUsage(10, 20, 300, 40, 2),
       }),
     ]);
+    const opencodeDb = writeOpencodeDb(join(dir, "opencode", "opencode.db"), [
+      assistantMessage(
+        "ses_1",
+        1,
+        "2026-06-01T10:00:00Z",
+        "claude-opus-4.8",
+        opencodeUsage(10, 20, 300, 40),
+      ),
+    ]);
     const roots = {
       codex: [codexRoot],
       claude: [claudeRoot],
       antigravity: [brain],
       grok: [grokRoot],
+      opencode: [opencodeDb],
     };
 
     const plain = await costJson({ noIndex: true }, roots);
@@ -403,7 +466,7 @@ test("agent cost --json is identical without the index, cold, and warm, except r
     const runtimeOf = (payload: Record<string, unknown>) =>
       payload.runtime as { indexed: boolean; index: IndexStats };
     expect(runtimeOf(plain).indexed).toBe(false);
-    expect(runtimeOf(warm).index.filesReused).toBe(4);
+    expect(runtimeOf(warm).index.filesReused).toBe(5);
     expect(runtimeOf(warm).index.bytesRead).toBe(0);
   } finally {
     process.env.COPILOT_API_HOME = savedHome;

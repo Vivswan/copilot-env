@@ -25,7 +25,7 @@ import { consola } from "consola";
 import { defaultGrokHome, grokProfileHome } from "../../harness/grok/paths.ts";
 import { isEnoentOrNotdir } from "../../lib/fs/errno.ts";
 import { caught } from "../../lib/terminal/message.ts";
-import { isRecord, parseJsonRecord } from "../../lib/text/json.ts";
+import { isRecord, parseJsonRecord, positiveNumber } from "../../lib/text/json.ts";
 import { byCodeUnit } from "../../lib/text/order.ts";
 import { allProfileNames } from "../../store/env_state.ts";
 import {
@@ -273,9 +273,4 @@ export function grokTurnClockMs(line: Record<string, unknown>): number | null {
   if (us !== null) return Math.floor(us / 1000);
   const seconds = positiveNumber(line.timestamp);
   return seconds === null ? null : seconds * 1000;
-}
-
-/** The writer stamps 0 when its clock fails, so only a positive count is a clock. */
-function positiveNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }

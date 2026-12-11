@@ -24,7 +24,7 @@ import { liveLookupsDisabled } from "../../../lib/os/live_lookups.ts";
 import { createStderrLogger } from "../../../lib/terminal/logger.ts";
 import { caught } from "../../../lib/terminal/message.ts";
 import { sha256Hex } from "../../../lib/text/digest.ts";
-import { isRecord, type NonEmpty } from "../../../lib/text/json.ts";
+import { isRecord, type NonEmpty, POSITIVE_NUMBER_SCHEMA } from "../../../lib/text/json.ts";
 import { byCodeUnit } from "../../../lib/text/order.ts";
 import { stringifyToml } from "../../../lib/text/toml.ts";
 import { isDue } from "../../../lib/time/time.ts";
@@ -104,11 +104,9 @@ export interface CopilotCatalogModel {
   codexServable: boolean;
 }
 
-const TOKEN_LIMIT_SCHEMA = v.pipe(v.number(), v.finite(), v.gtValue(0));
-
 const LIMITS_SCHEMA = v.object({
-  max_context_window_tokens: TOKEN_LIMIT_SCHEMA,
-  max_prompt_tokens: TOKEN_LIMIT_SCHEMA,
+  max_context_window_tokens: POSITIVE_NUMBER_SCHEMA,
+  max_prompt_tokens: POSITIVE_NUMBER_SCHEMA,
 });
 
 /** Both limits as positive finite numbers, else null. */

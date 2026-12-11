@@ -2,7 +2,7 @@
 // (parseCatalogModels), what a credential can pick (parseAvailableModels), and the picks a
 // built-in default lands.
 import * as v from "valibot";
-import { isRecord, type NonEmpty, nonEmpty } from "../../lib/text/json.ts";
+import { isRecord, type NonEmpty, nonEmpty, positiveNumber } from "../../lib/text/json.ts";
 import type { CatalogWire } from "../../store/config_registry.ts";
 import type { ModelListEntry } from "./model_list.ts";
 
@@ -135,10 +135,6 @@ export function catalogModelPick(
 
 function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-function positiveNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
 /** The strings of a list, the ill-typed members dropped; null for anything else, an empty or

@@ -10,6 +10,7 @@ import { type GrokRoute, managedGrokTable } from "../../src/harness/grok/config.
 import { renderGrokEnv } from "../../src/harness/grok/env.ts";
 import { MODEL_TABLES_KEY, MODELS_KEY, MODELS_ROLES } from "../../src/harness/grok/inspect.ts";
 import { grokConfigPath, grokEnvPath } from "../../src/harness/grok/paths.ts";
+import { pickerOfIds } from "../../src/harness/wiring/picker.ts";
 import { stringifyToml } from "../../src/lib/text/toml.ts";
 import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
 import type { Profile, ProfileName } from "../../src/store/profile.ts";
@@ -109,10 +110,7 @@ export function writeGrokWiring(
   token: string,
 ): string {
   const tables = Object.fromEntries(
-    models.map((id) => [
-      id,
-      managedGrokTable({ id, wire: "chat", name: null, contextWindow: null }, route),
-    ]),
+    pickerOfIds(models).map((model) => [model.id, managedGrokTable(model, route)]),
   );
   const doc: Record<string, unknown> = { [MODEL_TABLES_KEY]: tables };
   const first = models[0];

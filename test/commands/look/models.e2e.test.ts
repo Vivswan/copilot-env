@@ -37,7 +37,7 @@ const MODEL_LIST_ROWS: (
   | { name: string; body: unknown; throws: string }
 )[] = [
   {
-    name: "id/name/vendor/type/limits are extracted and the list is sorted by id",
+    name: "id/name/vendor/type/limits/efforts are extracted and the list is sorted by id",
     body: {
       data: [
         {
@@ -48,6 +48,7 @@ const MODEL_LIST_ROWS: (
           capabilities: {
             type: "chat",
             limits: { max_context_window_tokens: 128000, max_output_tokens: 16384 },
+            supports: { reasoning_effort: ["low", "medium", "high"] },
           },
         },
         {
@@ -58,6 +59,7 @@ const MODEL_LIST_ROWS: (
           capabilities: {
             type: "chat",
             limits: { max_context_window_tokens: 200000, max_output_tokens: 32000 },
+            supports: { reasoning_effort: [] },
           },
         },
       ],
@@ -71,6 +73,7 @@ const MODEL_LIST_ROWS: (
         contextWindow: 200000,
         maxOutput: 32000,
         preview: true,
+        reasoningEfforts: null,
       },
       {
         id: "gpt-5.5",
@@ -80,6 +83,7 @@ const MODEL_LIST_ROWS: (
         contextWindow: 128000,
         maxOutput: 16384,
         preview: false,
+        reasoningEfforts: ["low", "medium", "high"],
       },
     ],
   },
@@ -91,7 +95,12 @@ const MODEL_LIST_ROWS: (
           id: "claude-opus-4.8[1m]",
           capabilities: { limits: { max_context_window_tokens: 1048576 } },
         },
-        { id: "claude-opus-4.8[1m]", name: "Claude Opus 4.8 (1M)", vendor: "Anthropic" },
+        {
+          id: "claude-opus-4.8[1m]",
+          name: "Claude Opus 4.8 (1M)",
+          vendor: "Anthropic",
+          capabilities: { supports: { reasoning_effort: ["low", "high"] } },
+        },
       ],
     },
     entries: [
@@ -103,6 +112,7 @@ const MODEL_LIST_ROWS: (
         contextWindow: 1048576,
         maxOutput: null,
         preview: false,
+        reasoningEfforts: ["low", "high"],
       },
     ],
   },
@@ -124,6 +134,7 @@ const MODEL_LIST_ROWS: (
         contextWindow: null,
         maxOutput: null,
         preview: true,
+        reasoningEfforts: null,
       },
     ],
   },
@@ -139,6 +150,7 @@ const MODEL_LIST_ROWS: (
         contextWindow: null,
         maxOutput: null,
         preview: false,
+        reasoningEfforts: null,
       },
     ],
   },
@@ -180,6 +192,7 @@ test("modelTableLines groups by vendor, a vendor's runnable rows first (chat bef
     contextWindow: null,
     maxOutput: null,
     preview: false,
+    reasoningEfforts: null,
     ...over,
   });
   const models: ModelListEntry[] = [
@@ -194,6 +207,7 @@ test("modelTableLines groups by vendor, a vendor's runnable rows first (chat bef
       vendor: "OpenAI",
       contextWindow: 128000,
       preview: true,
+      reasoningEfforts: null,
     }),
     entry({ id: "claude-opus-4.8", vendor: "Anthropic", maxOutput: 32000, unlisted: true }),
   ];
@@ -433,14 +447,15 @@ function catalogRow(
   };
 }
 
-/** The token limits Codex's catalog parse needs of an entry, at a window of `window` tokens. */
-function withLimits(window: number): Record<string, unknown> {
-  return {
-    capabilities: {
-      type: "chat",
-      limits: { max_context_window_tokens: window, max_prompt_tokens: window / 2 },
-    },
+/** The token limits Codex's catalog parse needs of an entry, at a window of `window` tokens, and
+ *  the efforts the entry lists under `supports.reasoning_effort`, where given. */
+function withLimits(window: number, efforts?: string[]): Record<string, unknown> {
+  const capabilities: Record<string, unknown> = {
+    type: "chat",
+    limits: { max_context_window_tokens: window, max_prompt_tokens: window / 2 },
   };
+  if (efforts !== undefined) capabilities.supports = { reasoning_effort: efforts };
+  return { capabilities };
 }
 
 /** The hand-written catalog every agent's own header set is served. */
@@ -449,7 +464,12 @@ const AGENT_CATALOG = {
     catalogRow("claude-alpha-5", "Anthropic", ["/v1/messages", "/chat/completions"]),
     catalogRow("claude-beta-5", "Anthropic", ["/v1/messages"]),
     catalogRow("gpt-gamma-6", "OpenAI", ["/responses"], withLimits(400_000)),
-    catalogRow("gpt-delta-6", "OpenAI", ["/responses", "/chat/completions"], withLimits(400_000)),
+    catalogRow(
+      "gpt-delta-6",
+      "OpenAI",
+      ["/responses", "/chat/completions"],
+      withLimits(400_000, ["low", "medium", "high"]),
+    ),
     // Listed twice, metadata alone and then complete: the wiring's parsers read every entry.
     { id: "gpt-theta-6" },
     catalogRow("gpt-theta-6", "OpenAI", ["/responses", "/chat/completions"], withLimits(400_000)),
@@ -595,7 +615,8 @@ function expectedIds(harness: HarnessId): string[] {
     .sort();
 }
 
-// What would drift silently: the JSON listing other rows than the text, or a row growing a field.
+// What would drift silently: the JSON listing other rows than the text, a row growing a field, or
+// the efforts an entry lists failing to reach stdout in the entry's order.
 test("models --<agent> --json names the rows the text lists, and a row keeps the fields the listing has always printed", async () => {
   stubDirectCopilot();
   const lists = {} as Record<HarnessId, { models: { id: string }[] }>;
@@ -616,6 +637,7 @@ test("models --<agent> --json names the rows the text lists, and a row keeps the
         contextWindow: 400_000,
         maxOutput: null,
         preview: false,
+        reasoningEfforts: ["low", "medium", "high"],
         identities: [COPILOT_CLI_INTEGRATION_ID, COPILOT_SANDBOX_INTEGRATION_ID],
       },
     ],

@@ -65,6 +65,7 @@ export function catalogEntries(size: number, extra: readonly string[] = []): Mod
     contextWindow: null,
     maxOutput: null,
     preview: false,
+    reasoningEfforts: null,
   }));
 }
 

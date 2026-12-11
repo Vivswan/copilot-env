@@ -9,7 +9,7 @@ import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "..
 import { saveTomlConfig } from "../toml_config.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
 import { type DirectWiring, resolveHarnessDirectWiring } from "../wiring/direct.ts";
-import { CHAT_COMPLETIONS_SMOKE } from "../wiring/picker.ts";
+import { barePickerModel, CHAT_COMPLETIONS_SMOKE } from "../wiring/picker.ts";
 import { grokSecretLeaves, grokShownLeaves, managedGrokTable } from "./config.ts";
 import { GROK_API_KEY_ENV } from "./env.ts";
 import {
@@ -29,10 +29,11 @@ const logger = createStderrLogger();
  *  grok knows, so the table is written per hop, right before its spawn. */
 function writeGrokProbeConfig(tmpHome: string, direct: DirectWiring, model: string): void {
   // The smoke's pick is a chat-completions model (CHAT_COMPLETIONS_SMOKE), so the hop's table is one.
-  const table = managedGrokTable(
-    { id: model, wire: "chat", name: null, contextWindow: null },
-    { mode: "direct", baseUrl: direct.directBaseUrl, integrationId: direct.directIntegrationId },
-  );
+  const table = managedGrokTable(barePickerModel(model), {
+    mode: "direct",
+    baseUrl: direct.directBaseUrl,
+    integrationId: direct.directIntegrationId,
+  });
   const roles = Object.fromEntries(MODELS_ROLES.map((role) => [role, model]));
   const doc = { [MODEL_TABLES_KEY]: { [model]: table }, [MODELS_KEY]: roles };
   fs.mkdir(tmpHome);

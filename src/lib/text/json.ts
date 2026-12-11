@@ -46,3 +46,12 @@ export function parseJsonRecord(text: string): Record<string, unknown> | null {
 export function dottedKey(path: readonly string[]): string {
   return path.map((s) => (s.includes(".") || s.includes(" ") ? JSON.stringify(s) : s)).join(".");
 }
+
+/** A list with at least one member: what a reader keeps once an empty list has been read as absent. */
+export type NonEmpty<T> = [T, ...T[]];
+
+/** `list` as a NonEmpty, or null for an empty one. */
+export function nonEmpty<T>(list: readonly T[]): NonEmpty<T> | null {
+  const [first, ...rest] = list;
+  return first === undefined ? null : [first, ...rest];
+}

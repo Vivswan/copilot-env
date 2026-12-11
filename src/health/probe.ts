@@ -35,13 +35,9 @@ import {
 } from "../proxy/float/policy.ts";
 import { floatedProxyEntry, readResolvedVersionRecord } from "../proxy/float/record.ts";
 import { installedProxyVersion, proxyVersionBoundsStatus } from "../proxy/float/version.ts";
-import {
-  copilotApiFallbackPort,
-  copilotApiResolvePort,
-  proxyLoopbackOrigin,
-} from "../proxy/port.ts";
+import { expectedProxyPort, proxyLoopbackOrigin } from "../proxy/port.ts";
 import { ProxyConfig } from "../proxy/proxy_config.ts";
-import { CopilotEnvRunState } from "../proxy/run_state.ts";
+import { CopilotEnvRunState, type CopilotEnvRunStateData } from "../proxy/run_state.ts";
 import { hasMarker, MARKER } from "../shell/integration.ts";
 import { CopilotEnvConfig } from "../store/env_config.ts";
 import {
@@ -197,37 +193,32 @@ function readRunCredential(profile: Profile): RunCredential {
 // --- orchestration ----------------------------------------------------------
 
 /**
- * READ-ONLY: nothing here writes a file or reserves a port. pid and port come from a single
- * run-state read (proxyStatus's rule), so a concurrent start/stop cannot pair one daemon's pid
- * with another's port; copilotApiFallbackPort covers the no-recorded-port case without a second
- * read (it never re-reads the addressed profile's recorded port). The state is returned so the
- * caller hands the SAME snapshot's pid to interrogateDaemon.
+ * READ-ONLY: nothing here writes a file or reserves a port. `state` is the caller's ONE run-state
+ * read for the target (proxyStatus's rule: pid and port from the same snapshot, so a concurrent
+ * start/stop cannot pair one daemon's pid with another's port), and the port given is expectedProxyPort
+ * over it, so the no-recorded-port case costs no second read and a Direct slot scans no candidate.
  */
 function snapshotTarget(
   profile: Profile,
   deps: ProbeDeps,
-  proxyExpectedFor: (port: number) => boolean,
-): { state: { pid?: number }; common: RuntimeTargetCommon } {
-  const state = CopilotEnvRunState.forProfile(profile).read();
-  const portPersisted = state.port !== undefined;
-  const port = state.port ?? copilotApiFallbackPort(profile);
+  state: CopilotEnvRunStateData,
+  port: number | null,
+  proxyExpected: boolean,
+): RuntimeTargetCommon {
   // The observer's persisted `.activity.json` mark; our own reach/identity GET probes are not inference
   // POSTs, so health observing the proxy never moves these numbers.
   const lastRequestMs = persistedInferenceMs(profile);
   return {
-    state,
-    common: {
-      proxyExpected: proxyExpectedFor(port),
-      port,
-      portPersisted,
-      paths: runtimePathsView(new CopilotApiPaths(profile)),
-      watchdog: {
-        autoStart: new CopilotEnvConfig().autoStartEnabled(),
-        idleTimeoutMs: idleTimeoutMs(),
-        lastEnsureAt: state.lastEnsureAt ?? null,
-        lastRequestMs: lastRequestMs > 0 ? lastRequestMs : null,
-        now: deps.now(),
-      },
+    proxyExpected,
+    port,
+    portPersisted: state.port !== undefined,
+    paths: runtimePathsView(new CopilotApiPaths(profile)),
+    watchdog: {
+      autoStart: new CopilotEnvConfig().autoStartEnabled(),
+      idleTimeoutMs: idleTimeoutMs(),
+      lastEnsureAt: state.lastEnsureAt ?? null,
+      lastRequestMs: lastRequestMs > 0 ? lastRequestMs : null,
+      now: deps.now(),
     },
   };
 }
@@ -277,41 +268,37 @@ async function gatherDefaultTarget(
   scope: HealthScope,
   deps: ProbeDeps,
 ): Promise<DefaultRuntimeTarget> {
+  const state = CopilotEnvRunState.forProfile(null).read();
+  const port = expectedProxyPort(null, state);
   // When nothing in the default setup routes to the local daemon (every agent direct AND
   // Claude's base URL not aimed at it), a down proxy must not read as a runtime failure.
-  const { state, common } = snapshotTarget(null, deps, (targetPort) =>
-    defaultSetupNeedsProxy({ homes: harnessHomes(deps), expectedPort: targetPort }),
-  );
+  const proxyExpected = defaultSetupNeedsProxy({ homes: harnessHomes(deps), expectedPort: port });
   return {
     profile: null,
-    ...common,
-    probe: await interrogateDaemon(
-      scope,
-      deps,
-      common.port,
-      state.pid ?? null,
-      common.proxyExpected,
-    ),
+    ...snapshotTarget(null, deps, state, port, proxyExpected),
+    port,
+    probe: await interrogateDaemon(scope, deps, port, state.pid ?? null, proxyExpected),
   };
 }
 
-function namedProbeSkipReason(
+/** The daemon is interrogated only when a proxy is expected, the home exists, AND the port is
+ *  persisted, on that recorded port: a DIRECT profile has no daemon, a homeless proxy slot has no
+ *  persisted port, and an unpersisted candidate port is never probed. */
+function namedProbeDecision(
   proxyExpected: boolean,
   homeExists: boolean,
-  portPersisted: boolean,
-): string | null {
-  if (!proxyExpected) return "no daemon expected (not a proxy-mode target)";
-  if (!homeExists) return "no daemon home on disk";
-  if (!portPersisted) return "no persisted port on this host";
-  return null;
+  recorded: number | undefined,
+): { kind: "probe"; port: number } | { kind: "skipped"; why: string } {
+  if (!proxyExpected)
+    return { kind: "skipped", why: "no daemon expected (not a proxy-mode target)" };
+  if (!homeExists) return { kind: "skipped", why: "no daemon home on disk" };
+  if (recorded === undefined) return { kind: "skipped", why: "no persisted port on this host" };
+  return { kind: "probe", port: recorded };
 }
 
 /**
  * `proxyExpected` derives from the slot's recorded mode, or, with no slot but a home, is assumed
  * (a homed daemon may be running, and a daemon past its start records its port in run state).
- * The daemon is interrogated only when a proxy is expected, the home exists, AND the port is
- * persisted: a DIRECT profile has no daemon, a homeless proxy slot has no persisted port, and an
- * unpersisted candidate port is never probed.
  */
 async function gatherNamedTarget(
   name: ProfileName,
@@ -321,17 +308,17 @@ async function gatherNamedTarget(
   const slot = profileSlotFacts(name);
   const homeExists = profileHomeExists(name);
   const proxyExpected = slot.mode === "proxy" || (homeExists && !slot.exists);
-  const { state, common } = snapshotTarget(name, deps, () => proxyExpected);
-  const skipWhy = namedProbeSkipReason(proxyExpected, homeExists, common.portPersisted);
+  const state = CopilotEnvRunState.forProfile(name).read();
+  const decision = namedProbeDecision(proxyExpected, homeExists, state.port);
   return {
     profile: name,
     slot,
     homeExists,
-    ...common,
+    ...snapshotTarget(name, deps, state, expectedProxyPort(name, state), proxyExpected),
     probe:
-      skipWhy === null
-        ? await interrogateDaemon(scope, deps, common.port, state.pid ?? null, proxyExpected)
-        : { kind: "skipped", why: skipWhy },
+      decision.kind === "probe"
+        ? await interrogateDaemon(scope, deps, decision.port, state.pid ?? null, proxyExpected)
+        : decision,
   };
 }
 
@@ -345,7 +332,7 @@ export class ProbeRun {
 
   readonly deps: ProbeDeps;
 
-  private wiringPortCache: number | undefined;
+  private wiringPortCache: number | null | undefined;
 
   private readonly directAuthCache = new Map<string | null, Promise<DirectAuthFacts>>();
 
@@ -359,10 +346,10 @@ export class ProbeRun {
   }
 
   /** The addressed target's resolved port (READ-ONLY: a named profile's reservation is peeked,
-   *  never made). Lazy and cached: only the scopes that inspect wiring resolve it, so a
-   *  runtime/auth run never computes a named profile's candidate port at all. */
-  wiringPort(): number {
-    this.wiringPortCache ??= Number(copilotApiResolvePort(this.profile));
+   *  never made), null when it expects none. Lazy and cached: only the scopes that inspect wiring
+   *  resolve it, so a runtime/auth run never computes a named profile's candidate port at all. */
+  wiringPort(): number | null {
+    if (this.wiringPortCache === undefined) this.wiringPortCache = expectedProxyPort(this.profile);
     return this.wiringPortCache;
   }
 

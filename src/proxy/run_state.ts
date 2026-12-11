@@ -7,7 +7,7 @@ import type { Profile } from "../store/profile.ts";
 /** Per-host runtime state (`.run/<host>/.state.json`). The daemon's own activity mark lives in
  *  `.activity.json`, NOT here: this file has concurrent CLI writers and the store is not atomic
  *  across load-mutate-save, so the daemon writes it only via clearIfPid. */
-interface CopilotEnvRunStateData {
+export interface CopilotEnvRunStateData {
   /** The daemon's bound port; a named profile's is its stable reservation, kept by clearIfPid. */
   port?: number;
 

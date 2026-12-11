@@ -5,7 +5,7 @@
 import { consola } from "consola";
 import * as fs from "../../lib/fs/facade.ts";
 import { printKeyValue } from "../../lib/terminal/message.ts";
-import { copilotApiResolvePort } from "../../proxy/port.ts";
+import { expectedProxyPort } from "../../proxy/port.ts";
 import type { Profile, ProfileName } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, DirectCapableAdapterOf } from "../adapter.ts";
 import type {
@@ -44,14 +44,19 @@ import {
   inspectAntigravityWiring,
 } from "./inspect.ts";
 import { antigravityLaunch, antigravityLiveLaunch } from "./launch.ts";
-import { antigravityEnvPath, antigravityHome, antigravitySettingsPath } from "./paths.ts";
+import {
+  antigravityEnvPath,
+  antigravityHome,
+  antigravitySettingsPath,
+  antigravitySyncCommand,
+} from "./paths.ts";
 
 /** The two files a profile's wiring is read from, three-way each; the settings file only when a
  *  pass has business there (readAntigravitySettings). */
 function inspectProfile(
   home: string,
   profile: Profile,
-  expectedPort: number,
+  expectedPort: number | null,
 ): { settingsPath: string; envPath: string; status: AntigravityWiringStatus } {
   const settingsPath = antigravitySettingsPath(home);
   const envPath = antigravityEnvPath(profile);
@@ -77,15 +82,22 @@ function antigravityUninstall(): UninstallPlan {
 }
 
 /** `--live` runs only through a WIRED profile (its rendering, and the settings file at the table)
- *  with a READY picker; anything less is refused by name instead of letting agy answer through
- *  its own sign-in and pass for Copilot, or fail a prompt the `ag` start would refuse. */
+ *  whose rendering is this profile's own, with a READY picker; anything less is refused by name
+ *  instead of letting agy answer through its own sign-in and pass for Copilot, answer at an
+ *  endpoint no slot of ours expects, or fail a prompt the `ag` start would refuse. */
 function antigravityLiveStart(home: string, profile: Profile): LiveStart {
-  const { status } = inspectProfile(home, profile, Number(copilotApiResolvePort(profile)));
+  const { status } = inspectProfile(home, profile, expectedProxyPort(profile));
   if (!status.wired) {
     const gap = status.providerMode === "other" ? status.otherReason : status.providerMode;
     return {
       kind: "refused",
       detail: `agy is not wired for this profile (${gap}): the prompt would answer through agy's own provider`,
+    };
+  }
+  if (!status.baseUrlMatches) {
+    return {
+      kind: "refused",
+      detail: `agy's rendering is not this profile's wiring (${status.baseUrl}); re-render it with ${antigravitySyncCommand(profile)}`,
     };
   }
   const picker = pickerReadiness(status.env, profile);
@@ -110,7 +122,7 @@ function printAntigravityCheck(profile: Profile): void {
   const { settingsPath, envPath, status } = inspectProfile(
     antigravityHome(),
     profile,
-    Number(copilotApiResolvePort(profile)),
+    expectedProxyPort(profile),
   );
   printKeyValue("Antigravity provider mode", providerModeDetail(status.providerMode));
   if (status.settings.kind !== "unmanaged") printKeyValue("settings.json", settingsPath);

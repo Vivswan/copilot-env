@@ -107,7 +107,7 @@ async function gatherGrok(run: ProbeRun, facts: HealthFacts): Promise<void> {
   const profile = run.profile;
   // A named profile's home is its own, under copilot-env's root; the seam answers the default's.
   const home = profile === null ? run.deps.agents.grok.home() : grokProfileHome(profile);
-  const expected = { ...grokRouteExpectation(profile), port: run.wiringPort() };
+  const expected = grokRouteExpectation(profile, run.wiringPort());
   // Both files three-way (inspectGrokProfile), so an unreadable one classifies other, never none.
   const { configPath, envPath, status } = inspectGrokProfile(home, profile, expected);
   const { directAuth, noGhNeeded } = await run.directAuthFor(authShapeOf(status));

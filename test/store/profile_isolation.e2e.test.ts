@@ -37,8 +37,8 @@ import { createStderrLogger } from "../../src/lib/terminal/logger.ts";
 import { ScannableError, ScannableMessage } from "../../src/lib/terminal/message.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
 import {
-  copilotApiFallbackPort,
   copilotApiResolvePort,
+  expectedProxyPort,
   reserveProfilePort,
 } from "../../src/proxy/port.ts";
 import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
@@ -310,19 +310,34 @@ test("reserveProfilePort records stable, distinct ports; resolve peeks read-only
   expect(profileHomeNames()).toEqual([GH_ALT, WORK]);
 });
 
-test("copilotApiFallbackPort ignores the addressed profile's own record (snapshot rule)", () => {
+test("expectedProxyPort over a snapshot ignores the addressed profile's own record (snapshot rule); a recorded port answers under any slot, and a Direct slot without one expects none", () => {
   tmpProxyHome();
+  const state = new CopilotEnvState();
+  const proxySlot = {
+    credential: { kind: "stored", provider: "gh-token", token: "tok" },
+    mode: "proxy",
+  } as const;
+  state.commitProfile(WORK, proxySlot);
+  state.commitProfile(GH_ALT, proxySlot);
   const defaultPort = Number(copilotApiResolvePort());
   // The default target's fallback is the configured/built-in default -- no scan.
-  expect(copilotApiFallbackPort(null)).toBe(defaultPort);
+  expect(expectedProxyPort(null, {})).toBe(defaultPort);
 
   // A caller that snapshotted WORK's state before the reservation must get a fallback the write
   // cannot steer.
   //   WORK's own record  -> excluded, fallback stays default+1
   //   another profile    -> the scan avoids it, lands on default+2
   expect(reserveProfilePort(WORK)).toBe(defaultPort + 1);
-  expect(copilotApiFallbackPort(WORK)).toBe(defaultPort + 1);
-  expect(copilotApiFallbackPort(GH_ALT)).toBe(defaultPort + 2);
+  expect(expectedProxyPort(WORK, {})).toBe(defaultPort + 1);
+  expect(expectedProxyPort(GH_ALT, {})).toBe(defaultPort + 2);
+
+  // Moved to Direct, WORK keeps its reservation on disk and still answers with it (a recorded port
+  // never scans); GH_ALT, Direct with no reservation, expects none.
+  state.commitProfile(WORK, { ...proxySlot, mode: "direct" });
+  state.commitProfile(GH_ALT, { ...proxySlot, mode: "direct" });
+  expect(CopilotEnvRunState.forProfile(WORK).read().port).toBe(defaultPort + 1);
+  expect(expectedProxyPort(WORK)).toBe(defaultPort + 1);
+  expect(expectedProxyPort(GH_ALT)).toBeNull();
 });
 
 test("clearIfPid keeps a profile daemon's port reservation when asked", () => {

@@ -7,11 +7,22 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import stringWidth from "string-width";
+import {
+  resetIntegrationIdentityCache,
+  setIntegrationProbeFetch,
+} from "../../../src/copilot/integration_identity.ts";
 import { desktopEntryName, META_FILENAME } from "../../../src/harness/claude/desktop/library.ts";
 import { HARNESS_IDS } from "../../../src/harness/harness.ts";
+import { harnessFor } from "../../../src/harness/registry.ts";
 import { rollbackCommand } from "../../../src/harness/settings_bundle/backup.ts";
+import { wireManagedAgents } from "../../../src/harness/wiring/named.ts";
+import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../../src/store/env_state.ts";
+import { parseProfileName } from "../../../src/store/profile.ts";
 import { changedPaths, plannedPaths } from "../../helpers/dry_run.ts";
+import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
 import { freePort } from "../../helpers/net.ts";
+import { captureChannels } from "../../helpers/output.ts";
 import { runCli } from "../../helpers/run.ts";
 import { expect, test } from "../../helpers/testing.ts";
 import {
@@ -27,6 +38,9 @@ import {
 
 /** This file's own daemon port: the files run as concurrent processes, so a shared literal would collide. */
 const PORT = await freePort();
+
+/** The named profile the in-process Direct landing commits. */
+const WORK = parseProfileName("work");
 
 /** The commands that take one agent flag, each with the operands its handler needs. */
 const ONE_AGENT_COMMANDS: Record<string, string[]> = {
@@ -405,6 +419,48 @@ test("a named profile's verbs read that profile's slot and files, never the defa
   expect(treeContents(scratch.home)).toEqual(before);
   // Sixteen cold CLI spawns; generous headroom for loaded Windows CI runners.
 }, 240_000);
+
+// What would drift silently: a named profile's per-agent check resolving a proxy port for a
+// Direct slot. Named incident: on 2026-12-11, with `daemon.port`, `daemon.min-port`, and
+// `daemon.max-port` on one value, `agent profile work check --<id>` of a Direct profile threw
+// `no free port left in range` for every harness instead of reporting the mode, while the slot
+// check reported `direct`. A Direct slot has no port and reserves none.
+test("a Direct named profile's per-agent check asks for no proxy port: under a single-port range every harness reports direct", async () => {
+  const restoreEnv = envSnapshot();
+  const homes = isolateAgentHomes("copilot-profile-direct-", { mkdirs: true });
+  try {
+    // The pickers by key (no scratch home reaches Copilot's catalog), the slot committed, and the
+    // identity probe stubbed to accept the first candidate, so the Direct landing runs offline.
+    new CopilotEnvConfig().set({
+      "daemon.port": PORT,
+      "antigravity.models": SEEDED_AGY_MODELS,
+      "grok.models": SEEDED_GROK_MODELS,
+      "opencode.models": SEEDED_GROK_MODELS,
+    });
+    new CopilotEnvState().commitProfile(WORK, {
+      credential: { kind: "stored", provider: "gh-token", token: "ghu_work" },
+      mode: "direct",
+    });
+    setIntegrationProbeFetch(() =>
+      Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 })),
+    );
+    await captureChannels(() => wireManagedAgents(WORK, "direct", false, "probe"));
+    // The range narrowed to the one port after the landing: no candidate is left to scan.
+    new CopilotEnvConfig().set({ "daemon.min-port": PORT, "daemon.max-port": PORT });
+    const env = { ...process.env, NO_COLOR: "1", CONSOLA_LEVEL: "5" };
+    for (const id of HARNESS_IDS) {
+      const check = runCli(["profile", "work", "check", `--${id}`], { env });
+      expect(check.exitCode, `--${id}: ${check.stderr}`).toBe(0);
+      expect(check.stdout, id).toContain(`${harnessFor(id).label} provider mode: direct`);
+    }
+  } finally {
+    setIntegrationProbeFetch(null);
+    resetIntegrationIdentityCache();
+    restoreEnv();
+    rmSync(homes.dir, { recursive: true, force: true });
+  }
+  // Five cold CLI spawns; generous headroom for loaded Windows CI runners.
+}, 180_000);
 
 test("add and del ask before a change: a script without --yes is refused, --yes answers, --dry-run never asks", () => {
   const scratch = scratchHome();

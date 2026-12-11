@@ -144,7 +144,7 @@ function noneStatus(settings: AntigravitySettingsStatus): AntigravityWiringStatu
 /** The mode a rendering's URL names: the daemon's loopback origin, or the Direct `#` form. */
 function renderedMode(
   url: string,
-  expectedPort: number,
+  expectedPort: number | null,
 ): { mode: "direct" | "proxy"; matches: boolean } | null {
   if (parseLoopbackProxyUrl(url) !== null) {
     return { mode: "proxy", matches: matchesProxyOrigin(url, expectedPort, "") };
@@ -162,7 +162,7 @@ function renderedMode(
 export function inspectAntigravityWiring(
   settings: TextReadResult | null,
   env: TextReadResult,
-  expectedPort: number,
+  expectedPort: number | null,
   managed: Readonly<Record<string, unknown>> = MANAGED_SETTINGS,
 ): AntigravityWiringStatus {
   const half = inspectAntigravitySettings(settings, managed);

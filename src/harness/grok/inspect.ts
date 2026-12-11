@@ -12,11 +12,7 @@ import type { TextReadResult } from "../../lib/fs/facade.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { isRecord } from "../../lib/text/json.ts";
 import { isTomlTable, parseToml } from "../../lib/text/toml.ts";
-import {
-  copilotApiResolvePort,
-  matchesProxyOrigin,
-  parseLoopbackProxyUrl,
-} from "../../proxy/port.ts";
+import { expectedProxyPort, matchesProxyOrigin, parseLoopbackProxyUrl } from "../../proxy/port.ts";
 import { CopilotEnvState } from "../../store/env_state.ts";
 import type { Profile } from "../../store/profile.ts";
 import { readTomlConfig } from "../toml_config.ts";
@@ -194,15 +190,18 @@ function globalHeaders(doc: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** The route a profile's wiring must send to, as the readers judge a table against it: the
- *  profile's daemon port, and the Copilot host in force (the `host` literal, else the slot's stored
+ *  profile's daemon port (null when it expects none), and the Copilot host in force (the `host` literal, else the slot's stored
  *  host; null while neither is known, or the store cannot answer a static reader). The identity's
  *  resolution plays no part: an unresolved `identity` never widens the destination check. */
 export interface GrokRouteExpectation {
-  port: number;
+  port: number | null;
   directBaseUrl: string | null;
 }
 
-export function grokRouteExpectation(profile: Profile): GrokRouteExpectation {
+export function grokRouteExpectation(
+  profile: Profile,
+  port: number | null = expectedProxyPort(profile),
+): GrokRouteExpectation {
   let directBaseUrl: string | null = null;
   try {
     directBaseUrl =
@@ -212,7 +211,7 @@ export function grokRouteExpectation(profile: Profile): GrokRouteExpectation {
   } catch {
     directBaseUrl = null;
   }
-  return { port: Number(copilotApiResolvePort(profile)), directBaseUrl };
+  return { port, directBaseUrl };
 }
 
 /** A config read parsed. An unreadable and an unparseable file end the classification each with

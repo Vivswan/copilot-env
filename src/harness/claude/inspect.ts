@@ -243,7 +243,7 @@ function managedClaudeShape(
  */
 export function inspectClaudeWiring(
   settings: TextReadResult | string | null,
-  expectedPort: number,
+  expectedPort: number | null,
   profile: Profile = null,
 ): ClaudeWiringStatus {
   const read: TextReadResult =

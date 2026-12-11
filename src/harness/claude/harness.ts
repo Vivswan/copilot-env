@@ -6,7 +6,7 @@ import { isClaudeModelId } from "../../copilot/models/model_ids.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { caught, printKeyValue, scannable } from "../../lib/terminal/message.ts";
-import { copilotApiResolvePort } from "../../proxy/port.ts";
+import { copilotApiResolvePort, expectedProxyPort } from "../../proxy/port.ts";
 import type { ProfileName } from "../../store/profile.ts";
 import type { DirectCapableAdapterOf, PreferencePolicy } from "../adapter.ts";
 import type {
@@ -213,11 +213,7 @@ export function claudeHarness(): Harness {
     callable: () => isClaudeModelId,
     checkNamed(name: ProfileName) {
       const path = settingsPathFor(resolveClaudeHome(), name);
-      const status = inspectClaudeWiring(
-        fs.readTextResult(path),
-        Number(copilotApiResolvePort(name)),
-        name,
-      );
+      const status = inspectClaudeWiring(fs.readTextResult(path), expectedProxyPort(name), name);
       printKeyValue("Claude provider mode", providerModeDetail(status.providerMode));
       printKeyValue(`settings-${name}.json`, path);
       process.exitCode = providerModeExitCode(status.providerMode);

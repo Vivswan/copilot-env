@@ -64,7 +64,7 @@ import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { CopilotApiPaths } from "../../../src/store/paths.ts";
 import { type Profile, parseProfileName } from "../../../src/store/profile.ts";
-import { stubGithubLogins, writeAntigravityEnv, writeRunState } from "../../helpers/agent_files.ts";
+import { stubGithubLogins, writeAntigravityEnv } from "../../helpers/agent_files.ts";
 import { withColumns } from "../../helpers/columns.ts";
 import { envSnapshot, isolateAgentHomes, resetExitCode } from "../../helpers/env.ts";
 import { offlineProbeDeps } from "../../helpers/fakes/probe_deps.ts";
@@ -359,28 +359,18 @@ async function expectFreshView(): Promise<void> {
   expect(fresh).not.toContain("\x1b");
   // A slot never probed has nothing in use, so no harness sends anything; the next landing's
   // pick is the first candidate the host in use accepts (the codex identity is rejected there).
-  expect(keyOf(fresh)).toEqual([
-    ...patRowsWithHint(SLOT_NEXT),
-    [
-      "Nothing stored yet for this profile: run `agent init` (or `agent start`) once; it probes " +
-        "on the host in use and stores the identity and host it lands on.",
-    ],
-    ...PAT_REJECTIONS,
-  ]);
+  expect(keyOf(fresh)).toEqual([...patRowsWithHint(SLOT_NEXT), ...PAT_REJECTIONS]);
   expect(new CopilotEnvState().readProfileDirectPair(null)).toEqual({});
 }
 
 /** A pin without a stored pair shows on its row: every harness reading the slot follows the
  *  profile, so each is `pinned` there (agy, Grok, and OpenCode, which never do, stay unmarked),
- *  no pick is previewed (no `next`), and the host is still the probe's to find. */
+ *  no pick is previewed (no `next`), and the note names the missing host. */
 async function expectPinWithoutPairShowsThePin(): Promise<void> {
   new CopilotEnvConfig().setProfile(null, { identity: COPILOT_CLI_INTEGRATION_ID });
   expect(keyOf(await identityView())).toEqual([
     ...patRowsWithHint(SLOT_PINNED),
-    [
-      "The host is not stored yet for this profile: run `agent init` (or `agent start`) once; " +
-        "it probes and stores what it lands on.",
-    ],
+    ["Host not stored for this profile."],
     ...PAT_REJECTIONS,
   ]);
   new CopilotEnvConfig().setProfile(null, { identity: "auto" });
@@ -405,10 +395,7 @@ async function expectHalfStoredSlotPreviewsNothing(): Promise<void> {
     ["s", "copilot-developer-sandbox", ...NOBODY, "rejected (400)", "2 models"],
     ["v", "vscode-chat", ...NOBODY, "rejected (400)", "rejected (400)"],
     SWITCH_HINT,
-    [
-      "The identity is not stored yet for this profile: run `agent init` (or `agent start`) " +
-        "once; it probes and stores what it lands on.",
-    ],
+    ["Identity not stored for this profile."],
     [`codex on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`],
     [`codex on api.githubcopilot.com: ${PAT_REJECTION}`],
     [`copilot-developer-sandbox on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`],
@@ -489,16 +476,11 @@ async function expectAgentFileIgnored(claudeHome: string, stored: string): Promi
 }
 
 /** A pin overlays the stored identity: every harness reading the slot moves to it as `pinned`,
- *  agy, Grok, and OpenCode stay on the id their own probes accept, and the note names the
- *  overlay. */
+ *  and agy, Grok, and OpenCode stay on the id their own probes accept. */
 async function expectPinOverlaysStored(): Promise<void> {
   await setIdentityFlag(COPILOT_SANDBOX_INTEGRATION_ID);
   expect(keyOf(await identityView())).toEqual([
     ...patRowsWithHint(OWN_AUTO, SLOT_PINNED),
-    [
-      "Slot: the probed identity is copilot-developer-cli; the pin overlays it at every " +
-        "re-render and daemon start.",
-    ],
     ...PAT_REJECTIONS,
   ]);
 }
@@ -592,10 +574,6 @@ async function expectForeignIdentityRows(): Promise<void> {
     ...patRows(OWN_AUTO),
     foreignRow(SLOT_PINNED),
     SWITCH_HINT,
-    [
-      "Slot: the probed identity is copilot-developer-cli; the pin overlays it at every " +
-        "re-render and daemon start.",
-    ],
     ...PAT_REJECTIONS,
     ...foreignRejections,
   ]);
@@ -624,17 +602,7 @@ async function expectExchangedCredentialClearsSlot(): Promise<void> {
   });
   const exchanged = await identityView();
   expect(keyOf(exchanged).slice(0, 6)).toEqual(patRowsWithHint(SLOT_NEXT));
-  expect(exchanged).toContain("Nothing stored yet for this profile");
   expect(exchanged).not.toContain("passthrough");
-}
-
-/** A running daemon keeps the identity and host it launched with, and the view says so. */
-async function expectRunningDaemonNoted(): Promise<void> {
-  writeRunState({ pid: process.pid, port: 4141 });
-  expect(await identityView()).toContain(
-    "Proxy: a daemon is running and keeps the identity and host it launched with; restart it " +
-      "to apply a change: `agent stop`, then `agent start`.",
-  );
 }
 
 // What would drift silently: a harness marked on an identity it does not send, the survey asking
@@ -661,7 +629,6 @@ test("identity view: one key row per identity with a cell per harness and a verd
       await expectEachCatalogAskedOnce(expectUnlistedModelReachesTheView);
       await expectForeignIdentityRows();
       await expectExchangedCredentialClearsSlot();
-      await expectRunningDaemonNoted();
     } finally {
       setIntegrationProbeFetch(null);
     }
@@ -965,17 +932,15 @@ const PAINTED_SOURCES: ViewSources = {
   },
 };
 
-/** The page of PAINTED_SOURCES, plain, with a daemon running. */
+/** The page of PAINTED_SOURCES, plain. */
 const PAINTED_VIEW: IdentityViewPage = {
   view: buildIdentityView(PAINTED_SOURCES),
   own: {},
   mode: "direct",
   pinned: null,
   configuredHost: null,
-  stored: { integrationId: COPILOT_CLI_INTEGRATION_ID, host: GENERIC_HOST },
   slot: { kind: "in-use", identity: COPILOT_CLI_INTEGRATION_ID },
   designatedUnknown: false,
-  daemonRunning: true,
   profile: null,
   color: false,
 };
@@ -990,11 +955,6 @@ const AGY_UNANSWERED_VIEW: IdentityViewPage = {
   }),
 };
 
-/** The note a running daemon adds under the key's rows. */
-const DAEMON_NOTE =
-  "Proxy: a daemon is running and keeps the identity and host it launched with; restart it " +
-  "to apply a change: `agent stop`, then `agent start`.";
-
 /** Opens every SGR sequence; a line painted dim end to end splits on it into exactly three parts. */
 const ESC = "\x1b";
 
@@ -1007,7 +967,6 @@ const PAINTED_LINES = [
   "s  copilot-developer-sandbox  -       -      -            -     -         1 model                            unclear (network error)",
   "v  vscode-chat                -       -      -            -     -         unclear (503)                      accepted",
   "To switch: agent identity --set <id>",
-  DAEMON_NOTE,
   `  codex on api.githubcopilot.com: ${PAT_REJECTION}`,
   `  codex on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`,
   "  copilot-developer-sandbox on api.enterprise.githubcopilot.com (account): network error: offline",
@@ -1067,13 +1026,12 @@ test("identityViewLines: with color on, green is what a harness sends, yellow a 
     expect(painted).toContain(dim("alone"));
     expect(painted).toContain(dim("wide"));
     expect(painted).not.toContain(dim("shared"));
-    // Every note and every reason is dim end to end: one open, one close, so the host label
-    // inside a reason never nests a dim of its own.
+    // Every reason is dim end to end: one open, one close, so the host label inside it never
+    // nests a dim of its own.
     const dimWhole = (line: string | undefined, indent = ""): boolean =>
       line?.startsWith(`${indent}\x1b[2m`) === true &&
       line.endsWith("\x1b[22m") &&
       line.split(ESC).length === 3;
-    expect(dimWhole(colored.find((line) => line.includes("a daemon is running")))).toBe(true);
     const reason = colored.find((line) => line.includes("codex on api.enterprise."));
     expect(reason).toContain("(account)");
     expect(dimWhole(reason, "  ")).toBe(true);
@@ -1129,7 +1087,6 @@ test("identityViewLines: a harness pinned apart, or one probing under its own Us
       sent: { antigravity: COPILOT_SANDBOX_INTEGRATION_ID },
       pinned: new Set(["antigravity"] as const),
     }),
-    stored: {},
     slot: { kind: "empty", wouldPick: COPILOT_CLI_INTEGRATION_ID },
   };
   await withColumns(160, () => {

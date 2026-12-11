@@ -1,4 +1,12 @@
-import { mkdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join, sep } from "node:path";
 import * as fs from "../../../src/lib/fs/facade.ts";
 import {
@@ -28,6 +36,9 @@ const SEAM = join(ROOT, "src", "lib", "fs", "report_write.ts");
 
 /** The facade the child writes through, so the reports come from the real seam. */
 const FACADE = join(ROOT, "src", "lib", "fs", "facade.ts");
+
+/** An mtime a write would move, so the unchanged case proves the write was skipped. */
+const OLD_MTIME = new Date("2020-01-01T00:00:00Z");
 
 // The seam's contract is per PROCESS (dedup, stderr-only, immune to the consola level),
 // so it is pinned from outside: one child runs every kind and the parent reads what
@@ -156,6 +167,41 @@ const CONTRACTS: ContractCase[] = [
       `linked -> ${join(dir, "current")} (to versions/v1)`,
     ],
   },
+  // A byte-identical re-render of Claude's settings-<name>.json read as `rewritten` on 2026-12-11:
+  // the in-place write landed the same bytes and the ledger judged by the file's existence.
+  {
+    name: "an in-place write of the bytes a file already holds is not written: unchanged, and the mtime stands",
+    setup: (dir) => {
+      writeFileSync(join(dir, "same.json"), "{}\n");
+      utimesSync(join(dir, "same.json"), OLD_MTIME, OLD_MTIME);
+    },
+    run: (dir) => {
+      fs.writeText(join(dir, "same.json"), "{}\n", { atomic: false, detail: "the same bytes" });
+      expect(statSync(join(dir, "same.json")).mtimeMs).toBe(OLD_MTIME.getTime());
+    },
+    lines: (dir) => [`unchanged -> ${join(dir, "same.json")} (the same bytes)`],
+  },
+  {
+    name: "the same bytes under another mode are a rewrite, as the dry run plans one",
+    skip: process.platform === "win32",
+    // chmod after the create: the requested mode is subject to the umask, the chmod is not.
+    setup: (dir) => {
+      writeFileSync(join(dir, "mode.txt"), "x");
+      chmodSync(join(dir, "mode.txt"), 0o644);
+    },
+    run: (dir) => {
+      fs.writeText(join(dir, "mode.txt"), "x", { atomic: false, mode: 0o600 });
+      expect(statSync(join(dir, "mode.txt")).mode & 0o777).toBe(0o600);
+    },
+    lines: (dir) => [`rewritten -> ${join(dir, "mode.txt")}`],
+  },
+  {
+    name: "on Windows, the same bytes asked for a mode the platform folds to the file's own are unchanged, as the dry run plans them",
+    skip: process.platform !== "win32",
+    setup: (dir) => writeFileSync(join(dir, "folded.txt"), "x"),
+    run: (dir) => fs.writeText(join(dir, "folded.txt"), "x", { atomic: false, mode: 0o600 }),
+    lines: (dir) => [`unchanged -> ${join(dir, "folded.txt")}`],
+  },
 ];
 
 // A disclosure speaks for an installer's write, one line each as the dry run's plan prints one
@@ -190,7 +236,7 @@ test("a disclosed write prints per disclosure, before and after the seam's own w
   }
 });
 
-test("the transient cleanup names only a proven change", () => {
+test("the seam's write contracts: a transient's cleanup names only a proven change, the same bytes in place are not written", () => {
   for (const c of CONTRACTS) {
     if (c.skip) continue;
     const dir = tempDir("copilot-report-");

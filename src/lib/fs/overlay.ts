@@ -29,7 +29,14 @@ import { basename, dirname, join, parse, resolve, sep } from "node:path";
 import type { Volume } from "memfs";
 import type { ShownValue } from "./disk.ts";
 import * as disk from "./disk.ts";
-import { type DirEntry, type EntryStats, errno, rmDirectoryRefused } from "./disk.ts";
+import {
+  alreadyHolds,
+  type DirEntry,
+  type EntryStats,
+  errno,
+  platformMode,
+  rmDirectoryRefused,
+} from "./disk.ts";
 import { RenameRefusedError } from "./errno.ts";
 import { realpathProbes, underRealAncestor } from "./real_ancestor.ts";
 
@@ -73,6 +80,7 @@ interface MovedEntry {
   dir: boolean;
   text: boolean;
   mode: number | undefined;
+  keptMtime: number | undefined;
 }
 
 /** The kernel's bound on a chain of links. */
@@ -111,13 +119,6 @@ function isEnoent(e: unknown): boolean {
 function freshMode(mode: number | undefined, kind: "file" | "dir"): number {
   if (mode !== undefined && kind === "file") return platformMode(mode);
   return platformMode((mode ?? (kind === "file" ? 0o666 : 0o777)) & ~umask());
-}
-
-/** The mode the platform reports for `mode`. Windows keeps one bit, read-only: stat there says
- *  0666 for anything writable and 0444 otherwise, for a directory too. */
-function platformMode(mode: number): number {
-  if (WINDOWS) return (mode & 0o222) === 0 ? 0o444 : 0o666;
-  return mode & 0o777;
 }
 
 /** What a lookup under a regular file raises: ENOTDIR on POSIX; Windows reports the path as not
@@ -195,6 +196,9 @@ export class Overlay {
   /** The report's rows, by canonical key in first-touch order; a re-touch keeps its place. */
   private readonly rows = new Set<string>();
 
+  /** The exact mtime a file kept through an in-place write of the bytes it already held (land). */
+  private readonly keptMtimes = new Map<string, number>();
+
   /** Planned deletions: a read sees nothing there, whatever the disk holds. */
   private readonly gone = new Set<string>();
 
@@ -269,7 +273,7 @@ export class Overlay {
       isSymbolicLink: () => link,
       mode: (stats.mode & ~0o777) | (link ? 0o777 : this.modeOf(key)),
       size: stats.size,
-      mtimeMs: stats.mtimeMs,
+      mtimeMs: this.keptMtimes.get(key) ?? stats.mtimeMs,
     };
   }
 
@@ -419,6 +423,7 @@ export class Overlay {
     this.fresh.delete(key);
     this.texts.delete(key);
     this.modes.delete(key);
+    this.keptMtimes.delete(key);
     this.spellings.delete(key);
     this.rows.add(key);
     this.gone.add(key);
@@ -440,7 +445,7 @@ export class Overlay {
       this.fresh.delete(recorded);
       this.texts.delete(recorded);
     }
-    for (const table of [this.modes, this.spellings]) {
+    for (const table of [this.modes, this.spellings, this.keptMtimes]) {
       for (const recorded of [...table.keys()]) {
         if (isBelow(recorded, key)) table.delete(recorded);
       }
@@ -640,12 +645,12 @@ export class Overlay {
    *  staged write (`replace`) lands at the path itself, so a link there is replaced, as the real
    *  rename does. */
   writeText(path: string, text: string, write: OverlayWrite = {}): void {
-    this.land(path, new TextEncoder().encode(text), true, write);
+    this.land(path, new TextEncoder().encode(text), true, write, !write.replace);
   }
 
   writeBytes(path: string, bytes: Uint8Array, write: OverlayWrite = {}): void {
     // The caller's buffer may be reused; the volume keeps its own copy.
-    this.land(path, bytes.slice(), false, write);
+    this.land(path, bytes.slice(), false, write, !write.replace);
   }
 
   /** The bytes of `from` as the run sees them, landed at `to` with the source's mode, as
@@ -659,18 +664,31 @@ export class Overlay {
     this.carryDeclarations(src, this.key(to, "copyfile"));
   }
 
-  private land(path: string, bytes: Uint8Array, text: boolean, write: OverlayWrite): void {
+  /** `inPlace`: the disk side's in-place write (disk.ts alreadyLanded) leaves a file already holding
+   *  the bytes under its mode untouched, mtime included; a copy (copyFileSync) always lands. */
+  private land(
+    path: string,
+    bytes: Uint8Array,
+    text: boolean,
+    write: OverlayWrite,
+    inPlace = false,
+  ): void {
     const syscall = write.replace ? "rename" : "open";
     const key = this.key(path, syscall, !write.replace);
     this.landingParent(key, "open", path);
     const seen = this.view(key, "open", path, !write.replace);
     if (seen?.stats.isDirectory()) throw directoryWriteRefusal(path, write.replace === true);
     const mode = landedMode(write, seen);
+    // The plan's row still reads unchanged, as the ledger's line does; only the mtime stands, kept
+    // beside the volume, which rounds a time to the millisecond.
+    const held = inPlace && seen !== null && this.holdsBytes(key, seen, bytes, write.mode);
     const target = volPath(key);
     this.scaffold(dirname(key));
     // A staged write over a planned link replaces the link itself.
     if (seen?.kind === "own" && seen.stats.isSymbolicLink()) this.vol.unlinkSync(target);
     this.vol.writeFileSync(target, bytes);
+    if (held && seen !== null) this.keptMtimes.set(key, seen.stats.mtimeMs);
+    else this.keptMtimes.delete(key);
     // A write over a disk file keeps the disk's name, as Windows does.
     if (seen?.kind === "disk" && !seen.stats.isSymbolicLink()) this.diskSpelling(key);
     this.modes.set(key, mode);
@@ -678,6 +696,19 @@ export class Overlay {
     else this.texts.delete(key);
     this.declareSecrets(key, write);
     this.set(key, resolve(path));
+  }
+
+  /** The volume's probes for alreadyHolds (disk.ts): the entry as the run sees it, its bytes from
+   *  the volume for a planned file and from the disk otherwise. */
+  private holdsBytes(
+    key: string,
+    seen: Seen,
+    bytes: Uint8Array,
+    mode: number | undefined,
+  ): boolean {
+    const read = (): Uint8Array =>
+      seen.kind === "own" ? this.volBytes(volPath(key)) : disk.readBytes(key);
+    return alreadyHolds({ stat: () => seen.stats, read }, bytes, mode);
   }
 
   /** A key once declared secret stays so for the run, whether or not a later writer repeats it. */
@@ -822,6 +853,7 @@ export class Overlay {
       this.vol.unlinkSync(volPath(key));
       this.texts.delete(key);
       this.modes.delete(key);
+      this.keptMtimes.delete(key);
     }
     this.scaffold(dirname(key));
     this.vol.symlinkSync(target, volPath(key));
@@ -893,6 +925,8 @@ export class Overlay {
     else this.texts.delete(key);
     if (entry.mode === undefined) this.modes.delete(key);
     else this.modes.set(key, entry.mode);
+    if (entry.keptMtime === undefined) this.keptMtimes.delete(key);
+    else this.keptMtimes.set(key, entry.keptMtime);
     // What a path declared secret travels with its content, so the report at the new path
     // redacts the same values.
     this.carryDeclarations(was, key);
@@ -904,7 +938,14 @@ export class Overlay {
     const path = volPath(key);
     const dir = this.vol.lstatSync(path).isDirectory();
     const out: MovedEntry[] = [
-      { rel, name, dir, text: this.texts.has(key), mode: this.modes.get(key) },
+      {
+        rel,
+        name,
+        dir,
+        text: this.texts.has(key),
+        mode: this.modes.get(key),
+        keptMtime: this.keptMtimes.get(key),
+      },
     ];
     if (!dir) return out;
     for (const child of this.volNames(path).sort()) {

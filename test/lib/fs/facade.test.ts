@@ -11,6 +11,7 @@ import {
   readlinkSync,
   realpathSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join, sep } from "node:path";
@@ -1056,6 +1057,76 @@ test(
 // readTextResult keeps "absent" and "unreadable" apart: a caller that authorizes destructive
 // action on absent must never see a permission error collapsed into it. readTextOrNull is the
 // don't-care wrapper that folds both to null.
+// What would drift silently: the dry run's stat of a file an in-place write left as it was reading
+// another mtime than the real run keeps (the volume rounds a time to the millisecond, the disk
+// does not), or an identical copy keeping the destination's mtime where copyFileSync advances it
+// (the installer's binary over the same binary).
+test("an in-place write of the bytes a file holds keeps its exact mtime in both modes; an identical copy advances the destination's in both", async () => {
+  dir = tempDir("copilot-facade-");
+  const same = join(dir, "same.json");
+  const src = join(dir, "src.bin");
+  const dest = join(dir, "dest.bin");
+  writeFileSync(same, "{}\n");
+  writeFileSync(src, "bytes");
+  writeFileSync(dest, "bytes");
+  const old = 1700000000.1234567;
+  utimesSync(same, old, old);
+  utimesSync(dest, old, old);
+  const kept = lstatSync(same).mtimeMs;
+  const destBefore = lstatSync(dest).mtimeMs;
+  const run = await withDryRun(async () => {
+    facade.writeText(same, "{}\n", { atomic: false });
+    expect(facade.stat(same).mtimeMs).toBe(kept);
+    facade.copyFile(src, dest);
+    expect(facade.stat(dest).mtimeMs).toBeGreaterThan(destBefore);
+  });
+  if (run.status === "failed") throw run.error;
+  facade.writeText(same, "{}\n", { atomic: false });
+  expect(lstatSync(same).mtimeMs).toBe(kept);
+  facade.copyFile(src, dest);
+  expect(lstatSync(dest).mtimeMs).toBeGreaterThan(destBefore);
+});
+
+// What would drift silently: a kept mtime outliving the bytes it belonged to. The kept value is the
+// entry's, not the path's: a rename carries the source's (the real run carries the inode's), a
+// removal drops it (a file recreated there reads its own time), and a link replacing the file has
+// its own time.
+test("the kept mtime follows the entry: a rename carries the source's, a removal drops it, a replacing link has its own", async () => {
+  dir = tempDir("copilot-facade-");
+  const a = join(dir, "a.json");
+  const b = join(dir, "b.json");
+  const c = join(dir, "c.json");
+  const linked = join(dir, "linked.json");
+  const seconds: [string, number][] = [
+    [a, 1700000000.111111],
+    [b, 1600000000.222222],
+    [c, 1500000000.333333],
+    [linked, 1400000000.444444],
+  ];
+  for (const [path, time] of seconds) {
+    writeFileSync(path, "{}\n");
+    utimesSync(path, time, time);
+  }
+  const keptA = lstatSync(a).mtimeMs;
+  const oldC = lstatSync(c).mtimeMs;
+  const oldLinked = lstatSync(linked).mtimeMs;
+  const sequence = (stat: (path: string) => { mtimeMs: number }): void => {
+    for (const [path] of seconds) facade.writeText(path, "{}\n", { atomic: false });
+    facade.rename(a, b);
+    expect(stat(b).mtimeMs).toBe(keptA);
+    facade.rm(c);
+    facade.writeText(c, "{}\n", { atomic: false });
+    expect(stat(c).mtimeMs).toBeGreaterThan(oldC);
+    // Creating a symlink needs a privilege Windows does not grant by default.
+    if (WINDOWS) return;
+    facade.atomicSymlink("b.json", linked);
+    expect(stat(linked).mtimeMs).toBeGreaterThan(oldLinked);
+  };
+  const run = await withDryRun(async () => sequence(facade.lstat));
+  if (run.status === "failed") throw run.error;
+  sequence(lstatSync);
+});
+
 test("readTextResult keeps text, absent, and unreadable apart; readTextOrNull collapses the last two", () => {
   dir = tempDir("copilot-fs-");
   const file = join(dir, "a.txt");

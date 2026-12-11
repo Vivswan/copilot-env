@@ -429,26 +429,40 @@ function modelClaim(configPath: string, value: string): Claim {
   return { kind: OPENCODE_MODEL_CLAIM, path: modelClaimPath(configPath, value) };
 }
 
-/** The managed fields over the entry as the file holds it: the other mode's fields stripped, the
- *  user's own keys inside the entry kept, `settings` and `headers` merged by name (ours written,
- *  the user's entries kept), `models` re-rendered from the picker with each staying model's
- *  unmanaged fields kept (mergedModels). */
-function mergedEntry(
-  existing: Record<string, unknown> | null,
-  rendered: Record<string, unknown>,
-): Record<string, unknown> {
+/** The entry with every managed field taken out (the user's own keys inside it left); null when
+ *  nothing of the user's remains. */
+function unmanagedEntry(existing: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (existing === null) return null;
   const entry: Record<string, unknown> = { ...existing };
   for (const key of MANAGED_ENTRY_KEYS) delete entry[key];
   const settings = isRecord(entry.settings) ? { ...entry.settings } : {};
   for (const key of MANAGED_SETTINGS_KEYS) delete settings[key];
-  const headers = mergedHeaders(entry.headers, rendered.headers);
+  if (Object.keys(settings).length === 0) delete entry.settings;
+  else entry.settings = settings;
+  const headers = unmanagedHeaders(entry.headers);
+  if (headers === null) delete entry.headers;
+  else entry.headers = headers;
+  return Object.keys(entry).length === 0 ? null : entry;
+}
+
+/** The managed fields over the user's own keys inside the entry (unmanagedEntry): `settings` and
+ *  `headers` merged by name (ours written, the user's entries kept), `models` re-rendered from the
+ *  picker with each staying model's unmanaged fields kept (mergedModels). The user's keys alone
+ *  come from the file, so the managed keys land in the rendered order on a re-render as on the
+ *  first write and the bytes repeat (the sync's `unchanged` is a byte compare). */
+function mergedEntry(
+  existing: Record<string, unknown> | null,
+  rendered: Record<string, unknown>,
+): Record<string, unknown> {
+  const theirs = unmanagedEntry(existing) ?? {};
+  const headers = { ...asRecord(theirs.headers), ...asRecord(rendered.headers) };
   const merged: Record<string, unknown> = {
-    ...entry,
+    ...theirs,
     ...rendered,
-    settings: { ...settings, ...asRecord(rendered.settings) },
+    settings: { ...asRecord(theirs.settings), ...asRecord(rendered.settings) },
     models: mergedModels(existing?.models, asRecord(rendered.models)),
   };
-  if (headers === null) delete merged.headers;
+  if (Object.keys(headers).length === 0) delete merged.headers;
   else merged.headers = headers;
   return merged;
 }
@@ -508,16 +522,12 @@ function asRecord(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
 }
 
-/** The entry's `headers` with the managed names taken back and the route's written; null when
- *  nothing is left to write. */
-function mergedHeaders(existing: unknown, ours: unknown): Record<string, unknown> | null {
-  const headers: Record<string, unknown> = {};
-  if (isRecord(existing)) {
-    for (const [name, value] of Object.entries(existing)) {
-      if (!MANAGED_HEADER_NAMES.has(name.toLowerCase())) headers[name] = value;
-    }
-  }
-  Object.assign(headers, asRecord(ours));
+/** The entry's `headers` without the managed names, or null when none of the user's remain. */
+function unmanagedHeaders(existing: unknown): Record<string, unknown> | null {
+  if (!isRecord(existing)) return null;
+  const headers = Object.fromEntries(
+    Object.entries(existing).filter(([name]) => !MANAGED_HEADER_NAMES.has(name.toLowerCase())),
+  );
   return Object.keys(headers).length === 0 ? null : headers;
 }
 
@@ -541,22 +551,6 @@ function stripManagedFields(
   if (rest === null) delete providers[PROVIDER_ID];
   else providers[PROVIDER_ID] = rest;
   return rest === null;
-}
-
-/** The entry with every managed field taken out (the user's own keys inside it left); null when
- *  nothing of the user's remains. */
-function unmanagedEntry(existing: Record<string, unknown> | null): Record<string, unknown> | null {
-  if (existing === null) return null;
-  const entry: Record<string, unknown> = { ...existing };
-  for (const key of MANAGED_ENTRY_KEYS) delete entry[key];
-  const settings = isRecord(entry.settings) ? { ...entry.settings } : {};
-  for (const key of MANAGED_SETTINGS_KEYS) delete settings[key];
-  if (Object.keys(settings).length === 0) delete entry.settings;
-  else entry.settings = settings;
-  const headers = mergedHeaders(entry.headers, null);
-  if (headers === null) delete entry.headers;
-  else entry.headers = headers;
-  return Object.keys(entry).length === 0 ? null : entry;
 }
 
 /** The entry brought to the picker: rendered with its managed fields merged into the entry the

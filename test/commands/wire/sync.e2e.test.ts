@@ -56,11 +56,22 @@ test("`profile sync --claude --antigravity` over a cleared Direct pair lands tho
     credential("ghu_next");
     expect(state.readProfileDirectPair(null)).toEqual({});
     resetIntegrationIdentityCache();
+    // The selection's writes, witnessed by the ledger: Claude's bytes are the same under the new
+    // credential, so its in-place write is `unchanged` and the mtime stands; Codex, unselected, is
+    // not visited, so its line is absent (its saver would say `unchanged` too, which the tree
+    // compare could not tell from a skipped writer). Both paths' earlier epochs in this process
+    // are forgotten first, so a line prints again.
     const before = fingerprintTree(homes.dir);
-    await captureChannels(() => syncProfile(null, ["claude", "antigravity"], false));
+    forgetReported(claude);
+    forgetReported(codex);
+    const selected = await captureChannels(
+      () => syncProfile(null, ["claude", "antigravity"], false),
+      { writeReports: true },
+    );
     const after = fingerprintTree(homes.dir);
     expect(changedUnder(before, after, homes.codexHome)).toEqual([]);
-    expect(changedUnder(before, after, homes.claudeHome)).toContain(claude);
+    expect(selected.stderr).toContain(`unchanged -> ${claude}`);
+    expect(selected.stderr).not.toContain(codex);
     // Both selected harnesses carry the new credential, and the landing stored both halves.
     expect(readFileSync(rendering, "utf8")).toContain("ghu_next");
     expect(readFileSync(rendering, "utf8")).not.toContain("ghu_test");

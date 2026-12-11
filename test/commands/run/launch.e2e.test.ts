@@ -18,7 +18,9 @@ import { settingsPathFor } from "../../../src/harness/claude/paths.ts";
 import { staleCodexHomeExportLine } from "../../../src/harness/codex/home.ts";
 import { codexConfigPath } from "../../../src/harness/codex/paths.ts";
 import type { LaunchPlan } from "../../../src/harness/harness.ts";
+import { wireManagedAgents } from "../../../src/harness/wiring/named.ts";
 import type { FileChange } from "../../../src/lib/fs/dry_run.ts";
+import { forgetReported } from "../../../src/lib/fs/report_write.ts";
 import { getSanitizedHostname } from "../../../src/lib/os/hostname.ts";
 import { renderModelAliases } from "../../../src/proxy/model_aliases.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
@@ -276,6 +278,59 @@ test("codex --profile: a failed wiring refresh warns and launches with the exist
     env: { CODEX_HOME: homes.codexHome },
     scrub: ["CODEX_HOME"],
   });
+});
+
+// What would drift silently: the named launch's re-render no longer restoring a managed field a
+// hand edit changed (the default's token pasted into settings-<name>.json would answer for the
+// profile, the fallback a named profile never takes), or an untouched file said as `rewritten` on
+// every start (the seat run of 2026-12-11: a byte-identical settings-<name>.json read as
+// rewritten after the prompt).
+test("--profile on a Direct slot: the re-render heals a hand-edited settings file and says rewritten; an untouched file is unchanged, and the dry run plans no write for it", async () => {
+  const homes = scratchState();
+  seedDirectProfile();
+  await captureChannels(() => wireManagedAgents(WORK, "direct", false, "probe"));
+  const settings = settingsPathFor(homes.claudeHome, WORK);
+  const readEnv = (): Record<string, unknown> =>
+    (JSON.parse(readFileSync(settings, "utf8")) as { env: Record<string, unknown> }).env;
+  // A real start's wiring step, its ledger lines captured (the path's earlier epoch in this
+  // process forgotten first, so the line prints again).
+  const launch = async (): Promise<string> => {
+    forgetReported(settings);
+    const { stderr } = await captureChannels(
+      async () => {
+        const plan = await prepareLaunch({
+          kind: "claude",
+          profile: WORK,
+          relaxed: false,
+          args: [],
+        });
+        expect(plan?.command).toBe("claude");
+      },
+      { writeReports: true },
+    );
+    return stderr;
+  };
+
+  // The default's token pasted over the blank override: the start restores the blank and starts.
+  writeFileSync(
+    settings,
+    `${JSON.stringify({ env: { ...readEnv(), ANTHROPIC_AUTH_TOKEN: "ghu_pasted" } }, null, 2)}\n`,
+  );
+  expect(await launch()).toContain(`rewritten -> ${settings}`);
+  expect(readEnv().ANTHROPIC_AUTH_TOKEN).toBe("");
+
+  // Untouched: the same bytes land again, said as unchanged, never rewritten.
+  const again = await launch();
+  expect(again).toContain(`unchanged -> ${settings}`);
+  expect(again).not.toContain("rewritten ->");
+
+  // The dry run's record of the same start: every file already holds its bytes, so no row is a
+  // write; the settings file's row reads unchanged, as the ledger's line did.
+  const { changes } = await dryRunChanges(() =>
+    prepareLaunch({ kind: "claude", profile: WORK, relaxed: false, args: [] }),
+  );
+  expect(changes.filter((change) => change.verdict !== "same")).toEqual([]);
+  expect(changes.find((change) => change.path === settings)?.verdict).toBe("same");
 });
 
 function seedDefault(mode: "direct" | "proxy"): void {

@@ -49,12 +49,7 @@ import {
   runIdentities,
   runIdentity,
 } from "./identity.ts";
-import {
-  authenticate,
-  type CredentialAcquisition,
-  PROVIDER_CHOICES,
-  parseAcquisition,
-} from "./sign_in.ts";
+import { authenticate, type CredentialAcquisition, parseAcquisition } from "./sign_in.ts";
 
 // Narration to stderr so `--get`'s stdout stays a clean machine-readable token.
 const logger = createStderrLogger();
@@ -364,16 +359,10 @@ async function runAuthenticate(
       // Names the account like every landing does; the look is a label, never a gate.
       const source = (await accountSourceLabel(credential.read())) ?? provider;
       return () => {
-        const auth = agentAuthCommand(profile);
         logger.success(
           scannable({
             headline: "Already authenticated.",
             evidence: profile === null ? [source] : [`for ${profileLabel(profile)}`, source],
-            lead: "Pick one:",
-            actions: [
-              [`${auth} --provider <${PROVIDER_CHOICES}>`, "switch the provider"],
-              [`${auth} --del`, "clear it"],
-            ],
           }),
         );
         noteStaticKeyStale(profile);

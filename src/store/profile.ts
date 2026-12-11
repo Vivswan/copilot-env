@@ -67,16 +67,12 @@ const RESERVED_PROFILE_NAMES = [
 export const WINDOWS_DEVICE_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
 /**
- * Every rejection and its reason; the device names are refused on every platform because
- * cross-platform is non-negotiable.
- *   the default's name       -> it is the implicit unnamed profile: give no name instead
- *   direct, proxy, all       -> the mode-flag and `stop --all` vocabulary
+ * Why these names are refused:
  *   prototype, constructor   -> keys valibot's v.record drops as a prototype-pollution guard, so a
  *                               slot under either would vanish on the next store read (env_state.ts
  *                               and env_config.ts both read `profiles` through v.record)
- *   a Windows device name    -> CreateFile treats it specially even with an extension, so no
- *                               `profiles/<name>` directory could exist there; Desktop entry ids
- *                               run the same check
+ *   a Windows device name    -> CreateFile treats it specially, so no `profiles/<name>` directory
+ *                               could exist there
  */
 function profileNameRejection(name: string): string | null {
   if ((RESERVED_PROFILE_NAMES as readonly string[]).includes(name)) {

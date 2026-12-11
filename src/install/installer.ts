@@ -531,22 +531,14 @@ function guardInstalledTarget(root: string): void {
 
 /** The writes of one version root. The per-version shims are the installed variant: the checkout's
  *  bin/agent is the dev one, and an install never overwrites a checkout, so the two texts never
- *  compete for one file. What each embedded asset class is for:
- *    MATERIALIZED_ASSET_DIRS   -> opened by path from outside this process: the daemon's
- *                                 `--preload` shims, the shell payload the rc block sources, the
- *                                 plugin/skill surface other tools read; `src/proxy/preload` goes WHOLE
- *                                 because the daemon loads a per-credential subset of the shims
- *                                 (src/proxy/float/shims.ts) whose entrypoints import siblings
- *    MATERIALIZED_ASSET_FILES  -> the shims' local import closure OUTSIDE those dirs, which the
- *                                 daemon's bun resolves on real disk in the install root; pinned
+ *  compete for one file. Beyond the asset constants' own lines:
+ *    MATERIALIZED_ASSET_DIRS   -> `src/proxy/preload` goes WHOLE because the daemon loads a
+ *                                 per-credential subset of the shims (src/proxy/float/shims.ts)
+ *                                 whose entrypoints import siblings
+ *    MATERIALIZED_ASSET_FILES  -> the shims' local import closure OUTSIDE those dirs, pinned
  *                                 bidirectionally by test/install/installer_pinning.e2e.test.ts
- *    BUNDLED_ONLY_ASSETS       -> read in-process through ASSET_ROOT, the binary's embedded virtual
- *                                 filesystem, so a copy in the install root would be read by
- *                                 nothing; still verified present here, since absent from the
- *                                 binary means a broken build (copilot-env.config:
- *                                 readProjectConfig, the float bounds; bunfig.toml:
- *                                 readInstallMinimumReleaseAge, the float's default release
- *                                 cooldown) */
+ *    BUNDLED_ONLY_ASSETS       -> read by readProjectConfig (copilot-env.config) and
+ *                                 readInstallMinimumReleaseAge (bunfig.toml) */
 function planMaterialization(root: string, sourceRoot: string): Materialization {
   const embedded = [
     ...MATERIALIZED_ASSET_DIRS,

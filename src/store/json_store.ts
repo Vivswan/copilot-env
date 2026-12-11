@@ -30,7 +30,7 @@ function secretLeaves(doc: Record<string, unknown>, prefix: readonly string[] = 
   return out;
 }
 
-/** One read of a store file; see JsonStore.read() for the kinds' meaning. */
+/** One read of a store file; see readJsonDocument() for the kinds' meaning. */
 type StoreRead =
   | { kind: "doc"; data: Record<string, unknown> }
   | { kind: "unparseable"; error: string }
@@ -48,7 +48,7 @@ function dataOrDegrade(
   return read.data;
 }
 
-/** V8's JSON.parse message quotes the file around the fault, so a parse failure forwards none of it (read()). */
+/** V8's JSON.parse message quotes the file around the fault, so a parse failure forwards none of it, not even a position (readJsonDocument). */
 export const JSON_PARSE_DIAGNOSTIC =
   "SyntaxError; the parser's message is withheld, the file may hold keys";
 
@@ -57,12 +57,8 @@ export const JSON_PARSE_DIAGNOSTIC =
  * and persisting a failed or half-seen read as `{}` would WIPE the file (the daemon's api key, the
  * user's own settings keys).
  *   doc          -> the read COMPLETED: parsed, or the file is proven absent/empty
- *   unparseable  -> content WAS seen and is not JSON, a proven fact about the file
+ *   unparseable  -> content WAS seen and is not a JSON object, a proven fact about the file
  *   unreadable   -> the read FAILED: neither absence nor contents were established
- *
- * A parse failure reports JSON_PARSE_DIAGNOSTIC and NOTHING of V8's message: it quotes the source
- * around the fault, unescaped, and these files hold the GitHub token and the daemon keys, so even
- * a position lifted out of it could be a copy of the file's text.
  */
 function readJsonDocument(path: string): StoreRead {
   // Through the facade: a dry run's earlier landing on this file is the state its later readers
@@ -155,17 +151,6 @@ export class JsonStore {
     this.lockPath = lockPath ?? `${this.path}.lock`;
   }
 
-  /**
-   * The kinds must not collapse: update() writes back what this returns, and persisting a failed
-   * or half-seen read as `{}` would WIPE the file (the daemon's api key, admin key, providers).
-   *   doc          -> the read COMPLETED: parsed, or the file is proven absent/empty
-   *   unparseable  -> content WAS seen and is not JSON, a proven fact about the file
-   *   unreadable   -> the read FAILED: neither absence nor contents were established
-   *
-   * A parse failure reports JSON_PARSE_DIAGNOSTIC and NOTHING of V8's message: it quotes the source
-   * around the fault, unescaped, and these stores hold the GitHub token and the daemon keys, so even
-   * a position lifted out of it could be a copy of the file's text.
-   */
   protected read(): StoreRead {
     return readJsonDocument(this.path);
   }

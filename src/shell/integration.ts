@@ -16,16 +16,11 @@ import { quotePosix, quotePowerShell } from "../lib/text/shell_quote.ts";
 // (resolve the (OneDrive-redirectable) Documents folder, toggle execution policy).
 // The marker is a comment in both bash and PowerShell, so the wire/remove core is
 // shared; only the block body and the target files differ per OS.
-//
-// The end marker closes the fenced block. An unfenced block (written before the end
-// fence existed) is converted in place by the 4.0.0 shell migration, never recognized
-// here: a marker with no end fence owns only its own line, and whatever follows is the
-// user's.
 
 /** The opening fence; src/migrations/4.0.0.ts imports it to find the blocks it fences. */
 export const MARKER = "# copilot-env shell integration";
 
-/** The closing fence: without it a marker owns only its own line (the tell above). */
+/** The closing fence: without it a marker owns only its own line (blockExtent). */
 export const MARKER_END = `${MARKER} end`;
 
 /** The one spelling of an owned block: leading blank, open fence, body, end fence,

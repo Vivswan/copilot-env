@@ -143,25 +143,6 @@ interface CodexTokenFacts {
   tokenAvailable: boolean;
 }
 
-/** Discriminated on providerMode so a pair the classifier never mints (a wired "none", a direct
- *  table without the Direct base URL, a direct-auth verdict outside direct mode) is
- *  unrepresentable. The fields, documented once here:
- *    configExists     -> on "none", false is no config.toml at all and true a config with no
- *                        `model_provider`; on "other", false only for a named inspection whose
- *                        `<name>.config.toml` is broken while config.toml is absent (presence stays
- *                        a fact of its own, apart from the classification)
- *    modelProvider    -> the inspected selection's `model_provider` (config.toml's top-level key for
- *                        the default, `<name>.config.toml`'s for a named profile); on "other", the
- *                        foreign value, or null when unknowable
- *    baseUrl          -> direct classification requires a Copilot host (isDirectBaseUrl), so the
- *                        match is pinned at the type and the host itself rides along
- *    envKeyMatches    -> direct carries no env_key contract, so only a named table's forbidden
- *                        env_key (drift the writer never emits; Codex rejects `auth` + `env_key`)
- *                        can make it false
- *    providerWired    -> a named profile's credential shape must be the managed one addressed at
- *                        THAT profile (never a fallback), or the static bearer
- *    directUsesToken  -> the table carries the managed `auth.command`; whether a `gh` login is
- *                        needed is a STORE question the health probe answers */
 export type CodexWiringStatus = CodexTokenFacts &
   (
     | {

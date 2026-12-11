@@ -3,6 +3,7 @@
 // the source of truth; the agent files are derived from it. The flags are validated and the
 // questions asked here; the named landing itself is src/harness/wiring/named.ts.
 import { type Command, Option } from "commander";
+import stringWidth from "string-width";
 import {
   Credential,
   type ResolvedProvisioned,
@@ -37,11 +38,13 @@ import {
 import { landNamedProfile } from "../../harness/wiring/named.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { bold, colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
-import { createStderrLogger } from "../../lib/terminal/logger.ts";
+import { boxLineWidth, createStderrLogger } from "../../lib/terminal/logger.ts";
 import { ScannableError, type ScannableMessage, scannable } from "../../lib/terminal/message.ts";
 import { prompt } from "../../lib/terminal/prompt.ts";
+import { formatTable } from "../../lib/terminal/table.ts";
+import { GAP, wrapLine } from "../../lib/terminal/wrap.ts";
 import { stopTrackedProxy } from "../../proxy/daemon.ts";
-import { configSetCommand } from "../../store/env_config.ts";
+import { CopilotEnvConfig, configSetCommand } from "../../store/env_config.ts";
 import {
   AUTH_PROVIDERS,
   CopilotEnvState,
@@ -69,7 +72,6 @@ import {
 } from "../auth/sign_in.ts";
 import { type Narration, runDryRun } from "../dry_run.ts";
 import { confirmOrRefuse, DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
-import { launcherList } from "./list.ts";
 import {
   agentFlags,
   type ProfileVerbContext,
@@ -86,6 +88,9 @@ const AUTO_HELP = "Probe Direct vs the proxy and record the verdict.";
 /** The sign-in step's one credential flag on `add` and `init`, in one wording. */
 const GH_USER_HELP =
   "Sign in through this gh account, or auto to follow gh's active account (gh-cli).";
+
+/** A status column narrower than this moves the whole status under its row. */
+const STATUS_FLOOR = 24;
 
 /** What `add` was asked for, past the flag parse (parseAddMode below): a flag's mode,
  *  `auto` (--auto: the Direct-vs-proxy probe's verdict), or `unflagged` (no mode flag). The default
@@ -244,76 +249,17 @@ function modeLabel(mode: AgentProviderMode): string {
   return assertNever(mode);
 }
 
-function cliList(agents: readonly Harness[]): string {
-  const list = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
-  return list.format(agents.map((harness) => `\`${harness.cli}\``));
-}
-
-/** An agent whose policy carries the credential in the environment the launchers compose for it
- *  (the adapter's always-static policy, its `environment` carrier): a bare start of its CLI needs
- *  the shell integration's exports; a file carrier reads its own files like the command shape. */
-function startsFromEnv(harness: Harness): boolean {
-  const policy = harness.adapter.directCapable ? harness.adapter.credentialPolicy : null;
-  return policy?.kind === "always-static" && policy.carrier === "environment";
-}
-
-/** How such an agent is started: its launchers, or its own CLI inside the shell integration. */
-function envStartLine(harness: Harness): string {
-  const { plain, relaxed } = harness.launch.letters;
-  return `run \`${plain}\` / \`${relaxed}\`, or \`${harness.cli}\` in a shell with the integration`;
-}
-
-/** Why `harness` is not runnable as landed, or null: a Direct landing that resolved no identity
- *  for it (heldDirectRefusal: this run's own resolution) with the proxy as the remedy, or a wiring
- *  its own start would refuse (the registry's start judgment: a picker with no model rendered),
- *  which names the repair. */
-function notRunnable(
-  harness: Harness,
-  modes: Readonly<Record<HarnessId, AgentProviderMode>>,
-): string | null {
-  const refusal = modes[harness.id] === "direct" ? heldDirectRefusal(harness.id) : null;
-  if (refusal !== null) return `\`${harness.cli}\` - ${refusal}; run \`agent init --proxy\``;
+/** The refusal a start of `harness` as landed would print, with its repair, or null when it would
+ *  start: a Direct landing that resolved no identity for it (heldDirectRefusal: this run's own
+ *  resolution) with the proxy as the remedy, or a wiring its own start would refuse (the
+ *  registry's start judgment: a picker with no model rendered). An agent that landed neither
+ *  Direct nor the proxy has no start to judge. */
+function launchRefusal(harness: Harness, mode: AgentProviderMode): string | null {
+  if (mode !== "direct" && mode !== "proxy") return null;
+  const refusal = mode === "direct" ? heldDirectRefusal(harness.id) : null;
+  if (refusal !== null) return `${refusal}; run \`agent init --proxy\``;
   const start = harness.health.liveStart(harness.health.home(), null);
-  return start.kind === "refused" ? `\`${harness.cli}\` - ${start.detail}` : null;
-}
-
-/** One line per env-started agent among `agents`: a bare start of its CLI would miss the
- *  credential, so the line names its launchers; one not runnable as landed gets that reason instead. */
-function envLines(
-  agents: readonly Harness[],
-  modes: Readonly<Record<HarnessId, AgentProviderMode>>,
-): string[] {
-  return agents
-    .filter(startsFromEnv)
-    .map(
-      (harness) =>
-        notRunnable(harness, modes) ??
-        `\`${harness.cli}\` - takes its credential from the environment: ${envStartLine(harness)}`,
-    );
-}
-
-/** The "run them" lines for `agents`: the self-contained ones that would start in one line, each
- *  that would not (the same readiness check the env-started ones get) in its own, then each
- *  env-started one in its own. */
-function runLines(
-  agents: readonly Harness[],
-  modes: Readonly<Record<HarnessId, AgentProviderMode>>,
-  tail: string,
-): string[] {
-  const byFile = agents
-    .filter((harness) => !startsFromEnv(harness))
-    .map((harness) => ({ harness, refusal: notRunnable(harness, modes) }));
-  const groups = Map.groupBy(byFile, (row) => (row.refusal === null ? "ready" : "refused"));
-  const ready = (groups.get("ready") ?? []).map((row) => row.harness);
-  const lines =
-    ready.length === 0
-      ? []
-      : [`${cliList(ready)} - read their own files; run them directly${tail}`];
-  return [
-    ...lines,
-    ...(groups.get("refused") ?? []).flatMap((row) => (row.refusal === null ? [] : [row.refusal])),
-    ...envLines(agents, modes),
-  ];
+  return start.kind === "refused" ? start.detail : null;
 }
 
 /** What configureDefaultAgents landed, as the closing box reads it. */
@@ -326,44 +272,87 @@ function directVerdict(scope: string, judged: readonly Harness[], tail: string):
   return `${scope} uses GitHub Copilot Direct${refused ? "" : " - no local proxy needed"}${tail}`;
 }
 
-/** The box the default's `add` closes with: what each agent was wired to and the next steps;
- *  `repair` is this run's own command, re-run once a failed write's cause is fixed. */
-function printGuidance(
-  landed: Landed,
-  usedToken: boolean,
-  selection: Selection,
-  repair: string,
-): void {
+/** The command rows of a refusal's repair (a scannable's actions, src/lib/terminal/message.ts) read
+ *  back from the lines formatTable laid out for the terminal: a row starts at the table's indent,
+ *  command and meaning two spaces apart; a deeper line runs the meaning on. */
+function repairRows(lines: readonly string[]): [string, string][] {
+  const rows: [string, string][] = [];
+  for (const line of lines) {
+    const row = line.match(/^ {2}(\S.*)$/);
+    if (row !== null) {
+      const parts = (row[1] ?? "").match(/^(.*?\S)(?:\s{2,}(.*))?$/);
+      rows.push([parts?.[1] ?? "", parts?.[2] ?? ""]);
+      continue;
+    }
+    const last = rows.at(-1);
+    if (last !== undefined && line.trim() !== "") last[1] = `${last[1]} ${line.trim()}`.trim();
+  }
+  return rows;
+}
+
+/** `status` laid out after `prefix` (the row's label, launchers, and arrow) within `bodyWidth`
+ *  columns: the headline wrapped under the status column, then a refusal's repair, its lead
+ *  ("Fix:") under the column and its command rows re-laid by formatTable, aligned under the
+ *  column when they fit there, else at the table's own indent under the row with the command
+ *  whole and the meaning wrapped beneath. The evidence between the headline and the lead is the
+ *  health row's. A status column narrower than STATUS_FLOOR moves the whole status under the row. */
+function statusLines(prefix: string, status: string, bodyWidth: number | null): string[] {
+  const [headline = "", ...rest] = status.split("\n");
+  const leadAt = rest.findIndex((line) => !line.startsWith(" "));
+  const lead = leadAt < 0 ? null : (rest[leadAt] ?? "");
+  const rows = leadAt < 0 ? [] : repairRows(rest.slice(leadAt + 1));
+  const table = (indent: string, width: number | null): string[] =>
+    formatTable(rows, { width, wrap: [false, true], indent, color: false });
+  const fits = (lines: string[]): boolean =>
+    bodyWidth === null || lines.every((line) => stringWidth(line) <= bodyWidth);
+
+  if (bodyWidth !== null && bodyWidth - stringWidth(prefix) < STATUS_FLOOR) {
+    const repair = lead === null ? [] : [`${GAP}${lead}`, ...table(`${GAP}${GAP}`, bodyWidth)];
+    return [prefix.trimEnd(), ...wrapLine(headline, bodyWidth, GAP), ...repair];
+  }
+
+  const column = " ".repeat(stringWidth(prefix));
+  const aligned = table(`${column}${GAP}`, null);
+  const repair =
+    lead === null ? [] : [`${column}${lead}`, ...(fits(aligned) ? aligned : table(GAP, bodyWidth))];
+  return [...wrapLine(headline, bodyWidth, prefix, column), ...repair];
+}
+
+/** The box the default's `add` closes with: one row per agent (its launchers, then its mode or
+ *  why it cannot run as landed) and the verdict; `repair` is this run's own command, re-run once a
+ *  failed write's cause is fixed. */
+function printGuidance(landed: Landed, selection: Selection, repair: string): void {
   const modes: Record<HarnessId, AgentProviderMode> = landed;
   const { failedAgents, failures } = landed;
   const { unselected } = selection;
   const all = harnesses();
-  // The verdict on the setup, and every "run them" line, is over the harnesses this run wrote:
-  // an unselected agent was neither written nor read.
+  // The verdict on the setup is over the harnesses this run wrote: an unselected agent was neither
+  // written nor read.
   const judged = all.filter((harness) => !unselected.includes(harness.id));
   const scope = unselected.length === 0 ? "Every agent" : "Every selected agent";
   const allDirect = judged.every((harness) => modes[harness.id] === "direct");
   const anyProxy = judged.some((harness) => modes[harness.id] === "proxy");
 
   // A write that failed left that agent's files as they were: "unchanged", never "not configured";
-  // so did a selection that left the agent out.
-  const label = (harness: Harness): string => {
+  // so did a selection that left the agent out. An agent this run cannot run as landed shows why,
+  // with the repair, in place of its mode.
+  const status = (harness: Harness): string => {
     if (unselected.includes(harness.id)) return "unchanged (not selected)";
-    return failedAgents.includes(harness.id)
-      ? "unchanged (this run's write failed; see the warning above)"
-      : modeLabel(modes[harness.id]);
+    if (failedAgents.includes(harness.id)) {
+      return "unchanged (this run's write failed; see the warning above)";
+    }
+    const mode = modes[harness.id];
+    return launchRefusal(harness, mode) ?? modeLabel(mode);
   };
-  const width = Math.max(...all.map((harness) => harness.label.length));
-  const lines: string[] = all.map(
-    (harness) => `${harness.label.padEnd(width)}  →  ${label(harness)}`,
-  );
-
-  // Backticked commands render as highlighted inline code inside the box, so no space-padded
-  // columns.
-  const section = (title: string, items: string[]): void => {
-    lines.push("", bold(title));
-    for (const item of items) lines.push(`  • ${item}`);
-  };
+  const launchersOf = (harness: Harness): string =>
+    `${harness.launch.letters.plain} / ${harness.launch.letters.relaxed}`;
+  const labelWidth = Math.max(...all.map((harness) => harness.label.length));
+  const launchersWidth = Math.max(...all.map((harness) => launchersOf(harness).length));
+  const bodyWidth = boxLineWidth();
+  const lines: string[] = all.flatMap((harness) => {
+    const prefix = `${harness.label.padEnd(labelWidth)}  ${launchersOf(harness).padEnd(launchersWidth)}  →  `;
+    return statusLines(prefix, status(harness), bodyWidth);
+  });
 
   const failedSelected = judged.filter((harness) => failedAgents.includes(harness.id));
   if (unselected.length > 0 && failedSelected.length > 0) {
@@ -371,50 +360,20 @@ function printGuidance(
     // alone, never the profile's mix.
     const names = failedSelected.map((harness) => harness.label).join(" and ");
     lines.push("", `${names} did not move: this run's write failed.`);
-    section("Fix the cause, then re-run", [...failures.map(String), `\`${repair}\``]);
+    lines.push("", bold("Fix the cause, then re-run"));
+    for (const item of [...failures.map(String), `\`${repair}\``]) lines.push(`  • ${item}`);
   } else if (anyProxy) {
-    lines.push("", "At least one agent uses the local proxy.");
-    const wired = judged.filter((harness) => ["direct", "proxy"].includes(modes[harness.id]));
-    section("Start the proxy", [
-      "`agent start` - launch the daemon",
-      `\`${configSetCommand(
-        "shell.launchers",
-        "true",
-      )}\` - ${launcherList()} then auto-start it for you`,
-      ...envLines(wired, modes),
-      "`agent cost` - report proxy usage",
-    ]);
+    lines.push("", "At least one agent uses the local proxy: `agent start`.");
   } else if (allDirect) {
+    const usedToken = new CopilotEnvState().read().githubToken !== null;
     const tail = usedToken ? " (using your GitHub token - no `gh` CLI needed)." : ".";
     lines.push("", directVerdict(scope, judged, tail));
-    section("Run the agents", [
-      ...runLines(judged, modes, ", no `agent start` / `agent stop`"),
-      `\`${configSetCommand("shell.launchers", "true")}\` - optional ${launcherList("", true)} shortcuts`,
-    ]);
-    section("Good to know", [
-      "`agent cost` reports proxy usage only - Direct usage won't appear",
-      "Model aliases come from the proxy; in Direct, use the provider's exact ids",
-    ]);
   } else {
-    lines.push("", "Mixed setup - the agents aren't configured the same way.");
-    const direct = judged.filter((harness) => modes[harness.id] === "direct");
-    const steps: string[] = runLines(direct, modes, " (a Direct agent needs no proxy)");
-    steps.push("Anything unconfigured? Re-run `agent init` or check `agent health`");
-    section("Next steps", steps);
+    lines.push("", "Mixed setup: re-run `agent init` or check `agent health`.");
   }
 
-  section("Profiles (optional)", [
-    "Run several sessions at once - direct, proxy, or another account.",
-    "A profile = one credential + one mode, wired into EVERY agent:",
-    `\`agent profile <name> add --direct|--proxy\` → ${launcherList(" --profile <name>")}`,
-    "`agent profile` lists them; `agent profile <name> del` removes one.",
-  ]);
-
-  if (allDirect) {
-    lines.push(
-      "",
-      "if needed, switch everything to the proxy:  `agent init --proxy`, then `agent start`",
-    );
+  if (!new CopilotEnvConfig().launchersEnabled()) {
+    lines.push(`Launchers are off: \`${configSetCommand("shell.launchers", "true")}\``);
   }
 
   logger.log("");
@@ -651,12 +610,7 @@ async function addDefault(
   }
   const outcome = await whole();
   if (outcome === null) return;
-  printGuidance(
-    outcome,
-    new CopilotEnvState().read().githubToken !== null,
-    selection,
-    initCommand(flagged ?? "auto", adapters),
-  );
+  printGuidance(outcome, selection, initCommand(flagged ?? "auto", adapters));
 }
 
 /** `agent profile <name> add [--direct|--proxy]`: the flag's mode, or the recorded one with no

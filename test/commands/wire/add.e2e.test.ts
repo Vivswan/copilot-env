@@ -121,11 +121,11 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
     existsSync(grok),
     existsSync(opencode),
   ]).toEqual([true, false, false, false, false]);
-  expect(first.stderr).toContain("Claude       →  unchanged (not selected)");
-  expect(first.stderr).toContain("Antigravity  →  unchanged (not selected)");
-  expect(first.stderr).toContain("Grok         →  unchanged (not selected)");
-  expect(first.stderr).toContain("OpenCode     →  unchanged (not selected)");
-  expect(first.stderr).toContain("Codex        →  the local proxy");
+  expect(first.stderr).toContain("Claude       cl / clx  →  unchanged (not selected)");
+  expect(first.stderr).toContain("Antigravity  ag / agx  →  unchanged (not selected)");
+  expect(first.stderr).toContain("Grok         gk / gkx  →  unchanged (not selected)");
+  expect(first.stderr).toContain("OpenCode     oc / ocx  →  unchanged (not selected)");
+  expect(first.stderr).toContain("Codex        cx / cxx  →  the local proxy");
   expect(observe(["profile", "check"], scratch).exitCode).toBe(2);
 
   // The rest, one at a time, under the record; the Claude pass writes the Desktop entry.
@@ -260,11 +260,11 @@ test("a selected Direct rewire runs on the stored pair: the pair and the unselec
   }
 }, 120_000);
 
-// What would drift silently: `agent init --direct` closing with `run gk / gkx` over a grok that
-// rendered no table (the live run: 0 tables, exit 0, the hint printed, then `gk` refused), or with
-// `run ag / agx` over an agy no identity accepted. The box takes each env-started harness's own
-// start judgment and this run's own identity refusals.
-test("`agent init --direct` prints no launch hint for a harness that rendered no model: grok's start refusal names the sync while agy keeps its hint; a seat accepting no id under either own User-Agent gives both the refusal naming the proxy", async () => {
+// What would drift silently: `agent init --direct` closing with a Direct row for a grok that
+// rendered no table (the live incident: grok rendered nothing yet reported success, the hint
+// printed, then `gk` refused), or for an agy no identity accepted. A row takes its harness's own
+// start judgment and this run's own identity refusals in place of the mode.
+test("`agent init --direct` rows a harness that rendered no model with its start refusal in place of the mode, and one no identity accepted with the refusal naming the proxy", async () => {
   const restoreEnv = envSnapshot();
   const homes = directHomes("copilot-add-no-table-");
   try {
@@ -272,20 +272,44 @@ test("`agent init --direct` prints no launch hint for a harness that rendered no
     // stored, so grok renders no table; agy's picker is seeded by key.
     new CopilotEnvConfig().del("grok.models");
     new CopilotEnvConfig().del("opencode.models");
-    const { all } = await withColumns(300, () =>
+    // An 80-column terminal: the box body is narrower than a refusal line.
+    const { all } = await withColumns(80, () =>
       captureChannels(() => addProfile(null, { mode: "direct" })),
     );
-    expect(all).toContain("Every agent uses GitHub Copilot Direct");
-    expect(all).toContain("run `ag` / `agx`");
-    expect(all).not.toContain("run `gk` / `gkx`");
-    // A file-carrier harness gets the same readiness check: OpenCode rendered no entry, so it is
-    // not listed among the CLIs to run directly and its refusal line names the repair.
-    expect(all).toContain("`claude` and `codex` - read their own files");
-    expect(all).toContain("the default profile's OpenCode picker is empty");
-    expect(all).toContain(
-      "`grok` - grok is not wired for this profile: the default profile's Grok picker is empty",
+    // The box alone, from the first harness row on: the Grok write's warning above it names the
+    // same sync command and must not stand in for the box's repair.
+    const captured = all.split("\n");
+    const boxLines = captured.slice(
+      captured.findIndex((line) => line.includes("Claude       cl / clx  →")),
     );
-    expect(all).toContain("run `agent profile sync --grok`");
+    const rowAt = boxLines.findIndex((line) => line.includes("OpenCode     oc / ocx  →  "));
+    const row = boxLines[rowAt] ?? "";
+    // The reporter's own lead on every box line, and the status column, both read off the row.
+    const boxLead = row.slice(0, row.indexOf("OpenCode"));
+    const column = " ".repeat(row.indexOf("opencode is not wired") - boxLead.length);
+    const unboxed = boxLines
+      .map((line) => (line.startsWith(boxLead) ? line.slice(boxLead.length) : line))
+      .join(" ")
+      .replace(/\s+/g, " ");
+    expect(all).toContain("Every agent uses GitHub Copilot Direct");
+    expect(all).toContain("Antigravity  ag / agx  →  GitHub Copilot Direct");
+    expect(all).toContain("Grok         gk / gkx  →  grok is not wired for this profile");
+    expect(unboxed).toContain(
+      "the default profile's Grok picker is empty. Fix: agent profile sync --grok",
+    );
+    // A file-carrier harness gets the same readiness check: OpenCode rendered no entry, so its row
+    // carries the refusal, wrapped under the status column, and `Fix:` follows the headline there
+    // directly (the evidence between them is the health row's); the command rows the column cannot
+    // hold stand at the table's own indent under the row, each command whole, its meaning wrapped
+    // under itself.
+    expect(row).toContain("OpenCode     oc / ocx  →  opencode is not wired for this profile");
+    expect(boxLines.slice(rowAt + 1, rowAt + 6)).toEqual([
+      `${boxLead}${column}profile's OpenCode picker is empty.`,
+      `${boxLead}${column}Fix:`,
+      `${boxLead}  agent profile sync --opencode              fetch the picker, then launch`,
+      `${boxLead}                                             again`,
+      `${boxLead}  agent config set opencode.models <id,...>  or name the models`,
+    ]);
     expect(existsSync(join(homes.grokHome, "config.toml"))).toBe(true);
     expect(new CopilotEnvState().readProfileSlot(null).mode).toBe("direct");
 
@@ -305,13 +329,12 @@ test("`agent init --direct` prints no launch hint for a harness that rendered no
     expect(refused.all).toContain("Every agent uses GitHub Copilot Direct");
     expect(refused.all).not.toContain("no local proxy needed");
     expect(refused.all).toContain(
-      "`grok` - no identity accepted under its User-Agent; run `agent init --proxy`",
+      "Grok         gk / gkx  →  no identity accepted under its User-Agent; run `agent init --proxy`",
     );
     expect(refused.all).toContain(
-      "`agy` - no identity accepted under its User-Agent; run `agent init --proxy`",
+      "Antigravity  ag / agx  →  no identity accepted under its User-Agent; run `agent init --proxy`",
     );
     expect(refused.all).not.toContain("picker is empty");
-    expect(refused.all).not.toContain("run `ag` / `agx`");
   } finally {
     restoreDirectHomes(restoreEnv);
   }

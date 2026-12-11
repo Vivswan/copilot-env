@@ -19,13 +19,12 @@ import { DEFAULT_PROFILE_NAME, type Profile, profileLabel } from "../../store/pr
 import { HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "./profile.ts";
 
-/** The plain launchers as a backticked slash list, each with `suffix` after its name. The Copilot
- *  CLI's rides along only where every launcher is meant: it selects no profile and ensures no
- *  proxy. */
-export function launcherList(suffix = "", withCopilot = false): string {
+/** The plain launchers as a backticked slash list, each with `suffix` after its name; the Copilot
+ *  CLI's stays out, since it selects no profile. */
+function launcherList(suffix = ""): string {
   return launchers()
     .filter((launcher) => !launcher.relaxed)
-    .filter((launcher) => withCopilot || launcher.cli !== COPILOT_LAUNCHER.cli)
+    .filter((launcher) => launcher.cli !== COPILOT_LAUNCHER.cli)
     .map((launcher) => `\`${launcher.name}${suffix}\``)
     .join(" / ");
 }

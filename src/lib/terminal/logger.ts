@@ -206,6 +206,17 @@ export function wrapToTerminal(
   return instance;
 }
 
+/** The columns `logger.box` gives each line of a box on `stream`: the width the reporter wraps to,
+ *  less the box frame; null where the reporter wraps nothing (no TTY and no COLUMNS). */
+export function boxLineWidth(stream: NodeJS.WriteStream = process.stderr): number | null {
+  const width = terminalWidth(stream);
+  if (width === null) return null;
+  const fancy = createConsola(REPORTER).options.reporters.some(
+    (reporter) => reporter.constructor.name === "FancyReporter",
+  );
+  return width - (fancy ? BOX_FRAME : BASIC_BOX_LEAD);
+}
+
 /** Call once per entry point. A child made with `withTag` copies the reporters it finds at that
  *  moment, so a module-scope child comes from `taggedLogger`, not from `consola.withTag`. */
 export function configureConsolaOutput(): void {

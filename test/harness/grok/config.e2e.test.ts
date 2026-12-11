@@ -88,9 +88,7 @@ function acceptVscodeChat(_input: string, init?: RequestInit): Promise<Response>
 /** The Direct write most cases land: DIRECT under STATIC; the proxy cases spell theirs inline. */
 const WRITE = { mode: "direct", direct: DIRECT, credential: STATIC } as const;
 
-/** A hand-written catalog: two chat-completions ids (one with a name and limits), then two
- *  responses-only ones, the second under the id grok has built in (Copilot lists grok-4.6 on
- *  /responses alone, 2026-12-10). */
+/** A hand-written catalog in Copilot's /models shape: its grok-4.6 sits under grok's built-in id on /responses alone, as Copilot lists it (2026-12-10). */
 const CATALOG = {
   data: [
     {

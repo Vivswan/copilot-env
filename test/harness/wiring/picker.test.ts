@@ -40,10 +40,7 @@ function pickerEntry(
 /** A hand-written effort list in the shape of a catalog entry's `supports.reasoning_effort`. */
 const GROK_EFFORTS: NonEmpty<string> = ["low", "medium", "high", "xhigh"];
 
-/** Hand-written in Copilot's /models shape: chat-completions ids among responses-only ones (one
- *  with the ws transport variant beside the route), one serving both with the responses route
- *  listed first, one with a name and limits, one listing no endpoint at all, a pickerless legacy
- *  id, an embeddings model; one lists its reasoning efforts, one an empty list. */
+/** Hand-written in Copilot's /models shape. */
 const CATALOG = {
   data: [
     pickerEntry("claude-haiku-5.5", ["/v1/messages", "/chat/completions"], {
@@ -69,6 +66,7 @@ const CATALOG = {
   ],
 };
 
+/** Both wires, chat first, so a model serving both lands on chat whatever order its endpoints list. */
 const BOTH_WIRES: readonly PickerWire[] = ["chat", "responses"];
 
 // The rows the configured-picker case expects: a stored entry, two ids as the catalog lists them, the same two bare.

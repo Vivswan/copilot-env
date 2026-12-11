@@ -2,7 +2,9 @@
 // `agent profile check --grok`, the route decision, the `gk` start, and the live start share one
 // classification. Two files make the wiring: grok's config.toml, where the managed `[model.<id>]`
 // tables and the `[models]` selection live, and the profile's rendered env (env.ts), which
-// carries the credential value the tables name.
+// carries the credential value the tables name. grok posts `<base_url>/chat/completions` or
+// `<base_url>/responses` with the base_url as written (a listener, 2026-12-10), so both wires
+// share one base_url form and one judgment of it (tableMode).
 
 import { directOverlay } from "../../copilot/direct_pair.ts";
 import { INTEGRATION_ID_HEADER, isDirectBaseUrl } from "../../copilot/integration_identity.ts";
@@ -33,10 +35,7 @@ export const MODELS_ROLES = ["default", "session_summary"] as const;
 
 export type ModelsRole = (typeof MODELS_ROLES)[number];
 
-/** grok's `api_backend` name per Copilot wire (grok 1.0.106): the chat-completions wire, which a
- *  table naming no backend also runs, and the responses wire. grok posts `<base_url>/chat/completions`
- *  or `<base_url>/responses` with the base_url as written (a listener, 2026-12-10), so the two
- *  share one base_url form. */
+/** grok's `api_backend` name per Copilot wire (grok 1.0.106). */
 export const GROK_API_BACKENDS: Readonly<Record<PickerWire, string>> = {
   chat: "chat_completions",
   responses: "responses",

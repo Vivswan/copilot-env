@@ -945,10 +945,12 @@ const COPILOT_PROFILE_ROWS: Array<[string, InstallHost, string]> = [
   ["no SHELL (sh)", host("linux"), "/home/user/.profile"],
 ];
 
-/** The paths of the binaries' own rows the plan puts after the installer's (Vendor.firstRun), on the Windows hosts above. */
+/** Codex's own row the plan puts after its installer's (Vendor.firstRun), in the Windows plan below. */
 const CODEX_WINDOWS_FIRST_RUN_PATHS = [
   "C:\\Users\\user\\.codex\\tmp\\arg0-windows\\codex-arg0<random>\\",
 ];
+
+/** Copilot's own rows the plan puts after winget's (Vendor.firstRun), in the Windows plan below. */
 const COPILOT_WINDOWS_FIRST_RUN_PATHS = [
   "C:\\Users\\user\\AppData\\Local\\copilot\\pkg\\<os>-<arch>\\<version>\\",
   "C:\\Users\\user\\.copilot\\logs\\",

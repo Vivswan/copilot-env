@@ -73,13 +73,16 @@ Linux / macOS (or the XDG_* homes you set)
 `-- state/claude/
 ~/.cache/claude/
 ~/.cache/antigravity/staging/    a download agy's installer removes again
+~/.cache/copilot/pkg/            copilot's package, made when copilot first runs (below)
 ~/.claude/                       CLAUDE_CONFIG_DIR if set, downloads/ excepted
 |-- downloads/                   a download the Claude installer removes again
 |-- sessions/
 `-- backups/                     a copy of ~/.claude.json before each rewrite
 ~/.claude.json                   the Claude install record (under CLAUDE_CONFIG_DIR if set)
 ~/.npm/_logs/                    npm's log of the global uninstall the Claude installer runs
+~/.copilot/logs/                 made empty when copilot first runs (under COPILOT_HOME if set)
 ~/.codex/packages/standalone/
+~/.codex/tmp/arg0-<os>/          codex-arg0<random>/, left by the version check (under CODEX_HOME if set; below)
 ~/.grok/
 |-- bin/
 |   |-- grok      -> ../downloads/grok-<platform>
@@ -112,7 +115,10 @@ Windows
 |   `-- Links\copilot.exe            a link into it
 |-- agy\bin\agy.exe
 |-- antigravity\staging\             a download agy's installer removes again
+|-- copilot\pkg\                     copilot's package, made when copilot first runs (below)
 `-- grok\git\                        a bundled MinGit for grok, one directory per version
+%USERPROFILE%\.copilot\logs\        made empty when copilot first runs (under COPILOT_HOME if set)
+%USERPROFILE%\.codex\tmp\arg0-windows\   codex-arg0<random>\, left by the version check (under CODEX_HOME if set; below)
 %USERPROFILE%\.grok\
 |-- bin\                             grok.exe, gork.exe (one program, two names; agent.exe is removed again: below), grove*.exe (its git hook helpers)
 |-- downloads\
@@ -140,6 +146,9 @@ Beside the files:
 - **Under GitHub Actions** the OpenCode installer also appends `~/.opencode/bin` to `$GITHUB_PATH`; so do the Windows steps.
 - **Under `$TMPDIR`, else `/tmp`,** the OpenCode installer stages `opencode_install_<pid>/`, removed again.
 - **Under the temp dir opencode's own runtime reads** (`TMPDIR`, `TMP`, `TEMP`, else `/tmp`; `%TEMP%` on Windows) its first run leaves an empty `opencode/`; on Windows `agent shell clis` stages its download there too.
+- **Under the same temp dir** (on Windows `%TEMP%`, else `%TMP%`, else `%SystemRoot%\temp`) copilot's first run, the `--version` proof, leaves node's compile cache, `node-compile-cache/` (`NODE_COMPILE_CACHE` if set; none with `NODE_DISABLE_COMPILE_CACHE=1`).
+- **Copilot's cache dir** is `COPILOT_PKG_CACHE_HOME`, else `COPILOT_CACHE_HOME`, else `$XDG_CACHE_HOME/copilot` or `~/.cache/copilot` (macOS `~/Library/Caches/copilot`; Windows `%LOCALAPPDATA%\copilot`, else `%USERPROFILE%\.cache\copilot`); the first run, the `--version` proof, lands the package as one `pkg/<os>-<arch>/<version>/` dir, unpacked beside it as `.extracting-<version>-...` first, then renamed, and older `.extracting-*` and `.replaced-*` dirs beside it may be removed.
+- **Codex's helper dir** (`codex-arg0<random>/`: its helper command names and a lock, under `~/.codex/tmp/arg0-<os>/` or `CODEX_HOME`'s) is made by every codex run; a normal run removes it on exit, but `--version` exits through the argument parser before that cleanup, so the version check leaves it; an older one left unlocked by a finished codex may be removed.
 - **Grok's rc block prepends the default `~/.grok/bin`** for bash and zsh, whatever `GROK_BIN_DIR` says (a custom bin dir needs your own PATH entry); fish's `fish_add_path` leaves an existing entry where it is, and so does an existing Windows User Path entry.
 - **Grok's knobs:** `GROK_BIN_DIR` moves its bin dir, `GROK_HOME` its user guide, and `GROK_CHANNEL` picks `stable`, `alpha`, or `enterprise`.
 - **A bin dir already holding something of someone else's** makes `agent shell clis` leave Grok alone and say so: on Linux and macOS any `grok`, `agent`, or `gork` there that is not a link to Grok's download (a dangling link counts); on Windows an `agent.exe` or `gork.exe` with no `grok.exe` beside it.

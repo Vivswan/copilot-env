@@ -43,20 +43,27 @@ const GROK_EFFORTS: NonEmpty<string> = ["low", "medium", "high", "xhigh"];
 /** Hand-written in Copilot's /models shape. */
 const CATALOG = {
   data: [
+    // Chat and messages with a name and limits, so its row carries a name and a context window.
     pickerEntry("claude-haiku-5.5", ["/v1/messages", "/chat/completions"], {
       name: "Claude Haiku 5.5",
       capabilities: { type: "chat", limits: { max_context_window_tokens: 200_000 } },
     }),
+    // Responses-only with a ws variant to skip, an empty efforts list that says nothing.
     pickerEntry("gpt-6-sol", ["/responses", "ws:/responses"], {
       capabilities: { type: "chat", supports: { reasoning_effort: [] } },
     }),
+    // Both routes, responses listed first, so the wire order decides and it lands on chat.
     pickerEntry("mai-code-2", ["/responses", "/chat/completions"]),
+    // grok's built-in id as Copilot lists it, /responses alone, the one entry listing efforts.
     pickerEntry("grok-4.6", ["/responses"], {
       name: "Grok 4.6",
       capabilities: { type: "chat", supports: { reasoning_effort: GROK_EFFORTS } },
     }),
+    // A pickable legacy id listing no endpoint, so no wire takes it.
     { id: "gpt-4o-pickable", model_picker_enabled: true, capabilities: { type: "chat" } },
+    // A pickerless legacy id listing no endpoint: out on the flag, and on the wire as well.
     { id: "gpt-4o", model_picker_enabled: false, capabilities: { type: "chat" } },
+    // A pickable embeddings model on its own route: out on the type, and on the wire as well.
     {
       id: "text-embedding-3-small",
       model_picker_enabled: true,

@@ -177,12 +177,17 @@ function hostLoginShell(interpreter: Interpreter): string | null {
 
 export function currentHost(): InstallHost {
   const home = userHomeDir();
+  // SHELL leaves the planners' env view on POSIX (installerShell owns it); Windows keeps process.env
+  // itself, whose lookup is case-insensitive, as the vendors' knobs need.
+  const { SHELL: shell, ...posixEnv } = process.env;
+  const env = process.platform === "win32" ? process.env : posixEnv;
   return {
     platform: process.platform,
     arch: hostArch(),
     home,
     localAppData: process.env.LOCALAPPDATA ?? win32.join(home, "AppData", "Local"),
-    env: process.env,
+    env,
+    shell,
     root: process.platform !== "win32" && process.getuid?.() === 0,
     exists: fs.exists,
     entry: hostEntry,

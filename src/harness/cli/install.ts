@@ -3,7 +3,7 @@
 // ahead on PATH.
 
 import { spawnSync } from "node:child_process";
-import { delimiter } from "node:path";
+import { delimiter, posix } from "node:path";
 import { consola } from "consola";
 import {
   AGED_RELEASE_HORIZON,
@@ -40,6 +40,7 @@ import {
   COPILOT_RELEASES_URL,
   type InstallHost,
   pathOf,
+  physicalPath,
   VENDORS,
   type Vendor,
   type VendorWrite,
@@ -148,6 +149,24 @@ export function spelledPin(pin: Exclude<Pin, { kind: "skipped" }>): string | nul
   return pin.value;
 }
 
+/** The vendors' rows with every file row under the real path of its directory (physicalPath: a
+ *  home under a symlinked /home, macOS's /private), the entry's own name kept, decided here once
+ *  for every planner. The name stays because an installer that moves a binary, a shim, or a staged
+ *  config over a link replaces the entry, not its target; an rc row, appended through its link,
+ *  comes from its planner resolved to the end (physicalPath), and this pass leaves it so. A
+ *  directory row keeps its trailing separator. Windows rows stay as spelled: the vendors' Windows
+ *  steps follow no links. */
+function canonicalWrites(host: InstallHost, writes: readonly VendorWrite[]): VendorWrite[] {
+  if (host.platform === "win32") return [...writes];
+  return writes.map((write) => {
+    if (write.kind !== "file") return write;
+    const directory = write.path.length > 1 && write.path.endsWith("/");
+    const bare = directory ? write.path.slice(0, -1) : write.path;
+    const parent = physicalPath(host, posix.dirname(bare));
+    return { ...write, path: `${posix.join(parent, posix.basename(bare))}${directory ? "/" : ""}` };
+  });
+}
+
 /** The POSIX line runs under `bash -o pipefail`, so a curl that fails leaves no exit 0 behind
  *  it. */
 export function planCliInstall(
@@ -162,7 +181,7 @@ export function planCliInstall(
 
   // The binary's own first-run rows (Vendor.firstRun) follow the installer's: the proof runs it.
   const binary = installedBinaryPath(cli, host);
-  const writes = [...vendor.writes(host, binary), ...vendor.firstRun(host)];
+  const writes = canonicalWrites(host, [...vendor.writes(host, binary), ...vendor.firstRun(host)]);
   const leadPath = vendor.leadPath?.(host) ?? [];
   const env: Record<string, string> =
     host.platform === "win32" ? { USERPROFILE: host.home } : { HOME: host.home };
@@ -349,7 +368,7 @@ function proveFound(
   tail: string,
 ): VerifyProof {
   const vendor: Vendor = VENDORS[cli.command];
-  const firstRun = vendor.firstRun(host);
+  const firstRun = canonicalWrites(host, vendor.firstRun(host));
   const unchecked = fs.dryRunActive() && firstRun.length > 0;
   const clause = "its version unchecked in the dry run";
   discloseWrites(

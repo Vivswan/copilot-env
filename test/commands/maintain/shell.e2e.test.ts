@@ -114,15 +114,16 @@ const WINGET_ARGS = [
 ];
 
 /** Hand-written hosts for the pure planner and path tests: a user on each platform with a bash
- *  login shell, no vendor knobs set, no profile file present. */
+ *  login shell, no vendor knobs set, no profile file present. A SHELL given in `env` lands in the
+ *  host's `shell`, as currentHost splits the real environment. */
 function host(platform: NodeJS.Platform, over: Partial<InstallHost> = {}): InstallHost {
   const windows = platform === "win32";
+  const { SHELL, ...env } = over.env ?? {};
   return {
     platform,
     arch: "x64",
     home: windows ? "C:\\Users\\user" : "/home/user",
     localAppData: windows ? "C:\\Users\\user\\AppData\\Local" : "/home/user/.local",
-    env: {},
     root: false,
     exists: () => false,
     entry: () => ({ kind: "absent" }),
@@ -134,6 +135,8 @@ function host(platform: NodeJS.Platform, over: Partial<InstallHost> = {}): Insta
     // bash fills an unset SHELL with the login shell; the fixture's sh is dash, which fills nothing.
     loginShell: (interpreter) => (windows || interpreter === "sh" ? null : "/bin/bash"),
     ...over,
+    env,
+    shell: over.shell ?? SHELL,
   };
 }
 
@@ -717,6 +720,7 @@ test(
     const existing = host("linux", {
       env: { SHELL: "/bin/bash" },
       exists: (path) => path === "/home/user/.bashrc",
+      isFile: rcFiles("/home/user/.bashrc"),
       entry: entriesOf(["/home/user/.bashrc"]),
     });
     expect(grokTail(existing, 3)).toEqual([
@@ -728,6 +732,7 @@ test(
     const linked = host("linux", {
       env: { SHELL: "/usr/bin/zsh" },
       exists: (path) => path === "/home/user/.zshrc",
+      isFile: rcFiles("/home/user/.zshrc"),
       realpath: (path) => (path === "/home/user/.zshrc" ? "/home/user/dotfiles/zshrc" : path),
     });
     expect(grokTail(linked, 3)).toEqual([
@@ -746,6 +751,7 @@ test(
     const macBash = host("darwin", {
       env: { SHELL: "/bin/bash" },
       exists: (path) => path === "/home/user/.bash_profile",
+      isFile: rcFiles("/home/user/.bash_profile"),
       realpath: (path) =>
         path === "/home/user/.bash_profile" ? "/home/user/dotfiles/bash_profile" : path,
     });
@@ -810,6 +816,7 @@ function linkedFishDir(physical: Record<string, string>): InstallHost {
     env: { SHELL: "/usr/bin/fish" },
     exists: (path) =>
       path === "/home/user/.config/fish" || path === "/home/user/.config/fish/config.fish",
+    isFile: rcFiles("/home/user/.config/fish/config.fish"),
     realpath: (path) => physical[path] ?? path,
   });
 }
@@ -842,6 +849,52 @@ test("the Grok rc rows under a symlinked directory land where the whole path's r
     "/srv/dotfiles/shells/common.fish.tmp.<pid>",
     "/srv/dotfiles/shells/common.fish",
   ]);
+});
+
+// The script's tests are `-f`: a directory named ~/.bash_profile gets no macOS sourcing line, and
+// a directory named ~/.bashrc no .bak copy and no staging file, the block row alone, even in a dry
+// run after Codex's plan named ~/.bashrc: no installer turns the directory into the file.
+test("the Grok rc rows that need a regular file skip a directory of that name, whatever an earlier plan says", () => {
+  const bashProfileDir = host("darwin", {
+    env: { SHELL: "/bin/bash" },
+    exists: (path) => path === "/home/user/.bash_profile",
+  });
+  expect(grokTail(bashProfileDir, 2)).toEqual([
+    "/home/user/.grok/config.toml",
+    "/home/user/.bashrc",
+  ]);
+  const bashrcDir = host("linux", {
+    env: { SHELL: "/bin/bash" },
+    exists: (path) => path === "/home/user/.bashrc",
+  });
+  const codex = planCliInstall(CODEX, null, bashrcDir, false);
+  const planned = new Set(codex.kind === "run" ? codex.command.writes.map((w) => w.path) : []);
+  expect(planned.has("/home/user/.bashrc")).toBe(true);
+  expect(grokTail(host("linux", { ...bashrcDir, planned }), 2)).toEqual([
+    "/home/user/.grok/config.toml",
+    "/home/user/.bashrc",
+  ]);
+});
+
+// The planners' env view: SHELL leaves it on POSIX (installerShell reads the host's `shell`); on
+// Windows the view is process.env itself, whose lookup is case-insensitive, as the vendors' knobs
+// (a `Codex_Install_Dir` spelled by hand) need.
+test("currentHost hands the planners an env without SHELL on POSIX, and process.env itself on Windows", () => {
+  const restore = envSnapshot(["SHELL"]);
+  try {
+    // A SHELL set for the probe: a process started without one would pass a leaking view too.
+    process.env.SHELL = "/bin/zsh";
+    const live = currentHost();
+    if (process.platform === "win32") {
+      expect(live.env).toBe(process.env);
+      return;
+    }
+    expect(live.env.SHELL).toBeUndefined();
+    expect(live.shell).toBe("/bin/zsh");
+    expect(live.env.PATH).toBe(process.env.PATH);
+  } finally {
+    restore();
+  }
 });
 
 /** A Linux host with GROK_BIN_DIR at ~/.local/bin whose `agent` lstat reads as `entry`, reaching
@@ -956,9 +1009,13 @@ test("the Grok plan ends with copilot-env's removal of grok's agent, signed as i
   expect(VENDORS.grok.ownsAlias(windows([grokExe]), agentExe)).toBe(false);
 });
 
-/** The PATH edit a vendor's script discloses: the last write of its installer (the plan puts the binary's first-run rows after it). */
+/** The rc row of `cli`'s plan on `at`: the last of the installer's own rows (the binary's first-run rows follow it), at the path the plan discloses. */
 function pathEdit(cli: AgentCli, at: InstallHost): VendorWrite | undefined {
-  return VENDORS[cli.command].writes(at, installedBinaryPath(cli, at)).at(-1);
+  const plan = planCliInstall(cli, null, at, false);
+  if (plan.kind !== "run") return undefined;
+  return plan.command.writes
+    .filter((write) => !(write.kind === "file" && write.by === "first-run"))
+    .at(-1);
 }
 
 /** A Linux bash host on which exactly `present` are regular files. */
@@ -1852,33 +1909,51 @@ test(
   },
 );
 
+/** A hand-made tree under `dir`: ZDOTDIR links to a dotfiles dir whose .zshrc is a relative link
+ *  to `target` (a regular file when `present`), on a host reading the real disk, lstat included. */
+function linkedZdotdir(dir: string, target: string, present: boolean): InstallHost {
+  mkdirSync(join(dir, "dotfiles", "zsh"), { recursive: true });
+  mkdirSync(join(dir, ".config"), { recursive: true });
+  if (present) {
+    mkdirSync(dirname(join(dir, "dotfiles", "zsh", target)), { recursive: true });
+    writeFileSync(join(dir, "dotfiles", "zsh", target), "");
+  }
+  symlinkSync(target, join(dir, "dotfiles", "zsh", ".zshrc"));
+  symlinkSync(join(dir, "dotfiles", "zsh"), join(dir, ".config", "zsh"));
+  return host("linux", {
+    home: dir,
+    env: { SHELL: "/bin/zsh", ZDOTDIR: join(dir, ".config", "zsh") },
+    exists: existsSync,
+    entry: currentHost().entry,
+    isFile: (path) => existsSync(path) && statSync(path).isFile(),
+    realpath: realpathSync,
+  });
+}
+
+/** The rc rows of the OpenCode plan on `at`, by file name: the temp dir's own path may hold the word opencode. */
+function zshrcRows(at: InstallHost): string[] {
+  return opencodePlan(at)
+    .writes.map((write) => write.path)
+    .filter((path) => path.endsWith("zshrc"));
+}
+
 // The script's `>>` goes through the kernel, which resolves a relative link against the real path
-// of the link's own directory. A hand-made tree: ZDOTDIR is a link to a dotfiles dir whose .zshrc
-// is a relative link into a sibling dir, so a normalization of the link's text under ZDOTDIR would
-// name a file that does not exist.
+// of the link's own directory: a `.zshrc` linking into a sibling dir lands there whether the target
+// is present (the rc row, the whole chain resolved) or missing (the made row, the target beside the
+// link's real directory), never under the ZDOTDIR spelling, where no such file is.
 test.skipIf(process.platform === "win32")(
-  "the OpenCode rc row names the file a chain of links reaches as the kernel resolves it: a relative link under a linked ZDOTDIR lands beside the link's real directory",
+  "the OpenCode rc row under a linked ZDOTDIR names the file the kernel resolves a relative .zshrc link to, its target present or missing",
   () => {
     let dir = tempDir("copilot-setup-rc-links-");
     try {
-      mkdirSync(join(dir, "dotfiles", "shared"), { recursive: true });
-      mkdirSync(join(dir, "dotfiles", "zsh"), { recursive: true });
-      mkdirSync(join(dir, ".config"), { recursive: true });
-      writeFileSync(join(dir, "dotfiles", "shared", "zshrc"), "");
-      symlinkSync(join("..", "shared", "zshrc"), join(dir, "dotfiles", "zsh", ".zshrc"));
-      symlinkSync(join(dir, "dotfiles", "zsh"), join(dir, ".config", "zsh"));
-      const at = host("linux", {
-        home: dir,
-        env: { SHELL: "/bin/zsh", ZDOTDIR: join(dir, ".config", "zsh") },
-        exists: existsSync,
-        isFile: (path) => existsSync(path) && statSync(path).isFile(),
-        realpath: realpathSync,
-      });
-      // The rc row by its file name: the temp dir's own path may hold the word opencode.
-      const rcRows = opencodePlan(at)
-        .writes.map((write) => write.path)
-        .filter((path) => path.endsWith("zshrc"));
-      expect(rcRows).toEqual([join(realpathSync(dir), "dotfiles", "shared", "zshrc")]);
+      const present = linkedZdotdir(join(dir, "present"), join("..", "shared", "zshrc"), true);
+      expect(zshrcRows(present)).toEqual([
+        join(realpathSync(dir), "present", "dotfiles", "shared", "zshrc"),
+      ]);
+      const missing = linkedZdotdir(join(dir, "missing"), join("..", "common.zshrc"), false);
+      expect(zshrcRows(missing)).toEqual([
+        join(realpathSync(dir), "missing", "dotfiles", "common.zshrc"),
+      ]);
     } finally {
       dir = removeDir(dir);
     }
@@ -2132,7 +2207,9 @@ function githubFetch(
 }
 
 function stageFixture(opts: FixtureOpts): Fixture {
-  const dir = tempDir("copilot-setup-clis-");
+  // The real path: the ledger's file rows are physical (canonicalWrites), so the rows below compare
+  // at it, under macOS's /private and a symlinked suite root alike.
+  const dir = realpathSync.native(tempDir("copilot-setup-clis-"));
   const pathBin = join(dir, "path-bin");
   const home = join(dir, "home");
   const vendorBin = join(home, ".local", "bin");
@@ -2210,6 +2287,9 @@ const CLI_ENV_EXTRAS = [
 /** The Codex installer's bash profile pick on this platform (pick_profile in its install.sh). */
 const CODEX_BASH_PROFILE = process.platform === "darwin" ? ".bash_profile" : ".bashrc";
 
+/** The OS temp dir the OpenCode installer stages its directory under, at its real path: the ledger names a row under the real path of its directory, and macOS's `/tmp` is a symlink to `/private/tmp`. */
+const REAL_TMP = process.platform === "win32" ? "/tmp" : realpathSync.native("/tmp");
+
 interface CliInstallRow {
   /** The case, as the failure names it. */
   name: string;
@@ -2273,7 +2353,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `linked -> ${join(f.grokBin, "gork")} (to ${join(f.home, ".grok", "downloads", "grok-<platform>")}, its third name, from a build that knows it, by the Grok CLI installer)`,
       `created -> ${join(f.home, ".grok", "completions")}/ (its bash and zsh completions, by the Grok CLI installer)`,
       `created -> ${join(f.home, ".config", "fish", "completions", "grok.fish")} (its fish completions, gork.fish beside it, by the Grok CLI installer)`,
-      `created -> ${join(f.home, ".grok", "config.toml")} (the [cli] block it owns: the installer, and the channel when it is alpha or enterprise, by the Grok CLI installer)`,
+      `created -> ${join(f.home, ".grok", "config.toml")} (the [cli] block it owns: the installer, and the channel when it is alpha or enterprise; appended through the link when the file has no [cli] block, by the Grok CLI installer)`,
       // The ledger names a path once: on Linux Codex's row named ~/.bashrc first; on macOS Codex
       // picks ~/.bash_profile, so grok's line is the first for ~/.bashrc.
       ...(process.platform === "darwin"
@@ -2285,7 +2365,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `deleted -> ${join(f.grokBin, "agent")} (grok's second name, the same as copilot-env's agent; copilot-env removes it, by copilot-env)`,
       // OpenCode's rows: the bash fixture HOME holds no rc file, so no PATH line is planned; the
       // binary's own first-run writes follow the installer's.
-      "created -> /tmp/opencode_install_<pid>/ (the npm tarball and the package it unpacks, removed again, by the OpenCode CLI installer)",
+      `created -> ${REAL_TMP}/opencode_install_<pid>/ (the npm tarball and the package it unpacks, removed again, by the OpenCode CLI installer)`,
       `created -> ${join(f.opencodeBin, "opencode")} (the tarball's opencode, moved into place, by the OpenCode CLI installer)`,
       `created -> ${join(f.opencodeBin, "opencode2")} (its second name, a #!/bin/sh exec of opencode; an older opencode2, opencode2.exe, or opencode2.cmd removed first, by the OpenCode CLI installer)`,
       `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, by the OpenCode CLI's first run)`,

@@ -135,7 +135,7 @@ Beside the files:
 - **Only when npm holds a global copy:** that uninstall deletes `/<npm prefix>/lib/node_modules/@anthropic-ai/claude-code/` and `/<npm prefix>/bin/claude` (`npm prefix -g` prints the prefix).
 - **Only when `~/.claude.json` does not record the install method yet:** the Claude installer rewrites it and keeps the old file under `~/.claude/backups/`.
 - **On Linux / macOS, the Codex and Copilot installers** may add `~/.local/bin` to your shell profile.
-- **On Linux / macOS with `SHELL` unset,** the Copilot, Grok, and OpenCode installers pick their rc file from your login shell.
+- **On Linux / macOS with `SHELL` unset,** the Copilot, Grok, and OpenCode installers pick their rc file from your login shell; the Codex installer does where `sh` is bash (bash as `sh` fills the login shell in; dash fills nothing).
 - **The Antigravity installer appends a PATH line** to each of `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`, `~/.zprofile`, and `~/.config/fish/config.fish` that exists; it creates none.
 - **An `agy` already at `~/.local/bin/agy`** (`%LOCALAPPDATA%\agy\bin\agy.exe`) ends its installer before any write; agy updates itself.
 - **The Grok installer appends a block** fenced by `# >>> grok installer >>>` and `# <<< grok installer <<<` to the rc file `SHELL` names: `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/config.fish`, at the target of a symlinked one. A re-run replaces the block.

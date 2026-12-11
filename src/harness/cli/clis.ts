@@ -20,7 +20,7 @@ import {
   scratchPowershellProfile,
   withPowershellChildEnv,
 } from "../../lib/os/powershell.ts";
-import { type HostEntry, type InstallHost, pathOf, VENDORS } from "./vendors.ts";
+import { type HostEntry, type InstallHost, type Interpreter, pathOf, VENDORS } from "./vendors.ts";
 
 export const AGENT_CLIS = [
   { command: "claude", name: "Claude Code CLI" },
@@ -37,8 +37,11 @@ export type CliCommand = AgentCli["command"];
 /** A `--version` can cold-start a CLI, so seconds; a minute would be a hang. */
 const CLI_VERSION_TIMEOUT_MS = 15_000;
 
-/** One sysctl, ldd, cpuinfo, or bash SHELL read answers at once; the bound is for a hung call, never a wait. */
+/** One sysctl, ldd, cpuinfo, or shell SHELL read answers at once; the bound is for a hung call, never a wait. */
 const HOST_PROBE_TIMEOUT_MS = 5_000;
+
+/** What each interpreter fills an unset SHELL with, asked once per process (hostLoginShell): the answer cannot change under a running plan. */
+const LOGIN_SHELLS = new Map<Interpreter, string | null>();
 
 /** The CLIs also looked for at their install dir, which their installers put on PATH through one shell's rc file alone (resolveAgentCli says why). */
 const OFF_PATH_CLIS: ReadonlySet<CliCommand> = new Set<CliCommand>(["grok", "opencode"]);
@@ -151,19 +154,25 @@ function hostMusl(): boolean {
   return /musl/i.test(`${version.stdout ?? ""}${version.stderr ?? ""}`);
 }
 
-/** The shell bash fills an unset SHELL from (the account's, else its own /bin/sh), asked of the
- *  bash the POSIX installers run under, with SHELL taken out of its environment; null on Windows,
- *  or with no bash to ask. Asked only when the plan needs it (InstallHost.loginShell). */
-function hostLoginShell(): string | null {
+/** The shell `interpreter` fills an unset SHELL with, asked of the interpreter a vendor's line pipes
+ *  its installer into (bash: the account's login shell, else its own /bin/sh; dash: nothing), with
+ *  SHELL taken out of its environment; null on Windows, with no such interpreter, or when it fills
+ *  nothing. Asked once per interpreter per process, only when a plan needs it (InstallHost.loginShell). */
+function hostLoginShell(interpreter: Interpreter): string | null {
   if (process.platform === "win32") return null;
-  const probe = spawnSync("bash", ["-c", 'printf %s "$SHELL"'], {
+  const cached = LOGIN_SHELLS.get(interpreter);
+  if (cached !== undefined) return cached;
+
+  const probe = spawnSync(interpreter, ["-c", 'printf %s "$SHELL"'], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     timeout: HOST_PROBE_TIMEOUT_MS,
     killSignal: LOOK_KILL_SIGNAL,
     env: childEnv({ omit: (key) => key === "SHELL" }),
   });
-  return probe.status === 0 && probe.stdout ? probe.stdout : null;
+  const shell = probe.status === 0 && probe.stdout ? probe.stdout : null;
+  LOGIN_SHELLS.set(interpreter, shell);
+  return shell;
 }
 
 export function currentHost(): InstallHost {

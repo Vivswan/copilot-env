@@ -131,7 +131,8 @@ function host(platform: NodeJS.Platform, over: Partial<InstallHost> = {}): Insta
     avx2: () => true,
     musl: () => false,
     tmpdir: windows ? "C:\\Users\\user\\AppData\\Local\\Temp" : "/tmp",
-    loginShell: () => (windows ? null : "/bin/bash"),
+    // bash fills an unset SHELL with the login shell; the fixture's sh is dash, which fills nothing.
+    loginShell: (interpreter) => (windows || interpreter === "sh" ? null : "/bin/bash"),
     ...over,
   };
 }
@@ -968,14 +969,19 @@ function bashProfile(...present: string[]): InstallHost {
   });
 }
 
-/** The profile file Codex's pick_profile selects from `$os:$SHELL`. */
+/** The profile file Codex's pick_profile selects from `$os:${SHELL:-}`, SHELL as the `sh` its line runs under reads it: unset stays unset under dash, the login shell under a bash-as-sh. */
 const CODEX_PROFILE_ROWS: Array<[string, InstallHost, string]> = [
   ["darwin zsh", host("darwin", { env: { SHELL: "/bin/zsh" } }), "/home/user/.zprofile"],
   ["darwin bash", host("darwin", { env: { SHELL: "/bin/bash" } }), "/home/user/.bash_profile"],
   ["linux zsh", host("linux", { env: { SHELL: "/usr/bin/zsh" } }), "/home/user/.zshrc"],
   ["linux bash", host("linux", { env: { SHELL: "/bin/bash" } }), "/home/user/.bashrc"],
   ["linux fish", host("linux", { env: { SHELL: "/usr/bin/fish" } }), "/home/user/.profile"],
-  ["no SHELL", host("linux"), "/home/user/.profile"],
+  ["no SHELL, an sh that fills nothing (dash)", host("linux"), "/home/user/.profile"],
+  [
+    "no SHELL, an sh that fills it (bash as sh)",
+    host("darwin", { loginShell: () => "/bin/zsh" }),
+    "/home/user/.zprofile",
+  ],
 ];
 
 /** The profile file the Copilot installer selects from `basename "${SHELL:-/bin/sh}"` (the login shell's with SHELL unset) and the regular files present, at the file a symlinked one reaches. */
@@ -1116,7 +1122,7 @@ const WINGET_WRITES: VendorWrite[] = [
 ];
 
 // The profile files the vendors' scripts edit, as their scripts pick them (read 2026-10-17):
-// Codex's pick_profile switches on `$os:$SHELL` (`*/zsh`, `*/bash`, else ~/.profile); the
+// Codex's pick_profile switches on `$os:${SHELL:-}` (`*/zsh`, `*/bash`, else ~/.profile); the
 // Copilot installer on `basename "${SHELL:-/bin/sh}"` (zsh: `${ZDOTDIR:-$HOME}/.zprofile`; bash:
 // the first of ~/.bash_profile and ~/.bash_login that is a regular file, else ~/.profile; fish: its
 // conf.d file; else ~/.profile), its `>>` landing through a symlinked file. The Codex Windows installer edits the User PATH in the registry, and its

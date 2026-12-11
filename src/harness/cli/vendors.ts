@@ -158,6 +158,11 @@ export type HostEntry =
   | { kind: "other" }
   | { kind: "unreadable" };
 
+/** The interpreter a vendor's POSIX line pipes its installer into, which decides what its
+ *  `$SHELL` reads when the environment has none: bash fills it with the login shell, dash
+ *  leaves it unset, a bash-as-sh fills it. */
+export type Interpreter = "bash" | "sh";
+
 /** The host an install is planned for: what the vendors' install scripts read to decide where
  *  they write. The knobs `env` carries, as the installers read them: CODEX_INSTALL_DIR and
  *  CODEX_HOME (Codex), PREFIX, ZDOTDIR, and XDG_CONFIG_HOME (the Copilot CLI), XDG_DATA_HOME,
@@ -206,8 +211,8 @@ export interface InstallHost {
   /** The OS temp dir this runtime computes (node's os.tmpdir): where OpenCode's first run and copilot-env's Windows steps write. */
   tmpdir: string;
 
-  /** The shell bash fills an unset SHELL from (the account's), asked of bash itself: what an installer run under bash reads as SHELL when the environment has none; null on Windows, or with no bash. */
-  loginShell(): string | null;
+  /** What `interpreter` fills an unset SHELL with, asked of the interpreter itself: what an installer run under it reads as SHELL when the environment has none; null on Windows, with no such interpreter, or when it fills nothing (dash). */
+  loginShell(interpreter: Interpreter): string | null;
 
   /** A dry run only: the canonical paths (physicalPath) of the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
   planned?: ReadonlySet<string>;
@@ -328,17 +333,22 @@ function knob(host: InstallHost, name: string): string | undefined {
   return unset ? undefined : value;
 }
 
-/** The shell the Copilot, Grok, and OpenCode planners switch on, as `basename "$SHELL"` reads it
- *  under the bash their installers run in: SHELL's, else the login shell's, which bash fills an
- *  unset SHELL with (InstallHost.loginShell); empty with neither. */
-function shellName(host: InstallHost): string {
-  return posix.basename(host.env.SHELL ?? host.loginShell() ?? "");
+/** What an installer's `$SHELL` reads under `interpreter`: SHELL, else what that interpreter fills
+ *  an unset SHELL with (InstallHost.loginShell); empty with neither. */
+function installerShell(host: InstallHost, interpreter: Interpreter): string {
+  return host.env.SHELL ?? host.loginShell(interpreter) ?? "";
 }
 
-/** The Codex installer's pick_profile: `case "$os:$SHELL"` on a SHELL ending in /zsh or /bash,
- *  else ~/.profile. */
+/** The shell the Copilot, Grok, and OpenCode planners switch on: `basename "$SHELL"` as their
+ *  installers read it under bash. */
+function shellName(host: InstallHost): string {
+  return posix.basename(installerShell(host, "bash"));
+}
+
+/** The Codex installer's pick_profile: `case "$os:${SHELL:-}"` on a SHELL ending in /zsh or /bash,
+ *  else ~/.profile; its line runs under sh, so SHELL is what that sh reads. */
 function codexProfile(host: InstallHost): string {
-  const shell = host.env.SHELL ?? "";
+  const shell = installerShell(host, "sh");
   const darwin = host.platform === "darwin";
   if (shell.endsWith("/zsh")) return posix.join(host.home, darwin ? ".zprofile" : ".zshrc");
   if (shell.endsWith("/bash")) return posix.join(host.home, darwin ? ".bash_profile" : ".bashrc");

@@ -36,6 +36,7 @@ import {
   GROK_LINK_NAMES,
   type HostEntry,
   type InstallHost,
+  type Interpreter,
   VENDORS,
   type VendorWrite,
 } from "../../../src/harness/cli/vendors.ts";
@@ -114,11 +115,14 @@ const WINGET_ARGS = [
 ];
 
 /** Hand-written hosts for the pure planner and path tests: a user on each platform with a bash
- *  login shell, no vendor knobs set, no profile file present. A SHELL given in `env` lands in the
- *  host's `shell`, as currentHost splits the real environment. */
+ *  login shell, no vendor knobs set, no profile file present. A SHELL given in `env` is what the
+ *  host's `shell` answers for every interpreter, as currentHost splits the real environment. */
 function host(platform: NodeJS.Platform, over: Partial<InstallHost> = {}): InstallHost {
   const windows = platform === "win32";
   const { SHELL, ...env } = over.env ?? {};
+  // bash fills an unset SHELL with the login shell; the fixture's sh is dash, which fills nothing.
+  const shell = (interpreter: Interpreter): string | null =>
+    SHELL ?? (windows || interpreter === "sh" ? null : "/bin/bash");
   return {
     platform,
     arch: "x64",
@@ -129,14 +133,13 @@ function host(platform: NodeJS.Platform, over: Partial<InstallHost> = {}): Insta
     entry: () => ({ kind: "absent" }),
     realpath: (path) => path,
     isFile: () => false,
+    readText: () => null,
     avx2: () => true,
     musl: () => false,
     tmpdir: windows ? "C:\\Users\\user\\AppData\\Local\\Temp" : "/tmp",
-    // bash fills an unset SHELL with the login shell; the fixture's sh is dash, which fills nothing.
-    loginShell: (interpreter) => (windows || interpreter === "sh" ? null : "/bin/bash"),
     ...over,
     env,
-    shell: over.shell ?? SHELL,
+    shell: over.shell ?? shell,
   };
 }
 
@@ -685,14 +688,14 @@ test("the Grok plan leads the child's PATH with the bin dir spelled as the scrip
     "/srv/grok/docs/",
   ]);
   // No SHELL and no bash to ask, or a shell the script's case does not name: no rc file, no .bak copy.
-  expect(grokTail(host("linux", { loginShell: () => null }), 1)).toEqual([
+  expect(grokTail(host("linux", { shell: () => null }), 1)).toEqual([
     "/home/user/.grok/config.toml",
   ]);
   expect(grokTail(host("linux", { env: { SHELL: "/usr/bin/ksh" } }), 1)).toEqual([
     "/home/user/.grok/config.toml",
   ]);
   // No SHELL: the login shell's file.
-  expect(grokTail(host("linux", { loginShell: () => "/usr/bin/zsh" }), 1)).toEqual([
+  expect(grokTail(host("linux", { shell: () => "/usr/bin/zsh" }), 1)).toEqual([
     "/home/user/.zshrc",
   ]);
   // bash, zsh, and fish pick their files; one that does not exist gets no .bak copy and no staging file.
@@ -786,13 +789,15 @@ test(
         detail: "a PATH and completions block it appends",
       },
     ]);
-    // An existing config.toml gets the re-run's staging file; GROK_DEPLOYMENT_KEY the deployment's
-    // two files and the header file in the OS temp scratch; macOS names mktemp's own pick. No
-    // shell to pick an rc file by, so the deployment files close the plan.
+    // A config.toml with a [cli] block gets the re-run's staging file; GROK_DEPLOYMENT_KEY the
+    // deployment's two files and the header file in the OS temp scratch; macOS names mktemp's own
+    // pick. No shell to pick an rc file by, so the deployment files close the plan.
     const rerun = host("linux", {
       env: { GROK_DEPLOYMENT_KEY: "k" },
       exists: (path) => path === "/home/user/.grok/config.toml",
-      loginShell: () => null,
+      isFile: rcFiles("/home/user/.grok/config.toml"),
+      readText: () => '[cli]\ninstaller = "curl"\n',
+      shell: () => null,
     });
     expect(grokTail(rerun, 4)).toEqual([
       "/home/user/.grok/config.toml.tmp.<pid>",
@@ -876,6 +881,55 @@ test("the Grok rc rows that need a regular file skip a directory of that name, w
   ]);
 });
 
+// The POSIX script's config.toml branches (install lines 511-528): a regular file holding a `[cli]`
+// line is rewritten through a staged sibling moved over the entry, so a symlinked config.toml with
+// a block names the link and the sibling beside it; one without a block is appended through, so
+// the row names the dotfiles target and no staging file is planned. The header match is grep's
+// `^`: a `[cli]` after a U+2028 inside a comment is no line start.
+test("the Grok config.toml rows name the entry and its staging sibling where a [cli] block sits, else the file the path resolves to", () => {
+  const config = "/home/user/.grok/config.toml";
+  const target = "/home/user/dotfiles/grok.toml";
+  const linked = (text: string | null): InstallHost =>
+    host("linux", {
+      shell: () => null,
+      exists: (path) => path === config,
+      isFile: rcFiles(config),
+      readText: (path) => (path === config ? text : null),
+      realpath: (path) => (path === config ? target : path),
+    });
+  const configRows = (at: InstallHost): string[] =>
+    grokPlan(at)
+      .writes.map((write) => write.path)
+      .filter((path) => path.includes("config.toml") || path.includes("grok.toml"));
+  expect(configRows(linked('[model]\nname = "x"\n'))).toEqual([target]);
+  expect(configRows(linked("# example\u2028[cli]\n[model]\n"))).toEqual([target]);
+  expect(configRows(linked('[cli]\ninstaller = "curl"\n'))).toEqual([
+    `${config}.tmp.<pid>`,
+    config,
+  ]);
+});
+
+// The plan's link and removal rows under a bin dir that is itself a link: the boundary's parent rule
+// puts them under the dir's target with each entry's own name, an existing alias link not followed
+// to its target. What the installer then does with a redirected default bin dir is its own.
+test("the Grok alias rows and the agent removal sit under the bin dir's real path, each entry by its own name", () => {
+  const bin = "/home/user/.grok/bin";
+  const download = "/home/user/.grok/downloads/grok-linux-x86_64";
+  const at = host("linux", {
+    exists: (path) => path === bin || path === `${bin}/grok`,
+    entry: entriesOf([], { [`${bin}/grok`]: download }),
+    isFile: (path) => path === download,
+    realpath: (path) => (path === `${bin}/grok` ? download : path.replace(bin, "/srv/grok/bin")),
+  });
+  const links = grokPlan(at).writes.filter((write) => write.kind === "link");
+  expect(links.map((write) => write.path)).toEqual([
+    "/srv/grok/bin/grok",
+    "/srv/grok/bin/agent",
+    "/srv/grok/bin/gork",
+  ]);
+  expect(grokLastRow(at)?.path).toBe("/srv/grok/bin/agent");
+});
+
 // The planners' env view: SHELL leaves it on POSIX (installerShell reads the host's `shell`); on
 // Windows the view is process.env itself, whose lookup is case-insensitive, as the vendors' knobs
 // (a `Codex_Install_Dir` spelled by hand) need.
@@ -890,7 +944,8 @@ test("currentHost hands the planners an env without SHELL on POSIX, and process.
       return;
     }
     expect(live.env.SHELL).toBeUndefined();
-    expect(live.shell).toBe("/bin/zsh");
+    expect(live.shell("bash")).toBe("/bin/zsh");
+    expect(live.shell("sh")).toBe("/bin/zsh");
     expect(live.env.PATH).toBe(process.env.PATH);
   } finally {
     restore();
@@ -1036,7 +1091,7 @@ const CODEX_PROFILE_ROWS: Array<[string, InstallHost, string]> = [
   ["no SHELL, an sh that fills nothing (dash)", host("linux"), "/home/user/.profile"],
   [
     "no SHELL, an sh that fills it (bash as sh)",
-    host("darwin", { loginShell: () => "/bin/zsh" }),
+    host("darwin", { shell: () => "/bin/zsh" }),
     "/home/user/.zprofile",
   ],
 ];
@@ -1088,14 +1143,10 @@ const COPILOT_PROFILE_ROWS: Array<[string, InstallHost, string]> = [
   ],
   [
     "no SHELL takes the login shell",
-    host("linux", { loginShell: () => "/bin/zsh" }),
+    host("linux", { shell: () => "/bin/zsh" }),
     "/home/user/.zprofile",
   ],
-  [
-    "no SHELL and no bash to ask (sh)",
-    host("linux", { loginShell: () => null }),
-    "/home/user/.profile",
-  ],
+  ["no SHELL and no bash to ask (sh)", host("linux", { shell: () => null }), "/home/user/.profile"],
 ];
 
 /** Codex's own row the plan puts after its installer's (Vendor.firstRun), in the Windows plan below. */
@@ -1868,7 +1919,7 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, string[]]> = [
   ],
   [
     "no SHELL takes the login shell",
-    host("linux", { loginShell: () => "/usr/bin/zsh", isFile: rcFiles("/home/user/.zshrc") }),
+    host("linux", { shell: () => "/usr/bin/zsh", isFile: rcFiles("/home/user/.zshrc") }),
     ["/home/user/.zshrc"],
   ],
   [
@@ -2353,7 +2404,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `linked -> ${join(f.grokBin, "gork")} (to ${join(f.home, ".grok", "downloads", "grok-<platform>")}, its third name, from a build that knows it, by the Grok CLI installer)`,
       `created -> ${join(f.home, ".grok", "completions")}/ (its bash and zsh completions, by the Grok CLI installer)`,
       `created -> ${join(f.home, ".config", "fish", "completions", "grok.fish")} (its fish completions, gork.fish beside it, by the Grok CLI installer)`,
-      `created -> ${join(f.home, ".grok", "config.toml")} (the [cli] block it owns: the installer, and the channel when it is alpha or enterprise; appended through the link when the file has no [cli] block, by the Grok CLI installer)`,
+      `created -> ${join(f.home, ".grok", "config.toml")} (the [cli] block it owns: the installer, and the channel when it is alpha or enterprise; made, or appended to, at the file the path resolves to, by the Grok CLI installer)`,
       // The ledger names a path once: on Linux Codex's row named ~/.bashrc first; on macOS Codex
       // picks ~/.bash_profile, so grok's line is the first for ~/.bashrc.
       ...(process.platform === "darwin"

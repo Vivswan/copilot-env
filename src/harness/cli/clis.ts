@@ -157,7 +157,7 @@ function hostMusl(): boolean {
 /** The shell `interpreter` fills an unset SHELL with, asked of the interpreter a vendor's line pipes
  *  its installer into (bash: the account's login shell, else its own /bin/sh; dash: nothing), with
  *  SHELL taken out of its environment; null on Windows, with no such interpreter, or when it fills
- *  nothing. Asked once per interpreter per process, only when a plan needs it (InstallHost.loginShell). */
+ *  nothing. Asked once per interpreter per process, only when a plan needs it (InstallHost.shell). */
 function hostLoginShell(interpreter: Interpreter): string | null {
   if (process.platform === "win32") return null;
   const cached = LOGIN_SHELLS.get(interpreter);
@@ -177,9 +177,9 @@ function hostLoginShell(interpreter: Interpreter): string | null {
 
 export function currentHost(): InstallHost {
   const home = userHomeDir();
-  // SHELL leaves the planners' env view on POSIX (installerShell owns it); Windows keeps process.env
-  // itself, whose lookup is case-insensitive, as the vendors' knobs need.
-  const { SHELL: shell, ...posixEnv } = process.env;
+  // SHELL leaves the planners' env view on POSIX (the host's `shell` owns it); Windows keeps
+  // process.env itself, whose lookup is case-insensitive, as the vendors' knobs need.
+  const { SHELL, ...posixEnv } = process.env;
   const env = process.platform === "win32" ? process.env : posixEnv;
   return {
     platform: process.platform,
@@ -187,16 +187,16 @@ export function currentHost(): InstallHost {
     home,
     localAppData: process.env.LOCALAPPDATA ?? win32.join(home, "AppData", "Local"),
     env,
-    shell,
+    shell: (interpreter) => SHELL ?? hostLoginShell(interpreter),
     root: process.platform !== "win32" && process.getuid?.() === 0,
     exists: fs.exists,
     entry: hostEntry,
     realpath: fs.realpath,
     isFile: fs.isFile,
+    readText: fs.readTextOrNull,
     avx2: hostAvx2,
     musl: hostMusl,
     tmpdir: tmpdir(),
-    loginShell: hostLoginShell,
   };
 }
 

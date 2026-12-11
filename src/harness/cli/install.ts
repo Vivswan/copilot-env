@@ -149,17 +149,17 @@ export function spelledPin(pin: Exclude<Pin, { kind: "skipped" }>): string | nul
   return pin.value;
 }
 
-/** The vendors' rows with every file row under the real path of its directory (physicalPath: a
- *  home under a symlinked /home, macOS's /private), the entry's own name kept, decided here once
- *  for every planner. The name stays because an installer that moves a binary, a shim, or a staged
- *  config over a link replaces the entry, not its target; an rc row, appended through its link,
- *  comes from its planner resolved to the end (physicalPath), and this pass leaves it so. A
- *  directory row keeps its trailing separator. Windows rows stay as spelled: the vendors' Windows
- *  steps follow no links. */
+/** The vendors' rows with every file, link, and removal row under the real path of its directory
+ *  (physicalPath: a home under a symlinked /home, macOS's /private), the entry's own name kept,
+ *  decided here once for every planner. The name stays because an installer that moves a binary, a
+ *  shim, or a staged config over a link, or links and unlinks an alias, replaces the entry, not its
+ *  target; a row written through its link (an rc file, Grok's config.toml) comes from its planner
+ *  resolved to the end (physicalPath), and this pass leaves it so. A directory row keeps its
+ *  trailing separator. Windows rows stay as spelled: the vendors' Windows steps follow no links. */
 function canonicalWrites(host: InstallHost, writes: readonly VendorWrite[]): VendorWrite[] {
   if (host.platform === "win32") return [...writes];
   return writes.map((write) => {
-    if (write.kind !== "file") return write;
+    if (write.kind === "value") return write;
     const directory = write.path.length > 1 && write.path.endsWith("/");
     const bare = directory ? write.path.slice(0, -1) : write.path;
     const parent = physicalPath(host, posix.dirname(bare));

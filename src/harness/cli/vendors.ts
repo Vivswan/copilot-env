@@ -90,6 +90,10 @@ export const GROK_REMOVED_NAME = "agent" satisfies (typeof GROK_LINK_NAMES)[numb
 /** What an `agent shell clis` install leaves of GROK_LINK_NAMES in the bin dir. */
 export const GROK_KEPT_NAMES = GROK_LINK_NAMES.filter((name) => name !== GROK_REMOVED_NAME);
 
+/** The [cli] block of ~/.grok/config.toml both Grok installers own. */
+const GROK_CONFIG_DETAIL =
+  "the [cli] block it owns: the installer, and the channel when it is alpha or enterprise";
+
 /** The lines the Grok POSIX installer fences its rc block with; a re-run replaces the block. */
 export const GROK_PROFILE_MARKERS = [
   "# >>> grok installer >>>",
@@ -186,8 +190,8 @@ export interface InstallHost {
   /** The vendors' own knobs, read as their installers read them (the list is in the doc above). */
   env: Record<string, string | undefined>;
 
-  /** SHELL as the environment has it, for installerShell alone (on POSIX; on Windows `env` is process.env itself, no planner reading SHELL there). */
-  shell: string | undefined;
+  /** What an installer's `$SHELL` reads under `interpreter`: SHELL as the environment has it, else that interpreter's fill of an unset SHELL (asked of it once per process); null with neither. The one way to the shell, so no planner skips the fill. */
+  shell(interpreter: Interpreter): string | null;
 
   /** Root on POSIX: the Copilot installer's PREFIX then defaults to /usr/local. */
   root: boolean;
@@ -205,6 +209,9 @@ export interface InstallHost {
   /** A regular file, through links (the shell's `-f`): what Grok's own aliases must reach to be its, what ends Antigravity's installer early, and the rc files the Copilot and OpenCode installers pick. */
   isFile(path: string): boolean;
 
+  /** A text file's content, null where none can be read: what the Grok installer greps its config.toml for. */
+  readText(path: string): string | null;
+
   /** Whether the CPU has AVX2: the OpenCode installer downloads a `-baseline` build without it. */
   avx2(): boolean;
 
@@ -213,9 +220,6 @@ export interface InstallHost {
 
   /** The OS temp dir this runtime computes (node's os.tmpdir): where OpenCode's first run and copilot-env's Windows steps write. */
   tmpdir: string;
-
-  /** What `interpreter` fills an unset SHELL with, asked of the interpreter itself: what an installer run under it reads as SHELL when the environment has none; null on Windows, with no such interpreter, or when it fills nothing (dash). */
-  loginShell(interpreter: Interpreter): string | null;
 
   /** A dry run only: the canonical paths (physicalPath) of the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
   planned?: ReadonlySet<string>;
@@ -336,10 +340,9 @@ function knob(host: InstallHost, name: string): string | undefined {
   return unset ? undefined : value;
 }
 
-/** What an installer's `$SHELL` reads under `interpreter`: SHELL, else what that interpreter fills
- *  an unset SHELL with (InstallHost.loginShell); empty with neither. */
+/** What an installer's `$SHELL` reads under `interpreter` (InstallHost.shell); empty with none. */
 function installerShell(host: InstallHost, interpreter: Interpreter): string {
-  return host.shell ?? host.loginShell(interpreter) ?? "";
+  return host.shell(interpreter) ?? "";
 }
 
 /** The shell the Copilot, Grok, and OpenCode planners switch on: `basename "$SHELL"` as their
@@ -694,18 +697,39 @@ function grokGuideWrite(host: InstallHost): VendorWrite {
   };
 }
 
-/** The [cli] block of ~/.grok/config.toml both Grok installers own. The POSIX script appends it
- *  through a symlinked file when the file has no [cli] block, else stages beside it and moves over
- *  it; the PowerShell one rewrites the file in place. */
-function grokConfigWrite(host: InstallHost): VendorWrite {
-  const owned =
-    "the [cli] block it owns: the installer, and the channel when it is alpha or enterprise";
-  const appended = "; appended through the link when the file has no [cli] block";
-  return {
-    kind: "file",
-    path: pathOf(host).join(host.home, ".grok", "config.toml"),
-    detail: host.platform === "win32" ? owned : `${owned}${appended}`,
-  };
+/** The POSIX installer's config.toml rows (install lines 511-528): a regular file holding a
+ *  `[cli]` line is rewritten through a `.tmp.<pid>` sibling moved over the entry, the link itself
+ *  where the file is one, so those two rows name the entry; any other state is written through
+ *  (`>` makes the file, `>>` appends), so the row names the file the path resolves to. The
+ *  PowerShell installer rewrites the file in place: one row, the entry. */
+function grokConfigWrites(host: InstallHost): VendorWrite[] {
+  const config = pathOf(host).join(host.home, ".grok", "config.toml");
+  if (host.platform === "win32")
+    return [{ kind: "file", path: config, detail: GROK_CONFIG_DETAIL }];
+
+  // grep's `^`: the start of the file or a literal LF before, never another line terminator.
+  const rewritten = host.isFile(config) && /(^|\n)\[cli\]/.test(host.readText(config) ?? "");
+  if (!rewritten) {
+    return [
+      {
+        kind: "file",
+        path: physicalPath(host, config),
+        detail: `${GROK_CONFIG_DETAIL}; made, or appended to, at the file the path resolves to`,
+      },
+    ];
+  }
+  return [
+    {
+      kind: "file",
+      path: `${config}.tmp.<pid>`,
+      detail: "a re-run's staging file where a [cli] block already sits, renamed into place",
+    },
+    {
+      kind: "file",
+      path: config,
+      detail: `${GROK_CONFIG_DETAIL}; that staging file renamed over the entry`,
+    },
+  ];
 }
 
 /** Where grok's second name sits on `host`: `agent` (`agent.exe` on Windows) in its bin dir, the
@@ -773,7 +797,7 @@ function grokWindowsWrites(host: InstallHost, binary: string): VendorWrite[] {
       path: tree(host, grokHome, "completions"),
       detail: "its PowerShell completions",
     },
-    grokConfigWrite(host),
+    ...grokConfigWrites(host),
     ...grokDeploymentWrites(host, grokHome),
     { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
     grokSecondNameRemoval(host),
@@ -1439,7 +1463,6 @@ export const VENDORS = {
 
       const grokHome = posix.join(host.home, ".grok");
       const bin = grokBinDir(host);
-      const config = grokConfigWrite(host);
       const download = posix.join(grokHome, "downloads", "grok-<platform>");
       const link = (name: string, detail?: string): VendorWrite => ({
         kind: "link",
@@ -1468,17 +1491,7 @@ export const VENDORS = {
           path: posix.join(host.home, ".config", "fish", "completions", "grok.fish"),
           detail: "its fish completions, gork.fish beside it",
         },
-        ...(host.exists(config.path)
-          ? [
-              {
-                kind: "file" as const,
-                path: `${config.path}.tmp.<pid>`,
-                detail:
-                  "a re-run's staging file where a [cli] block already sits, renamed into place",
-              },
-            ]
-          : []),
-        config,
+        ...grokConfigWrites(host),
         ...grokDeploymentWrites(host, grokHome),
         ...grokProfileWrites(host),
         grokSecondNameRemoval(host),

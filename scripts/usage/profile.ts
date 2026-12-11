@@ -51,6 +51,7 @@ import {
   opencodeDbCandidates,
   parseOpencodeMessage,
 } from "../../src/usage/transcripts/opencode.ts";
+import { walkedDatabase } from "../../src/usage/transcripts/roots.ts";
 import {
   perTranscriptSource,
   TRANSCRIPT_SOURCE_IDS,
@@ -1027,10 +1028,17 @@ function profileOpencodeDatabase(acc: SourceAccumulator, file: string, seen: Set
     acc.usageEventsPerTurn.push((sessions.requests.counts.get(session) ?? 0) / turns);
   }
   for (const first of sessions.first.values()) acc.sessionsPerDay.add(localDayKey(first));
-  // The database is OpenCode's whatever OPENCODE_DB names it: the kind, not the basename.
-  trace.finish(statSync(file).size, OPENCODE_FILE_DEPTH, OPENCODE_DB_NAME, false, {
-    session: false,
-  });
+  // The database is OpenCode's whatever OPENCODE_DB names it: the kind, not the basename; its bytes
+  // are the reader's walked figure, so a live session's uncheckpointed rows weigh in.
+  trace.finish(
+    walkedDatabase(file, undefined)?.size ?? 0,
+    OPENCODE_FILE_DEPTH,
+    OPENCODE_DB_NAME,
+    false,
+    {
+      session: false,
+    },
+  );
 }
 
 /** Each transcript source's candidate roots on this machine, by id; listed here so an unreadable one counts, never reads as absent. */

@@ -4,8 +4,10 @@
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { consola } from "consola";
+import { discloseToDryRun } from "../lib/fs/dry_run.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { withFileLock } from "../lib/fs/file_lock.ts";
+import { reportWrite, underInternalRoot } from "../lib/fs/report_write.ts";
 import { pidAlive } from "../lib/os/pid.ts";
 import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
 import { ScannableError, type ScannableMessage, scannable } from "../lib/terminal/message.ts";
@@ -14,6 +16,7 @@ import { CopilotApiPaths, ROOT_HOME_ENV, resolveRootHome } from "../store/paths.
 import { agentAuthCommand, type Profile } from "../store/profile.ts";
 import { DAEMON_KEEP_PORT_ENV } from "./daemon/daemon_env.ts";
 import type { RunnableEntry } from "./float/entry.ts";
+import { PROXY_PACKAGE_NAME } from "./float/version.ts";
 import {
   checkProxyPort,
   copilotApiFindPort,
@@ -214,6 +217,49 @@ export function daemonLifecycleEnv(
   };
 }
 
+/** Where copilot-api keeps the device id it sends Copilot, as its own source spells it
+ *  (https://github.com/caozhiyuan/copilot-api/blob/main/src/lib/providers/deviceid.ts); null where
+ *  the daemon writes no file outside copilot-env's homes:
+ *
+ *    Windows                 -> a registry value (`HKCU\SOFTWARE\Microsoft\DeveloperTools`, `deviceid`)
+ *    no HOME, no XDG cache   -> it persists nothing
+ *    XDG_CACHE_HOME empty    -> a path relative to its cwd, the proxy home
+ */
+function proxyDeviceIdFile(env: NodeJS.ProcessEnv = process.env): string | null {
+  const home = env.HOME;
+  switch (process.platform) {
+    case "linux": {
+      const cache = env.XDG_CACHE_HOME ?? (home ? join(home, ".cache") : null);
+      if (!cache) return null;
+      return join(cache, "Microsoft", "DeveloperTools", "deviceid");
+    }
+    case "darwin":
+      if (!home) return null;
+      return join(
+        home,
+        "Library",
+        "Application Support",
+        "Microsoft",
+        "DeveloperTools",
+        "deviceid",
+      );
+    default:
+      return null;
+  }
+}
+
+/** The daemon writes its device id once, on the start that finds none stored, outside the fs
+ *  seam. That start names it on the ledger before the spawn, or on a dry run's plan, the way
+ *  src/harness/cli/install.ts names a vendor installer's writes. A later start says nothing, as
+ *  does one whose path sits inside copilot-env's own homes, which no ledger line names. */
+export function discloseDeviceIdWrite(): void {
+  const path = proxyDeviceIdFile();
+  if (path === null || underInternalRoot(path) || fs.exists(path)) return;
+  const detail = `the device id the proxy sends Copilot, by ${PROXY_PACKAGE_NAME}`;
+  if (fs.dryRunActive()) discloseToDryRun({ kind: "created", path, detail });
+  else reportWrite("created", path, detail);
+}
+
 /** The credential's own environment and preload set are derived inside launchDaemon from the
  *  DaemonCredential, so they cannot disagree with it here. `copilotHost` is resolveLaunchCredential's
  *  host for `credential` (one pair), so the spawn never re-probes; `entry` is the one ensureProxyFloor
@@ -247,6 +293,7 @@ export function spawnConfiguredDaemon(opts: {
   if (muteProxyLogs) {
     consola.info("Proxy request logs off: discarding writes under <home>/logs (`daemon.logs`).");
   }
+  discloseDeviceIdWrite();
   const relaunch = (p: number): number => {
     // Blanked only HERE, at spawn time: a failure BEFORE launch (a login error, an identity-probe
     // rejection) keeps the previous run's log for diagnosis. In place (not atomic): the file the

@@ -215,6 +215,15 @@ Windows, under <Documents>/
 - **The path you pass** to `agent settings export [file]` or `agent profile [<name>] settings export [file]` holds the settings bundle (stdout without a path).
 - **Removed by** nothing.
 
+## The proxy daemon
+
+| File                                         | Written by                     | Removed by |
+| -------------------------------------------- | ------------------------------ | ---------- |
+| `~/.cache/Microsoft/DeveloperTools/deviceid` | the first `agent start`, below | nothing    |
+
+- **`deviceid`:** the device id the proxy sends Copilot, a UUID made on the first start that finds none and read back on every later one. On Linux and macOS that start prints the `created ->` line when the file lies outside copilot-env's own homes; a cache dir placed inside the data home gets no line, and `agent uninstall` takes the file with that home. Nothing else removes it.
+- **Where:** Linux `$XDG_CACHE_HOME/Microsoft/DeveloperTools/deviceid` when set, else the path above; macOS `~/Library/Application Support/Microsoft/DeveloperTools/deviceid`; Windows the registry value `deviceid` under `HKCU\SOFTWARE\Microsoft\DeveloperTools`, with no ledger line.
+
 ## The agent CLIs
 
 What `agent shell clis` writes through each vendor's installer, per OS (the `claude` / `copilot` / `codex` / `agy` / `grok` / `opencode` CLIs; OpenCode on Windows through copilot-env's PowerShell port of the vendor's install steps), is on the [installing the CLIs page](../install/clis.md#what-each-installer-writes). Nothing removes them: `agent uninstall` leaves the CLIs alone.

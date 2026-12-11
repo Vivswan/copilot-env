@@ -23,6 +23,7 @@ import type { ProxyFloatDeps } from "../../proxy/float/policy.ts";
 import { PROXY_PACKAGE_NAME } from "../../proxy/float/version.ts";
 import {
   awaitReadiness,
+  discloseDeviceIdWrite,
   isIdempotentNoOp,
   resolveStartPort,
   spawnConfiguredDaemon,
@@ -179,6 +180,7 @@ async function previewLaunch(
   // The real launch records the port it took before anything wires from it (a launcher's config
   // reads copilotApiResolvePort), so the plan records it too; the pid beside it is minted at spawn.
   state.set({ port });
+  discloseDeviceIdWrite();
   consola.info(
     `Would spawn the proxy daemon on port ${port} with the ${source} credential, its requests ` +
       `sent to ${copilotHost}, its log at ${logFile}.`,

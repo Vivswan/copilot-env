@@ -93,7 +93,7 @@ async function gatherOpencode(run: ProbeRun, facts: HealthFacts): Promise<void> 
   const profile = run.profile;
   // A named profile's home is its own, under copilot-env's root; the seam answers the default's.
   const home = profile === null ? run.deps.agents.opencode.home() : opencodeProfileHome(profile);
-  const expected = { ...opencodeRouteExpectation(profile), port: run.wiringPort() };
+  const expected = opencodeRouteExpectation(profile, run.wiringPort());
   // Both files three-way (inspectOpencodeProfile), so an unreadable one classifies other, never none.
   const { configPath, keyPath, status } = inspectOpencodeProfile(home, profile, expected);
   const { directAuth, noGhNeeded } = await run.directAuthFor(authShapeOf(status));

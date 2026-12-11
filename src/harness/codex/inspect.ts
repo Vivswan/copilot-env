@@ -30,7 +30,7 @@ const STATIC_AUTHORIZATION_SHAPE = /^Bearer \S+$/;
 /** The unified table doesn't encode mode in its name, so mode is read from base_url's SHAPE: an https
  *  origin is Direct whatever the host (isDirectBaseUrl), a localhost proxy on `expectedPort` is proxy,
  *  anything else is "other" (a half-written table). */
-function codexTableMode(table: unknown, expectedPort: number): AgentProviderMode {
+function codexTableMode(table: unknown, expectedPort: number | null): AgentProviderMode {
   if (!isRecord(table)) return "other";
   const baseUrl = typeof table.base_url === "string" ? table.base_url : null;
   if (baseUrl !== null && isDirectBaseUrl(baseUrl)) return "direct";
@@ -201,7 +201,7 @@ export type CodexWiringStatus = CodexTokenFacts &
   );
 
 /** Path `/v1`, what openaiBaseUrl writes; the grammar lives in port.ts next to the writers. */
-function baseUrlMatchesProxy(baseUrl: string, expectedPort: number): boolean {
+function baseUrlMatchesProxy(baseUrl: string, expectedPort: number | null): boolean {
   return matchesProxyOrigin(baseUrl, expectedPort, "/v1");
 }
 
@@ -348,7 +348,7 @@ function directStatus(tokenFacts: CodexTokenFacts, selected: SelectedTable): Cod
 function proxyStatus(
   tokenFacts: CodexTokenFacts,
   selected: SelectedTable,
-  expectedPort: number,
+  expectedPort: number | null,
 ): CodexWiringStatus {
   const { table, profile, baseUrl } = selected;
   const managedCommand = isRecord(table) && isManagedProxyAuth(table.auth, profile);
@@ -378,12 +378,12 @@ function proxyStatus(
  *   a NAMED profile  -> `<name>.config.toml`'s `model_provider` -> config.toml's
  *                       `[model_providers.copilot-env-<name>]`, with the default selection playing
  *                       no part; a profile file without the key selects nothing of its own
- *   `expectedPort`   -> the caller passes the selection's OWN reserved proxy port
+ *   `expectedPort`   -> the selection's OWN reserved proxy port, null when it expects none
  */
 export function inspectCodexWiring(
   configToml: TextReadResult | string | null,
   envText: string | null,
-  expectedPort: number,
+  expectedPort: number | null,
   envKeyInEnviron: boolean,
   selection: CodexSelectionRead = { profile: null },
 ): CodexWiringStatus {

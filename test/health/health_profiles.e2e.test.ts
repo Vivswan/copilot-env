@@ -28,14 +28,15 @@ import {
   type WatchdogFacts,
 } from "../../src/health/facts.ts";
 import { gatherFacts } from "../../src/health/probe.ts";
-import { runLiveCli } from "../../src/health/probe_deps.ts";
+import { agentProbeDepsFor, runLiveCli } from "../../src/health/probe_deps.ts";
 import type { CheckId, CheckResult, CheckStatus } from "../../src/health/types.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import { openaiBaseUrl, proxyLoopbackOrigin } from "../../src/proxy/port.ts";
+import { CopilotEnvConfig } from "../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { CopilotApiPaths, profileHome } from "../../src/store/paths.ts";
 import { type Profile, type ProfileName, parseProfileName } from "../../src/store/profile.ts";
-import { writeRunState } from "../helpers/agent_files.ts";
+import { writeAntigravityEnv, writeRunState } from "../helpers/agent_files.ts";
 import { dryRunChanges, fingerprintTree } from "../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes, isolateProxyHome } from "../helpers/env.ts";
 import { offlineProbeDeps } from "../helpers/fakes/probe_deps.ts";
@@ -812,7 +813,7 @@ test("a named Claude live probe scrubs ANTHROPIC_BASE_URL; the default scrubs no
 
 // --- gatherFacts seams (seeded profile fixtures) --------------------------------
 
-test("a named target's daemon is probed only on a proxy slot with a home and a persisted port", async () => {
+test("a named target's daemon is probed only on a proxy slot with a home and a persisted port; a homed reservation outliving its slot is probed on its recorded port", async () => {
   const home = isolateProxyHome("copilot-health-targets-");
   try {
     const store = new CopilotEnvState();
@@ -830,6 +831,12 @@ test("a named target's daemon is probed only on a proxy slot with a home and a p
     mkdirSync(profileHome(b), { recursive: true });
     writeRunState({ port: 4555 }, b);
     mkdirSync(join(home, "profiles", "c-half"), { recursive: true });
+    // d-leftover: a home and a reservation outliving their slot (an interrupted del). Named incident:
+    // the 2026-12-11 review of expectedProxyPort, whose first cut answered 0 for a slotless profile,
+    // so health probed port 0 here. A recorded port answers before any slot reading.
+    const d = parseProfileName("d-leftover");
+    mkdirSync(profileHome(d), { recursive: true });
+    writeRunState({ port: 4556 }, d);
 
     const probed: string[] = [];
     const deps = offlineProbeDeps({
@@ -858,8 +865,14 @@ test("a named target's daemon is probed only on a proxy slot with a home and a p
     expect(cTarget.slot.exists).toBe(false);
     expect(cTarget.portPersisted).toBe(false);
     expect(cTarget.probe.kind).toBe("skipped");
+    const dTarget = await target(d);
+    expect(dTarget.proxyExpected).toBe(true);
+    expect(dTarget.slot.exists).toBe(false);
+    expect(dTarget.port).toBe(4556);
+    expect(dTarget.portPersisted).toBe(true);
+    expect(dTarget.probe.kind).toBe("probed");
     // Never a-direct's or c-half's unpersisted candidates.
-    expect(probed).toEqual([`${proxyLoopbackOrigin(4555)}/`]);
+    expect(probed).toEqual([`${proxyLoopbackOrigin(4555)}/`, `${proxyLoopbackOrigin(4556)}/`]);
   } finally {
     restoreEnv();
     removeDir(home);
@@ -1144,6 +1157,132 @@ test("gatherFacts narrowed to a DIRECT profile inspects direct wiring with the p
     expect(results[0]?.profile).toBe(P);
 
     await expectStaticWiringAsksStoreForFreshnessOnly(store, home, codexHome);
+  } finally {
+    restoreEnv();
+    removeDir(home);
+  }
+});
+
+// What would drift silently: a named health run resolving a proxy port for a Direct slot. Named
+// incident: on 2026-12-11, with `daemon.port`, `daemon.min-port`, and `daemon.max-port` on one
+// value, a Direct named profile's wiring scope threw `no free port left in range` from the
+// candidate scan instead of reporting, and the runtime scope reached the same scan for its snapshot.
+test("gatherFacts on a DIRECT profile under a single-port range reports its wiring and its runtime target, scanning no candidate port; a loopback table on port 0 is not wired", async () => {
+  const home = isolateProxyHome("copilot-health-oneport-");
+  try {
+    const store = new CopilotEnvState();
+    store.commitProfile(P, {
+      credential: { kind: "stored", provider: "gh-token", token: "tok-p" },
+      mode: "direct",
+    });
+    const codexHome = join(home, "codex-home");
+    configureCodexConfig(codexHome, {
+      mode: "direct",
+      direct: null,
+      profile: P,
+      credential: { kind: "command" },
+    });
+    // The range is the default daemon's port alone: a candidate scan for p has nothing to give.
+    new CopilotEnvConfig().set({
+      "daemon.port": 4545,
+      "daemon.min-port": 4545,
+      "daemon.max-port": 4545,
+    });
+    const deps = offlineProbeDeps({
+      ...agentDeps({ codex: codexHome, claude: join(home, "no-claude") }),
+    });
+    const wiring = await gatherFacts("codex", { profile: P }, deps);
+    expect(wiring.codex?.providerMode).toBe("direct");
+    expect(wiring.codex?.providerWired).toBe(true);
+    const target = named((await gatherFacts("runtime", { profile: P }, deps)).runtimes?.[0]);
+    expect(target.proxyExpected).toBe(false);
+    expect(target.port).toBeNull();
+    expect(target.probe.kind).toBe("skipped");
+    // A hand-edited loopback table on port 0 matches "no port expected" no more than any other.
+    configureCodexConfig(codexHome, {
+      credential: { kind: "command" },
+      mode: "proxy",
+      profile: P,
+      baseUrl: "http://127.0.0.1:0/v1",
+    });
+    const edited = await gatherFacts("codex", { profile: P }, deps);
+    expect(edited.codex?.baseUrlMatches).toBe(false);
+    expect(edited.codex?.providerWired).toBe(false);
+  } finally {
+    restoreEnv();
+    removeDir(home);
+  }
+});
+
+// What would drift silently: the `--live` start judgment resolving a proxy port for a Direct slot.
+// Named incident: on 2026-12-11, with `daemon.port`, `daemon.min-port`, and `daemon.max-port` on
+// one value, `agent health --live` on a Direct named profile threw `no free port left in range`
+// from antigravityLiveStart's candidate scan before any probe ran. `agy` is made found so the
+// judgment runs; the refusal it returns is the row, and nothing is spawned.
+test("agent health --live on a DIRECT profile under a single-port range judges the agy start and reports its refusal, scanning no candidate port", async () => {
+  const home = isolateProxyHome("copilot-health-oneport-live-");
+  try {
+    new CopilotEnvState().commitProfile(P, {
+      credential: { kind: "stored", provider: "gh-token", token: "tok-p" },
+      mode: "direct",
+    });
+    new CopilotEnvConfig().set({
+      "daemon.port": 4545,
+      "daemon.min-port": 4545,
+      "daemon.max-port": 4545,
+    });
+    const agyFound = join(home, "agy");
+    const deps = offlineProbeDeps({
+      agents: agentProbeDepsFor((command) =>
+        command === "agy" ? { kind: "found", path: agyFound } : { kind: "absent" },
+      ),
+    });
+    const facts = await gatherFacts("antigravity", { live: true, profile: P }, deps);
+    expect(facts.live?.antigravity).toEqual({
+      kind: "failed",
+      cli: "agy",
+      detail: expect.stringContaining("agy is not wired for this profile"),
+    });
+  } finally {
+    restoreEnv();
+    removeDir(home);
+  }
+});
+
+// What would drift silently: the `--live` start launching agy at a rendering that is not this
+// profile's wiring. Named incident: the 2026-12-11 landing gate of expectedProxyPort: a Direct
+// named profile under the single-port range, its `AGY_LLM_GATEWAY_URL` hand-edited to
+// `http://127.0.0.1:0`, read wired and launched agy against that endpoint. The start refuses it
+// the way it refuses an absent rendering, naming the sync.
+test("agent health --live on a DIRECT profile under a single-port range refuses an agy rendering that is not this profile's wiring, naming the sync, instead of launching", async () => {
+  const home = isolateProxyHome("copilot-health-oneport-rendering-");
+  try {
+    new CopilotEnvState().commitProfile(P, {
+      credential: { kind: "stored", provider: "gh-token", token: "tok-p" },
+      mode: "direct",
+    });
+    new CopilotEnvConfig().set({
+      "daemon.port": 4545,
+      "daemon.min-port": 4545,
+      "daemon.max-port": 4545,
+    });
+    // The file a hand edit leaves: a loopback gateway on port 0, which no slot of ours expects.
+    writeAntigravityEnv(P, {
+      route: { mode: "proxy", port: "0" },
+      token: "gho_x",
+      models: ["claude-haiku-5.5"],
+    });
+    const deps = offlineProbeDeps({
+      agents: agentProbeDepsFor((command) =>
+        command === "agy" ? { kind: "found", path: join(home, "agy") } : { kind: "absent" },
+      ),
+    });
+    const facts = await gatherFacts("antigravity", { live: true, profile: P }, deps);
+    expect(facts.live?.antigravity).toEqual({
+      kind: "failed",
+      cli: "agy",
+      detail: expect.stringMatching(/http:\/\/127\.0\.0\.1:0.*agent profile p sync --antigravity/),
+    });
   } finally {
     restoreEnv();
     removeDir(home);

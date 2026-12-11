@@ -5,7 +5,7 @@ import * as fs from "../../lib/fs/facade.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { caught, printKeyValue, printWrapped } from "../../lib/terminal/message.ts";
 import { parseToml } from "../../lib/text/toml.ts";
-import { copilotApiResolvePort } from "../../proxy/port.ts";
+import { copilotApiResolvePort, expectedProxyPort } from "../../proxy/port.ts";
 import { CopilotEnvRunState } from "../../proxy/run_state.ts";
 import type { ProfileName } from "../../store/profile.ts";
 import type { DirectCapableAdapterOf, PreferencePolicy } from "../adapter.ts";
@@ -195,9 +195,12 @@ export function codexHarness(): Harness {
       const status = inspectCodexWiring(
         fs.readTextResult(codexConfigPath(home)),
         null,
-        Number(copilotApiResolvePort(name)),
+        expectedProxyPort(name),
         false,
-        { profile: name, profileToml: fs.readTextResult(profileToml) },
+        {
+          profile: name,
+          profileToml: fs.readTextResult(profileToml),
+        },
       );
       printKeyValue("Codex provider mode", providerModeDetail(status.providerMode));
       printKeyValue(`${name}.config.toml`, profileToml);

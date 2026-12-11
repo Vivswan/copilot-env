@@ -3,7 +3,7 @@ import * as net from "node:net";
 import { BOUNDED_LOCK_POLICY, withRequiredFileLockSync } from "../lib/fs/file_lock.ts";
 import { isLoopbackHostname } from "../lib/net/loopback.ts";
 import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";
-import { allProfileNames } from "../store/env_state.ts";
+import { allProfileNames, CopilotEnvState } from "../store/env_state.ts";
 import { CopilotApiPaths } from "../store/paths.ts";
 import type { Profile, ProfileName } from "../store/profile.ts";
 import { CopilotEnvRunState } from "./run_state.ts";
@@ -140,9 +140,10 @@ export async function copilotApiFindPort(
 }
 
 /**
- * READ-ONLY: `--check` and `--dry-run` callers must never mutate state, so an unreserved named
- * profile gets the CANDIDATE its reservation would pick without recording it. WRITE paths go
- * through reserveProfilePort.
+ * The raw allocator's peek, for a proxy write, a catalog request, or a daemon start: an unreserved
+ * named profile gets the CANDIDATE its reservation would pick without recording it (WRITE paths go
+ * through reserveProfilePort). A wiring inspection (`--check`, health, a start's judgment) enters
+ * through expectedProxyPort instead, which asks nothing of a Direct slot.
  */
 export function copilotApiResolvePort(profile: Profile = null): string {
   const statePort = CopilotEnvRunState.forProfile(profile).read().port;
@@ -152,15 +153,32 @@ export function copilotApiResolvePort(profile: Profile = null): string {
 
 /**
  * Independent of the addressed profile's own run state (its record is EXCLUDED from the candidate
- * scan), so a caller holding a state snapshot (health's fact gathering) can fall back without a
+ * scan), so expectedProxyPort can fall back from a caller's own state snapshot without a
  * concurrent write to that file steering the answer.
  */
-export function copilotApiFallbackPort(
+function copilotApiFallbackPort(
   profile: Profile,
   config: CopilotEnvConfig = new CopilotEnvConfig(),
 ): number {
   const port = daemonPolicy(profile).port;
   return port.source === "config" ? config.defaultPort() : candidateProfilePort(port.name, config);
+}
+
+/** READ-ONLY (`--check`, health): the port `profile`'s files are judged against, null when none is
+ *  expected. A recorded port answers first (a reservation outlives its slot and a narrowed range, and
+ *  never scans); without one, only a slot recording proxy earns a candidate: a Direct slot reserves
+ *  none, and a range holding the default daemon's port alone has none to scan. The default's port
+ *  is configured, never scanned, so it is never null. `snapshot`: the caller's own run-state read. */
+export function expectedProxyPort(profile: null, snapshot?: { port?: number }): number;
+export function expectedProxyPort(profile: Profile, snapshot?: { port?: number }): number | null;
+export function expectedProxyPort(
+  profile: Profile,
+  snapshot: { port?: number } = CopilotEnvRunState.forProfile(profile).read(),
+): number | null {
+  if (snapshot.port !== undefined) return snapshot.port;
+  const slot = profile === null ? null : new CopilotEnvState().readProfileSlot(profile);
+  if (slot !== null && slot.mode !== "proxy") return null;
+  return copilotApiFallbackPort(profile);
 }
 
 /** Every profile the store or the disk knows (allProfileNames): a slot whose daemon home does not
@@ -225,8 +243,8 @@ export function reserveProfilePort(profile: ProfileName): number {
 
 /**
  * The WRITE-path port for `profile`'s agent wiring (src/harness/claude/config.ts, src/harness/codex/config.ts):
- * PERSISTED, so the baked base URLs and the daemon agree across restarts. Read-only checks use
- * copilotApiResolvePort, which peeks without recording.
+ * PERSISTED, so the baked base URLs and the daemon agree across restarts. A wiring inspection reads
+ * through expectedProxyPort, which peeks without recording.
  */
 export function wiringPortFor(profile: Profile): string {
   const port = daemonPolicy(profile).port;
@@ -261,11 +279,13 @@ export function parseLoopbackProxyUrl(url: string): { port: string; path: string
 /** "" is the bare origin Claude bakes; "/v1" is Codex's OpenAI-wire base. */
 type ProxyPathContract = "" | "/v1";
 
+/** A null `expectedPort` (no port expected: a Direct slot without a reservation) matches nothing. */
 export function matchesProxyOrigin(
   url: string,
-  expectedPort: number,
+  expectedPort: number | null,
   expectedPath: ProxyPathContract,
 ): boolean {
   const parsed = parseLoopbackProxyUrl(url);
-  return parsed !== null && parsed.port === String(expectedPort) && parsed.path === expectedPath;
+  if (parsed === null || expectedPort === null) return false;
+  return parsed.port === String(expectedPort) && parsed.path === expectedPath;
 }

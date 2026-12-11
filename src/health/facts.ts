@@ -123,8 +123,8 @@ type DaemonProbe = { kind: "skipped"; why: string } | DaemonProbed;
 
 /** One daemon target: the default (profile null) or a named profile's isolated daemon.
  *  Gathering is READ-ONLY: the port comes from the same run-state snapshot as the pid
- *  (proxyStatus's rule), with copilotApiFallbackPort's non-reserving fallback when none is
- *  recorded. Health never reserves a port or creates a file.
+ *  (proxyStatus's rule), with expectedProxyPort's non-reserving fallback when none is recorded
+ *  and null for a Direct slot. Health never reserves a port or creates a file.
  *
  *  The default target's `proxyExpected` is defaultSetupNeedsProxy: false only when every agent
  *  is wired direct AND Claude's base URL is not the local proxy. A NAMED target's daemon is
@@ -134,8 +134,8 @@ export interface RuntimeTargetCommon {
   /** When false, a down daemon is not a failure (the default target: defaultSetupNeedsProxy). */
   proxyExpected: boolean;
 
-  /** The snapshot's recorded port, else copilotApiFallbackPort's non-reserving candidate. */
-  port: number;
+  /** expectedProxyPort over the snapshot: recorded, else a proxy slot's candidate, else null. */
+  port: number | null;
 
   /** The port is the snapshot's own, not the fallback; a NAMED daemon is probed only then. */
   portPersisted: boolean;
@@ -147,9 +147,11 @@ export interface RuntimeTargetCommon {
   watchdog: WatchdogFacts;
 }
 
-/** Always interrogated: the fast `runtime` probe scope is a contract of this daemon alone. */
-export type DefaultRuntimeTarget = RuntimeTargetCommon & {
+/** Always interrogated: the fast `runtime` probe scope is a contract of this daemon alone. Its port
+ *  is configured or recorded, never null. */
+export type DefaultRuntimeTarget = Omit<RuntimeTargetCommon, "port"> & {
   profile: null;
+  port: number;
   probe: DaemonProbed;
 };
 

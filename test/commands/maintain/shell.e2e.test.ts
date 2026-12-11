@@ -1597,6 +1597,295 @@ test("the Grok build check tests the pointer's body per platform (POSIX strips t
   ]);
 });
 
+/** OpenCode's plan on `at`, which always runs: no refusal, no PATH lead. */
+function opencodePlan(at: InstallHost): InstallerCommand {
+  const plan = planCliInstall(OPENCODE, null, at, false);
+  if (plan.kind !== "run") throw new Error("the OpenCode plan runs on every host");
+  return plan.command;
+}
+
+/** The rc rows of OpenCode's plan: the rows at a path of the shell's, not one of OpenCode's own. */
+function opencodeRcRows(at: InstallHost): VendorWrite[] {
+  return opencodePlan(at).writes.filter((write) => !write.path.includes("opencode"));
+}
+
+/** A host's `isFile` answering yes for `present` alone. */
+function rcFiles(...present: string[]): InstallHost["isFile"] {
+  return (path) => present.includes(path);
+}
+
+/** The detail of OpenCode's rc row on a file that exists. */
+const RC_LINE = "a PATH line it appends when its directory is not on PATH";
+
+/** The detail of OpenCode's rc row on the file it makes for a zsh or fish host with none. */
+function rcMade(kind: string): string {
+  return `made when the shell has none of its rc files (a new Mac), its ${kind} line appended when its directory is not on PATH`;
+}
+
+/** The rc row the OpenCode plan carries per shell and files present (the test below says the rule). */
+const OPENCODE_RC_ROWS: Array<[string, InstallHost, VendorWrite[]]> = [
+  [
+    "bash, .profile alone",
+    host("linux", { env: { SHELL: "/bin/bash" }, isFile: rcFiles("/home/user/.profile") }),
+    [{ kind: "file", path: "/home/user/.profile", detail: RC_LINE }],
+  ],
+  [
+    "bash, .bash_profile before .profile",
+    host("linux", {
+      env: { SHELL: "/bin/bash" },
+      isFile: rcFiles("/home/user/.bash_profile", "/home/user/.profile"),
+    }),
+    [{ kind: "file", path: "/home/user/.bash_profile", detail: RC_LINE }],
+  ],
+  [
+    "bash under XDG_CONFIG_HOME",
+    host("linux", {
+      env: { SHELL: "/bin/bash", XDG_CONFIG_HOME: "/home/user/cfg" },
+      isFile: rcFiles("/home/user/cfg/bash/.bashrc"),
+    }),
+    [{ kind: "file", path: "/home/user/cfg/bash/.bashrc", detail: RC_LINE }],
+  ],
+  ["bash with none", host("linux", { env: { SHELL: "/bin/bash" } }), []],
+  [
+    "bash with a directory named .bashrc",
+    host("linux", { env: { SHELL: "/bin/bash" }, exists: rcFiles("/home/user/.bashrc") }),
+    [],
+  ],
+  [
+    "zsh with none makes .zshrc",
+    host("darwin", { env: { SHELL: "/bin/zsh" } }),
+    [{ kind: "file", path: "/home/user/.zshrc", detail: rcMade("PATH") }],
+  ],
+  [
+    "zsh under ZDOTDIR",
+    host("darwin", {
+      env: { SHELL: "/bin/zsh", ZDOTDIR: "/home/user/.config/zsh" },
+      isFile: rcFiles("/home/user/.config/zsh/.zshenv"),
+    }),
+    [{ kind: "file", path: "/home/user/.config/zsh/.zshenv", detail: RC_LINE }],
+  ],
+  [
+    "zsh through a symlinked .zshrc",
+    host("linux", {
+      env: { SHELL: "/usr/bin/zsh" },
+      isFile: rcFiles("/home/user/.zshrc"),
+      entry: entriesOf([], { "/home/user/.zshrc": "dotfiles/zshrc" }),
+    }),
+    [{ kind: "file", path: "/home/user/dotfiles/zshrc", detail: RC_LINE }],
+  ],
+  [
+    "fish with none makes config.fish",
+    host("linux", { env: { SHELL: "/usr/bin/fish" } }),
+    [
+      {
+        kind: "file",
+        path: "/home/user/.config/fish/config.fish",
+        detail: rcMade("fish_add_path"),
+      },
+    ],
+  ],
+  [
+    "fish",
+    host("linux", {
+      env: { SHELL: "/usr/bin/fish" },
+      isFile: rcFiles("/home/user/.config/fish/config.fish"),
+    }),
+    [
+      {
+        kind: "file",
+        path: "/home/user/.config/fish/config.fish",
+        detail: "a fish_add_path line it appends when its directory is not on PATH",
+      },
+    ],
+  ],
+  [
+    "sh takes /etc/profile",
+    host("linux", { env: { SHELL: "/bin/sh" }, isFile: rcFiles("/etc/profile") }),
+    [{ kind: "file", path: "/etc/profile", detail: RC_LINE }],
+  ],
+  [
+    "ksh gets no edit",
+    host("linux", { env: { SHELL: "/usr/bin/ksh" }, isFile: rcFiles("/home/user/.bashrc") }),
+    [],
+  ],
+  ["no SHELL", host("linux"), []],
+  [
+    "an earlier plan's .bashrc",
+    host("linux", { env: { SHELL: "/bin/bash" }, planned: new Set(["/home/user/.bashrc"]) }),
+    [
+      {
+        kind: "file",
+        path: "/home/user/.bashrc",
+        detail: `${RC_LINE}, once the earlier installer creates the file`,
+      },
+    ],
+  ],
+];
+
+// The OpenCode installer (https://opencode.ai/v2/install, read 2026-12-10) picks its rc file by
+// `basename "$SHELL"`: the first of the shell's candidates that is a regular file, `${ZDOTDIR:-$HOME}`
+// and `${XDG_CONFIG_HOME:-~/.config}` spelled in; a zsh or fish host with none gets its main file
+// made; bash with none, or another shell, gets no edit. The script's `-f` is the host's isFile, so a
+// file `exists` knows but `isFile` denies (a directory) is skipped as the script skips it, and a
+// symlinked rc file is written through to its target. A dry run after an earlier plan takes the
+// first candidate that plan may create, as conditional.
+test(
+  "the OpenCode rc row is the first rc file of SHELL's that is a regular file, under ZDOTDIR and " +
+    "XDG_CONFIG_HOME, through a symlink to its target, a made ~/.zshrc or config.fish when zsh or " +
+    "fish has none, nothing for bash with none or another shell, and an earlier plan's file as conditional",
+  () => {
+    for (const [name, at, expected] of OPENCODE_RC_ROWS) {
+      expect(opencodeRcRows(at), name).toEqual(expected);
+    }
+  },
+);
+
+// The OpenCode write table per platform, as the script (lines 353-417, 428-524) and the binary's
+// first run (opencode 2.5.1, scratch home, 2026-12-10) land them: the staging dir under the
+// script's ${TMPDIR:-/tmp}, the binary and the shim in the fixed ~/.opencode/bin, the rc row,
+// under GitHub Actions the GITHUB_PATH append, then the binary's roots under the XDG homes
+// (OPENCODE_CONFIG_DIR over the config one), its logger's lock dir beside its log, and its own dir
+// under the runtime's temp dir, which is node's os.tmpdir rule (TMP counts, the script's TMPDIR
+// read does not); on Windows copilot-env's steps stage under that runtime dir, then the copy, the
+// cmd shim, the User PATH, the append, and the same roots under the profile.
+test(
+  "the OpenCode writes follow TMPDIR for the staging dir, the runtime's temp dir for the binary's " +
+    "own, the XDG homes and OPENCODE_CONFIG_DIR, GITHUB_PATH under Actions, and the profile on " +
+    "Windows, in landing order",
+  () => {
+    const paths = (at: InstallHost): string[] => opencodePlan(at).writes.map((write) => write.path);
+    const linux = host("linux", {
+      tmpdir: "/scratch",
+      env: {
+        SHELL: "/bin/bash",
+        TMP: "/scratch",
+        XDG_DATA_HOME: "/data",
+        XDG_CACHE_HOME: "/cache",
+        OPENCODE_CONFIG_DIR: "/cfg/oc",
+        XDG_STATE_HOME: "/state",
+        GITHUB_ACTIONS: "true",
+        GITHUB_PATH: "/runner/add_path",
+      },
+    });
+    expect(paths(linux)).toEqual([
+      "/tmp/opencode_install_<pid>/",
+      "/home/user/.opencode/bin/opencode",
+      "/home/user/.opencode/bin/opencode2",
+      "/runner/add_path",
+      "/data/opencode/log/opencode.log",
+      "/data/opencode/log/opencode.log.trim/",
+      "/data/opencode/repos/",
+      "/cache/opencode/bin/",
+      "/cfg/oc/",
+      "/state/opencode/",
+      "/scratch/opencode/",
+    ]);
+    // GITHUB_ACTIONS without GITHUB_PATH appends nowhere; the defaults sit under the home.
+    expect(paths(host("darwin", { env: { GITHUB_ACTIONS: "true" } }))).toEqual([
+      "/tmp/opencode_install_<pid>/",
+      "/home/user/.opencode/bin/opencode",
+      "/home/user/.opencode/bin/opencode2",
+      "/home/user/.local/share/opencode/log/opencode.log",
+      "/home/user/.local/share/opencode/log/opencode.log.trim/",
+      "/home/user/.local/share/opencode/repos/",
+      "/home/user/.cache/opencode/bin/",
+      "/home/user/.config/opencode/",
+      "/home/user/.local/state/opencode/",
+      "/tmp/opencode/",
+    ]);
+    const windows = opencodePlan(
+      host("win32", { env: { GITHUB_ACTIONS: "true", GITHUB_PATH: "D:\\a\\_temp\\add_path" } }),
+    );
+    expect(windows.writes.map((write) => [write.kind, write.path])).toEqual([
+      ["file", "C:\\Users\\user\\AppData\\Local\\Temp\\opencode_install_<pid>\\"],
+      ["file", "C:\\Users\\user\\.opencode\\bin\\opencode.exe"],
+      ["file", "C:\\Users\\user\\.opencode\\bin\\opencode2.cmd"],
+      ["value", "HKCU\\Environment\\Path"],
+      ["file", "D:\\a\\_temp\\add_path"],
+      ["file", "C:\\Users\\user\\.local\\share\\opencode\\log\\opencode.log"],
+      ["file", "C:\\Users\\user\\.local\\share\\opencode\\log\\opencode.log.trim\\"],
+      ["file", "C:\\Users\\user\\.local\\share\\opencode\\repos\\"],
+      ["file", "C:\\Users\\user\\.cache\\opencode\\bin\\"],
+      ["file", "C:\\Users\\user\\.config\\opencode\\"],
+      ["file", "C:\\Users\\user\\.local\\state\\opencode\\"],
+      ["file", "C:\\Users\\user\\AppData\\Local\\Temp\\opencode\\"],
+    ]);
+  },
+);
+
+// The OpenCode script reads `VERSION` when its line names none (line 31), on either OS through
+// copilot-env's Windows steps too: an inherited one is the pin the proof compares with, carried
+// off the line. --cooldown's npm pick comes first, and it is announced only once this host's
+// tarball answers a HEAD, the build spelled as the script spells it: `-baseline` without AVX2,
+// `-musl` on musl, `darwin-arm64` on Apple Silicon, `windows-x64` whatever the CPU (copilot-env's
+// steps download no baseline build); a pinned install reads no version pointer, so nothing but
+// the registry is asked, and a 404 on the tarball is no build.
+test(
+  "resolvePin carries an inherited VERSION for OpenCode on both platforms with the line bare, lets " +
+    "--cooldown override it once the host's npm tarball answers a HEAD with no pointer asked, spells " +
+    "the baseline, musl, and arm64 builds as the script does, and skips opencode naming the tarball " +
+    "when npm holds none",
+  async () => {
+    const asked: string[] = [];
+    const deps = { ...defaultCliInstallDeps(), fetch: webFetch(NPM_PACKUMENTS, () => 200, asked) };
+    for (const platform of ["linux", "win32"] as const) {
+      const inherited = host(platform, { env: { VERSION: "2.4.5" } });
+      const fromEnv = await resolvePin(OPENCODE, null, deps, inherited);
+      expect(fromEnv, platform).toMatchObject({ kind: "version", value: "2.4.5" });
+      const spelled = fromEnv.kind === "skipped" ? null : spelledPin(fromEnv);
+      const plan = planCliInstall(OPENCODE, spelled, inherited, false);
+      expect(plan.kind === "run" ? plan.command.line : null, platform).toBe(
+        opencodePlan(host(platform)).line,
+      );
+    }
+    expect(
+      await resolvePin(OPENCODE, 7, deps, host("linux", { env: { VERSION: "2.4.5" } })),
+    ).toMatchObject({ kind: "version", value: "2.4.4" });
+    expect(beyondRegistry(asked)).toEqual([]);
+    expect(asked.filter((line) => line.startsWith("HEAD "))).toEqual([
+      "HEAD https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.4.4.tgz",
+    ]);
+    const builds: Array<[string, InstallHost, string]> = [
+      ["baseline", host("linux", { avx2: () => false }), "linux-x64-baseline"],
+      ["musl", host("linux", { musl: () => true }), "linux-x64-musl"],
+      [
+        "baseline musl",
+        host("linux", { avx2: () => false, musl: () => true }),
+        "linux-x64-baseline-musl",
+      ],
+      ["apple silicon", host("darwin", { arch: "arm64", avx2: () => false }), "darwin-arm64"],
+      ["intel mac without avx2", host("darwin", { avx2: () => false }), "darwin-x64-baseline"],
+      ["windows arm64", host("win32", { arch: "arm64" }), "windows-arm64"],
+      ["windows without avx2", host("win32", { avx2: () => false }), "windows-x64"],
+    ];
+    for (const [name, at, target] of builds) {
+      const heads: string[] = [];
+      const picked = await resolvePin(
+        OPENCODE,
+        7,
+        { ...deps, fetch: webFetch(NPM_PACKUMENTS, () => 200, heads) },
+        at,
+      );
+      expect(picked.kind, name).toBe("version");
+      expect(
+        heads.filter((line) => line.startsWith("HEAD ")),
+        name,
+      ).toEqual([
+        `HEAD https://registry.npmjs.org/@opencode/cli-${target}/-/cli-${target}-2.4.4.tgz`,
+      ]);
+    }
+    const missing = {
+      ...deps,
+      fetch: webFetch(NPM_PACKUMENTS, (url) => (url.pathname.includes("/-/") ? 404 : 200)),
+    };
+    const skipped = await resolvePin(OPENCODE, 7, missing, host("linux"));
+    expect(skipped.kind).toBe("skipped");
+    expect(skipped.kind === "skipped" ? skipped.headline : "").toContain(
+      "No cli-linux-x64-2.4.4.tgz",
+    );
+  },
+);
+
 /**
  * Nothing real may satisfy a look: PATH holds the fixture bin (`sh` for the shims plus any
  * pre-existing copies) and the vendors' install dirs under the fixture HOME; SHELL is bash and
@@ -1777,17 +2066,34 @@ const CLI_ENV_EXTRAS = [
 const CODEX_BASH_PROFILE = process.platform === "darwin" ? ".bash_profile" : ".bashrc";
 
 interface CliInstallRow {
+  /** The case, as the failure names it. */
   name: string;
+
+  /** The fixture's landings, failures, copies on PATH, and web answers. */
   opts: Parameters<typeof stageFixture>[0];
+
+  /** The `agent shell` arguments. */
   args: Parameters<typeof runShell>[0];
+
+  /** Lines the run's output must carry. */
   lines: (fixture: Fixture) => readonly string[];
+
+  /** Plan rows a dry run must carry once each, under its header. */
   plan?: (fixture: Fixture) => readonly string[];
 
   /** What the run left on disk beyond the rc file and the config, where a row changes it. */
   disk?: (fixture: Fixture) => void;
+
+  /** Lines the run's output must not carry. */
   never: readonly string[];
+
+  /** The installer lines handed to the fake runner, in order. */
   runs: readonly string[];
+
+  /** Whether the launchers key reads true afterwards. */
   launchers: boolean;
+
+  /** Whether the shell block landed in the rc file. */
   wired: boolean;
 }
 
@@ -1838,6 +2144,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `created -> ${join(f.opencodeBin, "opencode")} (the tarball's opencode, moved into place, by the OpenCode CLI installer)`,
       `created -> ${join(f.opencodeBin, "opencode2")} (its second name, a #!/bin/sh exec of opencode; an older opencode2, opencode2.exe, or opencode2.cmd removed first, by the OpenCode CLI installer)`,
       `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
+      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log.trim")}/ (a lock dir its logger makes and removes again, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
       `created -> ${join(f.home, ".local", "share", "opencode", "repos")}/ (empty, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
       `created -> ${join(f.home, ".cache", "opencode", "bin")}/ (empty, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
       `created -> ${join(f.home, ".config", "opencode")}/ (empty, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,

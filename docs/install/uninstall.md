@@ -6,7 +6,7 @@ order: 4
 
 # Uninstall
 
-`agent uninstall` removes everything copilot-env manages: daemons, profiles, agent wiring, shell integration, credentials, data, and the install itself. It leaves the agent CLIs (`claude` / `copilot` / `codex` / `agy` / `grok`) alone.
+`agent uninstall` removes everything copilot-env manages: daemons, profiles, agent wiring, shell integration, credentials, data, and the install itself. It leaves the agent CLIs (`claude` / `copilot` / `codex` / `agy` / `grok` / `opencode`) alone.
 
 - **Flags:** `agent uninstall --help`.
 - **What it removes, file by file:** the "Removed by" column of every table on the [files page](../reference/files.md).

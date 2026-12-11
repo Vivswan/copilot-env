@@ -127,6 +127,12 @@ const OPENCODE_OS: Partial<Record<NodeJS.Platform, string>> = {
 /** OpenCode's second name: the shim the installer writes beside the binary (install lines 396-417). */
 const OPENCODE_SHIM_NAME = "opencode2";
 
+/** The POSIX shim's bytes, as the script's heredoc writes them (install lines 412-415); the installer smoke reads the file back against it. */
+export const OPENCODE_SHIM_SH = '#!/bin/sh\nexec "$(dirname "$0")/opencode" "$@"\n';
+
+/** The Windows shim's bytes (install lines 405-409), which copilot-env's steps write the same; the installer smoke reads the file back against it. */
+export const OPENCODE_SHIM_CMD = '@echo off\n"%~dp0opencode.exe" %*\nexit /b %errorlevel%\n';
+
 /** What lstat finds at a path: nothing, a symlink with its raw target (dangling or not), anything
  *  else, or a refusal to look (EACCES, a transient fault). Fail-closed: a reader that must not
  *  touch another tool's file treats `unreadable` as present. */
@@ -798,7 +804,8 @@ function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
 }
 
 /** What the binary writes at its first run, which copilot-env's `--version` proof is (opencode
- *  2.5.1 in a scratch home on Linux, 2026-12-10): its log and an empty repos/ under its data root,
+ *  2.5.1 in a scratch home on Linux, 2026-12-10; the lock dir from its logger's source): its log,
+ *  the lock dir its logger makes and removes beside it, and an empty repos/ under its data root,
  *  an empty bin/ under its cache root, its config and state roots made empty, and its own temp dir
  *  under the OS temp dir. The roots are XDG_DATA_HOME, XDG_CACHE_HOME, XDG_CONFIG_HOME
  *  (OPENCODE_CONFIG_DIR over it), and XDG_STATE_HOME, each else its ~/.local/share, ~/.cache,
@@ -813,6 +820,11 @@ function opencodeFirstRunWrites(host: InstallHost): VendorWrite[] {
   const made = "made by the binary when copilot-env runs it for --version";
   return [
     { kind: "file", path: path.join(data, "log", "opencode.log"), detail: `its log, ${made}` },
+    {
+      kind: "file",
+      path: tree(host, data, "log", "opencode.log.trim"),
+      detail: `a lock dir its logger makes and removes again, ${made}`,
+    },
     { kind: "file", path: tree(host, data, "repos"), detail: `empty, ${made}` },
     {
       kind: "file",

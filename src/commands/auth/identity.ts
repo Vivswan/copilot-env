@@ -61,7 +61,7 @@ import { caught, rethrown, ScannableError } from "../../lib/terminal/message.ts"
 import { prompt } from "../../lib/terminal/prompt.ts";
 import { terminalWidth, wrapLine } from "../../lib/terminal/wrap.ts";
 import { fetchRawModels } from "../../proxy/catalog_source.ts";
-import { proxyStatus, trackedDaemonAlive } from "../../proxy/daemon.ts";
+import { proxyStatus } from "../../proxy/daemon.ts";
 import {
   CODEX_IDENTITY_NAME,
   configKeyDef,
@@ -265,10 +265,8 @@ async function identityViewPage(
     mode,
     pinned,
     configuredHost,
-    stored,
     slot,
     designatedUnknown: survey.designatedUnknown,
-    daemonRunning: trackedDaemonAlive(profile),
     profile,
     color: colorEnabled(),
   };

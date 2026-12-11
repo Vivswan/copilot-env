@@ -26,13 +26,8 @@ import { paintFor, plainText } from "../../lib/terminal/ansi.ts";
 import { formatTable } from "../../lib/terminal/table.ts";
 import { terminalWidth, wrapLine } from "../../lib/terminal/wrap.ts";
 import { CODEX_IDENTITY_NAME } from "../../store/config_registry.ts";
-import type { ProfileMode, StoredDirectPair } from "../../store/env_state.ts";
-import {
-  agentAddCommand,
-  agentStartCommand,
-  agentStopCommand,
-  type Profile,
-} from "../../store/profile.ts";
+import type { ProfileMode } from "../../store/env_state.ts";
+import type { Profile } from "../../store/profile.ts";
 import { modelCount, modelTableLines } from "./model_table.ts";
 
 /** The slot letter of each known identity; an identity outside the table takes a CUSTOM_LETTERS one. */
@@ -54,6 +49,12 @@ const UNANSWERED_SLOT = "?";
 
 /** Harness labels as one English list (`Claude, Codex, and Antigravity`), for a note. */
 const LABEL_LIST = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
+
+/** The note under the key, by the half the slot lacks. */
+const MISSING_HALF_NOTES = {
+  identity: "Identity not stored for this profile.",
+  host: "Host not stored for this profile.",
+};
 
 /** The view's palette, `agent config`'s: bold header, cyan names, green for what is in use or
  *  accepted, yellow for a rejection or a host that differs, dim for the rest. Resolved once at
@@ -87,19 +88,13 @@ export interface IdentityViewPage {
   /** The `host` literal, or null for `auto`. */
   configuredHost: string | null;
 
-  /** The slot's probed halves; a half undefined while never probed. */
-  stored: StoredDirectPair;
-
   /** What the slot decides for this credential (readSlot). */
   slot: SlotReading;
 
   /** The account's host could not be looked up, so its column is missing, not "the same". */
   designatedUnknown: boolean;
 
-  /** A running daemon keeps the identity and host it launched with. */
-  daemonRunning: boolean;
-
-  /** Named in the notes' start, stop, and landing commands; null is the default profile. */
+  /** Named in the switch hint; null is the default profile. */
   profile: Profile;
 
   /** colorEnabled() at the command edge; plain off a TTY. */
@@ -346,33 +341,6 @@ function keyLines(page: IdentityViewPage, paint: ViewPaint, width: number | null
   });
 }
 
-/** The slot's note: what the next landing stores while a half is missing, or the probed identity
- *  a pin overlays; null when the slot and the pin agree. */
-function slotNote(page: IdentityViewPage): string | null {
-  const { slot, pinned, stored, profile } = page;
-  const start = agentStartCommand(profile);
-  const landing = `\`${agentAddCommand(profile)}${profile === null ? "" : " --direct"}\``;
-  if (slot.kind === "empty") {
-    return (
-      `Nothing stored yet for this profile: run ${landing} (or \`${start}\`) once; ` +
-      "it probes on the host in use and stores the identity and host it lands on."
-    );
-  }
-  if (slot.kind === "half") {
-    return (
-      `The ${slot.missing} is not stored yet for this profile: run ${landing} (or ` +
-      `\`${start}\`) once; it probes and stores what it lands on.`
-    );
-  }
-  if (pinned === null || stored.integrationId === undefined) return null;
-  const probed = stored.integrationId ?? CODEX_IDENTITY_NAME;
-  if (pinned === probed) return null;
-  return (
-    `Slot: the probed identity is ${probed}; the pin ` +
-    `overlays it at every re-render and daemon start.`
-  );
-}
-
 /** Why no harness sends the profile's pin, as each harness stands: the harnesses carrying a pin
  *  of their own, grouped by it in the key's row order, then each harness probing under its own
  *  User-Agent by what its probe found. */
@@ -428,9 +396,8 @@ function ownIdentityNotes(page: IdentityViewPage): string[] {
   });
 }
 
-/** The notes under the key: the account's host when its lookup failed, the slot's own, what a
- *  harness's own probe left to say, a profile pin no harness sends, and a daemon that still sends
- *  what it launched with. */
+/** The notes under the key: the account's host when its lookup failed, the half the slot lacks,
+ *  what a harness's own probe left to say, and a profile pin no harness sends. */
 function notes(page: IdentityViewPage): string[] {
   const lines: string[] = [];
   if (page.designatedUnknown) {
@@ -439,19 +406,10 @@ function notes(page: IdentityViewPage): string[] {
         "above were surveyed.",
     );
   }
-  const slot = slotNote(page);
-  if (slot !== null) lines.push(slot);
+  if (page.slot.kind === "half") lines.push(MISSING_HALF_NOTES[page.slot.missing]);
   lines.push(...ownIdentityNotes(page));
   const unsent = unsentProfilePin(page);
   if (unsent !== null) lines.push(unsent);
-  if (page.daemonRunning) {
-    const start = agentStartCommand(page.profile);
-    const restart = `\`${agentStopCommand(page.profile)}\`, then \`${start}\``;
-    lines.push(
-      "Proxy: a daemon is running and keeps the identity and host it launched with; restart it " +
-        `to apply a change: ${restart}.`,
-    );
-  }
   return lines;
 }
 

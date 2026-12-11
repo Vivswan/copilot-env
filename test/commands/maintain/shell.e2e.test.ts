@@ -7,7 +7,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { consola } from "consola";
 import { runShell } from "../../../src/commands/maintain/shell.ts";
 import {
@@ -111,8 +111,8 @@ const WINGET_ARGS = [
   "--accept-source-agreements",
 ];
 
-/** Hand-written hosts for the pure planner and path tests: a user on each platform, no vendor
- *  knobs set, no profile file present. */
+/** Hand-written hosts for the pure planner and path tests: a user on each platform with a bash
+ *  login shell, no vendor knobs set, no profile file present. */
 function host(platform: NodeJS.Platform, over: Partial<InstallHost> = {}): InstallHost {
   const windows = platform === "win32";
   return {
@@ -129,6 +129,7 @@ function host(platform: NodeJS.Platform, over: Partial<InstallHost> = {}): Insta
     avx2: () => true,
     musl: () => false,
     tmpdir: windows ? "C:\\Users\\user\\AppData\\Local\\Temp" : "/tmp",
+    loginShell: () => (windows ? null : "/bin/bash"),
     ...over,
   };
 }
@@ -146,7 +147,7 @@ const LATEST_POSIX_LINES = [
 /** The latest lines less grok's: what a run that refuses grok spawns. */
 const LATEST_WITHOUT_GROK = LATEST_POSIX_LINES.filter((line) => !line.includes(GROK_SH));
 
-/** Each vendor's documented POSIX installer line, latest and pinned; agy's takes no pin, grok's a positional version, OpenCode's `--version` after `--`. */
+/** Each vendor's documented POSIX installer line, latest and pinned; agy's takes no pin, grok's a positional version. */
 const POSIX_INSTALLER_ROWS: Array<[AgentCli, string | null, string]> = [
   [CLAUDE, null, `curl -fsSL ${CLAUDE_SH} | bash`],
   [CLAUDE, "stable", `curl -fsSL ${CLAUDE_SH} | bash -s stable`],
@@ -157,8 +158,6 @@ const POSIX_INSTALLER_ROWS: Array<[AgentCli, string | null, string]> = [
   [AGY, null, `curl -fsSL ${AGY_SH} | bash`],
   [GROK, null, `curl -fsSL ${GROK_SH} | bash`],
   [GROK, "2.3.9", `curl -fsSL ${GROK_SH} | bash -s 2.3.9`],
-  [OPENCODE, null, `curl -fsSL ${OPENCODE_SH} | bash`],
-  [OPENCODE, "2.4.4", `curl -fsSL ${OPENCODE_SH} | bash -s -- --version 2.4.4`],
 ];
 
 /** Each vendor's documented Windows installer, latest and pinned: the scripts, and winget for Copilot. */
@@ -408,7 +407,6 @@ const BINARY_PATH_ROWS: Array<[string, AgentCli, InstallHost, string]> = [
     "/opt/grok-bin/grok",
   ],
   ["grok win32", GROK, host("win32"), "C:\\Users\\user\\.grok\\bin\\grok.exe"],
-  ["opencode linux", OPENCODE, host("linux"), "/home/user/.opencode/bin/opencode"],
 ];
 
 // The install paths the vendors' scripts resolve (the same sources as above, read in their
@@ -417,8 +415,7 @@ const BINARY_PATH_ROWS: Array<[string, AgentCli, InstallHost, string]> = [
 test(
   "installedBinaryPath follows each vendor's script: ~/.local/bin by default, CODEX_INSTALL_DIR " +
     "and PREFIX when set, /usr/local for a root Copilot install, the Windows dirs, winget's package " +
-    "directory for the Copilot CLI, ~/.grok/bin (GROK_BIN_DIR) for the Grok CLI, and ~/.opencode/bin " +
-    "for OpenCode on every platform",
+    "directory for the Copilot CLI, and ~/.grok/bin (GROK_BIN_DIR) for the Grok CLI",
   () => {
     for (const [name, cli, at, path] of BINARY_PATH_ROWS) {
       expect(installedBinaryPath(cli, at), name).toBe(path);
@@ -1708,7 +1705,11 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, VendorWrite[]]> = [
     host("linux", { env: { SHELL: "/usr/bin/ksh" }, isFile: rcFiles("/home/user/.bashrc") }),
     [],
   ],
-  ["no SHELL", host("linux"), []],
+  [
+    "no SHELL takes the login shell",
+    host("linux", { loginShell: () => "/usr/bin/zsh", isFile: rcFiles("/home/user/.zshrc") }),
+    [{ kind: "file", path: "/home/user/.zshrc", detail: RC_LINE }],
+  ],
   [
     "an earlier plan's .bashrc",
     host("linux", { env: { SHELL: "/bin/bash" }, planned: new Set(["/home/user/.bashrc"]) }),
@@ -1723,14 +1724,15 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, VendorWrite[]]> = [
 ];
 
 // The OpenCode installer (https://opencode.ai/v2/install, read 2026-12-10) picks its rc file by
-// `basename "$SHELL"`: the first of the shell's candidates that is a regular file, `${ZDOTDIR:-$HOME}`
+// `basename "$SHELL"`, which the bash it runs under fills from the login shell when the environment
+// has none: the first of the shell's candidates that is a regular file, `${ZDOTDIR:-$HOME}`
 // and `${XDG_CONFIG_HOME:-~/.config}` spelled in; a zsh or fish host with none gets its main file
 // made; bash with none, or another shell, gets no edit. The script's `-f` is the host's isFile, so a
 // file `exists` knows but `isFile` denies (a directory) is skipped as the script skips it, and a
 // symlinked rc file is written through to its target. A dry run after an earlier plan takes the
 // first candidate that plan may create, as conditional.
 test(
-  "the OpenCode rc row is the first rc file of SHELL's that is a regular file, under ZDOTDIR and " +
+  "the OpenCode rc row is the first rc file of SHELL's (the login shell's with none) that is a regular file, under ZDOTDIR and " +
     "XDG_CONFIG_HOME, through a symlink to its target, a made ~/.zshrc or config.fish when zsh or " +
     "fish has none, nothing for bash with none or another shell, and an earlier plan's file as conditional",
   () => {
@@ -2567,8 +2569,8 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     wired: false,
   },
   {
-    name: "--no-prereqs reports each CLI as found, absent, or broken with the reason, installs nothing, and leaves the launchers off",
-    opts: { preinstalled: ["claude"], brokenOnPath: ["codex"] },
+    name: "--no-prereqs reports each CLI as found, absent, or broken with the reason, puts a found binary's first-run rows on the ledger, installs nothing, and leaves the launchers off",
+    opts: { preinstalled: ["claude", "opencode"], brokenOnPath: ["codex"] },
     args: { clis: VERIFY },
     lines: (f) => [
       `Claude Code CLI: claude 9.9.9 (fake) (${join(f.pathBin, "claude")}).`,
@@ -2577,7 +2579,10 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `Codex CLI: ${join(f.pathBin, "codex")} is installed, but 'codex --version' did not run (exit 1; stderr: boom).`,
       "Antigravity CLI ('agy') is not installed; `agent shell clis` installs it.",
       "Grok CLI ('grok') is not installed; `agent shell clis` installs it.",
-      "OpenCode CLI ('opencode') is not installed; `agent shell clis` installs it.",
+      // The --version probe is the binary's first run: its writes are named before it runs, as the install pass names them.
+      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
+      `created -> ${join(f.dir, "tmp", "opencode")}${sep} (a temp dir of its own, left empty, made by the binary when copilot-env runs it for --version, by the OpenCode CLI installer)`,
+      `OpenCode CLI: opencode 9.9.9 (fake) (${join(f.pathBin, "opencode")}).`,
       "Launchers: disabled (the shell.launchers config key)",
     ],
     never: ["Installing", "Would", "shell.launchers to true"],

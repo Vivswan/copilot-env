@@ -187,9 +187,11 @@ export interface InstallHost {
   /** Whether the libc is musl (Alpine): the OpenCode installer downloads a `-musl` build on it. */
   musl(): boolean;
 
-  /** The OS temp dir this runtime computes (node's os.tmpdir): the one a bun-built binary such as
-   *  OpenCode's reads at its first run, and where copilot-env's Windows steps stage. */
+  /** The OS temp dir this runtime computes (node's os.tmpdir): where OpenCode's first run and copilot-env's Windows steps write. */
   tmpdir: string;
+
+  /** The shell bash fills an unset SHELL from (the account's), asked of bash itself: what the OpenCode installer reads as SHELL when the environment has none; null on Windows, or with no bash. */
+  loginShell(): string | null;
 
   /** A dry run only: the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
   planned?: ReadonlySet<string>;
@@ -250,8 +252,7 @@ export interface Vendor {
   /** The vendor's documented one-liner for a POSIX shell. */
   posixLine(pin: string | null): string;
 
-  /** The vendor's PowerShell installer, winget where that is all the vendor offers, or
-   *  copilot-env's PowerShell steps where the vendor ships only archives. */
+  /** The vendor's PowerShell installer, winget where that is all it offers, or copilot-env's PowerShell steps where it ships only archives. */
   windows:
     | { kind: "powershell"; line(pin: string | null, host: InstallHost): string }
     | { kind: "winget"; id: string; manualDownload: string };
@@ -277,6 +278,9 @@ export interface Vendor {
   /** What the installer writes outside copilot-env's homes, in the order it lands them, `binary`
    *  (installedBinaryPath) among them. */
   writes(host: InstallHost, binary: string): VendorWrite[];
+
+  /** What the binary itself writes at its first run, which copilot-env's `--version` proof is: the install plan carries them after `writes`, and `--no-prereqs` discloses them before it runs the binary. */
+  firstRun?(host: InstallHost): VendorWrite[];
 
   /** Whether the entry at `path`, a `remove` row of `writes` signed by copilot-env, is this
    *  vendor's own alias now: the removal runs only then, never over a file of someone else's.
@@ -724,7 +728,8 @@ function opencodeStagingDir(host: InstallHost): string {
 
 /** The rc files the OpenCode installer tries for the shell `basename "$SHELL"` names (install
  *  lines 446-469) in its order, the file it makes when none exists (lines 480-489: zsh and fish
- *  only), and what it appends: an `export PATH=` line, or fish's `fish_add_path`. */
+ *  only), and what it appends: an `export PATH=` line, or fish's `fish_add_path`. The script
+ *  runs under bash, which fills an unset SHELL from the login shell (InstallHost.loginShell). */
 interface OpencodeProfileRule {
   candidates: string[];
   made: string | null;
@@ -737,7 +742,7 @@ function opencodeProfileRule(host: InstallHost): OpencodeProfileRule | null {
   const xdg = knob(host, "XDG_CONFIG_HOME") ?? at(".config");
   const zdot = knob(host, "ZDOTDIR") ?? host.home;
   const label = "PATH";
-  switch (posix.basename(host.env.SHELL ?? "")) {
+  switch (posix.basename(host.env.SHELL ?? host.loginShell() ?? "")) {
     case "fish": {
       const config = at(".config", "fish", "config.fish");
       return { candidates: [config], made: config, label: "fish_add_path" };
@@ -804,12 +809,13 @@ function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
 }
 
 /** What the binary writes at its first run, which copilot-env's `--version` proof is (opencode
- *  2.5.1 in a scratch home on Linux, 2026-12-10; the lock dir from its logger's source): its log,
- *  the lock dir its logger makes and removes beside it, and an empty repos/ under its data root,
- *  an empty bin/ under its cache root, its config and state roots made empty, and its own temp dir
- *  under the OS temp dir. The roots are XDG_DATA_HOME, XDG_CACHE_HOME, XDG_CONFIG_HOME
- *  (OPENCODE_CONFIG_DIR over it), and XDG_STATE_HOME, each else its ~/.local/share, ~/.cache,
- *  ~/.config, ~/.local/state default on every OS; the temp dir is the runtime's (InstallHost.tmpdir). */
+ *  2.5.1 in a scratch home on Linux, 2026-12-10; the lock dir from its logger's source), the
+ *  vendor's firstRun: its log, the lock dir its logger makes and removes beside it, and an empty
+ *  repos/ under its data root, an empty bin/ under its cache root, its config and state roots made
+ *  empty, and its own temp dir under the OS temp dir. The roots are XDG_DATA_HOME, XDG_CACHE_HOME,
+ *  XDG_CONFIG_HOME (OPENCODE_CONFIG_DIR over it), and XDG_STATE_HOME, each else its ~/.local/share,
+ *  ~/.cache, ~/.config, ~/.local/state default on every OS; the temp dir is the runtime's
+ *  (InstallHost.tmpdir). */
 function opencodeFirstRunWrites(host: InstallHost): VendorWrite[] {
   const path = pathOf(host);
   const root = (name: string, ...fallback: string[]): string =>
@@ -866,7 +872,9 @@ function githubPathWrite(host: InstallHost): VendorWrite[] {
  *  tar Windows ships in the runtime's temp dir (the plan's own, so the disclosure names the same
  *  one) and opencode.exe copied into the bin dir, the staging dir removed on any exit; then the
  *  shim beside it, the bin dir first on the User Path as the Codex and Grok installers put theirs,
- *  and under GitHub Actions the GITHUB_PATH append. */
+ *  and under GitHub Actions the GITHUB_PATH append. The User Path goes through the .NET pair the
+ *  vendors' Windows installers use: the setter broadcasts the change a new terminal needs, and the
+ *  pair stores a REG_EXPAND_SZ value back expanded, as REG_SZ. */
 function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
   const version =
     pin === null
@@ -902,40 +910,22 @@ function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
   ].join("; ");
 }
 
-/** The writes of copilot-env's OpenCode steps on Windows (opencodeWindowsLine), in landing order:
- *  the staging dir, the binary, the shim, the User PATH, under GitHub Actions the GITHUB_PATH
- *  append, then what the binary writes at the proof. */
-function opencodeWindowsWrites(host: InstallHost, binary: string): VendorWrite[] {
+/** The rows that differ by OS: the binary (moved into place on POSIX, copied on Windows), the
+ *  shim beside it (a #!/bin/sh exec, or a cmd), and the PATH edit (the rc line, or the User Path). */
+function opencodeOsWrites(host: InstallHost, binary: string): VendorWrite[] {
   const bin = opencodeBinDir(host);
+  if (host.platform === "win32") {
+    return [
+      { kind: "file", path: binary, detail: "a copy of the tarball's opencode.exe" },
+      {
+        kind: "file",
+        path: win32.join(bin, `${OPENCODE_SHIM_NAME}.cmd`),
+        detail: `its second name, a cmd shim of opencode.exe; an older ${OPENCODE_SHIM_NAME} or ${OPENCODE_SHIM_NAME}.exe removed first`,
+      },
+      { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
+    ];
+  }
   return [
-    {
-      kind: "file",
-      path: tree(host, opencodeStagingDir(host), "opencode_install_<pid>"),
-      detail: "the npm tarball and the package it unpacks, removed again",
-    },
-    { kind: "file", path: binary, detail: "a copy of the tarball's opencode.exe" },
-    {
-      kind: "file",
-      path: win32.join(bin, `${OPENCODE_SHIM_NAME}.cmd`),
-      detail: `its second name, a cmd shim of opencode.exe; an older ${OPENCODE_SHIM_NAME} or ${OPENCODE_SHIM_NAME}.exe removed first`,
-    },
-    { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
-    ...githubPathWrite(host),
-    ...opencodeFirstRunWrites(host),
-  ];
-}
-
-/** The OpenCode installer's POSIX writes (install lines 353-417 and 428-524), in landing order:
- *  its staging dir, the binary, the shim, the rc edit, under GitHub Actions the GITHUB_PATH
- *  append, then what the binary writes at the proof. */
-function opencodePosixWrites(host: InstallHost, binary: string): VendorWrite[] {
-  const bin = opencodeBinDir(host);
-  return [
-    {
-      kind: "file",
-      path: tree(host, opencodeStagingDir(host), "opencode_install_<pid>"),
-      detail: "the npm tarball and the package it unpacks, removed again",
-    },
     { kind: "file", path: binary, detail: "the tarball's opencode, moved into place" },
     {
       kind: "file",
@@ -943,8 +933,21 @@ function opencodePosixWrites(host: InstallHost, binary: string): VendorWrite[] {
       detail: `its second name, a #!/bin/sh exec of opencode; an older ${OPENCODE_SHIM_NAME}, ${OPENCODE_SHIM_NAME}.exe, or ${OPENCODE_SHIM_NAME}.cmd removed first`,
     },
     ...opencodeProfileWrites(host),
+  ];
+}
+
+/** The OpenCode install's writes (the script's, install lines 353-417 and 428-524; copilot-env's
+ *  steps the same on Windows), in landing order: the staging dir, the OS's binary, shim, and PATH
+ *  rows, and under GitHub Actions the GITHUB_PATH append. */
+function opencodeWrites(host: InstallHost, binary: string): VendorWrite[] {
+  return [
+    {
+      kind: "file",
+      path: tree(host, opencodeStagingDir(host), "opencode_install_<pid>"),
+      detail: "the npm tarball and the package it unpacks, removed again",
+    },
+    ...opencodeOsWrites(host, binary),
     ...githubPathWrite(host),
-    ...opencodeFirstRunWrites(host),
   ];
 }
 
@@ -1337,9 +1340,7 @@ export const VENDORS = {
       const value = knob(host, "VERSION");
       return value === undefined ? null : { variable: "VERSION", value };
     },
-    writes: (host, binary) =>
-      host.platform === "win32"
-        ? opencodeWindowsWrites(host, binary)
-        : opencodePosixWrites(host, binary),
+    writes: opencodeWrites,
+    firstRun: opencodeFirstRunWrites,
   },
 } satisfies Record<CliCommand, Vendor>;

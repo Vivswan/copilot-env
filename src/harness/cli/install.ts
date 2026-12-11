@@ -157,7 +157,9 @@ export function planCliInstall(
   const refusal = vendor.refusal?.(host) ?? null;
   if (refusal !== null) return { kind: "refused", message: refusal };
 
-  const writes = vendor.writes(host, installedBinaryPath(cli, host));
+  // The binary's own first-run rows (Vendor.firstRun) follow the installer's: the proof runs it.
+  const binary = installedBinaryPath(cli, host);
+  const writes = [...vendor.writes(host, binary), ...(vendor.firstRun?.(host) ?? [])];
   const leadPath = vendor.leadPath?.(host) ?? [];
   const env: Record<string, string> =
     host.platform === "win32" ? { USERPROFILE: host.home } : { HOME: host.home };
@@ -331,15 +333,32 @@ function proveBinary(
   return { kind: "found", version: proof.line };
 }
 
+/** The binary's first-run writes (Vendor.firstRun) on the ledger before `--no-prereqs` runs it,
+ *  as the install pass puts the plan's before its installer; nothing for a vendor without them. */
+function discloseFirstRun(cli: AgentCli, host: InstallHost): void {
+  const vendor: Vendor = VENDORS[cli.command];
+  discloseWrites(cli, vendor.firstRun?.(host) ?? []);
+}
+
 /** For a CLI nobody just installed; the vendor's path is tried after PATH, since an installer's
  *  PATH edit lands in new shells, not this process. */
-function proveOnPath(cli: AgentCli, deps: CliInstallDeps, searchPath: string): Proof {
+function proveOnPath(
+  cli: AgentCli,
+  deps: CliInstallDeps,
+  searchPath: string,
+  host: InstallHost,
+): Proof {
   const look = classifyAgentCli(cli.command, deps.look(cli.command, searchPath));
   if (look.kind === "command-script") return { kind: "broken", path: look.path, detail: look.note };
-  if (look.kind === "found") return proveBinary(cli, deps, look.path, searchPath, ".");
+  if (look.kind === "found") {
+    discloseFirstRun(cli, host);
+    return proveBinary(cli, deps, look.path, searchPath, ".");
+  }
 
-  const candidate = installedBinaryPath(cli, currentHost());
+  const candidate = installedBinaryPath(cli, host);
   if (!fs.exists(candidate)) return { kind: "absent", candidate };
+
+  discloseFirstRun(cli, host);
   return proveBinary(cli, deps, candidate, searchPath, notOnPathTail(candidate));
 }
 
@@ -625,11 +644,11 @@ function disclosedKind(
  *  only the plan needs it told, since the entry the installer makes never reaches the overlay. */
 function discloseWrites(
   cli: AgentCli,
-  command: InstallerCommand,
+  writes: readonly VendorWrite[],
   earlier: ReadonlySet<string> = new Set(),
 ): void {
   const dry = fs.dryRunActive();
-  for (const write of command.writes) {
+  for (const write of writes) {
     const own = write.kind === "remove" && write.by !== undefined;
     if (own && !dry) continue;
 
@@ -728,7 +747,7 @@ async function installCli(
   );
   // Disclosed before this installer's own paths join `planned`: what it creates itself is no
   // earlier installer's.
-  discloseWrites(cli, command, planHost.planned);
+  discloseWrites(cli, command.writes, planHost.planned);
   for (const write of command.writes) {
     if (write.kind !== "value") planned.add(write.path);
   }
@@ -753,8 +772,9 @@ export async function installAgentClis(
   switch (setup.mode) {
     case "verify-only": {
       const searchPath = hostSearchPath();
+      const host = deps.host();
       for (const cli of AGENT_CLIS) {
-        const proof = proveOnPath(cli, deps, searchPath);
+        const proof = proveOnPath(cli, deps, searchPath, host);
         if (proof.kind === "broken") {
           consola.warn(
             `${cli.name}: ${proof.path} is installed, but '${cli.command} --version' did not run (${proof.detail}).`,

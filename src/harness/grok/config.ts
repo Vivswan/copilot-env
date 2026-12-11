@@ -14,7 +14,9 @@ import {
   directClientHeaders,
   type IdentityAndHost,
 } from "../../copilot/integration_identity.ts";
+import { canonicalPath } from "../../lib/fs/canonical_path.ts";
 import * as fs from "../../lib/fs/facade.ts";
+import { displayUrl } from "../../lib/net/display_url.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { dottedKey, type NonEmpty, nonEmpty } from "../../lib/text/json.ts";
@@ -41,7 +43,6 @@ import {
 import { reportRendering, unfilledPickerLine } from "../wiring/rendering.ts";
 import { GROK_API_KEY_ENV, readGrokEnv, renderGrokEnv, writeGrokEnv } from "./env.ts";
 import {
-  displayUrl,
   GROK_API_BACKENDS,
   MODEL_TABLES_KEY,
   MODELS_KEY,
@@ -54,7 +55,6 @@ import {
 } from "./inspect.ts";
 import { GROK_PICKER_WIRES, grokPickerReadiness } from "./models.ts";
 import {
-  canonicalPath,
   defaultGrokHome,
   grokConfigPath,
   grokEnvPath,

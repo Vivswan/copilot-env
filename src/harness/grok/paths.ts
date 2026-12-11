@@ -2,9 +2,8 @@
 // for it. GROK_HOME relocates grok's home whole (config.toml, sessions/, auth.json, logs/), so a
 // named profile gets a home of its own under copilot-env's root home; the default profile keeps
 // grok's own home (~/.grok, or the shell's GROK_HOME unless that export names one of ours).
-import { basename, dirname, join, resolve } from "node:path";
-import * as fs from "../../lib/fs/facade.ts";
-import { foldPath } from "../../lib/fs/report_write.ts";
+import { dirname, join } from "node:path";
+import { canonicalPath } from "../../lib/fs/canonical_path.ts";
 import { userHomeDir } from "../../lib/os/home.ts";
 import { resolveRootHome } from "../../store/paths.ts";
 import {
@@ -36,27 +35,6 @@ function grokRoot(): string {
  *  home. Never inside the profile's daemon home, whose existence means a daemon runs there. */
 export function grokProfileHome(name: ProfileName): string {
   return join(grokRoot(), name);
-}
-
-/** One path as the filesystem reaches it: the deepest existing ancestor through realpath (a
- *  symlink alias of a home names the home), the rest lexically, then folded as the platform
- *  compares paths (foldPath). The claim paths and the managed-home comparison share it, so a
- *  spelling through an alias, a `..`, or another case is the same file. A realpath the OS refuses
- *  falls back to the folded spelling. */
-export function canonicalPath(path: string): string {
-  let head = resolve(path);
-  const tail: string[] = [];
-  while (!fs.exists(head)) {
-    const parent = dirname(head);
-    if (parent === head) return foldPath(path);
-    tail.unshift(basename(head));
-    head = parent;
-  }
-  try {
-    return foldPath(join(fs.realpath(head), ...tail));
-  } catch {
-    return foldPath(path);
-  }
 }
 
 /** Whether a GROK_HOME value is one of OUR named homes, by shape: the one export `agent profile

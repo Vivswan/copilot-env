@@ -8,6 +8,7 @@
 //   the rest                       -> redirect the home, the model list, or the credential
 // GROK_DEFAULT_MODEL stays: an explicit choice of the user's, judged by the start on the model grok
 // WILL run, in grok 1.0.106's order: `-m` / `--model`, else that variable, else `[models] default`.
+import { displayUrl } from "../../lib/net/display_url.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
 import { CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
 import type { Profile } from "../../store/profile.ts";
@@ -15,7 +16,6 @@ import { type HarnessLaunch, jsonEvents, type LaunchPlan, type LiveLaunch } from
 import { PROBE_PROMPT } from "../live_probe.ts";
 import { GROK_API_KEY_ENV, type GrokEnv } from "./env.ts";
 import {
-  displayUrl,
   type GrokWiringStatus,
   grokOtherDetail,
   inspectGrokProfile,

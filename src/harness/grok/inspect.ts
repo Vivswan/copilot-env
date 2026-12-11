@@ -60,17 +60,6 @@ function globMatches(pattern: string, value: string): boolean {
   return new RegExp(`^${pattern.split("*").map(literal).join(".*")}$`).test(value);
 }
 
-/** THE one way a base_url reaches a report, text or JSON: a strict URL parse, `http:` or `https:`
- *  alone, then `origin + pathname`. For those two schemes the URL standard makes origin + pathname
- *  exactly scheme, host, port, and path, so no shape can carry userinfo, a query, or a fragment
- *  through; every other scheme (`blob:` wraps an inner URL in its pathname, `ftp:`, `ws:`), and
- *  text no parser takes, prints `<unparseable base_url>`. */
-export function displayUrl(url: string): string {
-  const parsed = URL.canParse(url) ? new URL(url) : null;
-  if (parsed === null || !/^https?:$/.test(parsed.protocol)) return "<unparseable base_url>";
-  return `${parsed.origin}${parsed.pathname}`;
-}
-
 /** Minted with providerMode by inspectGrokWiring so consumers switch on it instead of re-deriving.
  *    "custom"          -> `[models] default` names a model copilot-env does not manage
  *    "table"           -> the selected managed table would not reach Copilot through our credential

@@ -16,6 +16,7 @@ import { isTomlTable, parseToml } from "../text/toml.ts";
 import type { ShownValue } from "./disk.ts";
 import * as disk from "./disk.ts";
 import type { Overlay, OverlayEntry } from "./overlay.ts";
+import { writeReportLine } from "./report_write.ts";
 
 type FileVerdict = "create" | "rewrite" | "same" | "delete";
 
@@ -371,7 +372,7 @@ export function renderDryRun(
 ): string[] {
   if (changes.length === 0 && disclosed.length === 0) return ["Nothing would be written."];
   return [
-    ...disclosed.map((write) => `${write.kind} -> ${write.path} (${write.detail})`),
+    ...disclosed.map((write) => writeReportLine(write.kind, write.path, write.detail)),
     ...changes.flatMap(fileLines),
   ];
 }

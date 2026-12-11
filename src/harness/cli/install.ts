@@ -14,7 +14,7 @@ import { assertNever } from "../../lib/errors/assert.ts";
 import { errMessage } from "../../lib/errors/error.ts";
 import { discloseToDryRun } from "../../lib/fs/dry_run.ts";
 import * as fs from "../../lib/fs/facade.ts";
-import { reportValueWrite, reportWrite } from "../../lib/fs/report_write.ts";
+import { reportDisclosedWrite, reportValueWrite } from "../../lib/fs/report_write.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
 import { type CommandLook, childEnv, currentPath, findCommand } from "../../lib/os/command.ts";
 import { withPowershellChildEnv } from "../../lib/os/powershell.ts";
@@ -702,7 +702,8 @@ function disclosedKind(
 }
 
 /** On the ledger before the installer runs; under a dry run, on the plan: the installer is a
- *  process outside the fs seam, so its writes reach the plan by this disclosure alone. A row
+ *  process outside the fs seam, so its writes reach the plan by this disclosure alone, and both
+ *  print one line per row (three installers appending to one rc file are three lines). A row
  *  signed by copilot-env (VendorWrite.by) lands through the seam, which names it as it lands;
  *  only the plan needs it told, since the entry the installer makes never reaches the overlay. */
 function discloseWrites(
@@ -719,7 +720,7 @@ function discloseWrites(
     const kind = disclosedKind(write, earlier);
     if (dry) discloseToDryRun({ kind, path: write.path, detail });
     else if (write.kind === "value") reportValueWrite(write.path, detail);
-    else reportWrite(kind, write.path, detail);
+    else reportDisclosedWrite(kind, write.path, detail);
   }
 }
 

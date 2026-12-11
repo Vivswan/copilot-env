@@ -5,6 +5,7 @@ import {
   deferWriteReports,
   flushWriteReports,
   hideWritesUnder,
+  reportDisclosedWrite,
   reportValueWrite,
 } from "../../../src/lib/fs/report_write.ts";
 import { JsonStore } from "../../../src/store/json_store.ts";
@@ -157,15 +158,36 @@ const CONTRACTS: ContractCase[] = [
   },
 ];
 
-// A registry value is no path: resolved against cwd it could fall under a home and vanish, so it
-// takes the value road, which only dedups.
-test("a value write (the Windows User PATH) is named once, as rewritten, whatever the cwd", () => {
-  deferWriteReports();
-  reportValueWrite("HKCU\\Environment\\Path", "the User PATH, by the Codex CLI installer");
-  reportValueWrite("HKCU\\Environment\\Path", "again");
-  expect(flushWriteReports()).toEqual([
-    "rewritten -> HKCU\\Environment\\Path (the User PATH, by the Codex CLI installer)",
-  ]);
+// A disclosure speaks for an installer's write, one line each as the dry run's plan prints one
+// row: the per-path dedup swallowed the second and third installer's append to ~/.bashrc on a
+// live `agent shell clis` while the dry run named all three (2026-12-11). A registry value is no
+// path: resolved against cwd it could fall under a home and vanish, so it takes the value road.
+test("a disclosed write prints per disclosure, before and after the seam's own write of that path, which prints too, and a value write (the Windows User PATH) prints each time, as rewritten, whatever the cwd", () => {
+  let dir = tempDir("copilot-report-");
+  try {
+    const rc = join(dir, ".bashrc");
+    deferWriteReports();
+    reportDisclosedWrite("created", rc, "a PATH block it appends, by the Codex CLI installer");
+    reportDisclosedWrite("rewritten", rc, "a PATH line it appends, by the OpenCode CLI installer");
+    fs.writeText(rc, "", { atomic: false, detail: "shell integration wired" });
+    reportDisclosedWrite(
+      "rewritten",
+      rc,
+      "a PATH line it appends, by the Antigravity CLI installer",
+    );
+    reportValueWrite("HKCU\\Environment\\Path", "the User PATH, by the Codex CLI installer");
+    reportValueWrite("HKCU\\Environment\\Path", "the User PATH, by the Grok CLI installer");
+    expect(flushWriteReports()).toEqual([
+      `created -> ${rc} (a PATH block it appends, by the Codex CLI installer)`,
+      `rewritten -> ${rc} (a PATH line it appends, by the OpenCode CLI installer)`,
+      `created -> ${rc} (shell integration wired)`,
+      `rewritten -> ${rc} (a PATH line it appends, by the Antigravity CLI installer)`,
+      "rewritten -> HKCU\\Environment\\Path (the User PATH, by the Codex CLI installer)",
+      "rewritten -> HKCU\\Environment\\Path (the User PATH, by the Grok CLI installer)",
+    ]);
+  } finally {
+    dir = removeDir(dir);
+  }
 });
 
 test("the transient cleanup names only a proven change", () => {

@@ -799,7 +799,11 @@ function grokWindowsWrites(host: InstallHost, binary: string): VendorWrite[] {
     },
     ...grokConfigWrites(host),
     ...grokDeploymentWrites(host, grokHome),
-    { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
+    {
+      kind: "value",
+      path: WINDOWS_USER_PATH,
+      detail: "the User PATH, when its directory is not on it",
+    },
     grokSecondNameRemoval(host),
   ];
 }
@@ -1039,7 +1043,11 @@ function opencodeOsWrites(host: InstallHost, binary: string): VendorWrite[] {
         path: win32.join(bin, `${OPENCODE_SHIM_NAME}.cmd`),
         detail: `its second name, a cmd shim of opencode.exe; ${removed}`,
       },
-      { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
+      {
+        kind: "value",
+        path: WINDOWS_USER_PATH,
+        detail: "the User PATH, when its directory is not on it",
+      },
     ];
   }
   return [

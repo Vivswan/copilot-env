@@ -43,6 +43,7 @@ import {
 import { type CommandLook, findCommand } from "../../../src/lib/os/command.ts";
 import { CI_RC_DIR_ENV, MARKER } from "../../../src/shell/integration.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
+import { linesNaming } from "../../helpers/dry_run.ts";
 import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
 import { captureChannels } from "../../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../../helpers/testing.ts";
@@ -1273,6 +1274,20 @@ test("the disclosed profile file is the one each vendor's script picks from the 
     path: "HKCU\\Environment\\Path",
     detail: "the User PATH",
   });
+  // The Grok installer (install.ps1's `-notcontains`) and copilot-env's OpenCode steps write the
+  // User PATH only when their bin dir is no entry of it: the row carries the condition.
+  for (const cli of [GROK, OPENCODE]) {
+    const plan = planCliInstall(cli, null, host("win32"), false);
+    const rows = plan.kind === "run" ? plan.command.writes : [];
+    expect(
+      rows.find((write) => write.kind === "value"),
+      `${cli.command} win32`,
+    ).toEqual({
+      kind: "value",
+      path: "HKCU\\Environment\\Path",
+      detail: "the User PATH, when its directory is not on it",
+    });
+  }
   for (const [name, at, path] of COPILOT_PROFILE_ROWS) {
     expect(pathEdit(COPILOT, at), `copilot ${name}`).toEqual({
       kind: "file",
@@ -2204,6 +2219,9 @@ interface FixtureOpts {
   /** The vendors' install dir is NOT on PATH: a fresh host whose installer edit lands in new shells. */
   vendorOffPath?: boolean;
 
+  /** A ~/.bashrc already in the fixture HOME: the rows the ledger and the plan name for it compare exactly, an edit of a file that exists carrying no conditional clause. */
+  homeRc?: boolean;
+
   /** `owner/name` -> its release pages, or the HTTP status its lookup answers. */
   releases?: Record<string, unknown[][] | number>;
 
@@ -2296,6 +2314,7 @@ function stageFixture(opts: FixtureOpts): Fixture {
   }
   const bashrc = join(rcDir, ".bashrc");
   writeFileSync(bashrc, "");
+  if (opts.homeRc) writeFileSync(join(home, ".bashrc"), "");
   symlinkSync("/bin/sh", join(pathBin, "sh"));
   for (const command of opts.preinstalled ?? []) shim(join(pathBin, command));
   for (const command of opts.brokenOnPath ?? [])
@@ -2429,13 +2448,9 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `created -> ${join(f.home, ".grok", "completions")}/ (its bash and zsh completions, by the Grok CLI installer)`,
       `created -> ${join(f.home, ".config", "fish", "completions", "grok.fish")} (its fish completions, gork.fish beside it, by the Grok CLI installer)`,
       `created -> ${join(f.home, ".grok", "config.toml")} (the [cli] block it owns: the installer, and the channel when it is alpha or enterprise; the file made, by the Grok CLI installer)`,
-      // The ledger names a path once: on Linux Codex's row named ~/.bashrc first; on macOS Codex
-      // picks ~/.bash_profile, so grok's line is the first for ~/.bashrc.
-      ...(process.platform === "darwin"
-        ? [
-            `created -> ${join(f.home, ".bashrc")} (a PATH and completions block it appends, by the Grok CLI installer)`,
-          ]
-        : []),
+      // One line per installer's row: on Linux Codex's row named ~/.bashrc already, and grok's
+      // append to it is named all the same.
+      `created -> ${join(f.home, ".bashrc")} (a PATH and completions block it appends, by the Grok CLI installer)`,
       // copilot-env's own line lands through the seam once the installer ran, before the proof.
       `deleted -> ${join(f.grokBin, "agent")} (grok's second name, the same as copilot-env's agent; copilot-env removes it, by copilot-env)`,
       // OpenCode's rows: the bash fixture HOME holds no rc file, so no PATH line is planned; the
@@ -2471,8 +2486,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
   {
     // The removal's own guard, past the refusal (which keeps a foreign agent out of the bin dir
     // before the installer runs): a regular file under that name is nobody's link, so it stays,
-    // and no ledger line claims it went (the line is pinned by its detail: the ledger dedups per
-    // process, so an earlier row's Claude lines say nothing here).
+    // and no ledger line claims it went (pinned by the line's detail, which no other row carries).
     name: "copilot-env removes only Grok's own agent link: a file of someone else's under that name stays beside grok and gork, with no deleted line of its own",
     opts: { foreignGrokAgent: true },
     args: { clis: INSTALL },
@@ -2964,6 +2978,44 @@ test.skipIf(process.platform === "win32")(
         dir = removeDir(dir);
         proxyHome = removeDir(proxyHome);
       }
+    }
+  },
+);
+
+// The live ledger of `agent shell clis` named ~/.bashrc once (Codex's row) while its dry run named
+// every installer's append to it (2026-12-11): the seam's per-path dedup had swallowed the rest.
+// The plan prints one row per disclosure, so the live ledger must name the same rows.
+test.skipIf(process.platform === "win32")(
+  "the live ledger names every installer's edit of one rc file: the rows the dry run plans for it",
+  async () => {
+    const restore = envSnapshot(CLI_ENV_EXTRAS);
+    let dir = "";
+    let proxyHome = isolateProxyHome("copilot-setup-clis-home-");
+    try {
+      // The vendors' bin dirs off PATH, as on the fresh host whose rc files the installers edit.
+      const fixture = stageFixture({ homeRc: true, vendorOffPath: true });
+      dir = fixture.dir;
+      const row = ` -> ${join(fixture.home, ".bashrc")} (`;
+      const dry = await captureChannels(
+        () => runShell({ clis: INSTALL, dryRun: true }, fixture.deps),
+        { writeReports: true },
+      );
+      const live = await captureChannels(() => runShell({ clis: INSTALL }, fixture.deps), {
+        writeReports: true,
+      });
+      const planned = linesNaming(dry.stdout, row).map((line) => line.trim());
+      // Codex's bash pick is ~/.bash_profile on macOS; the other three append to ~/.bashrc everywhere.
+      expect(planned.map((line) => line.slice(line.lastIndexOf(", by ") + 5, -1))).toEqual([
+        ...(process.platform === "darwin" ? [] : ["the Codex CLI installer"]),
+        "the Antigravity CLI installer",
+        "the Grok CLI installer",
+        "the OpenCode CLI installer",
+      ]);
+      expect(linesNaming(live.stderr, row)).toEqual(planned);
+    } finally {
+      restore();
+      dir = removeDir(dir);
+      proxyHome = removeDir(proxyHome);
     }
   },
 );

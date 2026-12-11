@@ -9,12 +9,14 @@ import { grokUserAgentFor } from "../../../src/harness/wiring/direct_user_agent.
 import {
   CHAT_WIRE,
   fetchPickerModels,
+  type PickerModel,
   type PickerWire,
   pickerModels,
   proxyCatalogAccess,
   resolvePicker,
 } from "../../../src/harness/wiring/picker.ts";
 import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
+import type { NonEmpty } from "../../../src/lib/text/json.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
 import { expect, removeDir, test } from "../../helpers/testing.ts";
@@ -35,19 +37,27 @@ function pickerEntry(
   };
 }
 
+/** A hand-written effort list in the shape of a catalog entry's `supports.reasoning_effort`. */
+const GROK_EFFORTS: NonEmpty<string> = ["low", "medium", "high", "xhigh"];
+
 /** Hand-written in Copilot's /models shape: chat-completions ids among responses-only ones (one
  *  with the ws transport variant beside the route), one serving both with the responses route
  *  listed first, one with a name and limits, one listing no endpoint at all, a pickerless legacy
- *  id, an embeddings model. */
+ *  id, an embeddings model; one lists its reasoning efforts, one an empty list. */
 const CATALOG = {
   data: [
     pickerEntry("claude-haiku-5.5", ["/v1/messages", "/chat/completions"], {
       name: "Claude Haiku 5.5",
       capabilities: { type: "chat", limits: { max_context_window_tokens: 200_000 } },
     }),
-    pickerEntry("gpt-6-sol", ["/responses", "ws:/responses"]),
+    pickerEntry("gpt-6-sol", ["/responses", "ws:/responses"], {
+      capabilities: { type: "chat", supports: { reasoning_effort: [] } },
+    }),
     pickerEntry("mai-code-2", ["/responses", "/chat/completions"]),
-    pickerEntry("grok-4.6", ["/responses"], { name: "Grok 4.6" }),
+    pickerEntry("grok-4.6", ["/responses"], {
+      name: "Grok 4.6",
+      capabilities: { type: "chat", supports: { reasoning_effort: GROK_EFFORTS } },
+    }),
     { id: "gpt-4o-pickable", model_picker_enabled: true, capabilities: { type: "chat" } },
     { id: "gpt-4o", model_picker_enabled: false, capabilities: { type: "chat" } },
     {
@@ -61,25 +71,78 @@ const CATALOG = {
 
 const BOTH_WIRES: readonly PickerWire[] = ["chat", "responses"];
 
+/** The rows the configured-picker case expects: a stored entry with metadata of its own, and two configured ids as the catalog lists them and as they land bare. */
+const MINI: PickerModel = {
+  id: "gpt-4o-mini",
+  wire: "chat",
+  name: "Mini",
+  contextWindow: 1,
+  reasoningEfforts: null,
+};
+
+const GROK_LISTED: PickerModel = {
+  id: "grok-4.6",
+  wire: "responses",
+  name: "Grok 4.6",
+  contextWindow: null,
+  reasoningEfforts: GROK_EFFORTS,
+};
+
+const HAIKU_LISTED: PickerModel = {
+  id: "claude-haiku-5.5",
+  wire: "chat",
+  name: "Claude Haiku 5.5",
+  contextWindow: 200_000,
+  reasoningEfforts: null,
+};
+
+const GROK_BARE: PickerModel = {
+  id: "grok-4.6",
+  wire: "chat",
+  name: null,
+  contextWindow: null,
+  reasoningEfforts: null,
+};
+
+const HAIKU_BARE: PickerModel = { ...GROK_BARE, id: "claude-haiku-5.5" };
+
 // What would drift silently: agy's picker gaining a responses-only id its gateway cannot post to,
 // grok's losing them, a model serving both routes rendered on the responses wire (the harness's
 // wire order decides, never the catalog's endpoint order), or an entry listing no endpoint at all
 // (the shape of Copilot's legacy ids) rendered on a wire it never named.
 test(
   "pickerModels keeps the pickable chat ids in catalog order, each on the first wire its endpoints " +
-    "list (none listed: out), with the name and context window the entry lists; the chat wire " +
+    "list (none listed: out), with the name, context window, and efforts the entry lists (an empty " +
+    "list says nothing); the chat wire " +
     "alone is agy's picker; a body that is no catalog is refused",
   () => {
-    const haiku = { id: "claude-haiku-5.5", name: "Claude Haiku 5.5", contextWindow: 200_000 };
+    const haiku = {
+      id: "claude-haiku-5.5",
+      name: "Claude Haiku 5.5",
+      contextWindow: 200_000,
+      reasoningEfforts: null,
+    };
     expect(pickerModels(CATALOG, CHAT_WIRE)).toEqual([
       { ...haiku, wire: "chat" },
-      { id: "mai-code-2", wire: "chat", name: null, contextWindow: null },
+      { id: "mai-code-2", wire: "chat", name: null, contextWindow: null, reasoningEfforts: null },
     ]);
     expect(pickerModels(CATALOG, BOTH_WIRES)).toEqual([
       { ...haiku, wire: "chat" },
-      { id: "gpt-6-sol", wire: "responses", name: null, contextWindow: null },
-      { id: "mai-code-2", wire: "chat", name: null, contextWindow: null },
-      { id: "grok-4.6", wire: "responses", name: "Grok 4.6", contextWindow: null },
+      {
+        id: "gpt-6-sol",
+        wire: "responses",
+        name: null,
+        contextWindow: null,
+        reasoningEfforts: null,
+      },
+      { id: "mai-code-2", wire: "chat", name: null, contextWindow: null, reasoningEfforts: null },
+      {
+        id: "grok-4.6",
+        wire: "responses",
+        name: "Grok 4.6",
+        contextWindow: null,
+        reasoningEfforts: GROK_EFFORTS,
+      },
     ]);
     expect(pickerModels({ data: [] }, BOTH_WIRES)).toEqual([]);
     expect(() => pickerModels({ models: [] }, CHAT_WIRE)).toThrow(/no data array/);
@@ -183,33 +246,28 @@ test("resolvePicker fetches as the client the access names: the daemon's codex_e
     // standing in for an id the catalog does not list or when the fetch fails (said), bare
     // otherwise; no refresh fetches nothing.
     const access = () => Promise.resolve({ token: "gho_x", pair, client: "grok" as const });
-    const stored = [{ id: "gpt-4o-mini", wire: "chat" as const, name: "Mini", contextWindow: 1 }];
     const configured = {
       configured: ["grok-4.6", "gpt-4o-mini", "claude-haiku-5.5"],
-      stored,
+      stored: [MINI],
       access,
       wires: BOTH_WIRES,
     };
     const onFailure = mock((_message: string): void => {});
     expect(await resolvePicker({ ...configured, refresh: true, fetchImpl, onFailure })).toEqual([
-      { id: "grok-4.6", wire: "responses", name: "Grok 4.6", contextWindow: null },
-      { id: "gpt-4o-mini", wire: "chat", name: "Mini", contextWindow: 1 },
-      { id: "claude-haiku-5.5", wire: "chat", name: "Claude Haiku 5.5", contextWindow: 200_000 },
+      GROK_LISTED,
+      MINI,
+      HAIKU_LISTED,
     ]);
     const failing = (): Promise<Response> => Promise.resolve(new Response("", { status: 503 }));
     expect(
       await resolvePicker({ ...configured, refresh: true, fetchImpl: failing, onFailure }),
-    ).toEqual([
-      { id: "grok-4.6", wire: "chat", name: null, contextWindow: null },
-      { id: "gpt-4o-mini", wire: "chat", name: "Mini", contextWindow: 1 },
-      { id: "claude-haiku-5.5", wire: "chat", name: null, contextWindow: null },
-    ]);
+    ).toEqual([GROK_BARE, MINI, HAIKU_BARE]);
     expect(onFailure.mock.calls).toEqual([["GET https://copilot.example/models returned 503 "]]);
     const before = agents.length;
     expect(await resolvePicker({ ...configured, refresh: false, fetchImpl, onFailure })).toEqual([
-      { id: "grok-4.6", wire: "chat", name: null, contextWindow: null },
-      { id: "gpt-4o-mini", wire: "chat", name: "Mini", contextWindow: 1 },
-      { id: "claude-haiku-5.5", wire: "chat", name: null, contextWindow: null },
+      GROK_BARE,
+      MINI,
+      HAIKU_BARE,
     ]);
     expect(agents.length).toBe(before);
 

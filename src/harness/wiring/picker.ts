@@ -15,6 +15,7 @@ import {
 import { fetchModelCatalog } from "../../copilot/models/models_fetch.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
 import { liveLookupsDisabled } from "../../lib/os/live_lookups.ts";
+import type { NonEmpty } from "../../lib/text/json.ts";
 import { MODEL_LIST_AUTO, modelListIds } from "../../store/config_registry.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { type Profile, profileLabel } from "../../store/profile.ts";
@@ -46,13 +47,14 @@ export const CHAT_COMPLETIONS_SMOKE: EndpointSmoke = {
 /** A Copilot wire a picker harness posts: agy the chat-completions wire alone, grok the responses wire too. */
 export type PickerWire = "chat" | "responses";
 
-/** One picker entry: the id the CLI sends, the wire its table posts on, and the name and context
- *  window the catalog lists (null: not listed). */
+/** One picker entry: the id the CLI sends, the wire its table posts on, and the name, context
+ *  window, and reasoning efforts the catalog lists for it (null: not listed). */
 export interface PickerModel {
   id: string;
   wire: PickerWire;
   name: string | null;
   contextWindow: number | null;
+  reasoningEfforts: NonEmpty<string> | null;
 }
 
 /** The `<id>.models` keys: a harness's picker named outright by the user. */
@@ -65,8 +67,8 @@ function wireOf(endpoints: readonly string[], wires: readonly PickerWire[]): Pic
 }
 
 /** The ids `wires` serve, in catalog order, each on the first of `wires` its entry lists, with
- *  the name and limits its entry carries. A body that is not a catalog throws (parseModelList's
- *  rule), so schema drift never empties a picker. */
+ *  the name, limits, and efforts its entry carries. A body that is not a catalog throws
+ *  (parseModelList's rule), so schema drift never empties a picker. */
 export function pickerModels(catalog: unknown, wires: readonly PickerWire[]): PickerModel[] {
   const entries = new Map<string, ModelListEntry>(
     parseModelList(catalog).map((entry) => [entry.id, entry]),
@@ -75,11 +77,13 @@ export function pickerModels(catalog: unknown, wires: readonly PickerWire[]): Pi
   for (const model of parseAvailableModels(catalog)) {
     const wire = wireOf(model.endpoints, wires);
     if (wire === null) continue;
+    const entry = entries.get(model.id);
     models.push({
       id: model.id,
       wire,
-      name: entries.get(model.id)?.name ?? null,
-      contextWindow: entries.get(model.id)?.contextWindow ?? null,
+      name: entry?.name ?? null,
+      contextWindow: entry?.contextWindow ?? null,
+      reasoningEfforts: entry?.reasoningEfforts ?? null,
     });
   }
   return models;
@@ -101,15 +105,16 @@ export function configuredPicker(key: ModelListKey, profile: Profile): string[] 
   return modelListIds(value);
 }
 
-/** An id with no metadata: a stored list's entry, or a configured id never rendered. The chat
- *  wire is the one every picker harness posts, and grok's own default for a table naming no backend. */
-function bareModel(id: string): PickerModel {
-  return { id, wire: "chat", name: null, contextWindow: null };
+/** An id with no metadata: a stored list's entry, a configured id never rendered, a probe's one
+ *  table. The chat wire is the one every picker harness posts, and grok's own default for a table
+ *  naming no backend. */
+export function barePickerModel(id: string): PickerModel {
+  return { id, wire: "chat", name: null, contextWindow: null, reasoningEfforts: null };
 }
 
 /** Ids alone as a picker, for a stored list that carries no metadata. */
 export function pickerOfIds(ids: readonly string[]): PickerModel[] {
-  return ids.map(bareModel);
+  return ids.map(barePickerModel);
 }
 
 /** Copilot's catalog under `harness`'s own header set (harnessClientHeaders: its User-Agent, the
@@ -233,5 +238,5 @@ export async function resolvePicker(policy: PickerPolicy): Promise<PickerModel[]
   const listed = refresh && !liveLookupsDisabled() ? await fetchedPicker(policy) : null;
   if (configured === null) return listed === null ? stored : [...listed.values()];
   const known = new Map(stored.map((model) => [model.id, model]));
-  return configured.map((id) => listed?.get(id) ?? known.get(id) ?? bareModel(id));
+  return configured.map((id) => listed?.get(id) ?? known.get(id) ?? barePickerModel(id));
 }

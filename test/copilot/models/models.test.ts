@@ -588,6 +588,7 @@ test("mergeDiscoveredModels: every row carries the identities listing it (matche
         contextWindow: 200_000,
         maxOutput: 64_000,
         preview: false,
+        reasoningEfforts: null,
       },
       {
         id: "claude-opus-4.8[1m]",
@@ -597,6 +598,7 @@ test("mergeDiscoveredModels: every row carries the identities listing it (matche
         contextWindow: 1_000_000,
         maxOutput: 64_000,
         preview: false,
+        reasoningEfforts: null,
       },
     ],
     {
@@ -671,6 +673,7 @@ test("mergeDiscoveredModels: every row carries the identities listing it (matche
     contextWindow: 1_000_000,
     maxOutput: null,
     preview: false,
+    reasoningEfforts: null,
     identities: ["copilot-developer-cli", "vscode-chat"],
   });
 });

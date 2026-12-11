@@ -22,6 +22,7 @@ grok reads its config from `GROK_HOME` (default `~/.grok`). copilot-env writes m
     env_key      = "COPILOT_ENV_GROK_API_KEY"     the credential, never the value
     extra_headers                                 Direct only: the request headers Copilot expects
     context_window, name                          from Copilot's catalog, where listed
+    reasoning_efforts                             the efforts Copilot lists for the model, where it lists any
   [models]
     default         = "<first id>"                the turn's model
     session_summary = "<first id>"                the session-title call
@@ -49,7 +50,8 @@ grok 1.0.106 sent no model-list request to a table's `base_url` in any probed st
 
 - **`auto` (the default):** every chat model Copilot's catalog lists for grok, in catalog order, each table with the name and context window the catalog lists. On Direct it is the catalog grok's own requests see (grok's User-Agent with the integration id Copilot accepts under it); on the proxy, the one the daemon fetches as itself (`codex_exec`).
 - **Each table's `api_backend` follows the model's route.** A model listing `/chat/completions` gets `chat_completions`; one listing `/responses` alone gets `responses` (`grok-4.6`, `grok-4.7`, and the GPT and MAI families on a seat that lists them). `base_url` is the same for both: grok appends the route to it as written, and the daemon serves both routes.
-- **Copilot's `grok-4.6` takes the place of xAI's.** grok 1.0.106 has a built-in `grok-4.6`; a managed table under that id stands in for it while the table stands (`grok models` lists the id once, `-m grok-4.6` posts to Copilot). Without the table, the id is grok's own again, as in a fresh home.
+- **Each table declares the efforts Copilot lists for its model** (`reasoning_efforts` rows), so grok's `/effort` menu, `--effort`, and an ACP client's effort picker offer exactly those: `low` to `xhigh` for `grok-4.7`, `none` to `max` on some GPT ids, none for `claude-haiku-4.5` (no rows, no menu). The default row is `medium` where listed, else the first; `[models] default_reasoning_effort` and `/effort` override it.
+- **Copilot's `grok-4.6` takes the place of xAI's.** grok 1.0.106 has a built-in `grok-4.6`; a managed table under that id stands in for it while the table stands (`grok models` lists the id once, `-m grok-4.6` posts to Copilot), its effort menu Copilot's list and its preselected effort the built-in's `high`. Without the table, the id is grok's own again, as in a fresh home.
 - **Copilot's legacy ids stay out.** `gpt-4o` and its dated kin are listed for no picker and with no route, so no table is rendered for them, though `/chat/completions` still answers them.
 - **A comma list:** `agent config set grok.models claude-sonnet-5.5,grok-4.6` names the managed tables at the next wiring pass (grok's built-ins stay). An explicit pass (`init`, `add`, `sync`) takes each listed id's route, name, and limits from the catalog; when the fetch fails or omits the id, its table's values stand, and an id with no table lands on the chat route until the catalog lists it on a route grok posts.
 - **A failed catalog fetch** keeps the previous tables (under a comma list, the listed ids' values) and says so. With none to keep under `auto`, no table lands and the empty picker is said with its cause: the pair the fetch ran as and the count it saw when Copilot answered (`0 chat-completions or responses models under grok-shell with copilot-developer-cli`), else the failure (a status, a timeout).

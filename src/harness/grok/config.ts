@@ -3,6 +3,8 @@
 // credential value the tables name by `env_key`, rendered into the profile's env file (env.ts).
 // grok 1.0.106 ran its `[auth_provider]` command in none of the probe's starts and `api_key` would
 // bake the value into the user's file, so every table reads the value from the start's environment.
+// A table's `reasoning_efforts` rows are the efforts Copilot's catalog lists for its model, so
+// grok's effort menu offers what the route accepts and nothing it refuses.
 //
 //   <GROK_HOME>/config.toml                  [model.<id>] per picker model, [models] default and
 //                                            session_summary = the first; the rest is the user's
@@ -15,7 +17,7 @@ import {
 import * as fs from "../../lib/fs/facade.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
-import { dottedKey } from "../../lib/text/json.ts";
+import { dottedKey, type NonEmpty, nonEmpty } from "../../lib/text/json.ts";
 import { isTomlTable, stringifyToml } from "../../lib/text/toml.ts";
 import { copilotApiResolvePort, openaiBaseUrl } from "../../proxy/port.ts";
 import { type OwnedArtifact, OwnershipLedger } from "../../store/ownership.ts";
@@ -29,6 +31,7 @@ import {
   directWriteIdentity,
 } from "../wiring/direct.ts";
 import {
+  barePickerModel,
   type CatalogAccess,
   configuredPicker,
   type PickerModel,
@@ -133,15 +136,32 @@ const MANAGED_HEADER_NAMES: ReadonlySet<string> = new Set(
   Object.keys(directGrokHeaders("x")).map((name) => name.toLowerCase()),
 );
 
+/** The effort row flagged `default` where Copilot lists it: grok's own neutral level (the default of its effort enum). Without a flag grok defaults to the first row. */
+const DEFAULT_REASONING_EFFORT = "medium";
+
+/** A table's `reasoning_efforts` rows: one per effort Copilot lists for the model, in Copilot's
+ *  order, each the `value` alone (grok fills the id and label from it), the default flagged on
+ *  `medium` where listed, else on the first. Copilot refused an effort outside the list on every
+ *  family probed but grok's own (a 400 naming the supported values, 2026-12-10), so nothing is
+ *  added to it. */
+function reasoningEffortRows(efforts: readonly string[]): Record<string, unknown>[] {
+  const chosen = efforts.includes(DEFAULT_REASONING_EFFORT) ? DEFAULT_REASONING_EFFORT : efforts[0];
+  return efforts.map((value) => (value === chosen ? { value, default: true } : { value }));
+}
+
 /** One picker model's managed fields. `env_key` is the marker every table of ours carries
  *  (managedGrokTables); `api_backend` follows the model's wire; `context_window` and `name` ride
- *  only where the catalog listed them. */
+ *  only where the catalog listed them, and `reasoning_efforts` where it listed efforts (none
+ *  listed: no rows, and the table declares no menu of its own). */
 export function managedGrokTable(model: PickerModel, route: GrokRoute): Record<string, unknown> {
   const table: Record<string, unknown> = { model: model.id };
   if (model.name !== null) table.name = model.name;
   table.base_url = grokBaseUrl(route);
   table.api_backend = GROK_API_BACKENDS[model.wire];
   if (model.contextWindow !== null) table.context_window = model.contextWindow;
+  if (model.reasoningEfforts !== null) {
+    table.reasoning_efforts = reasoningEffortRows(model.reasoningEfforts);
+  }
   table.env_key = GROK_API_KEY_ENV;
   if (route.mode === "direct") table.extra_headers = directGrokHeaders(route.integrationId);
   return table;
@@ -151,16 +171,11 @@ export function managedGrokTable(model: PickerModel, route: GrokRoute): Record<s
 const MANAGED_TABLE_KEYS: ReadonlySet<string> = new Set([
   ...Object.keys(
     managedGrokTable(
-      { id: "x", wire: "chat", name: "x", contextWindow: 1 },
+      { id: "x", wire: "chat", name: "x", contextWindow: 1, reasoningEfforts: ["x"] },
       { mode: "direct", baseUrl: DEFAULT_COPILOT_API_BASE, integrationId: "x" },
     ),
   ),
-  ...Object.keys(
-    managedGrokTable(
-      { id: "x", wire: "chat", name: null, contextWindow: null },
-      { mode: "proxy", port: "1" },
-    ),
-  ),
+  ...Object.keys(managedGrokTable(barePickerModel("x"), { mode: "proxy", port: "1" })),
 ]);
 
 /** The dotted leaves of a config a dry run prints redacted: a table's inline `api_key`, and every
@@ -216,15 +231,26 @@ function headerLeaves(path: readonly string[], holder: Record<string, unknown>):
 }
 
 /** The previous picker as the file holds it: each managed table's id with the wire its backend
- *  names (one not ours reads as the chat wire; the write re-renders the field) and the name and
- *  limits it carries, so a reuse and a configured list keep what the catalog once said. */
+ *  names (one not ours reads as the chat wire; the write re-renders the field) and the name,
+ *  limits, and efforts it carries, so a reuse and a configured list keep what the catalog once
+ *  said. */
 function storedPicker(doc: Record<string, unknown>): PickerModel[] {
   return managedGrokTables(doc).map(({ id, table }) => ({
     id,
     wire: wireOfBackend(table.api_backend) ?? "chat",
     name: typeof table.name === "string" ? table.name : null,
     contextWindow: typeof table.context_window === "number" ? table.context_window : null,
+    reasoningEfforts: storedEfforts(table.reasoning_efforts),
   }));
+}
+
+/** The efforts a stored table's `reasoning_efforts` rows name, in file order; null with none.
+ *  The default flag is not read back: the write re-derives it (reasoningEffortRows). */
+function storedEfforts(rows: unknown): NonEmpty<string> | null {
+  if (!Array.isArray(rows)) return null;
+  return nonEmpty(
+    rows.flatMap((row) => (isTomlTable(row) && typeof row.value === "string" ? [row.value] : [])),
+  );
 }
 
 /** An always-static write (the adapter's policy), so the credential is the value by type. */

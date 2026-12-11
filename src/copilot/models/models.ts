@@ -2,7 +2,7 @@
 // (parseCatalogModels), what a credential can pick (parseAvailableModels), and the picks a
 // built-in default lands.
 import * as v from "valibot";
-import { isRecord } from "../../lib/text/json.ts";
+import { isRecord, type NonEmpty, nonEmpty } from "../../lib/text/json.ts";
 import type { CatalogWire } from "../../store/config_registry.ts";
 import type { ModelListEntry } from "./model_list.ts";
 
@@ -144,9 +144,17 @@ function positiveNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
+/** The strings of a list, the ill-typed members dropped; null for anything else, an empty or
+ *  all-ill-typed list included, which says nothing, like an absent one. */
+function stringList(value: unknown): NonEmpty<string> | null {
+  if (!Array.isArray(value)) return null;
+  return nonEmpty(value.filter((item): item is string => typeof item === "string"));
+}
+
 export function toEntry(raw: Record<string, unknown>, id: string): ModelListEntry {
   const capabilities = isRecord(raw.capabilities) ? raw.capabilities : {};
   const limits = isRecord(capabilities.limits) ? capabilities.limits : {};
+  const supports = isRecord(capabilities.supports) ? capabilities.supports : {};
   return {
     id,
     name: nonEmptyString(raw.name),
@@ -155,5 +163,6 @@ export function toEntry(raw: Record<string, unknown>, id: string): ModelListEntr
     contextWindow: positiveNumber(limits.max_context_window_tokens),
     maxOutput: positiveNumber(limits.max_output_tokens),
     preview: raw.preview === true,
+    reasoningEfforts: stringList(supports.reasoning_effort),
   };
 }

@@ -15,7 +15,7 @@ import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import * as v from "valibot";
-import { bareId, RESPONSES_ENDPOINT } from "../../../copilot/models/models.ts";
+import { bareId, RESPONSES_ENDPOINT, toEntry } from "../../../copilot/models/models.ts";
 import { errMessage } from "../../../lib/errors/error.ts";
 import * as fs from "../../../lib/fs/facade.ts";
 import { removeScratchDir, type ScratchDir, scratchDir } from "../../../lib/fs/facade.ts";
@@ -24,7 +24,7 @@ import { liveLookupsDisabled } from "../../../lib/os/live_lookups.ts";
 import { createStderrLogger } from "../../../lib/terminal/logger.ts";
 import { caught } from "../../../lib/terminal/message.ts";
 import { sha256Hex } from "../../../lib/text/digest.ts";
-import { isRecord } from "../../../lib/text/json.ts";
+import { isRecord, type NonEmpty } from "../../../lib/text/json.ts";
 import { byCodeUnit } from "../../../lib/text/order.ts";
 import { stringifyToml } from "../../../lib/text/toml.ts";
 import { isDue } from "../../../lib/time/time.ts";
@@ -86,14 +86,6 @@ export interface CopilotModelLimits {
   maxPromptTokens: number;
 }
 
-/** A list the parser guarantees non-empty (an empty list reads as "unadvertised"). */
-type NonEmpty<T> = [T, ...T[]];
-
-function nonEmpty<T>(list: T[]): NonEmpty<T> | null {
-  const [first, ...rest] = list;
-  return first === undefined ? null : [first, ...rest];
-}
-
 /** One Copilot `/models` entry as the patcher consumes it (parseCopilotModels). */
 export interface CopilotCatalogModel {
   /** Both required: an entry missing either is skipped (parseCopilotModels). */
@@ -139,15 +131,12 @@ function parseCopilotModel(entry: unknown): [string, CopilotCatalogModel] | null
   const limits = parseLimits(capabilities.limits);
   if (limits === null) return null;
   const supports = isRecord(capabilities.supports) ? capabilities.supports : {};
-  // An empty (or all ill-typed) list says nothing: unadvertised, like an absent one.
-  const efforts = Array.isArray(supports.reasoning_effort)
-    ? supports.reasoning_effort.filter((e): e is string => typeof e === "string")
-    : [];
   const endpoints = Array.isArray(entry.supported_endpoints) ? entry.supported_endpoints : [];
   const model: CopilotCatalogModel = {
     limits,
     name: typeof entry.name === "string" ? entry.name : null,
-    reasoningEfforts: nonEmpty(efforts),
+    // The listing's reading of the field (toEntry), so the two consumers never disagree on it.
+    reasoningEfforts: toEntry(entry, id).reasoningEfforts,
     parallelToolCalls:
       typeof supports.parallel_tool_calls === "boolean" ? supports.parallel_tool_calls : null,
     codexServable:

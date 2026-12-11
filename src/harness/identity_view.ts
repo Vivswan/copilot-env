@@ -109,9 +109,9 @@ function mergedRows(
       for (const entry of verdict.models ?? []) mergeEntry(rows, { ...entry });
     }
   }
-  for (const { id, name, vendor, type, contextWindow, maxOutput, preview } of unlisted?.rows ??
-    []) {
-    mergeEntry(rows, { id, name, vendor, type, contextWindow, maxOutput, preview });
+  // An unlisted row carries its listing fields too; the catalog fields alone are merged.
+  for (const { unlisted: _unlisted, identities: _identities, ...fields } of unlisted?.rows ?? []) {
+    mergeEntry(rows, fields);
   }
   return rows;
 }

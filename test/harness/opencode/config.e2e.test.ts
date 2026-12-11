@@ -370,6 +370,29 @@ test(
   },
 );
 
+// What would drift silently: the first write and a re-render of the same picker laying the entry's
+// keys out in two orders. Right after `agent init --direct` on 2026-12-11, the first `agent profile
+// sync --opencode` said `rewritten` with the same ids and selection and the second `unchanged`: the
+// sync's `unchanged` is a byte compare, so the explicit re-render and the launcher's quiet reuse
+// must land the first write's text.
+test("a re-render of an unchanged picker lands the first write's bytes: the explicit sync and the quiet reuse alike", async () => {
+  isolate();
+  try {
+    new CopilotEnvConfig().del("opencode.models");
+    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+    const serving = (): Promise<Response> => Promise.resolve(Response.json(CATALOG));
+    const routed = { quiet: false, fetchImpl: serving };
+    await configureOpencodeConfig(WRITE, routed);
+    const initText = readFileSync(configPathOf(), "utf8");
+    await configureOpencodeConfig(WRITE, routed);
+    expect(readFileSync(configPathOf(), "utf8")).toBe(initText);
+    await configureOpencodeConfig(WRITE, { quiet: true });
+    expect(readFileSync(configPathOf(), "utf8")).toBe(initText);
+  } finally {
+    cleanup();
+  }
+});
+
 // What would drift silently: a sync undoing a selection the user made, a user's key inside our
 // entry rewritten, or an empty picker taking the user's keys with the managed ones.
 test("a key we do not own is never touched: the user's keys inside the entry and beside it survive a re-render; a `model` the user changed stays theirs (a stale one of ours follows the picker); an empty picker strips the managed fields", async () => {

@@ -90,6 +90,10 @@ export const GROK_REMOVED_NAME = "agent" satisfies (typeof GROK_LINK_NAMES)[numb
 /** What an `agent shell clis` install leaves of GROK_LINK_NAMES in the bin dir. */
 export const GROK_KEPT_NAMES = GROK_LINK_NAMES.filter((name) => name !== GROK_REMOVED_NAME);
 
+/** The [cli] block of ~/.grok/config.toml both Grok installers own. */
+const GROK_CONFIG_DETAIL =
+  "the [cli] block it owns: the installer, and the channel when it is alpha or enterprise";
+
 /** The lines the Grok POSIX installer fences its rc block with; a re-run replaces the block. */
 export const GROK_PROFILE_MARKERS = [
   "# >>> grok installer >>>",
@@ -158,13 +162,18 @@ export type HostEntry =
   | { kind: "other" }
   | { kind: "unreadable" };
 
+/** The interpreter a vendor's POSIX line pipes its installer into, which decides what its
+ *  `$SHELL` reads when the environment has none: bash fills it with the login shell, dash
+ *  leaves it unset, a bash-as-sh fills it. */
+export type Interpreter = "bash" | "sh";
+
 /** The host an install is planned for: what the vendors' install scripts read to decide where
  *  they write. The knobs `env` carries, as the installers read them: CODEX_INSTALL_DIR and
  *  CODEX_HOME (Codex), PREFIX, ZDOTDIR, and XDG_CONFIG_HOME (the Copilot CLI), XDG_DATA_HOME,
  *  XDG_STATE_HOME, XDG_CACHE_HOME, and CLAUDE_CONFIG_DIR (Claude Code), GROK_BIN_DIR,
  *  GROK_HOME, GROK_VERSION, GROK_CHANNEL, GROK_DEPLOYMENT_KEY, and TMPDIR (the Grok CLI),
- *  VERSION, OPENCODE_CONFIG_DIR, GITHUB_ACTIONS, and GITHUB_PATH (the OpenCode CLI), and SHELL
- *  (the profile picks). */
+ *  VERSION, OPENCODE_CONFIG_DIR, GITHUB_ACTIONS, and GITHUB_PATH (the OpenCode CLI). SHELL sits
+ *  apart, in `shell`: installerShell reads it, the planners never do. */
 export interface InstallHost {
   /** Picks the path flavour and each vendor's Windows arm, so any OS's plan is computable here. */
   platform: NodeJS.Platform;
@@ -181,21 +190,27 @@ export interface InstallHost {
   /** The vendors' own knobs, read as their installers read them (the list is in the doc above). */
   env: Record<string, string | undefined>;
 
+  /** What an installer's `$SHELL` reads under `interpreter`: SHELL as the environment has it, else that interpreter's fill of an unset SHELL (asked of it once per process); null with neither. The one way to the shell, so no planner skips the fill. */
+  shell(interpreter: Interpreter): string | null;
+
   /** Root on POSIX: the Copilot installer's PREFIX then defaults to /usr/local. */
   root: boolean;
 
-  /** The Copilot installer picks a bash profile by which of the user's files exist. */
+  /** Whether anything sits at a path, through links: the files an installer's conditional writes need, and the directory an rc row's path resolves under. */
   exists(path: string): boolean;
 
   /** What sits at a path by lstat (HostEntry): the Grok installer's bin dir is read this way, a
    *  dangling link being as much in its way as a file. */
   entry(path: string): HostEntry;
 
-  /** The canonical file a link chain reaches; throws where it dangles. */
+  /** The canonical path a link chain reaches (an rc file's directory, Grok's alias target); throws where it dangles. */
   realpath(path: string): string;
 
-  /** A regular file, through links (the shell's `-f`): what Grok's own aliases must reach to be its, what ends Antigravity's installer early, and the rc file OpenCode's picks. */
+  /** A regular file, through links (the shell's `-f`): what Grok's own aliases must reach to be its, what ends Antigravity's installer early, and the rc files the Copilot and OpenCode installers pick. */
   isFile(path: string): boolean;
+
+  /** A text file's content, null where none can be read: what the Grok installer greps its config.toml for. */
+  readText(path: string): string | null;
 
   /** Whether the CPU has AVX2: the OpenCode installer downloads a `-baseline` build without it. */
   avx2(): boolean;
@@ -206,10 +221,7 @@ export interface InstallHost {
   /** The OS temp dir this runtime computes (node's os.tmpdir): where OpenCode's first run and copilot-env's Windows steps write. */
   tmpdir: string;
 
-  /** The shell bash fills an unset SHELL from (the account's), asked of bash itself: what the OpenCode installer reads as SHELL when the environment has none; null on Windows, or with no bash. */
-  loginShell(): string | null;
-
-  /** A dry run only: the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
+  /** A dry run only: the canonical paths (physicalPath) of the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
   planned?: ReadonlySet<string>;
 }
 
@@ -328,10 +340,21 @@ function knob(host: InstallHost, name: string): string | undefined {
   return unset ? undefined : value;
 }
 
-/** The Codex installer's pick_profile: `case "$os:$SHELL"` on a SHELL ending in /zsh or /bash,
- *  else ~/.profile. */
+/** What an installer's `$SHELL` reads under `interpreter` (InstallHost.shell); empty with none. */
+function installerShell(host: InstallHost, interpreter: Interpreter): string {
+  return host.shell(interpreter) ?? "";
+}
+
+/** The shell the Copilot, Grok, and OpenCode planners switch on: `basename "$SHELL"` as their
+ *  installers read it under bash. */
+function shellName(host: InstallHost): string {
+  return posix.basename(installerShell(host, "bash"));
+}
+
+/** The Codex installer's pick_profile: `case "$os:${SHELL:-}"` on a SHELL ending in /zsh or /bash,
+ *  else ~/.profile; its line runs under sh, so SHELL is what that sh reads. */
 function codexProfile(host: InstallHost): string {
-  const shell = host.env.SHELL ?? "";
+  const shell = installerShell(host, "sh");
   const darwin = host.platform === "darwin";
   if (shell.endsWith("/zsh")) return posix.join(host.home, darwin ? ".zprofile" : ".zshrc");
   if (shell.endsWith("/bash")) return posix.join(host.home, darwin ? ".bash_profile" : ".bashrc");
@@ -339,17 +362,17 @@ function codexProfile(host: InstallHost): string {
 }
 
 /** The Copilot installer's RC_FILE: zsh's `${ZDOTDIR:-$HOME}/.zprofile`; for bash the first of
- *  ~/.bash_profile and ~/.bash_login that exists, else ~/.profile; fish's conf.d file; else
- *  ~/.profile. */
+ *  ~/.bash_profile and ~/.bash_login that is a regular file, else ~/.profile; fish's conf.d file;
+ *  else ~/.profile, where its `${SHELL:-/bin/sh}` default lands too. */
 function copilotProfile(host: InstallHost): string {
-  switch (posix.basename(host.env.SHELL || "/bin/sh")) {
+  switch (shellName(host)) {
     case "zsh":
       return posix.join(knob(host, "ZDOTDIR") ?? host.home, ".zprofile");
     case "bash": {
       const candidates = [".bash_profile", ".bash_login"].map((name) =>
         posix.join(host.home, name),
       );
-      return candidates.find((path) => host.exists(path)) ?? posix.join(host.home, ".profile");
+      return candidates.find((path) => host.isFile(path)) ?? posix.join(host.home, ".profile");
     }
     case "fish":
       return posix.join(
@@ -424,7 +447,7 @@ function grokArtifacts(
 /** The rc file the Grok POSIX installer appends its block to, by `basename "$SHELL"`: bash, zsh,
  *  and fish each have one, any other shell none. */
 export function grokProfile(host: InstallHost): string | null {
-  switch (posix.basename(host.env.SHELL ?? "")) {
+  switch (shellName(host)) {
     case "bash":
       return posix.join(host.home, ".bashrc");
     case "zsh":
@@ -436,56 +459,94 @@ export function grokProfile(host: InstallHost): string | null {
   }
 }
 
-/** A write an installer makes only when `present` exists: disclosed as it is when the file is on
- *  disk, as conditional when a dry run's earlier plan may create it, else not at all. */
+/** The file a chain of symlinks at `path` ends at, whether or not it exists, as the Grok installer
+ *  follows it (a relative target against the real path of the link's own directory, its
+ *  `cd ... && pwd -P`, forty links deep; a cycle or a longer chain leaves the path itself). A
+ *  write through the link lands there. */
+function followLinks(host: InstallHost, path: string): string {
+  let current = path;
+  for (let depth = 0; depth < 40; depth++) {
+    const entry = host.entry(current);
+    if (entry.kind !== "symlink") return current;
+    const dir = posix.dirname(current);
+    const realDir = host.exists(dir) ? host.realpath(dir) : dir;
+    current = posix.normalize(
+      posix.isAbsolute(entry.target) ? entry.target : posix.join(realDir, entry.target),
+    );
+  }
+  return path;
+}
+
+/** The canonical path a write at `path` lands at: the realpath of the whole path where it reaches
+ *  a file or directory, else the end of its link chain (followLinks) under the realpath of its
+ *  nearest existing ancestor. The Grok installer resolves its rc file so (`pwd -P` per hop), the
+ *  other installers' `>>` reaches the same file; the planning boundary (install.ts) puts every
+ *  file row through it, and a dry run's `planned` set holds and is asked these, so a symlinked
+ *  home (/home -> /var/home) compares equal on both sides. */
+export function physicalPath(host: InstallHost, path: string): string {
+  if (host.exists(path)) return host.realpath(path);
+
+  const tail: string[] = [];
+  let ancestor = followLinks(host, path);
+  while (!host.exists(ancestor) && posix.dirname(ancestor) !== ancestor) {
+    tail.unshift(posix.basename(ancestor));
+    ancestor = posix.dirname(ancestor);
+  }
+  return posix.join(host.realpath(ancestor), ...tail);
+}
+
+/** Whether a dry run's earlier plan creates `path` as a file (`physical`: its canonical path, where
+ *  the caller has it already): never where something sits at the path already (a directory named
+ *  .bashrc), which no installer turns into the file. */
+function plannedFile(
+  host: InstallHost,
+  path: string,
+  physical: string = physicalPath(host, path),
+): boolean {
+  if (host.exists(path)) return false;
+  return host.planned?.has(physical) ?? false;
+}
+
+/** A write an installer makes only when `present` is there (`found`: on disk, or a regular file
+ *  for a script's `-f`): disclosed as it is then, as conditional when a dry run's earlier plan may
+ *  create it, else not at all. */
 function whenPresent(
   host: InstallHost,
   present: string,
   write: { path: string; detail: string },
+  found: (path: string) => boolean = host.exists,
 ): VendorWrite[] {
-  if (host.exists(present)) return [{ kind: "file", ...write }];
-  if (host.planned?.has(present)) {
+  if (found(present)) return [{ kind: "file", ...write }];
+  if (plannedFile(host, present)) {
     const detail = `${write.detail}, once the earlier installer creates the file`;
     return [{ kind: "file", path: write.path, detail }];
   }
   return [];
 }
 
-/** The file a chain of symlinks at `path` ends at, whether or not it exists, as the Grok installer
- *  follows it (relative targets against the link's own directory, forty links deep; a cycle or a
- *  longer chain leaves the path itself). A write through the link lands there. */
-function followLinks(host: InstallHost, path: string): string {
-  let current = path;
-  for (let depth = 0; depth < 40; depth++) {
-    const entry = host.entry(current);
-    if (entry.kind !== "symlink") return current;
-    current = posix.normalize(
-      posix.isAbsolute(entry.target)
-        ? entry.target
-        : posix.join(posix.dirname(current), entry.target),
-    );
-  }
-  return path;
-}
-
-/** The Grok POSIX installer's rc file edits, at the file a symlinked rc resolves to (the script
- *  follows the link first, dangling or not), in landing order: a `.bak.<timestamp>` copy of a file
- *  that exists and holds no block yet, on macOS bash a line sourcing ~/.bashrc in a ~/.bash_profile
- *  that exists (through its own symlink), a re-run's `.tmp.<pid>` staging file where a block
- *  already sits, then the fenced block itself. */
+/** The Grok POSIX installer's rc file edits, in landing order: a `.bak.<timestamp>` copy of a
+ *  regular file that holds no block yet, on macOS bash a line sourcing ~/.bashrc in a regular
+ *  ~/.bash_profile, a re-run's `.tmp.<pid>` staging file where a block already sits, then the
+ *  fenced block itself. The copy and the staging file sit beside the file the script resolves
+ *  the rc path to (physicalPath, its link walk and `pwd -P`), so they are derived from it here. */
 function grokProfileWrites(host: InstallHost): VendorWrite[] {
   const picked = grokProfile(host);
   if (picked === null) return [];
-  const rc = followLinks(host, picked);
+  const rc = physicalPath(host, picked);
   const bashProfile = posix.join(host.home, ".bash_profile");
   const sourcingLine =
     host.platform === "darwin" && picked.endsWith(".bashrc")
-      ? whenPresent(host, bashProfile, {
-          path: followLinks(host, bashProfile),
-          detail: "a line sourcing ~/.bashrc, when it has none",
-        })
+      ? whenPresent(
+          host,
+          bashProfile,
+          {
+            path: physicalPath(host, bashProfile),
+            detail: "a line sourcing ~/.bashrc, when it has none",
+          },
+          host.isFile,
+        )
       : [];
-  const rewrite: VendorWrite[] = host.exists(picked)
+  const rewrite: VendorWrite[] = host.isFile(picked)
     ? [
         {
           kind: "file",
@@ -495,10 +556,12 @@ function grokProfileWrites(host: InstallHost): VendorWrite[] {
       ]
     : [];
   return [
-    ...whenPresent(host, picked, {
-      path: `${rc}.bak.<timestamp>`,
-      detail: "a copy it keeps before its first block",
-    }),
+    ...whenPresent(
+      host,
+      picked,
+      { path: `${rc}.bak.<timestamp>`, detail: "a copy it keeps before its first block" },
+      host.isFile,
+    ),
     ...sourcingLine,
     ...rewrite,
     { kind: "file", path: rc, detail: "a PATH and completions block it appends" },
@@ -634,14 +697,44 @@ function grokGuideWrite(host: InstallHost): VendorWrite {
   };
 }
 
-/** The [cli] block of ~/.grok/config.toml both Grok installers own. */
-function grokConfigWrite(host: InstallHost): VendorWrite {
-  return {
-    kind: "file",
-    path: pathOf(host).join(host.home, ".grok", "config.toml"),
-    detail:
-      "the [cli] block it owns: the installer, and the channel when it is alpha or enterprise",
-  };
+/** How the POSIX installer writes a config.toml with no `[cli]` line: `>` makes one where no regular
+ *  file is, `>>` appends to one, through the file's own link where it is one (a regular file under
+ *  a symlinked directory is appended to in place). */
+function grokConfigWriteThrough(host: InstallHost, config: string, resolved: string): string {
+  if (!host.isFile(config)) return "the file made";
+  if (host.entry(config).kind !== "symlink") return "appended to";
+  return `appended through the link to ${resolved}`;
+}
+
+/** The POSIX installer's config.toml rows (install lines 511-528): a regular file holding a
+ *  `[cli]` line is rewritten through a `.tmp.<pid>` sibling moved over the entry, the link itself
+ *  where the file is one, so those two rows name the entry; any other state is written through
+ *  (`>` makes the file, `>>` appends), so the row names the file the path resolves to. The
+ *  PowerShell installer rewrites the file in place: one row, the entry. */
+function grokConfigWrites(host: InstallHost): VendorWrite[] {
+  const config = pathOf(host).join(host.home, ".grok", "config.toml");
+  if (host.platform === "win32")
+    return [{ kind: "file", path: config, detail: GROK_CONFIG_DETAIL }];
+
+  // grep's `^`: the start of the file or a literal LF before, never another line terminator.
+  const rewritten = host.isFile(config) && /(^|\n)\[cli\]/.test(host.readText(config) ?? "");
+  if (!rewritten) {
+    const resolved = physicalPath(host, config);
+    const how = grokConfigWriteThrough(host, config, resolved);
+    return [{ kind: "file", path: resolved, detail: `${GROK_CONFIG_DETAIL}; ${how}` }];
+  }
+  return [
+    {
+      kind: "file",
+      path: `${config}.tmp.<pid>`,
+      detail: "a re-run's staging file where a [cli] block already sits, renamed into place",
+    },
+    {
+      kind: "file",
+      path: config,
+      detail: `${GROK_CONFIG_DETAIL}; that staging file renamed over the entry`,
+    },
+  ];
 }
 
 /** Where grok's second name sits on `host`: `agent` (`agent.exe` on Windows) in its bin dir, the
@@ -709,7 +802,7 @@ function grokWindowsWrites(host: InstallHost, binary: string): VendorWrite[] {
       path: tree(host, grokHome, "completions"),
       detail: "its PowerShell completions",
     },
-    grokConfigWrite(host),
+    ...grokConfigWrites(host),
     ...grokDeploymentWrites(host, grokHome),
     { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
     grokSecondNameRemoval(host),
@@ -749,8 +842,7 @@ function opencodeStagingDir(host: InstallHost): string {
 
 /** The rc files the OpenCode installer tries for the shell `basename "$SHELL"` names (install
  *  lines 446-469) in its order, the file it makes when none exists (lines 480-489: zsh and fish
- *  only), and what it appends: an `export PATH=` line, or fish's `fish_add_path`. The script
- *  runs under bash, which fills an unset SHELL from the login shell (InstallHost.loginShell). */
+ *  only), and what it appends: an `export PATH=` line, or fish's `fish_add_path`. */
 interface OpencodeProfileRule {
   candidates: string[];
   made: string | null;
@@ -763,7 +855,7 @@ function opencodeProfileRule(host: InstallHost): OpencodeProfileRule | null {
   const xdg = knob(host, "XDG_CONFIG_HOME") ?? at(".config");
   const zdot = knob(host, "ZDOTDIR") ?? host.home;
   const label = "PATH";
-  switch (posix.basename(host.env.SHELL ?? host.loginShell() ?? "")) {
+  switch (shellName(host)) {
     case "fish": {
       const config = at(".config", "fish", "config.fish");
       return { candidates: [config], made: config, label: "fish_add_path" };
@@ -803,7 +895,8 @@ function opencodeProfileRule(host: InstallHost): OpencodeProfileRule | null {
  *  candidates that is a regular file, or that a dry run's earlier plan may create (disclosed as
  *  conditional), in the script's order; else the file it makes for zsh or fish; else nothing. The
  *  script's `-f` and `>>` go through a symlinked rc file, so the row names the file the kernel
- *  resolves it to (host.realpath: a relative link against its own directory's real path). It edits
+ *  resolves it to (physicalPath: host.realpath of the whole path, a relative link against its own
+ *  directory's real path; a file not there yet under its nearest existing ancestor's). It edits
  *  only when its bin dir is not on the PATH it inherits, which copilot-env leaves as the shell's. */
 function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
   const rule = opencodeProfileRule(host);
@@ -811,14 +904,11 @@ function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
   const detail = `a ${rule.label} line it appends when its directory is not on PATH`;
 
   for (const candidate of rule.candidates) {
-    if (host.isFile(candidate)) return [{ kind: "file", path: host.realpath(candidate), detail }];
-    if (host.planned?.has(candidate)) {
+    const path = physicalPath(host, candidate);
+    if (host.isFile(candidate)) return [{ kind: "file", path, detail }];
+    if (plannedFile(host, candidate, path)) {
       return [
-        {
-          kind: "file",
-          path: candidate,
-          detail: `${detail}, once the earlier installer creates the file`,
-        },
+        { kind: "file", path, detail: `${detail}, once the earlier installer creates the file` },
       ];
     }
   }
@@ -826,7 +916,7 @@ function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
   return [
     {
       kind: "file",
-      path: rule.made,
+      path: physicalPath(host, rule.made),
       detail: `made when the shell has none of its rc files (a new Mac), its ${rule.label} line appended when its directory is not on PATH`,
     },
   ];
@@ -1164,7 +1254,7 @@ export const VENDORS = {
           { kind: "file", path: binary },
           {
             kind: "file",
-            path: copilotProfile(host),
+            path: physicalPath(host, copilotProfile(host)),
             detail: "a PATH line it offers to append when its directory is not on PATH",
           },
         ];
@@ -1284,7 +1374,7 @@ export const VENDORS = {
         standalone,
         {
           kind: "file",
-          path: codexProfile(host),
+          path: physicalPath(host, codexProfile(host)),
           detail: "a PATH block it appends when its directory is not on PATH",
         },
       ];
@@ -1334,7 +1424,10 @@ export const VENDORS = {
           detail: "a download it removes again",
         },
         ...profiles.flatMap((path) =>
-          whenPresent(host, path, { path, detail: "a PATH line it appends" }),
+          whenPresent(host, path, {
+            path: physicalPath(host, path),
+            detail: "a PATH line it appends",
+          }),
         ),
       ];
     },
@@ -1375,7 +1468,6 @@ export const VENDORS = {
 
       const grokHome = posix.join(host.home, ".grok");
       const bin = grokBinDir(host);
-      const config = grokConfigWrite(host);
       const download = posix.join(grokHome, "downloads", "grok-<platform>");
       const link = (name: string, detail?: string): VendorWrite => ({
         kind: "link",
@@ -1404,17 +1496,7 @@ export const VENDORS = {
           path: posix.join(host.home, ".config", "fish", "completions", "grok.fish"),
           detail: "its fish completions, gork.fish beside it",
         },
-        ...(host.exists(config.path)
-          ? [
-              {
-                kind: "file" as const,
-                path: `${config.path}.tmp.<pid>`,
-                detail:
-                  "a re-run's staging file where a [cli] block already sits, renamed into place",
-              },
-            ]
-          : []),
-        config,
+        ...grokConfigWrites(host),
         ...grokDeploymentWrites(host, grokHome),
         ...grokProfileWrites(host),
         grokSecondNameRemoval(host),

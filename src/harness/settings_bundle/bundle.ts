@@ -292,7 +292,8 @@ const PROFILE_SECTIONS = v.pipe(
   v.objectWithRest(
     {
       // The default's unset verbs reach the profile-only keys here (host, identity, ...) but route a
-      // proxy knob to the global map, so a proxy knob stored here could be removed by no command.
+      // proxy knob to the global map, so a proxy knob stored here could be removed by no per-key verb;
+      // only `agent settings import`, which replaces the section whole, clears it.
       [DEFAULT_PROFILE_NAME]: v.optional(strictMap<ProfileConfigData>(DEFAULT_SECTION_DEFS)),
     },
     strictMap<ProfileConfigData>(PROFILE_DEFS),

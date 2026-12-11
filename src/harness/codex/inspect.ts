@@ -143,7 +143,7 @@ interface CodexTokenFacts {
   tokenAvailable: boolean;
 }
 
-/** The classified Codex wiring, one arm per providerMode; health's CodexFacts (src/health/agents/codex.ts) extends it. */
+/** The classified Codex wiring; health's CodexFacts (src/health/agents/codex.ts) extends it. */
 export type CodexWiringStatus = CodexTokenFacts &
   (
     | {

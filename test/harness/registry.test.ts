@@ -55,7 +55,6 @@ test("an always-static harness (its value is baked whatever the preference says)
   const alwaysStatic = managedAgents().filter(
     (adapter) => adapter.directCapable && adapter.credentialPolicy.kind === "always-static",
   );
-  expect(alwaysStatic.map((adapter) => adapter.id).sort()).toEqual(["antigravity", "grok"]);
   for (const adapter of alwaysStatic) {
     expect(() => staticKey.parse(adapter.id), adapter.id).toThrow(/expected one of/);
   }

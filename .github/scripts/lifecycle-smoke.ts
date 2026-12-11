@@ -5,12 +5,21 @@
 //
 //   start -> health --scope runtime must pass -> stop -> health --scope runtime must FAIL
 // start/stop and the probe verify each other, so neither can pass alone.
-import { writeSync } from "node:fs";
+import { readFileSync, writeSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { GATEWAY_MODELS_ENV } from "../../src/harness/antigravity/env.ts";
 import { GROK_API_KEY_ENV } from "../../src/harness/grok/env.ts";
 import { GROK_UPDATER_OFF_ENV } from "../../src/harness/grok/launch.ts";
 import { GROK_HOME_ENV, grokProfileHome } from "../../src/harness/grok/paths.ts";
+import { HARNESS_IDS, type HarnessId } from "../../src/harness/harness.ts";
+import { MODEL_KEY, PROVIDER_ID, PROVIDERS_KEY } from "../../src/harness/opencode/inspect.ts";
+import { referencedFile } from "../../src/harness/opencode/key.ts";
+import {
+  opencodeConfigDir,
+  opencodeConfigPath,
+  opencodeKeyPath,
+} from "../../src/harness/opencode/paths.ts";
 import { pidLiveness } from "../../src/lib/os/pid.ts";
 import { ProxyConfig } from "../../src/proxy/proxy_config.ts";
 import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
@@ -38,6 +47,9 @@ const AGY_MODELS = "claude-haiku-5.5,mai-code-2";
 
 /** grok's picker, the same two ids: the tables render from the key, no catalog fetch. */
 const GROK_MODELS = AGY_MODELS;
+
+/** OpenCode's picker, the same two ids: the entry renders one model per id whatever the catalog answers. */
+const OPENCODE_MODELS = AGY_MODELS;
 
 function failOn(message: string): never {
   return fail(`${message} on ${os}`);
@@ -104,6 +116,67 @@ function assertGrokExports(profile: Profile): void {
   }
 }
 
+/** OpenCode reads the wiring from its own config file, so the profile's `env` exports nothing for
+ *  it; the rendered entry must list exactly the picker's ids, select the first, and name by
+ *  `settings.apiKey` the profile's own key file, which must hold the profile daemon's own key
+ *  (compared, never printed). */
+function assertOpencodeWiring(profile: Profile): void {
+  const args = profile === null ? ["profile", "env"] : ["profile", profile, "env"];
+  const lines = cliOrExit(args, { stdout: "piped" }).split(/\r?\n/);
+  const exported = lines.filter((line) => line.startsWith("export OPENCODE_"));
+  if (exported.length > 0) {
+    writeSync(1, withoutKeys(lines.join("\n")));
+    failOn(
+      `${args.join(" ")} exported ${exported.length} OpenCode variable(s); OpenCode takes none`,
+    );
+  }
+  const configPath = opencodeConfigPath(opencodeConfigDir(profile));
+  const doc = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+  const providers = (doc[PROVIDERS_KEY] ?? {}) as Record<
+    string,
+    { models?: Record<string, unknown>; settings?: Record<string, unknown> }
+  >;
+  const ids = Object.keys(providers[PROVIDER_ID]?.models ?? {}).join(",");
+  if (ids !== OPENCODE_MODELS) {
+    failOn(
+      `${configPath} lists [${ids}] under ${PROVIDER_ID}, not the configured picker (${OPENCODE_MODELS})`,
+    );
+  }
+  const selected = `${PROVIDER_ID}/${OPENCODE_MODELS.split(",")[0]}`;
+  if (doc[MODEL_KEY] !== selected) {
+    failOn(`${configPath} selects ${JSON.stringify(doc[MODEL_KEY])}, not ${selected}`);
+  }
+  // The writer spells the reference absolute (OpenCode resolves a relative one from the config
+  // dir, so the read follows that rule all the same); it must name this profile's own key file.
+  const named = referencedFile(providers[PROVIDER_ID]?.settings?.apiKey);
+  if (named === null || !isAbsolute(named)) {
+    failOn(
+      `${configPath} names ${named ?? "no key file"} as settings.apiKey, not an absolute {file:} reference`,
+    );
+  }
+  const target = resolve(dirname(configPath), named);
+  const keyPath = opencodeKeyPath(profile);
+  if (target !== resolve(keyPath))
+    failOn(`${configPath} names ${target} as its key file, not ${keyPath}`);
+  const expected = ProxyConfig.forProfile(profile).apiKey();
+  if (expected === null || readFileSync(target, "utf8").trim() !== expected) {
+    failOn(`${target} does not hold the profile daemon's key`);
+  }
+}
+
+/** What the smoke proves per harness once a profile is wired, by id, so a new harness takes a case here or opts out by name: claude and codex read their own files and export nothing picker-shaped; the other three render a picker from the key. */
+const WIRING_ASSERTIONS: Record<HarnessId, ((profile: Profile) => void) | null> = {
+  claude: null,
+  codex: null,
+  antigravity: assertAgyPicker,
+  grok: assertGrokExports,
+  opencode: assertOpencodeWiring,
+};
+
+function assertWiring(profile: Profile): void {
+  for (const id of HARNESS_IDS) WIRING_ASSERTIONS[id]?.(profile);
+}
+
 // `agent start` and every wiring command need a credential first; the fake proxy never reads the
 // token, so any string satisfies the gate headless. A daemon launch with a credential selects its
 // client identity and host by probing Copilot, which refuses a fake token; the pin and the literal
@@ -141,10 +214,10 @@ cliOrExit(["config", "unset", "daemon.auto-start"]);
 // global value is every profile's default, and the rendered export must be exactly what was set.
 cliOrExit(["config", "set", "antigravity.models", AGY_MODELS]);
 cliOrExit(["config", "set", "grok.models", GROK_MODELS]);
+cliOrExit(["config", "set", "opencode.models", OPENCODE_MODELS]);
 cliOrExit(["init", "--proxy"]);
 cliOrExit(["health", "--scope", "setup"]);
-assertAgyPicker(null);
-assertGrokExports(null);
+assertWiring(null);
 console.log(`health OK while running on ${os}`);
 
 // Named-profile daemon BESIDE the default: `add` records the mode, `auth` lands the credential
@@ -158,8 +231,7 @@ cliOrExit(["profile", PROFILE, "add", "--proxy", "--no-auth"]);
 cliOrExit(["profile", PROFILE, "set", "identity", "copilot-developer-cli"]);
 cliOrExit(["profile", PROFILE, "set", "host", "https://copilot.invalid"]);
 cliOrExit(["profile", PROFILE, "auth", "--set", "fake-profile-token"]);
-assertAgyPicker(PROFILE);
-assertGrokExports(PROFILE);
+assertWiring(PROFILE);
 if (!cliOrExit(["list"], { stdout: "piped" }).includes(PROFILE)) {
   failOn("agent list did not report the work profile");
 }

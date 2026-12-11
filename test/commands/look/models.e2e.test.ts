@@ -611,6 +611,21 @@ const CALLABLE_LISTS: Record<HarnessId, string[]> = {
     "     gpt-kappa-6[1m]    1M context",
     "     gpt-theta-6        400K context",
   ],
+  // OpenCode posts on the messages route too, so its rows are grok's plus the messages-only id.
+  opencode: [
+    "   Anthropic",
+    "     claude-alpha-5",
+    "     claude-beta-5",
+    "   Google",
+    "     gemini-zeta-4",
+    "   OpenAI",
+    "     gpt-delta-6        400K context",
+    "     gpt-gamma-6        400K context",
+    "     gpt-iota-6",
+    "     gpt-kappa-6        400K context",
+    "     gpt-kappa-6[1m]    1M context",
+    "     gpt-theta-6        400K context",
+  ],
 };
 
 // What would drift silently: a list offering a model its agent's requests are refused for (a

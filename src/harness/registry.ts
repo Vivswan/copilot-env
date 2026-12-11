@@ -10,12 +10,14 @@ import type { CliCommand } from "./cli/clis.ts";
 import { codexHarness } from "./codex/harness.ts";
 import { grokHarness } from "./grok/harness.ts";
 import { HARNESS_IDS, type Harness, type HarnessId, type LaunchPlan } from "./harness.ts";
+import { opencodeHarness } from "./opencode/harness.ts";
 
 const HARNESSES: Record<HarnessId, () => Harness> = {
   claude: claudeHarness,
   codex: codexHarness,
   antigravity: antigravityHarness,
   grok: grokHarness,
+  opencode: opencodeHarness,
 };
 
 /** Every harness, in HARNESS_IDS order. Built per call: a harness holds closures, never state. */

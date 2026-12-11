@@ -104,14 +104,28 @@ test("the both-agents write moves a recorded default; a single-agent write onto 
   const state = new CopilotEnvState();
   state.recordDefaultMode("direct");
   const single = await configureDefaultAgents(
-    { codex: "proxy", claude: null, antigravity: null, grok: null, ghToken: "ghu_test" },
+    {
+      codex: "proxy",
+      claude: null,
+      antigravity: null,
+      grok: null,
+      opencode: null,
+      ghToken: "ghu_test",
+    },
     managedAgents(),
   );
   expect(single.failedAgents).toEqual(["codex"]);
   expect(existsSync(join(homes.codexHome, "config.toml"))).toBe(false);
   expect(state.readProfileSlot(null).mode).toBe("direct");
   const both = await configureDefaultAgents(
-    { codex: "proxy", claude: "proxy", antigravity: "proxy", grok: "proxy", ghToken: "ghu_test" },
+    {
+      codex: "proxy",
+      claude: "proxy",
+      antigravity: "proxy",
+      grok: "proxy",
+      opencode: "proxy",
+      ghToken: "ghu_test",
+    },
     managedAgents(),
   );
   expect(both.failures).toEqual([]);
@@ -185,7 +199,14 @@ test("`agent init` (auto) probes both agents BEFORE any write and lands one mode
     const trace: string[] = [];
     state.recordDefaultMode("direct"); // whatever the record says, init never refuses itself
     const out = await configureDefaultAgents(
-      { codex: "auto", claude: "auto", antigravity: "auto", grok: "auto", ghToken: "ghu_test" },
+      {
+        codex: "auto",
+        claude: "auto",
+        antigravity: "auto",
+        grok: "auto",
+        opencode: "auto",
+        ghToken: "ghu_test",
+      },
       [probeAdapter("claude", true, trace), probeAdapter("codex", c.codex, trace)],
     );
     expect({
@@ -199,6 +220,7 @@ test("`agent init` (auto) probes both agents BEFORE any write and lands one mode
       claude: c.expected,
       antigravity: "none",
       grok: "none",
+      opencode: "none",
       failures: [],
       failedAgents: [],
       trace: [
@@ -260,6 +282,7 @@ test("a failed write in a both-agents landing leaves the previous record and no 
       claude: "direct",
       antigravity: "direct",
       grok: "direct",
+      opencode: "direct",
       ghToken: "ghu_test",
     },
     [probeAdapter("claude", true, trace), failing],
@@ -274,6 +297,7 @@ test("a failed write in a both-agents landing leaves the previous record and no 
     claude: "direct",
     antigravity: "none",
     grok: "none",
+    opencode: "none",
     failures: ["codex: disk full"],
     failedAgents: ["codex"],
     trace: ["write:claude:direct"],
@@ -299,7 +323,14 @@ test("a failed write that throws a scannable keeps its parts in failures under t
     }),
   ];
   const out = await configureDefaultAgents(
-    { codex: "proxy", claude: "proxy", antigravity: "proxy", grok: "proxy", ghToken: "ghu_test" },
+    {
+      codex: "proxy",
+      claude: "proxy",
+      antigravity: "proxy",
+      grok: "proxy",
+      opencode: "proxy",
+      ghToken: "ghu_test",
+    },
     adapters,
   );
   const [failure] = out.failures;
@@ -344,14 +375,26 @@ test("a Direct landing with no resolvable credential is refused before any write
   const refusal =
     /needs a credential and none resolves[\s\S]*\n {2}agent auth {2}log in first, then retry/;
   const direct = await configureDefaultAgents(
-    { codex: "direct", claude: "direct", antigravity: "direct", grok: "direct" },
+    {
+      codex: "direct",
+      claude: "direct",
+      antigravity: "direct",
+      grok: "direct",
+      opencode: "direct",
+    },
     managedAgents(),
   );
-  expect(direct.failures.map((f) => refusal.test(String(f)))).toEqual([true, true, true, true]);
+  expect(direct.failures.map((f) => refusal.test(String(f)))).toEqual([
+    true,
+    true,
+    true,
+    true,
+    true,
+  ]);
   // `auto` is refused the same way: a proxy landing on that credential would serve nothing.
   await expect(
     configureDefaultAgents(
-      { codex: "auto", claude: "auto", antigravity: "auto", grok: "auto" },
+      { codex: "auto", claude: "auto", antigravity: "auto", grok: "auto", opencode: "auto" },
       managedAgents(),
     ),
   ).rejects.toThrow(refusal);
@@ -392,7 +435,14 @@ test("static-key scopes the baked value to the named agent; the other keeps its 
   for (const c of SCOPE_CASES) {
     new CopilotEnvConfig().setProfile(null, { "static-key": c.scope });
     const out = await configureDefaultAgents(
-      { codex: "proxy", claude: "proxy", antigravity: "proxy", grok: "proxy", ghToken: "ghu_test" },
+      {
+        codex: "proxy",
+        claude: "proxy",
+        antigravity: "proxy",
+        grok: "proxy",
+        opencode: "proxy",
+        ghToken: "ghu_test",
+      },
       managedAgents(),
     );
     const settings = record(
@@ -687,7 +737,14 @@ test("a probe that throws (an outdated CLI) aborts the landing before any write:
   };
   await expect(
     configureDefaultAgents(
-      { codex: "auto", claude: "auto", antigravity: "auto", grok: "auto", ghToken: "ghu_test" },
+      {
+        codex: "auto",
+        claude: "auto",
+        antigravity: "auto",
+        grok: "auto",
+        opencode: "auto",
+        ghToken: "ghu_test",
+      },
       [tooOld, probeAdapter("codex", true, trace)],
     ),
   ).rejects.toThrow("claude is too old for Copilot Direct");

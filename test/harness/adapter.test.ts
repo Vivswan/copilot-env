@@ -61,7 +61,7 @@ test("a ManagedWrite carries a Direct pair only as the branded DirectWiring, nev
       directBaseUrl: HOST,
       directUserAgent: "codex_exec/0",
       directHeaders: { "User-Agent": "codex_exec/0" },
-      directIdentities: { claude: "x", codex: "x", antigravity: "x", grok: "x" },
+      directIdentities: { claude: "x", codex: "x", antigravity: "x", grok: "x", opencode: "x" },
     },
     credential: COMMAND,
   };
@@ -419,7 +419,7 @@ test("a Direct wiring without a credential and a static-key with nothing to bake
       // so the refusal offers storing a credential alone.
       let alwaysStatic = "";
       try {
-        resolveCredentialWiring({ kind: "always-static" }, "direct", null);
+        resolveCredentialWiring({ kind: "always-static", carrier: "environment" }, "direct", null);
       } catch (e) {
         alwaysStatic = errMessage(e);
       }

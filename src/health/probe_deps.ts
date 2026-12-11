@@ -167,7 +167,7 @@ async function directAuth(ghUser: string | null): Promise<DirectAuthFacts> {
  *  is verbatim (the Direct-detect probe keeps one line instead: summarizeProbeFailure). With no
  *  output (a timeout kill: code null + signal) the bare exit/timeout status keeps the detail from
  *  being blank. */
-function formatLiveFailure(
+export function formatLiveFailure(
   code: number | null,
   signal: string | null,
   errorMessage: string | undefined,

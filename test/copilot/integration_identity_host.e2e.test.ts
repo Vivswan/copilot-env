@@ -174,6 +174,7 @@ test("a Direct wiring bakes the copilot-host into both agents' base URLs; detect
     { host: GHE, id: null, agent: "codex_exec" },
     { host: GHE, id: COPILOT_CLI_INTEGRATION_ID, agent: "antigravity/cli" },
     { host: GHE, id: COPILOT_CLI_INTEGRATION_ID, agent: "grok-shell" },
+    { host: GHE, id: COPILOT_CLI_INTEGRATION_ID, agent: "opencode/latest" },
   ]);
   expect(codexBaseUrl(homes.codexHome)).toBe(GHE);
   expect(claudeBaseUrl(homes.claudeHome)).toBe(GHE);
@@ -204,6 +205,7 @@ test("a Direct wiring bakes the copilot-host into both agents' base URLs; detect
     { host: ENTERPRISE, id: null, agent: "codex_exec" },
     { host: ENTERPRISE, id: COPILOT_CLI_INTEGRATION_ID, agent: "antigravity/cli" },
     { host: ENTERPRISE, id: COPILOT_CLI_INTEGRATION_ID, agent: "grok-shell" },
+    { host: ENTERPRISE, id: COPILOT_CLI_INTEGRATION_ID, agent: "opencode/latest" },
   ]);
   expect(codexBaseUrl(homes.codexHome)).toBe(ENTERPRISE);
   expect(claudeBaseUrl(homes.claudeHome)).toBe(ENTERPRISE);
@@ -231,7 +233,14 @@ test("a Direct wiring bakes the copilot-host into both agents' base URLs; detect
   seen.length = 0;
   stubHosts(200, seen);
   const landing = await configureDefaultAgents(
-    { codex: "direct", claude: "direct", antigravity: "direct", grok: "direct", ghToken: "ghu_x" },
+    {
+      codex: "direct",
+      claude: "direct",
+      antigravity: "direct",
+      grok: "direct",
+      opencode: "direct",
+      ghToken: "ghu_x",
+    },
     [codexAdapter(), claudeAdapter()],
   );
   expect(landing.failures).toEqual([]);

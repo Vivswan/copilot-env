@@ -1,11 +1,13 @@
 // What each harness sends Copilot as its client on Direct: the User-Agent its process carries
 // and the header set built on it. Claude and Codex send `codex_exec/<version>` (Copilot's
 // editor-client allowlist gates on it, so Claude's Direct headers carry it too); agy's and
-// grok's own User-Agents are not overridable, so their header sets are built on their families.
+// grok's and OpenCode's own User-Agents are not overridable, so their header sets are built on
+// their families.
 import { CODEX_EXEC_USER_AGENT, directClientHeaders } from "../../copilot/integration_identity.ts";
 import { installedCodexVersion } from "../codex/version.ts";
 import { installedGrokVersion } from "../grok/version.ts";
 import type { HarnessId } from "../harness.ts";
+import { opencodeUserAgent } from "../opencode/version.ts";
 
 /** The version a machine without codex (Claude-only Direct) sends; a real release keeps it plausible. */
 export const FALLBACK_CODEX_UA_VERSION = "0.152.0";
@@ -62,6 +64,7 @@ const DIRECT_USER_AGENTS: Record<HarnessId, () => string> = {
   codex: codexUserAgent,
   antigravity: () => ANTIGRAVITY_USER_AGENT,
   grok: grokUserAgent,
+  opencode: opencodeUserAgent,
 };
 
 /** How each harness forms its Direct identity (harnessIdentitySource says what each source means); one entry per harness, so a new harness decides here or does not compile. */
@@ -70,6 +73,7 @@ const DIRECT_IDENTITY_SOURCES: Record<HarnessId, "slot" | "own-user-agent"> = {
   codex: "slot",
   antigravity: "own-user-agent",
   grok: "own-user-agent",
+  opencode: "own-user-agent",
 };
 
 /** The User-Agent `harness` sends on Direct. */
@@ -87,8 +91,8 @@ export function harnessIdentitySource(harness: HarnessId): "slot" | "own-user-ag
 }
 
 /** The family of a User-Agent, as a report names the client: the text before its version
- *  (`grok-shell` of `grok-shell/1.0.106 (linux; x86_64)`, `codex_exec` of `codex_exec/0.152.0`);
- *  a version-less one (`antigravity/cli`) whole. */
+ *  (`grok-shell` of `grok-shell/1.0.106 (linux; x86_64)`, `codex_exec` of `codex_exec/0.152.0`,
+ *  `opencode/latest` of `opencode/latest/2.5.1/cli`); a version-less one (`antigravity/cli`) whole. */
 export function userAgentFamily(userAgent: string): string {
   return userAgent.replace(/\/\d.*$/, "");
 }

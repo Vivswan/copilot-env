@@ -3,15 +3,10 @@
 // client identity (Copilot keys the catalog on it), narrowed to the wires the harness posts, and
 // the one rule that decides between the key, the stored list, and a fetch.
 import { Credential } from "../../copilot/auth/credential.ts";
-import type { EndpointSmoke } from "../../copilot/endpoint_smoke.ts";
+import { type EndpointSmoke, WIRE_PATHS } from "../../copilot/endpoint_smoke.ts";
 import type { IdentityAndHost } from "../../copilot/integration_identity.ts";
 import { type ModelListEntry, parseModelList } from "../../copilot/models/model_list.ts";
-import {
-  CHAT_COMPLETIONS_ENDPOINT,
-  cheapestAvailableModel,
-  parseAvailableModels,
-  RESPONSES_ENDPOINT,
-} from "../../copilot/models/models.ts";
+import { cheapestAvailableModel, parseAvailableModels } from "../../copilot/models/models.ts";
 import { fetchModelCatalog } from "../../copilot/models/models_fetch.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
 import { liveLookupsDisabled } from "../../lib/os/live_lookups.ts";
@@ -28,8 +23,9 @@ export const CHAT_WIRE: readonly PickerWire[] = ["chat"];
 
 /** The `supported_endpoints` marker of each wire, and the word a report uses for it. */
 const WIRES: Readonly<Record<PickerWire, { endpoint: string; word: string }>> = {
-  chat: { endpoint: CHAT_COMPLETIONS_ENDPOINT, word: "chat-completions" },
-  responses: { endpoint: RESPONSES_ENDPOINT, word: "responses" },
+  chat: { endpoint: WIRE_PATHS.chat, word: "chat-completions" },
+  responses: { endpoint: WIRE_PATHS.responses, word: "responses" },
+  messages: { endpoint: WIRE_PATHS.messages, word: "messages" },
 };
 
 /** The Direct-detect smoke of a chat-completions harness: pings the cheapest model the catalog lists for that route, never a responses-only one. */
@@ -37,28 +33,29 @@ export const CHAT_COMPLETIONS_SMOKE: EndpointSmoke = {
   wire: "chat",
   pickModel: (body) =>
     cheapestAvailableModel(
-      parseAvailableModels(body).filter((model) =>
-        model.endpoints.includes(CHAT_COMPLETIONS_ENDPOINT),
-      ),
+      parseAvailableModels(body).filter((model) => model.endpoints.includes(WIRE_PATHS.chat)),
       "any",
     ),
 };
 
-/** A Copilot wire a picker harness posts: agy the chat-completions wire alone, grok the responses wire too. */
-export type PickerWire = "chat" | "responses";
+/** A Copilot wire a picker harness posts: agy the chat-completions wire alone, grok the responses wire too, OpenCode the anthropic messages wire as well. */
+export type PickerWire = "chat" | "responses" | "messages";
 
 /** One picker entry: the id the CLI sends, the wire its table posts on, and the name, context
- *  window, and reasoning efforts the catalog lists for it (null: not listed). */
+ *  window, and reasoning efforts the catalog lists for it (null: not listed); the output limit
+ *  too, for the harness that renders it (OpenCode), absent from a picker that reads none (grok's
+ *  tables, agy's list). */
 export interface PickerModel {
   id: string;
   wire: PickerWire;
   name: string | null;
   contextWindow: number | null;
   reasoningEfforts: NonEmpty<string> | null;
+  maxOutput?: number | null;
 }
 
 /** The `<id>.models` keys: a harness's picker named outright by the user. */
-export type ModelListKey = "antigravity.models" | "grok.models";
+export type ModelListKey = "antigravity.models" | "grok.models" | "opencode.models";
 
 /** The wire a model's table posts on: the first of `wires` its `supported_endpoints` list, null
  *  when it lists none of them (an entry with no list at all included). */
@@ -84,6 +81,7 @@ export function pickerModels(catalog: unknown, wires: readonly PickerWire[]): Pi
       name: entry?.name ?? null,
       contextWindow: entry?.contextWindow ?? null,
       reasoningEfforts: entry?.reasoningEfforts ?? null,
+      maxOutput: entry?.maxOutput ?? null,
     });
   }
   return models;
@@ -108,12 +106,19 @@ export function configuredPicker(key: ModelListKey, profile: Profile): string[] 
 /** An id with no metadata: a stored list's entry, a configured id never rendered, a probe's one
  *  table. The chat wire is the one every picker harness posts, and grok's own default for a table
  *  naming no backend. */
-export function barePickerModel(id: string): PickerModel {
-  return { id, wire: "chat", name: null, contextWindow: null, reasoningEfforts: null };
+export function barePickerModel(id: string): PickerModel & { wire: "chat" } {
+  return {
+    id,
+    wire: "chat",
+    name: null,
+    contextWindow: null,
+    reasoningEfforts: null,
+    maxOutput: null,
+  };
 }
 
 /** Ids alone as a picker, for a stored list that carries no metadata. */
-export function pickerOfIds(ids: readonly string[]): PickerModel[] {
+export function pickerOfIds(ids: readonly string[]): (PickerModel & { wire: "chat" })[] {
   return ids.map(barePickerModel);
 }
 

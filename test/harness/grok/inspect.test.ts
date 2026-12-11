@@ -10,12 +10,12 @@
 // file's `[models] default` is the table judged.
 import type { GrokEnvRead } from "../../../src/harness/grok/env.ts";
 import {
-  displayUrl,
   type GrokRouteExpectation,
   type GrokWiringStatus,
   inspectGrokWiring,
 } from "../../../src/harness/grok/inspect.ts";
 import type { TextReadResult } from "../../../src/lib/fs/facade.ts";
+import { displayUrl } from "../../../src/lib/net/display_url.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
 const text = (value: string): TextReadResult => ({ kind: "text", text: value });

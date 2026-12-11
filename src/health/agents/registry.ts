@@ -31,6 +31,7 @@ import { type AntigravityFacts, antigravityHealth } from "./antigravity.ts";
 import { type ClaudeFacts, claudeHealth } from "./claude.ts";
 import { type CodexFacts, codexHealth } from "./codex.ts";
 import { type GrokFacts, grokHealth } from "./grok.ts";
+import { type OpencodeFacts, opencodeHealth } from "./opencode.ts";
 
 /** Each agent's wiring facts under its id: HealthFacts derives its per-agent groups from this
  *  record, so a harness without a facts type is a compile error here, never a field in facts.ts. */
@@ -39,6 +40,7 @@ export interface AgentFactsById {
   codex: CodexFacts;
   antigravity: AntigravityFacts;
   grok: GrokFacts;
+  opencode: OpencodeFacts;
 }
 
 /** Narration order is the registry's (HARNESS_IDS); the record only has to be complete. */
@@ -47,4 +49,5 @@ export const AGENT_HEALTH: Record<HarnessId, AgentHealth> = {
   codex: codexHealth,
   antigravity: antigravityHealth,
   grok: grokHealth,
+  opencode: opencodeHealth,
 };

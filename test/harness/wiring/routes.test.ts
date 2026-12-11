@@ -19,6 +19,8 @@ import { inspectCodexWiring } from "../../../src/harness/codex/inspect.ts";
 import { codexConfigPath } from "../../../src/harness/codex/paths.ts";
 import { inspectGrokProfile } from "../../../src/harness/grok/inspect.ts";
 import { defaultGrokHome } from "../../../src/harness/grok/paths.ts";
+import { inspectOpencodeProfile } from "../../../src/harness/opencode/inspect.ts";
+import { opencodeConfigDir } from "../../../src/harness/opencode/paths.ts";
 import {
   type AgentWiringOptions,
   defaultSetupNeedsProxy,
@@ -32,6 +34,7 @@ import {
   writeClaudeSettings,
   writeCodexConfigToml,
   writeGrokWiring,
+  writeOpencodeWiring,
 } from "../../helpers/agent_files.ts";
 import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
 import { expect, test } from "../../helpers/testing.ts";
@@ -54,11 +57,16 @@ function readAgentModes(opts: AgentWiringOptions = {}) {
     port,
     directBaseUrl: null,
   }).status;
+  const opencode = inspectOpencodeProfile(opts.homes?.opencode ?? opencodeConfigDir(null), null, {
+    port,
+    directBaseUrl: null,
+  }).status;
   return {
     codex: codex.providerMode,
     claude: claude.providerMode,
     antigravity: antigravity.providerMode,
     grok: grok.providerMode,
+    opencode: opencode.providerMode,
   };
 }
 
@@ -128,6 +136,22 @@ function makeAntigravityHome(mode: WiredMode): string {
 
 /** grok's home with the default's tables, where the writer puts them (the config in the home,
  *  the rendering in the isolated copilot-api home); `none` leaves both out. */
+function makeOpencodeHome(mode: WiredMode): string {
+  const home = join(dir, "opencode-home");
+  mkdirSync(home, { recursive: true });
+  if (mode === "none") return home;
+  writeOpencodeWiring(
+    home,
+    null,
+    mode === "direct"
+      ? { mode: "direct", baseUrl: DIRECT_BASE, integrationId: null }
+      : { mode: "proxy", port: "4141" },
+    ["gpt-4o-mini"],
+    "x",
+  );
+  return home;
+}
+
 function makeGrokHome(mode: WiredMode): string {
   const home = join(dir, "grok-home");
   mkdirSync(home, { recursive: true });
@@ -155,13 +179,14 @@ describe("the route decisions: all Direct, one harness on the proxy or unwired, 
   // proxy, yet the profile's own daemon still runs on the package, so the float must keep floating.
   // Each harness is the sole non-Direct route in turn: one is enough to need the proxy and to
   // keep the float; the Cartesian product of modes adds no decision to these.
-  const HARNESSES = ["codex", "claude", "antigravity", "grok"] as const;
+  const HARNESSES = ["codex", "claude", "antigravity", "grok", "opencode"] as const;
   type Modes = Record<(typeof HARNESSES)[number], WiredMode>;
   const allDirect: Modes = {
     codex: "direct",
     claude: "direct",
     antigravity: "direct",
     grok: "direct",
+    opencode: "direct",
   };
   const rows: { name: string; modes: Modes; profilePresent: boolean }[] = [
     { name: "all direct, no profile home", modes: allDirect, profilePresent: false },
@@ -185,6 +210,7 @@ describe("the route decisions: all Direct, one harness on the proxy or unwired, 
           claude: makeClaudeHome(modes.claude),
           antigravity: makeAntigravityHome(modes.antigravity),
           grok: makeGrokHome(modes.grok),
+          opencode: makeOpencodeHome(modes.opencode),
         },
       };
       if (profilePresent) addProfileHome();
@@ -307,6 +333,7 @@ describe("Claude's base URL against its helper: the route decides, not the mode 
           claude: claudeHome,
           antigravity: makeAntigravityHome("direct"),
           grok: makeGrokHome("direct"),
+          opencode: makeOpencodeHome("direct"),
         },
       };
       expect(readAgentModes(opts)).toEqual({
@@ -314,6 +341,7 @@ describe("Claude's base URL against its helper: the route decides, not the mode 
         claude: c.claudeMode,
         antigravity: "direct",
         grok: "direct",
+        opencode: "direct",
       });
       expect(defaultSetupNeedsProxy(opts)).toBe(c.needsProxy);
       expect(proxyUnusedEverywhere(opts)).toBe(c.unused);
@@ -359,6 +387,7 @@ describe("a config that cannot be read as ours reads 'other', never unconfigured
           claude: c.claude === "direct" ? makeClaudeHome("direct") : breakClaude(c.claude),
           antigravity: makeAntigravityHome("direct"),
           grok: makeGrokHome("direct"),
+          opencode: makeOpencodeHome("direct"),
         },
       };
       expect(readAgentModes(opts)).toEqual({
@@ -366,6 +395,7 @@ describe("a config that cannot be read as ours reads 'other', never unconfigured
         claude: c.claude === "direct" ? "direct" : "other",
         antigravity: "direct",
         grok: "direct",
+        opencode: "direct",
       });
       expect(defaultSetupNeedsProxy(opts)).toBe(true);
       expect(proxyUnusedEverywhere(opts)).toBe(false);
@@ -408,12 +438,21 @@ describe("default home resolution", () => {
         ["gpt-4o-mini"],
         "x",
       );
+      // OpenCode's is its own config dir's opencode.json (under the scratch HOME) and its key file.
+      writeOpencodeWiring(
+        opencodeConfigDir(null),
+        null,
+        { mode: "direct", baseUrl: DIRECT_BASE, integrationId: null },
+        ["gpt-4o-mini"],
+        "x",
+      );
 
       expect(readAgentModes()).toEqual({
         codex: "direct",
         claude: "direct",
         antigravity: "direct",
         grok: "direct",
+        opencode: "direct",
       });
       expect(defaultSetupNeedsProxy()).toBe(false);
       expect(proxyUnusedEverywhere()).toBe(true);

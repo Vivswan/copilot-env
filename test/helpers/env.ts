@@ -9,6 +9,7 @@ import { BASE_URL_ENV } from "../../src/harness/claude/inspect.ts";
 import { GROK_API_KEY_ENV } from "../../src/harness/grok/env.ts";
 import { GROK_UPDATER_OFF_ENV } from "../../src/harness/grok/launch.ts";
 import { GROK_HOME_ENV } from "../../src/harness/grok/paths.ts";
+import { OPENCODE_CONFIG_DIR_ENV, OPENCODE_DB_ENV } from "../../src/harness/opencode/paths.ts";
 import { defaultDaemonHome } from "../../src/store/paths.ts";
 import { removeDir, tempDir } from "./testing.ts";
 
@@ -22,6 +23,8 @@ export const MANAGED_SHELL_EXPORTS: readonly string[] = [
   GROK_HOME_ENV,
   GROK_API_KEY_ENV,
   ...Object.keys(GROK_UPDATER_OFF_ENV),
+  OPENCODE_CONFIG_DIR_ENV,
+  OPENCODE_DB_ENV,
 ];
 
 // Every snapshot covers the whole union: a file whose tests poke one key still restores the rest.
@@ -88,6 +91,12 @@ interface AgentHomeEnv {
 
   /** Where grok reads config.toml and keeps its sessions; `<home>/.grok` by default. */
   GROK_HOME: string;
+
+  /** Where OpenCode reads opencode.json; `<home>/.config/opencode` by default. */
+  OPENCODE_CONFIG_DIR: string;
+
+  /** Where OpenCode keeps its database; `<home>/.local/share/opencode/opencode.db` by default. */
+  OPENCODE_DB: string;
 }
 
 interface AgentHomeLayout {
@@ -95,6 +104,7 @@ interface AgentHomeLayout {
   claudeHome?: string;
   codexHome?: string;
   grokHome?: string;
+  opencodeHome?: string;
 }
 
 /** The six keys that point every agent-state reader at `home`, for this process or a child.
@@ -108,6 +118,8 @@ export function agentHomeEnv(home: string, layout: AgentHomeLayout = {}): AgentH
     CLAUDE_CONFIG_DIR: layout.claudeHome ?? join(home, ".claude"),
     CODEX_HOME: layout.codexHome ?? join(home, ".codex"),
     GROK_HOME: layout.grokHome ?? join(home, ".grok"),
+    OPENCODE_CONFIG_DIR: layout.opencodeHome ?? join(home, ".config", "opencode"),
+    OPENCODE_DB: join(home, ".local", "share", "opencode", "opencode.db"),
   };
 }
 

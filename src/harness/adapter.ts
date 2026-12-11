@@ -25,7 +25,12 @@ export type ManagedMode =
  *  agent whose only credential carrier is a value (an env variable) always bakes it. */
 export type PreferencePolicy = { kind: "preference"; agent: StaticKeyAgent };
 
-export type AlwaysStaticPolicy = { kind: "always-static" };
+export type AlwaysStaticPolicy = { kind: "always-static"; carrier: StaticCarrier };
+
+/** Where an always-static agent reads the baked value from: the environment its launchers compose
+ *  (agy, grok: a bare start needs the shell integration's exports), or a file of ours its config
+ *  names (OpenCode: a bare start reads it). */
+type StaticCarrier = "environment" | "file";
 
 export type CredentialPolicy = PreferencePolicy | AlwaysStaticPolicy;
 

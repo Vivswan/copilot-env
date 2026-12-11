@@ -20,8 +20,8 @@ import { fetchModelCatalog } from "./models/models_fetch.ts";
  *  route, and the OpenAI chat-completions route. */
 type DirectWire = "messages" | "responses" | "chat";
 
-/** Relative to the host the wiring bakes (apiBase), the same host for every wire. */
-const WIRE_PATHS: Record<DirectWire, string> = {
+/** Relative to the host the wiring bakes (apiBase), the same host for every wire; the picker reads a catalog's `supported_endpoints` by the same strings. */
+export const WIRE_PATHS: Record<DirectWire, string> = {
   messages: "/v1/messages",
   responses: "/responses",
   chat: "/chat/completions",

@@ -3,6 +3,7 @@
 // in its environment (grok 1.0.106 ran its command slot in none of the probe's starts), so its
 // Direct write is the static shape whatever the `static-key` preference says.
 import { consola } from "consola";
+import { displayUrl } from "../../lib/net/display_url.ts";
 import { printKeyValue } from "../../lib/terminal/message.ts";
 import type { Profile, ProfileName } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, DirectCapableAdapterOf } from "../adapter.ts";
@@ -29,7 +30,7 @@ import {
 } from "./config.ts";
 import { detectGrokDirect } from "./direct_probe.ts";
 import { GROK_API_KEY_ENV } from "./env.ts";
-import { displayUrl, grokRouteExpectation, inspectGrokProfile, MODELS_KEY } from "./inspect.ts";
+import { grokRouteExpectation, inspectGrokProfile, MODELS_KEY } from "./inspect.ts";
 import {
   envChoice,
   GROK_SCRUB_ENV,
@@ -150,7 +151,7 @@ function grokAdapter(): DirectCapableAdapterOf<AlwaysStaticPolicy> {
     id: "grok",
     label: "Grok",
     directCapable: true,
-    credentialPolicy: { kind: "always-static" },
+    credentialPolicy: { kind: "always-static", carrier: "environment" },
     check: () => printGrokCheck(null),
     detectDirect: detectGrokDirect,
     // The skeleton passes the token it already resolved so gh-cli is not spawned twice.

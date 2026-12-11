@@ -59,13 +59,13 @@ export function writeRendering(
 
 /** The rendering sits inside copilot-env's own home, which the write ledger keeps quiet, so the
  *  write owner names it: what the user asked to render (init, add, sync) is said, created or
- *  rewritten or unchanged, under the agent's heading. A dry run's plan names it instead, and the
- *  launcher's reuse of a stored rendering says nothing before the start it precedes (the owner
- *  calls this on a refresh alone). */
+ *  rewritten or unchanged, under the agent's heading and the file's noun (`env`, or the owner's
+ *  own: OpenCode's `key`). A dry run's plan names it instead, and the launcher's reuse of a stored
+ *  rendering says nothing before the start it precedes (the owner calls this on a refresh alone). */
 export function reportRendering<T extends Record<string, unknown>>(
   previous: RenderingRead<T>,
   next: T,
-  file: { path: string; label: string; mode: string },
+  file: { path: string; label: string; mode: string; noun?: string },
 ): void {
   if (fs.dryRunActive()) return;
   let verdict: WriteKind = "rewritten";
@@ -73,7 +73,10 @@ export function reportRendering<T extends Record<string, unknown>>(
   else if (previous.kind === "env" && stableStringify(previous.env) === stableStringify(next)) {
     verdict = "unchanged";
   }
-  logger.log(`  ${writeReportLine(verdict, file.path, `${file.label} env, ${file.mode} mode`)}`);
+  const noun = file.noun ?? "env";
+  logger.log(
+    `  ${writeReportLine(verdict, file.path, `${file.label} ${noun}, ${file.mode} mode`)}`,
+  );
 }
 
 /** A rendering's picker, decided ONCE for every path that hands the CLI a rendering (the start,

@@ -6,7 +6,6 @@ import { currentHost } from "../../harness/cli/clis.ts";
 import { grokSecondNamePath, VENDORS } from "../../harness/cli/vendors.ts";
 import {
   bakedGrokToken,
-  displayUrl,
   type GrokWiringStatus,
   grokOtherDetail,
   grokRouteExpectation,
@@ -22,6 +21,7 @@ import {
 } from "../../harness/grok/models.ts";
 import { grokProfileHome, grokSyncCommand } from "../../harness/grok/paths.ts";
 import type { PickerReadiness } from "../../harness/wiring/rendering.ts";
+import { displayUrl } from "../../lib/net/display_url.ts";
 import { type AuthProvider, CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
 import { agentStartCommand, type Profile } from "../../store/profile.ts";
 import type { BakedCredentialFreshness, DirectAuthFacts, OwnIdentityFacts } from "../facts.ts";

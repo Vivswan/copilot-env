@@ -802,8 +802,13 @@ test("a direct profile probes ONCE and bakes the accepted identity into BOTH age
     (input, init) => {
       if (!requestUrl(input).includes("/copilot_internal/user")) {
         const agent = new Headers(init?.headers).get("user-agent") ?? "";
-        if (agent.startsWith("grok-shell/") || agent.startsWith("antigravity/cli")) probes.own++;
-        else probes.slot++;
+        if (
+          agent.startsWith("grok-shell/") ||
+          agent.startsWith("antigravity/cli") ||
+          agent.startsWith("opencode/")
+        ) {
+          probes.own++;
+        } else probes.slot++;
       }
       return inner(input, init);
     };

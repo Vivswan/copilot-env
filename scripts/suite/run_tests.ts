@@ -193,7 +193,9 @@ function fileBudgetMs(): number {
  * assert on, in the test process and in every child that inherits its env (test/helpers/testing.ts
  * pins the same value once loaded). `--no-env-file` on the same child keeps a .env in the
  * checkout out of the suite. TEST_HOME_ENV is set to the same HOME: test/helpers/preload/home_guard.ts
- * refuses a test file whose HOME the variable does not name.
+ * refuses a test file whose HOME the variable does not name. The XDG roots and OpenCode's two
+ * knobs are pinned under the same HOME: a developer's export of any of them would otherwise reach
+ * past the scratch home (OpenCode's config dir, where the wiring tests write).
  */
 function childEnv(home: string): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {
@@ -201,6 +203,12 @@ function childEnv(home: string): Record<string, string | undefined> {
     NODE_ENV: "development",
     HOME: home,
     [TEST_HOME_ENV]: home,
+    XDG_CONFIG_HOME: join(home, ".config"),
+    XDG_DATA_HOME: join(home, ".local", "share"),
+    XDG_CACHE_HOME: join(home, ".cache"),
+    XDG_STATE_HOME: join(home, ".local", "state"),
+    OPENCODE_CONFIG_DIR: join(home, ".config", "opencode"),
+    OPENCODE_DB: join(home, ".local", "share", "opencode", "opencode.db"),
   };
   if (process.platform === "win32") env.USERPROFILE = home;
   // Bun on macOS can lose a child's kqueue exit dispatch (oven-sh/bun#41024); the waiter thread reaps on its own thread, so the lost dispatch no longer matters.

@@ -10,6 +10,14 @@ import { type GrokRoute, managedGrokTable } from "../../src/harness/grok/config.
 import { renderGrokEnv } from "../../src/harness/grok/env.ts";
 import { MODEL_TABLES_KEY, MODELS_KEY, MODELS_ROLES } from "../../src/harness/grok/inspect.ts";
 import { grokConfigPath, grokEnvPath } from "../../src/harness/grok/paths.ts";
+import { managedOpencodeEntry, type OpencodeRoute } from "../../src/harness/opencode/config.ts";
+import {
+  MODEL_KEY,
+  PROVIDER_ID,
+  PROVIDERS_KEY,
+  selectionText,
+} from "../../src/harness/opencode/inspect.ts";
+import { opencodeConfigPath, opencodeKeyPath } from "../../src/harness/opencode/paths.ts";
 import { pickerOfIds } from "../../src/harness/wiring/picker.ts";
 import { stringifyToml } from "../../src/lib/text/toml.ts";
 import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
@@ -126,13 +134,54 @@ export function writeGrokWiring(
   return configPath;
 }
 
-/** An empty executable where a grok install would be, named as the installer names it inside
- *  `dir`; a test that stages one spawns nothing. Returns its path. */
-export function stageGrokBinary(dir: string): string {
-  const binary = join(dir, process.platform === "win32" ? "grok.exe" : "grok");
+/** OpenCode's provider packages by Copilot wire, as OpenCode 2.5.1 publishes them (the `@opencode/ai` package's exports): what a written config must name, pinned apart from the source's mapping. */
+export const OPENCODE_PACKAGE_SPECIFIERS = {
+  chat: "@opencode/ai/providers/openai-compatible",
+  responses: "@opencode/ai/providers/openai-compatible/responses",
+  messages: "@opencode/ai/providers/anthropic",
+} as const;
+
+/** The OpenCode wiring copilot-env's writer lands for `profile`: the managed entry with one model
+ *  per id in `configDir`'s opencode.json (byte-identical to the writer's, managedOpencodeEntry),
+ *  `model` on the first, and the key file with `token`. Returns the config path. */
+export function writeOpencodeWiring(
+  configDir: string,
+  profile: Profile,
+  route: OpencodeRoute,
+  models: readonly string[],
+  token: string,
+): string {
+  const keyPath = opencodeKeyPath(profile);
+  const doc: Record<string, unknown> = {
+    [PROVIDERS_KEY]: { [PROVIDER_ID]: managedOpencodeEntry(pickerOfIds(models), route, keyPath) },
+  };
+  const first = models[0];
+  if (first !== undefined) doc[MODEL_KEY] = selectionText(first);
+  mkdirSync(configDir, { recursive: true });
+  const configPath = opencodeConfigPath(configDir);
+  writeFileSync(configPath, `${JSON.stringify(doc, null, 2)}\n`);
+  mkdirSync(dirname(keyPath), { recursive: true });
+  writeFileSync(keyPath, `${token}\n`, { mode: 0o600 });
+  return configPath;
+}
+
+/** An empty executable named as an installer names `command` inside `dir`; a test that stages one
+ *  spawns nothing. Returns its path. */
+function stageBinary(dir: string, command: string): string {
+  const binary = join(dir, process.platform === "win32" ? `${command}.exe` : command);
   mkdirSync(dir, { recursive: true });
   writeFileSync(binary, "", { mode: 0o755 });
   return binary;
+}
+
+/** Where a grok install would be (`~/.grok/bin`, the installer's dir). */
+export function stageGrokBinary(dir: string): string {
+  return stageBinary(dir, "grok");
+}
+
+/** Where an OpenCode install would be (`~/.opencode/bin`, the installer's dir). */
+export function stageOpencodeBinary(dir: string): string {
+  return stageBinary(dir, "opencode");
 }
 
 export function writeRunState(

@@ -1,8 +1,9 @@
 // The live "does Copilot Direct work for THIS credential?" probe behind `agent profile sync --codex` /
 // `agent profile sync --claude` auto-detect. Not every account or token may use Direct, so rather than guess it
 // writes a throwaway direct config into a temp home and runs the agent CLI's own read-only smoke
-// prompt against it; exit 0 means Direct works. The command boundary ensured a credential is
-// stored before this runs, and the temp config resolves it the way the real wiring will.
+// prompt against it; exit 0 means Direct works (a descriptor may supply a reply predicate that
+// exit 0 alone does not satisfy). The command boundary ensured a credential is stored before this
+// runs, and the temp config resolves it the way the real wiring will.
 //
 //   model hops   -> the smoke's models come from the agent's own alias, its pick over Copilot's
 //                   /models, or the user's probe.*-model key (src/copilot/endpoint_smoke.ts),
@@ -86,6 +87,9 @@ export interface ProbeDescriptor {
 
   /** Before each hop's spawn: a CLI that reaches a model only through a table in its own config (grok) writes the hop's table here. */
   prepareHop?: (home: string, model: string) => void;
+
+  /** Whether a child that exited 0 replied, read off its stdout (the health live probe's own predicate); absent, exit 0 alone is the verdict. */
+  answered?: (stdout: string) => boolean;
 }
 
 /** Stripped from the probe child: a stray export cannot steer the test off the throwaway config.
@@ -136,12 +140,13 @@ export interface DirectProbeDeps {
   /** The raw look resolveAgentCli takes for the CLI, and the gh look; a fake decides whether a CLI is present at all. */
   findCommand?: CommandFind;
 
-  /** Runs the smoke prompt at the RESOLVED path (ok = exit 0); `cwd` is the throwaway home. */
+  /** Runs the smoke prompt at the RESOLVED path (ok = exit 0, and `answered` over stdout when the descriptor has one); `cwd` is the throwaway home. */
   runProbe?: (
     cliPath: string,
     args: string[],
     env: Record<string, string>,
     cwd: string,
+    answered?: (stdout: string) => boolean,
   ) => ProbeOutcome | Promise<ProbeOutcome>;
 
   /** Threaded to the Copilot smoke (endpoint_smoke.ts), never read here, so tests fetch nothing. */
@@ -191,9 +196,21 @@ export function jsonOutputReason(line: string): string | null {
     ...texts,
   ];
   for (const value of candidates) {
-    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "string" && value.trim()) return `${value.trim()}${errorTag(doc.error)}`;
   }
   return null;
+}
+
+/** The structured part of an error record beside its text: OpenCode's `error.type` and
+ *  `error.status` (`provider.auth`, 401) tell a reader what failed where the message alone does
+ *  not; empty for a record without them. */
+function errorTag(error: unknown): string {
+  if (!isRecord(error)) return "";
+  const parts = [
+    typeof error.type === "string" ? error.type : null,
+    typeof error.status === "number" ? `status ${error.status}` : null,
+  ].filter((part) => part !== null);
+  return parts.length === 0 ? "" : ` (${parts.join(", ")})`;
 }
 
 export function summarizeProbeFailure(
@@ -236,18 +253,29 @@ function truncateReason(line: string): string {
   return flat.length > MAX ? `${flat.slice(0, MAX)}...` : flat;
 }
 
-/** The smoke child's verdict: exit 0 is Direct working, anything else carries the one-line reason.
- *  Only a child's OWN exit has output worth reading for a model hop or a too-old reply: a lost
- *  exit, a spawn error, or the bound is the proxy outright, whatever the child printed before.
- *  The spawn timeout's kill is read off `child.killed`, never off the signal: a CLI can die by the
- *  same signal for reasons of its own. */
-export async function probeChildOutcome(child: ChildProcess): Promise<ProbeOutcome> {
+/** The smoke child's verdict: exit 0 is Direct working (a CLI that can exit 0 without a reply,
+ *  OpenCode's `run` settling on no text event, is judged by `answered` over its stdout too),
+ *  anything else carries the one-line reason. Only a child's OWN exit has output worth reading
+ *  for a model hop or a too-old reply: a lost exit, a spawn error, or the bound is the proxy
+ *  outright, whatever the child printed before. The spawn timeout's kill is read off
+ *  `child.killed`, never off the signal: a CLI can die by the same signal for reasons of its own. */
+export async function probeChildOutcome(
+  child: ChildProcess,
+  answered?: (stdout: string) => boolean,
+): Promise<ProbeOutcome> {
   const { end, stdout, stderr } = await waitForChild(child, { timeoutMs: PROBE_TIMEOUT_MS });
   if (end.kind === "timeout") {
     return { ok: false, detail: summarizeProbeFailure(null, null, "timed out", "", "") };
   }
   if (end.kind !== "exited") return { ok: false, detail: childEndReason(end) };
-  if (end.code === 0) return { ok: true };
+  if (end.code === 0) {
+    if (answered === undefined || answered(stdout)) return { ok: true };
+    const last = probeOutputLines(stdout, stderr).at(-1);
+    return {
+      ok: false,
+      detail: `exit 0 without a reply${last === undefined ? "" : ` - last output: ${truncateReason(last)}`}`,
+    };
+  }
   const timedOut = end.code === null && child.killed ? "timed out" : undefined;
   return {
     ok: false,
@@ -260,6 +288,7 @@ function defaultRunProbe(
   args: string[],
   env: Record<string, string>,
   cwd: string,
+  answered?: (stdout: string) => boolean,
 ): Promise<ProbeOutcome> {
   // `env` is the COMPLETE child environment probeDirectWorks built: a shell ANTHROPIC_BASE_URL at
   // a running proxy must never reach the child, or it answers the Claude smoke prompt for it.
@@ -272,7 +301,7 @@ function defaultRunProbe(
     windowsHide: true,
     env,
   });
-  return probeChildOutcome(child);
+  return probeChildOutcome(child, answered);
 }
 
 /** A relative PATH entry answers a RELATIVE path on Windows (Bun.which joins it with cwd
@@ -421,6 +450,7 @@ export async function probeDirectWorks(
         descriptor.args(PROBE_PROMPT, home, model),
         { ...probeEnv, ...descriptor.env?.(home, model) },
         home,
+        descriptor.answered,
       );
     });
   } catch (e) {

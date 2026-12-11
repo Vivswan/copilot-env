@@ -64,7 +64,7 @@ flowchart LR
 
 `src/lib/fs/disk.ts` is the one file in `src/` that touches the disk, reads included; the overlay and the report read the disk through it.
 
-It names each write on stderr through `src/lib/fs/report_write.ts`: once per path (a delete re-arms it), and silent inside copilot-env's own homes and under a scratch directory.
+The stderr ledger, `src/lib/fs/report_write.ts`, names each write: once per path (a delete re-arms it), a write disclosed for a process the command spawns (a vendor's installer) once per disclosure, and silent inside copilot-env's own homes and under a scratch directory.
 
 The seam is synchronous and node:fs-shaped: the codes on the thrown errors (`ENOENT`, `EEXIST`, `EISDIR`, `ENOTDIR`, `ENOTEMPTY`, `ERR_FS_EISDIR`) are the platform's own, so a caller's catch logic reads the same in both modes.
 

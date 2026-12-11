@@ -6,7 +6,8 @@
 // facade (src/lib/fs/facade.ts).
 //
 // Dedup is per path, with a delete as the epoch boundary: five saves of one path print once, and a
-// delete re-arms it.
+// delete re-arms it. A write disclosed for a process the command spawns (reportDisclosedWrite,
+// reportValueWrite) is outside it: one line per disclosure, as the dry run's plan prints one row.
 import { writeSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { terminalWidth, wrapMessage } from "../terminal/wrap.ts";
@@ -73,6 +74,11 @@ export function underScratch(path: string): boolean {
   return false;
 }
 
+/** Nobody's news: under a scratch root this process minted, or inside one of copilot-env's homes. */
+function silent(path: string): boolean {
+  return underScratch(path) || insideInternalRoot(path);
+}
+
 const ENCODER = new TextEncoder();
 
 const STDERR_FD = 2;
@@ -118,7 +124,7 @@ function alreadyNamed(kinds: ReadonlySet<WriteKind>, kind: WriteKind): boolean {
  *  `codex exec` leaves, src/harness/codex/host_farm.ts) or that found nothing to write (the TOML
  *  saver's `unchanged`); everything else goes through the facade. */
 export function reportWrite(kind: WriteKind, path: string, detail?: string): void {
-  if (underScratch(path) || insideInternalRoot(path)) return;
+  if (silent(path)) return;
   const kinds = REPORTED.get(path) ?? new Set<WriteKind>();
   if (alreadyNamed(kinds, kind)) return;
   if (kind === "deleted") {
@@ -132,13 +138,19 @@ export function reportWrite(kind: WriteKind, path: string, detail?: string): voi
   emit(writeReportLine(kind, path, detail));
 }
 
+/** A write a process this command spawns makes (a vendor's installer), told before it runs: one
+ *  line per disclosure, as the plan prints one row (src/lib/fs/dry_run_report.ts), outside the
+ *  per-path dedup, which is for the seam's own saves. */
+export function reportDisclosedWrite(kind: WriteKind, path: string, detail: string): void {
+  if (silent(path)) return;
+  emit(writeReportLine(kind, path, detail));
+}
+
 /** A write to a value that is no file (the Windows User PATH, a registry value an installer
- *  edits), on the same ledger: no home can contain it, so only the per-value dedup applies and
- *  it always reads as rewritten. */
+ *  edits), disclosed as reportDisclosedWrite's are: no home can contain it, so no root check
+ *  (resolved against the cwd it could fall under one), and it always reads as rewritten. */
 export function reportValueWrite(label: string, detail: string): void {
-  if (REPORTED.has(label)) return;
-  REPORTED.set(label, new Set(["rewritten"]));
-  emit(`rewritten -> ${label} (${detail})`);
+  emit(writeReportLine("rewritten", label, detail));
 }
 
 /** A path that moved away is a fresh epoch at its old name, and every recorded descendant goes

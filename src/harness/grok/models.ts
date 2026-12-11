@@ -1,7 +1,8 @@
 // The Copilot tables grok's picker gains: the wiring renders them from Copilot's catalog through
 // the shared picker (../wiring/picker.ts), since grok 1.0.106 fetches no model list from a table's
 // base_url; the `grok.models` key names them outright (configuredPicker). grok's built-ins stay,
-// a table under a built-in's id standing in for it.
+// a table under a built-in's id standing in for it: `grok models` lists the id once and a `-m`
+// posts to the table (observed on 1.0.106).
 import { configSetCommand } from "../../store/env_config.ts";
 import type { Profile } from "../../store/profile.ts";
 import type { PickerWire } from "../wiring/picker.ts";
@@ -14,9 +15,7 @@ export const GROK_PICKER_WIRES: readonly PickerWire[] = ["chat", "responses"];
 /** grok 1.0.106's own default model: what an empty picker and an unset `[models]` role fall to. */
 export const GROK_DEFAULT_MODEL = "grok-4.6";
 
-/** grok 1.0.106's built-in xAI models (`grok models` in a bare home, 2026-12-10). A managed table
- *  under one of these ids takes the built-in's place while it stands: `grok models` lists the id
- *  once and a `-m` posts to the table (observed). */
+/** grok 1.0.106's built-in xAI models (`grok models` in a bare home, 2026-12-10). */
 const GROK_BUILTIN_MODELS: readonly string[] = [GROK_DEFAULT_MODEL, "grok-4.5"];
 
 /** What an empty picker meant on grok 1.0.106 (the probe, 2026-12-09): with no table to select, grok picked its built-in grok-4.6, posted unauthenticated to cli-chat-proxy.grok.com, and exited 1 on the 401. */

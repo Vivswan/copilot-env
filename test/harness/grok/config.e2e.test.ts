@@ -88,11 +88,10 @@ function acceptVscodeChat(_input: string, init?: RequestInit): Promise<Response>
 /** The Direct write most cases land: DIRECT under STATIC; the proxy cases spell theirs inline. */
 const WRITE = { mode: "direct", direct: DIRECT, credential: STATIC } as const;
 
-/** A hand-written catalog: two chat-completions ids (one with a name and limits), then two
- *  responses-only ones, the second under the id grok has built in (Copilot lists grok-4.6 on
- *  /responses alone, 2026-12-10). */
+/** A hand-written catalog in Copilot's /models shape: its grok-4.6 sits under grok's built-in id on /responses alone, as Copilot lists it (2026-12-10). */
 const CATALOG = {
   data: [
+    // The chat id with a name and limits, so its table carries a name and a context_window.
     {
       id: "claude-haiku-5.5",
       name: "Claude Haiku 5.5",
@@ -102,6 +101,7 @@ const CATALOG = {
       capabilities: { type: "chat", limits: { max_context_window_tokens: 200000 } },
       supported_endpoints: ["/v1/messages", "/chat/completions"],
     },
+    // A bare chat id, so its table carries neither a name nor a context_window.
     {
       id: "gpt-4o-mini",
       model_picker_enabled: true,
@@ -110,6 +110,7 @@ const CATALOG = {
       capabilities: { type: "chat" },
       supported_endpoints: ["/chat/completions"],
     },
+    // Responses-only with a ws variant to skip, and an effort list the menu keeps whole.
     {
       id: "gpt-6-luna",
       model_picker_enabled: true,
@@ -121,6 +122,7 @@ const CATALOG = {
       },
       supported_endpoints: ["/responses", "ws:/responses"],
     },
+    // grok's built-in id, so its table shadows grok's built-in while it stands.
     {
       id: "grok-4.6",
       name: "Grok 4.6",

@@ -46,7 +46,6 @@ import { GAP, wrapLine } from "../../lib/terminal/wrap.ts";
 import { stopTrackedProxy } from "../../proxy/daemon.ts";
 import { CopilotEnvConfig, configSetCommand } from "../../store/env_config.ts";
 import {
-  AUTH_PROVIDERS,
   CopilotEnvState,
   type ProfileMode,
   type ProvisionedCredential,
@@ -183,10 +182,6 @@ function whose(profile: Profile): string {
 
 const NO_CREDENTIAL_TO_PROBE =
   "no credential to probe with; pass --direct or --proxy, or run without --no-auth";
-
-const AUTH_PROVIDERS_HELP = `--provider <${AUTH_PROVIDERS.join(
-  "|",
-)}>  (or --set <token>, --gh-user <login|auto>)`;
 
 /** The one line that says the probe and the record disagree, before either answer below. */
 function probeDisagrees(profile: Profile, recorded: ProfileMode, verdict: ProfileMode): string {
@@ -398,7 +393,7 @@ function credentialStep(
   const authCommand = agentAuthCommand(profile);
   if (args.noAuth) {
     return () => {
-      logger.log(`  Next:  ${authCommand} ${AUTH_PROVIDERS_HELP}`);
+      logger.log(`  Next:  ${authCommand}`);
       return Promise.resolve();
     };
   }
@@ -429,9 +424,7 @@ function notATerminal(profile: Profile, probing: boolean): Error {
   const record = probing
     ? "pass --direct or --proxy with --no-auth to record the mode alone"
     : "pass --no-auth to record the mode alone";
-  return new Error(
-    `not a terminal - ${record}, then \`${agentAuthCommand(profile)} ${AUTH_PROVIDERS_HELP}\``,
-  );
+  return new Error(`not a terminal - ${record}, then \`${agentAuthCommand(profile)}\``);
 }
 
 /** The selected adapters, each Direct-capable one resolving to the default's stored Direct pair

@@ -7,20 +7,21 @@ import { forgetDiscoveryAnswers } from "../../src/copilot/models/discovery.ts";
 import { GATEWAY_ENV_NAMES } from "../../src/harness/antigravity/env.ts";
 import { BASE_URL_ENV } from "../../src/harness/claude/inspect.ts";
 import { GROK_API_KEY_ENV } from "../../src/harness/grok/env.ts";
+import { GROK_UPDATER_OFF_ENV } from "../../src/harness/grok/launch.ts";
 import { GROK_HOME_ENV } from "../../src/harness/grok/paths.ts";
 import { defaultDaemonHome } from "../../src/store/paths.ts";
 import { removeDir, tempDir } from "./testing.ts";
 
 // --- env snapshot / restore ---------------------------------------------------
 
-/** What a test of `agent profile env` unsets first: the exports its clears follow from (a value
- *  ours by shape, or a grok key present at all; the agy URL alone triggers all five agy unsets). */
+/** What a test of `agent profile env` unsets first: the shell variables the command's own exports and unsets follow from. */
 export const MANAGED_SHELL_EXPORTS: readonly string[] = [
   BASE_URL_ENV,
   "CODEX_HOME", // spelled by the codex harness itself; src has no constant
   ...GATEWAY_ENV_NAMES,
   GROK_HOME_ENV,
   GROK_API_KEY_ENV,
+  ...Object.keys(GROK_UPDATER_OFF_ENV),
 ];
 
 // Every snapshot covers the whole union: a file whose tests poke one key still restores the rest.

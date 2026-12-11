@@ -12,6 +12,7 @@ import { parseProfileName } from "../../../src/store/profile.ts";
 import {
   claudeSettingsJson,
   writeClaudeSettings,
+  writeGrokWiring,
   writeRunState,
 } from "../../helpers/agent_files.ts";
 import { envSnapshot, MANAGED_SHELL_EXPORTS } from "../../helpers/env.ts";
@@ -26,7 +27,7 @@ import {
 } from "../../helpers/run.ts";
 import { expect, removeDir, tempDir, test } from "../../helpers/testing.ts";
 
-const restoreEnv = envSnapshot();
+const restoreEnv = envSnapshot(["GROK_DEFAULT_MODEL"]);
 let dir = "";
 
 // The farm needs POSIX symlinks and the `codex.host` key always reads off on Windows, so the export tests skip there.
@@ -58,7 +59,10 @@ function envLines(profile?: string, format: "posix" | "powershell" = "posix"): s
 function isolate(): string {
   dir = removeDir(dir);
   dir = tempDir("copilot-env-cmd-");
+  // Both spellings of the home: userHomeDir reads USERPROFILE on Windows, so grok's default home
+  // (`~/.grok`) follows it there.
   process.env.HOME = dir;
+  process.env.USERPROFILE = dir;
   process.env.COPILOT_API_HOME = join(dir, "gw"); // empty state -> no host CODEX_HOME
   // `agent profile env` emits or clears the managed exports by their CURRENT values, so every one
   // starts unset, or the runner's own wiring (an agy gateway, a grok key) adds lines.
@@ -377,6 +381,35 @@ test("env emits the launcher functions only when the launchers config key is on,
   ]);
   new CopilotEnvConfig().set({ "shell.launchers": false });
   expect(envLines()).toEqual([]); // stored false stays off, same as unset
+});
+
+// --- grok: the auto-updater knob beside the credential -----------------------------------------
+
+/** A Direct grok route on a synthetic Copilot host; the slot holds no pair, so any host is the route. */
+const DIRECT_GROK = {
+  mode: "direct",
+  baseUrl: "https://copilot.example",
+  integrationId: null,
+} as const;
+
+// What would drift silently: the line the shell wrapper evals for grok's auto-updater knob, in
+// either syntax (with the updater on, grok 1.0.106's `grok agent stdio` re-links `agent` over
+// copilot-env's own command), or that line printed with nothing of grok's wired.
+test("a wired grok's env exports the auto-updater knob beside its credential, in each shell's own syntax; unwired, no knob line", () => {
+  isolate();
+  // The runner's own model override would be judged against the fixture's picker.
+  delete process.env.GROK_DEFAULT_MODEL;
+  const bare = captureChannelsSync(() => runEnv({ format: "posix" }));
+  expect(bare.all).not.toContain("GROK_DISABLE_AUTOUPDATER");
+  writeGrokWiring(join(dir, ".grok"), null, DIRECT_GROK, ["claude-haiku-5.5"], "gho_x");
+  const posix = captureChannelsSync(() => runEnv({ format: "posix" }));
+  expect(posix.stderr).toBe("");
+  expect(posix.stdout).toContain("export COPILOT_ENV_GROK_API_KEY='gho_x'\n");
+  expect(posix.stdout).toContain("export GROK_DISABLE_AUTOUPDATER='1'\n");
+  const powershell = captureChannelsSync(() => runEnv({ format: "powershell" }));
+  expect(powershell.stderr).toBe("");
+  expect(powershell.stdout).toContain("$env:COPILOT_ENV_GROK_API_KEY = 'gho_x'\n");
+  expect(powershell.stdout).toContain("$env:GROK_DISABLE_AUTOUPDATER = '1'\n");
 });
 
 // --- a named profile -----------------------------------------------------------

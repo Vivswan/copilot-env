@@ -728,6 +728,8 @@ function proxyDirectives(
   ]) {
     rows.push([name, null]);
   }
+  // A wired shell turns grok's auto-updater off: its starts cannot re-link `agent` over copilot-env's.
+  rows.push(["GROK_DISABLE_AUTOUPDATER", "1"]);
   const line = ([name, value]: [string, string | null]): string => {
     if (format === "posix") return value === null ? `unset ${name}` : `export ${name}='${value}'`;
     return value === null

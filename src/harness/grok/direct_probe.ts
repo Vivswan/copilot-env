@@ -18,7 +18,7 @@ import {
   MODELS_ROLES,
   renderedGrokIntegrationId,
 } from "./inspect.ts";
-import { GROK_HEADLESS_ENV } from "./launch.ts";
+import { GROK_UPDATER_OFF_ENV } from "./launch.ts";
 import { GROK_HOME_ENV, grokConfigPath } from "./paths.ts";
 
 // The identity step's lines sit beside the probe engine's own (live_probe.ts), on stderr.
@@ -66,7 +66,7 @@ function grokProbe(direct: DirectWiring, token: string): ProbeDescriptor {
     ],
     env: (home) => ({
       [GROK_API_KEY_ENV]: token,
-      ...GROK_HEADLESS_ENV,
+      ...GROK_UPDATER_OFF_ENV,
       HOME: home,
       USERPROFILE: home,
     }),

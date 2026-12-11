@@ -579,15 +579,21 @@ function grokConfigWrite(host: InstallHost): VendorWrite {
   };
 }
 
+/** Where grok's second name sits on `host`: `agent` (`agent.exe` on Windows) in its bin dir, the
+ *  path the removal below takes out and health's alias row reads. */
+export function grokSecondNamePath(host: InstallHost): string {
+  const name = host.platform === "win32" ? `${GROK_REMOVED_NAME}.exe` : GROK_REMOVED_NAME;
+  return pathOf(host).join(grokBinDir(host), name);
+}
+
 /** copilot-env's own step once the Grok installer finished: grok's `agent` is the same name as
  *  copilot-env's launcher, and a shell without the shell integration runs whichever leads PATH.
- *  Removed after each `agent shell clis` install; grok's self-update may put it back, which
- *  nothing watches. */
+ *  Removed after each `agent shell clis` install; grok's auto-updater may put it back, which
+ *  health's alias row watches. */
 function grokSecondNameRemoval(host: InstallHost): VendorWrite {
-  const name = host.platform === "win32" ? `${GROK_REMOVED_NAME}.exe` : GROK_REMOVED_NAME;
   return {
     kind: "remove",
-    path: pathOf(host).join(grokBinDir(host), name),
+    path: grokSecondNamePath(host),
     detail: "grok's second name, the same as copilot-env's agent; copilot-env removes it",
     by: "copilot-env",
   };

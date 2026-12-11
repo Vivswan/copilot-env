@@ -1,8 +1,9 @@
 // Grok's rows: the decision to start grok at all (the registry's health seam), the home the
-// gatherer reads for each profile, the wiring row's verdicts over hand-built facts, and the two
-// live failures named in their own words. The incident behind the first, agy's: a live prompt
-// with no wiring answered through the CLI's own provider and passed for Copilot.
-import { mkdirSync, rmSync } from "node:fs";
+// gatherer reads for each profile, the wiring row's verdicts over hand-built facts, the alias row
+// over a staged bin dir, and the two live failures named in their own words. The incident behind
+// the first, agy's: a live prompt with no wiring answered through the CLI's own provider and
+// passed for Copilot.
+import { copyFileSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   COPILOT_CLI_INTEGRATION_ID,
@@ -12,7 +13,12 @@ import {
 import { renderGrokEnv } from "../../../src/harness/grok/env.ts";
 import { grokHarness } from "../../../src/harness/grok/harness.ts";
 import { defaultGrokHome, grokEnvPath, grokProfileHome } from "../../../src/harness/grok/paths.ts";
-import { checkGrok, type GrokFacts, nameGrokLiveFailure } from "../../../src/health/agents/grok.ts";
+import {
+  checkGrok,
+  type GrokFacts,
+  grokHealth,
+  nameGrokLiveFailure,
+} from "../../../src/health/agents/grok.ts";
 import { checkCli } from "../../../src/health/checks.ts";
 import type { LiveProbeFacts } from "../../../src/health/facts.ts";
 import { gatherFacts } from "../../../src/health/probe.ts";
@@ -113,6 +119,67 @@ test("the census row and the live seam find a grok at its install dir when PATH 
     const live = await deps.agents.grok.live(null);
     expect(live.kind).toBe("failed");
     if (live.kind === "failed") expect(live.detail).toContain("grok is not wired for this profile");
+  } finally {
+    restoreEnv();
+    removeDir(homes.dir);
+  }
+});
+
+// What would drift silently: grok's `agent` back in its bin dir reading green (grok 1.0.106's
+// `grok agent stdio` re-makes it with the auto-updater on, and a shell without the integration
+// then runs grok as `agent`), or a user's own `agent` there reported as grok's. The rule is the
+// install's removal rule (VENDORS.grok.ownsAlias), so the row and the removal cannot disagree.
+test("the alias row reads grok's bin dir on the whole-environment run alone: grok's own `agent` warns with `agent shell clis` and the cause; nothing, or someone else's `agent`, is ok", async () => {
+  const restoreEnv = envSnapshot(["GROK_BIN_DIR"]);
+  const homes = isolateAgentHomes("copilot-grok-alias-");
+  try {
+    // The runner's own knob would move the bin dir outside the fixture.
+    delete process.env.GROK_BIN_DIR;
+    const bin = join(homes.grokHome, "bin");
+    const grok = stageGrokBinary(bin);
+    const alias = join(bin, process.platform === "win32" ? "agent.exe" : "agent");
+    const deps = agentDeps({ grok: homes.grokHome });
+    const row = async (): Promise<CheckResult> => {
+      const facts = await gatherFacts("grok", {}, deps);
+      const found = grokHealth.checks(facts, null).find((r) => r.id === "setup.grok-alias");
+      if (found === undefined) throw new Error("no alias row");
+      return found;
+    };
+    expect(await row()).toMatchObject({
+      status: "ok",
+      profile: null,
+      value: { path: alias, grokOwns: false },
+    });
+
+    // grok's own shape: a link to its download (a copy beside grok.exe on Windows).
+    const downloads = join(homes.grokHome, "downloads");
+    mkdirSync(downloads);
+    writeFileSync(join(downloads, "grok-linux-x86_64"), "", { mode: 0o755 });
+    if (process.platform === "win32") copyFileSync(grok, alias);
+    else symlinkSync(join("..", "downloads", "grok-linux-x86_64"), alias);
+    const relinked = await row();
+    expect(relinked).toMatchObject({
+      status: "warn",
+      fix: "agent shell clis",
+      value: { path: alias, grokOwns: true },
+    });
+    expect(relinked.detail).toContain(alias);
+    expect(relinked.detail).toContain("grok's auto-updater re-links it");
+    expect(relinked.detail).toContain("GROK_DISABLE_AUTOUPDATER=1");
+
+    // Someone else's `agent` where grok links: not this row's business (Windows tells an alias by
+    // grok.exe beside it, so a foreign copy there is grok's by the removal's own rule).
+    if (process.platform !== "win32") {
+      rmSync(alias);
+      writeFileSync(alias, "#!/bin/sh\n", { mode: 0o755 });
+      const foreign = await row();
+      expect(foreign).toMatchObject({ status: "ok", value: { grokOwns: false } });
+      expect(foreign.detail).not.toContain("auto-updater");
+    }
+
+    // A named run gathers no alias fact: the bin dir is the account's, never a profile's.
+    const named = await gatherFacts("grok", { profile: WORK }, deps);
+    expect(named.grok?.alias).toBeUndefined();
   } finally {
     restoreEnv();
     removeDir(homes.dir);

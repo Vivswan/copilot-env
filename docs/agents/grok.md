@@ -70,4 +70,6 @@ The selected table carrying `api_key` or an `Authorization` header (its own, or 
 
 A `session_summary` that is unset or names no table at all is reported with the sync, which re-pins it (the one rule both roles follow, above); one naming your own table is left alone.
 
+- **grok's `agent` back in its bin dir is a row,** with the repair `agent shell clis` ([installing the CLIs](../install/clis.md#what-each-installer-writes) says which shell to run it from). `GROK_DISABLE_AUTOUPDATER=1` keeps grok's auto-updater from re-linking it: `agent profile env` exports it beside the credential, and the `gk` plan, the health `--live` probe, and `agent init`'s Direct detect set it on the starts they make.
+
 `--live` adds a real `grok -p` through the profile's home and rendering, pinned with `-m` to the rendered `[models] default` ([health checks](../use/health.md#--live)).

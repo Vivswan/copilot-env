@@ -1,8 +1,8 @@
 // THE transcript-reading sources `agent cost` folds beside the proxy DBs and Codex's logs: one
 // entry per harness (HARNESS_IDS), a reader or null. A harness whose transcripts name no provider
 // and fold into one report fills its entry here, nowhere else: cost.ts iterates the filled entries
-// for every table, footer line, and JSON key, and the participating ids derive from the table, so
-// no site lists a harness by name.
+// for every table and JSON key, and the participating ids derive from the table, so no site lists
+// a harness by name.
 import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
 import { GROK_USER_AGENT } from "../../harness/wiring/direct_user_agent.ts";
 import type { Reconcile, UsageSource } from "../contribution.ts";
@@ -17,9 +17,6 @@ import { discoverOpencodeDbRoots, readOpencodeSessions } from "./opencode.ts";
 export interface TranscriptSource {
   /** The capitalized agent name in table titles ("Claude sessions by model"). */
   label: string;
-
-  /** The footer's line for this source, under "proxy DBs" and "Codex session logs". */
-  sourceLine: string;
 
   /** The evidence line of "no usage to report yet." */
   missing: string;
@@ -47,7 +44,6 @@ export interface TranscriptSource {
 const SOURCE_TABLE = {
   claude: {
     label: "Claude",
-    sourceLine: "Claude transcripts: Claude's full traffic, Direct included",
     missing: "no Claude transcripts",
     rootNoun: "claude projects root",
     proxyClient: null,
@@ -58,7 +54,6 @@ const SOURCE_TABLE = {
   codex: null,
   antigravity: {
     label: "Antigravity",
-    sourceLine: "Antigravity transcripts: agy's full traffic, Direct included",
     missing: "no Antigravity transcripts",
     rootNoun: "antigravity brain root",
     proxyClient: null,
@@ -68,7 +63,6 @@ const SOURCE_TABLE = {
   },
   grok: {
     label: "Grok",
-    sourceLine: "Grok session logs: grok's full traffic, Direct included",
     missing: "no Grok session logs",
     rootNoun: "grok sessions root",
     proxyClient: GROK_USER_AGENT,
@@ -78,7 +72,6 @@ const SOURCE_TABLE = {
   },
   opencode: {
     label: "OpenCode",
-    sourceLine: "OpenCode sessions: opencode's traffic through copilot-env, Direct included",
     missing: "no OpenCode sessions",
     rootNoun: "opencode database",
     proxyClient: null,

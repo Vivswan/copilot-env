@@ -484,7 +484,7 @@ test("a Direct write under a credential Copilot refuses outright writes nothing:
 
 // What would drift silently: the writer clobbering a file OpenCode reads (a JSONC comment) that it
 // could not parse, or the uninstall aborting on a user's own such file with nothing of ours in it.
-test("a JSONC-commented opencode.json refuses the write and names the file; the uninstall strip leaves such a file alone when nothing of ours is in it, and otherwise takes the entry and the `model` we wrote while a re-pointed one stays", async () => {
+test("a JSONC-commented opencode.json refuses the write and names the file; the uninstall strip leaves such a file and an unclaimed entry (strict or JSONC) alone, else takes the entry and the `model` we wrote while a re-pointed one stays", async () => {
   isolate();
   try {
     mkdirSync(opencodeConfigDir(null), { recursive: true });
@@ -493,6 +493,48 @@ test("a JSONC-commented opencode.json refuses the write and names the file; the 
     expect(existsSync(opencodeKeyPath(null))).toBe(false);
     removeOpencodeDefaultWiring();
     expect(readFileSync(configPathOf(), "utf8")).toBe('{\n  // mine\n  "theme": "example",\n}\n');
+
+    // An entry of the user's own making under our id (no claim, a key of theirs): not ours to strip,
+    // in a strict file and in a JSONC one alike (the take-back goes on past either).
+    const theirs = {
+      theme: "example",
+      providers: {
+        "copilot-env": { settings: { baseURL: "https://x.example", apiKey: "theirs" } },
+      },
+      model: "copilot-env/x",
+    };
+    writeConfig(theirs);
+    removeOpencodeDefaultWiring();
+    expect(config()).toEqual(theirs);
+    const commented = `// mine\n${JSON.stringify(theirs, null, 2)}\n`;
+    writeFileSync(configPathOf(), commented);
+    removeOpencodeDefaultWiring();
+    expect(readFileSync(configPathOf(), "utf8")).toBe(commented);
+
+    // The `model` we wrote alone, in a JSONC file: ours by the ledger's exact value, so the strip
+    // cannot leave it and cannot rewrite the file; it stops with the file named, the claims kept.
+    writeConfig({ theme: "example" });
+    await configureOpencodeConfig(WRITE, LOUD);
+    const written = config().model as string;
+    writeFileSync(configPathOf(), `// mine\n{ "model": ${JSON.stringify(written)} }\n`);
+    expect(() => removeOpencodeDefaultWiring()).toThrow(configPathOf());
+    expect(new OwnershipLedger().ownedPaths(OPENCODE_MODEL_CLAIM)).toHaveLength(1);
+    writeConfig({ theme: "example", model: written });
+    removeOpencodeDefaultWiring();
+    expect(config()).toEqual({ theme: "example" });
+    expect(new OwnershipLedger().ownedPaths(OPENCODE_MODEL_CLAIM)).toEqual([]);
+
+    // An empty file is an empty document: nothing to strip, the take-back goes on. A file no reader
+    // parses stops it with the file named, the claims kept.
+    await configureOpencodeConfig(WRITE, LOUD);
+    writeFileSync(configPathOf(), "\n");
+    removeOpencodeDefaultWiring();
+    expect(readFileSync(configPathOf(), "utf8")).toBe("\n");
+    expect(new OwnershipLedger().ownedPaths(OPENCODE_ENTRY_CLAIM)).toEqual([]);
+    await configureOpencodeConfig(WRITE, LOUD);
+    writeFileSync(configPathOf(), "{ not json\n");
+    expect(() => removeOpencodeDefaultWiring()).toThrow(configPathOf());
+    expect(new OwnershipLedger().ownedPaths(OPENCODE_ENTRY_CLAIM)).toHaveLength(1);
 
     writeConfig({ theme: "example" });
     await configureOpencodeConfig(WRITE, LOUD);
@@ -529,16 +571,33 @@ test("a JSONC-commented opencode.json refuses the write and names the file; the 
 
 // What would drift silently: a dry run printing a credential the user left under one of our
 // models (a leaf the re-render removes, so the plan shows it going), or the key file's value.
-test("a dry run prints the key file's verdict alone and shows a removed credential leaf redacted: a literal apiKey and authToken the user put under a managed model", async () => {
+test("a dry run prints the key file's verdict alone and shows every removed credential leaf redacted: a literal apiKey and authToken the user put under a managed model, and a variant's", async () => {
   isolate();
   try {
+    setPicker("claude-haiku-5.5,gpt-4o-mini,gpt-6-luna");
     await configureOpencodeConfig(WRITE, LOUD);
     const doc = config();
     const providers = doc.providers as Record<string, Record<string, unknown>>;
     const ours = providers["copilot-env"] as Record<string, unknown>;
     ours.models = {
       ...(ours.models as Record<string, unknown>),
-      "gpt-4o-mini": { settings: { apiKey: "SECRET-KEY", authToken: "SECRET-TOKEN" } },
+      "gpt-6-luna": {
+        ...(ours.models as Record<string, Record<string, unknown>>)["gpt-6-luna"],
+        variants: [{ id: "slow", settings: { baseURL: "https://y.example/v1?key=SECRET-Y" } }],
+      },
+      "gpt-4o-mini": {
+        settings: { apiKey: "SECRET-KEY", authToken: "SECRET-TOKEN" },
+        variants: {
+          fast: {
+            settings: { apiKey: "SECRET-VARIANT", baseURL: "https://x.example/v1?key=SECRET-Q" },
+            headers: { "X-Key": "SECRET-HDR" },
+          },
+        },
+      },
+      "claude-haiku-5.5": {
+        ...(ours.models as Record<string, Record<string, unknown>>)["claude-haiku-5.5"],
+        variants: [{ id: "fast", headers: { Authorization: "Bearer SECRET-ARR" } }],
+      },
     };
     writeConfig(doc);
     const run = await withDryRun(() => configureOpencodeConfig(WRITE, LOUD));
@@ -547,12 +606,31 @@ test("a dry run prints the key file's verdict alone and shows a removed credenti
     expect(rendered).toContain(configPathOf());
     expect(rendered).toContain("models.gpt-4o-mini.settings.apiKey");
     expect(rendered).toContain("models.gpt-4o-mini.settings.authToken");
+    expect(rendered).toContain("models.gpt-4o-mini.variants.fast.settings.apiKey");
+    expect(rendered).toContain("models.gpt-4o-mini.variants.fast.headers.X-Key");
+    expect(rendered).toContain('models."claude-haiku-5.5".variants');
+    expect(rendered).not.toContain("SECRET-ARR");
+    // The destinations show (host and path), never their queries: the named row and the URL-only array row.
+    expect(rendered).toMatch(
+      /models\.gpt-4o-mini\.variants\.fast\.settings\.baseURL\s+.*x\.example\/v1/,
+    );
+    expect(rendered).not.toContain("SECRET-Q");
+    expect(rendered).toMatch(/models\.gpt-6-luna\.variants\s+.*y\.example\/v1/);
+    expect(rendered).not.toContain("SECRET-Y");
     expect(rendered).not.toContain("SECRET-KEY");
     expect(rendered).not.toContain("SECRET-TOKEN");
+    expect(rendered).not.toContain("SECRET-VARIANT");
+    expect(rendered).not.toContain("SECRET-HDR");
     expect(rendered).not.toContain("gho_baked");
     // The real write took the leaves out with the model's re-render; the dry run wrote nothing.
     expect(models()["gpt-4o-mini"]).toEqual({
       settings: { apiKey: "SECRET-KEY", authToken: "SECRET-TOKEN" },
+      variants: {
+        fast: {
+          settings: { apiKey: "SECRET-VARIANT", baseURL: "https://x.example/v1?key=SECRET-Q" },
+          headers: { "X-Key": "SECRET-HDR" },
+        },
+      },
     });
   } finally {
     cleanup();

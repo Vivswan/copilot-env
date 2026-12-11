@@ -58,7 +58,9 @@ import {
   bearerReference,
   fileReference,
   keyAsRendering,
+  keyFileReference,
   readOpencodeKey,
+  referencedFile,
   writeOpencodeKey,
 } from "./key.ts";
 import { OPENCODE_PICKER_WIRES, opencodePickerReadiness } from "./models.ts";
@@ -204,7 +206,7 @@ function opencodeSecretLeaves(doc: Record<string, unknown>): string[] {
   return leaves;
 }
 
-/** The secret leaves under one provider's `models`: each model's `settings.apiKey` and its headers. */
+/** The secret leaves under one provider's `models`: each model's `settings.apiKey` and its headers, and each of its `variants`' (OpenCode's per-variant settings and headers; a dropped one prints redacted too). */
 function modelSecretLeaves(path: readonly string[], entry: Record<string, unknown>): string[] {
   const models = isRecord(entry.models) ? entry.models : {};
   const leaves: string[] = [];
@@ -212,6 +214,34 @@ function modelSecretLeaves(path: readonly string[], entry: Record<string, unknow
     if (!isRecord(model)) continue;
     const modelPath = [...path, "models", modelId];
     leaves.push(...settingsSecretLeaves(modelPath, model), ...headerLeaves(modelPath, model));
+    leaves.push(...variantSecretLeaves(modelPath, model.variants));
+  }
+  return leaves;
+}
+
+/** The secret leaves under a model's `variants`, in either shape: the named map (the v1 shape, a
+ *  leaf per variant's own credential settings and headers) or the array (the v2 shape `providers`
+ *  takes), which the dry run prints as one leaf, redacted whole when any variant carries a
+ *  credential setting or header. */
+function variantSecretLeaves(modelPath: readonly string[], variants: unknown): string[] {
+  const path = [...modelPath, "variants"];
+  if (Array.isArray(variants)) {
+    const carries = variants.some(
+      (variant) =>
+        isRecord(variant) &&
+        (settingsSecretLeaves(path, variant).length > 0 || headerLeaves(path, variant).length > 0),
+    );
+    return carries ? [dottedKey(path)] : [];
+  }
+  if (!isRecord(variants)) return [];
+  const leaves: string[] = [];
+  for (const [name, variant] of Object.entries(variants)) {
+    if (!isRecord(variant)) continue;
+    const variantPath = [...path, name];
+    leaves.push(
+      ...settingsSecretLeaves(variantPath, variant),
+      ...headerLeaves(variantPath, variant),
+    );
   }
   return leaves;
 }
@@ -230,11 +260,47 @@ function opencodeShownLeaves(
   for (const [id, entry] of Object.entries(providers)) {
     shown[dottedKey([PROVIDERS_KEY, id, "settings", "baseURL"])] = show;
     const models = isRecord(entry) && isRecord(entry.models) ? entry.models : {};
-    for (const modelId of Object.keys(models)) {
-      shown[dottedKey([PROVIDERS_KEY, id, "models", modelId, "settings", "baseURL"])] = show;
+    for (const [modelId, model] of Object.entries(models)) {
+      const modelPath = [PROVIDERS_KEY, id, "models", modelId];
+      shown[dottedKey([...modelPath, "settings", "baseURL"])] = show;
+      Object.assign(shown, variantShownLeaves(modelPath, isRecord(model) ? model.variants : null));
     }
   }
   return shown;
+}
+
+/** A variant's `settings.baseURL` shown through displayUrl in either shape: a leaf per variant of
+ *  the named map (the v1 shape), or the array leaf (the v2 shape `providers` takes) as a whole with
+ *  each variant's base URL displayed. Redaction is the secret decision's alone: an array carrying a
+ *  credential is a secret leaf (variantSecretLeaves) and never reaches this formatter. */
+function variantShownLeaves(
+  modelPath: readonly string[],
+  variants: unknown,
+): Record<string, (value: unknown) => string> {
+  const path = [...modelPath, "variants"];
+  if (Array.isArray(variants)) {
+    return { [dottedKey(path)]: (value) => JSON.stringify(displayedVariants(value)) };
+  }
+  if (!isRecord(variants)) return {};
+  const shown: Record<string, (value: unknown) => string> = {};
+  for (const name of Object.keys(variants)) {
+    shown[dottedKey([...path, name, "settings", "baseURL"])] = (value) =>
+      typeof value === "string" ? displayUrl(value) : JSON.stringify(value);
+  }
+  return shown;
+}
+
+/** A variants array as a dry run prints it: every `settings.baseURL` through displayUrl (host and path, never a query). */
+function displayedVariants(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((variant) =>
+    isRecord(variant) && isRecord(variant.settings) && typeof variant.settings.baseURL === "string"
+      ? {
+          ...variant,
+          settings: { ...variant.settings, baseURL: displayUrl(variant.settings.baseURL) },
+        }
+      : variant,
+  );
 }
 
 /** The credential keys under `holder`'s `settings` (SECRET_SETTINGS_KEYS), ours or the user's. */
@@ -723,20 +789,27 @@ function releaseClaims(ledger: OwnershipLedger, configPath: string): void {
  * entry (the user's own keys inside it stay, the entry goes once nothing remains), the `model` key
  * while it still holds exactly the value WE wrote (the sync's own rule: a key the user re-pointed,
  * to another model of ours included, stays), `providers` gone when emptied, the rest of the file
- * as parsed. A present-but-unparseable file throws: never blind-write over a config that could
- * not be read.
+ * as parsed. The entry is touched on ownership evidence alone (the ledger's claim, or its
+ * `settings.apiKey` naming our key file): a `providers.copilot-env` of the user's own making is
+ * left whole, as a sweep never removes an entry it does not own. A present-but-unparseable file
+ * throws: never blind-write over a config that could not be read.
  */
-function stripOpencodeWiring(configPath: string): void {
+function stripOpencodeWiring(configPath: string, keyPath: string): void {
   const ledger = new OwnershipLedger();
   const text = readConfigText(configPath);
-  if (text === null || nothingOfOursIn(text, ledger, configPath)) {
+  // No file, or an empty one: nothing to strip (loadConfig reads an empty file as an empty document).
+  if (text === null || text.trim() === "") {
+    releaseClaims(ledger, configPath);
+    return;
+  }
+  if (parseJsonRecord(text) === null && usersJsoncAlone(text, ledger, configPath, keyPath)) {
     releaseClaims(ledger, configPath);
     return;
   }
   const doc = loadConfig(configPath);
   const providers = isRecord(doc[PROVIDERS_KEY]) ? { ...doc[PROVIDERS_KEY] } : {};
   const went: string[] = [];
-  const existing = managedEntry(doc);
+  const existing = ownedEntry(managedEntry(doc), ledger, configPath, keyPath);
   if (existing !== null) {
     const rest = unmanagedEntry(existing);
     if (rest === null) delete providers[PROVIDER_ID];
@@ -755,16 +828,52 @@ function stripOpencodeWiring(configPath: string): void {
   releaseClaims(ledger, configPath);
 }
 
-/** A config text the writer would refuse (JSONC: a comment, a trailing comma) that holds no entry
- *  of ours and carries no claim: the user's file alone, which an uninstall leaves as it is. */
-function nothingOfOursIn(text: string, ledger: OwnershipLedger, configPath: string): boolean {
-  if (parseJsonRecord(text) !== null) return false;
+/** The managed entry when the evidence says it is ours (the ledger's claim on this config, or
+ *  the entry's `settings.apiKey` naming our key file); null for no entry, or one of the user's. */
+function ownedEntry(
+  entry: Record<string, unknown> | null,
+  ledger: OwnershipLedger,
+  configPath: string,
+  keyPath: string,
+): Record<string, unknown> | null {
+  if (entry === null) return null;
+  if (ledger.owns(OPENCODE_ENTRY_CLAIM, entryClaimPath(configPath))) return entry;
+  const settings = asRecord(entry.settings);
+  return referencedFile(settings.apiKey) === keyFileReference(keyPath) ? entry : null;
+}
+
+/** A config text that is not strict JSON, judged for the strip: a JSONC file of the user's alone
+ *  (true: left as it is, the take-back goes on); one holding something of ours, or one no reader
+ *  parses, stops the strip here with the file named, its claims kept for the run after the user's
+ *  hand edit. */
+function usersJsoncAlone(
+  text: string,
+  ledger: OwnershipLedger,
+  configPath: string,
+  keyPath: string,
+): boolean {
   const seen = parseJsoncRecord(text);
-  return (
-    seen !== null &&
-    managedEntry(seen) === null &&
-    !ledger.owns(OPENCODE_ENTRY_CLAIM, entryClaimPath(configPath))
+  if (seen !== null && nothingOfOursIn(seen, ledger, configPath, keyPath)) return true;
+  throw new Error(
+    seen === null
+      ? `${configPath} could not be parsed as JSON or JSONC: fix the file by hand, then run the uninstall again (copilot-env's claims on it are kept)`
+      : `${configPath} holds copilot-env's OpenCode entry or selection but is not strict JSON (a comment or a trailing comma): take the comment or copilot-env's fields out by hand, then run the uninstall again (its claims on the file are kept)`,
   );
+}
+
+/** Whether a parsed JSONC document (one the writer would refuse to rewrite) holds nothing of ours
+ *  by the strip's own evidence: no entry of ours (ownedEntry: no claim, no reference to our key
+ *  file) and no `model` holding exactly the value we wrote. */
+function nothingOfOursIn(
+  seen: Record<string, unknown>,
+  ledger: OwnershipLedger,
+  configPath: string,
+  keyPath: string,
+): boolean {
+  const selection = modelSelection(seen);
+  const ourModel =
+    selection.kind !== "absent" && isOurSelection(selection, writtenModel(ledger, configPath));
+  return ownedEntry(managedEntry(seen), ledger, configPath, keyPath) === null && !ourModel;
 }
 
 /** The take-back of the default's wiring: the strip over `configPath`, then the key file at
@@ -774,7 +883,7 @@ export function removeOpencodeDefaultWiring(
   keyPath: string = opencodeKeyPath(null),
 ): void {
   fs.assertNotDirectory(keyPath);
-  stripOpencodeWiring(configPath);
+  stripOpencodeWiring(configPath, keyPath);
   fs.rm(keyPath, { force: true });
 }
 

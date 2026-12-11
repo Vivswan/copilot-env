@@ -263,36 +263,57 @@ function envStartLine(harness: Harness): string {
   return `run \`${plain}\` / \`${relaxed}\`, or \`${harness.cli}\` in a shell with the integration`;
 }
 
-/** One line per such agent among `agents`: a bare start of its CLI would miss the credential. A
- *  Direct landing that resolved no identity for the agent (heldDirectRefusal: this run's own
- *  resolution) gets that reason and the proxy as the remedy; a wiring its own start would refuse
- *  (the registry's start judgment: a picker with no model rendered) gets that refusal, which
- *  names the repair; either in place of a launch hint. */
+/** Why `harness` is not runnable as landed, or null: a Direct landing that resolved no identity
+ *  for it (heldDirectRefusal: this run's own resolution) with the proxy as the remedy, or a wiring
+ *  its own start would refuse (the registry's start judgment: a picker with no model rendered),
+ *  which names the repair. */
+function notRunnable(
+  harness: Harness,
+  modes: Readonly<Record<HarnessId, AgentProviderMode>>,
+): string | null {
+  const refusal = modes[harness.id] === "direct" ? heldDirectRefusal(harness.id) : null;
+  if (refusal !== null) return `\`${harness.cli}\` - ${refusal}; run \`agent init --proxy\``;
+  const start = harness.health.liveStart(harness.health.home(), null);
+  return start.kind === "refused" ? `\`${harness.cli}\` - ${start.detail}` : null;
+}
+
+/** One line per env-started agent among `agents`: a bare start of its CLI would miss the
+ *  credential, so the line names its launchers; one not runnable as landed gets that reason instead. */
 function envLines(
   agents: readonly Harness[],
   modes: Readonly<Record<HarnessId, AgentProviderMode>>,
 ): string[] {
-  return agents.filter(startsFromEnv).map((harness) => {
-    const refusal = modes[harness.id] === "direct" ? heldDirectRefusal(harness.id) : null;
-    if (refusal !== null) return `\`${harness.cli}\` - ${refusal}; run \`agent init --proxy\``;
-    const start = harness.health.liveStart(harness.health.home(), null);
-    if (start.kind === "refused") return `\`${harness.cli}\` - ${start.detail}`;
-    return `\`${harness.cli}\` - takes its credential from the environment: ${envStartLine(harness)}`;
-  });
+  return agents
+    .filter(startsFromEnv)
+    .map(
+      (harness) =>
+        notRunnable(harness, modes) ??
+        `\`${harness.cli}\` - takes its credential from the environment: ${envStartLine(harness)}`,
+    );
 }
 
-/** The "run them" lines for `agents`: the self-contained ones in one line, each env-started one in its own. */
+/** The "run them" lines for `agents`: the self-contained ones that would start in one line, each
+ *  that would not (the same readiness check the env-started ones get) in its own, then each
+ *  env-started one in its own. */
 function runLines(
   agents: readonly Harness[],
   modes: Readonly<Record<HarnessId, AgentProviderMode>>,
   tail: string,
 ): string[] {
-  const byFile = agents.filter((harness) => !startsFromEnv(harness));
+  const byFile = agents
+    .filter((harness) => !startsFromEnv(harness))
+    .map((harness) => ({ harness, refusal: notRunnable(harness, modes) }));
+  const groups = Map.groupBy(byFile, (row) => (row.refusal === null ? "ready" : "refused"));
+  const ready = (groups.get("ready") ?? []).map((row) => row.harness);
   const lines =
-    byFile.length === 0
+    ready.length === 0
       ? []
-      : [`${cliList(byFile)} - read their own files; run them directly${tail}`];
-  return [...lines, ...envLines(agents, modes)];
+      : [`${cliList(ready)} - read their own files; run them directly${tail}`];
+  return [
+    ...lines,
+    ...(groups.get("refused") ?? []).flatMap((row) => (row.refusal === null ? [] : [row.refusal])),
+    ...envLines(agents, modes),
+  ];
 }
 
 /** What configureDefaultAgents landed, as the closing box reads it. */

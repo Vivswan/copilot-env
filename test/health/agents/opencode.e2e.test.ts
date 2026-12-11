@@ -20,11 +20,16 @@ import {
   checkOpencode,
   nameOpencodeLiveFailure,
   type OpencodeFacts,
+  opencodeHealth,
 } from "../../../src/health/agents/opencode.ts";
 import { checkCli } from "../../../src/health/checks.ts";
-import type { LiveProbeFacts } from "../../../src/health/facts.ts";
+import type { HealthFacts, LiveProbeFacts } from "../../../src/health/facts.ts";
 import { gatherFacts } from "../../../src/health/probe.ts";
-import { agentProbeDepsFor, defaultProbeDeps } from "../../../src/health/probe_deps.ts";
+import {
+  agentProbeDepsFor,
+  defaultProbeDeps,
+  formatLiveFailure,
+} from "../../../src/health/probe_deps.ts";
 import type { CheckResult } from "../../../src/health/types.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { parseProfileName } from "../../../src/store/profile.ts";
@@ -133,6 +138,14 @@ test("the census row and the live seam find an opencode at its install dir when 
 
 // What would drift silently: a named profile's row reading the DEFAULT's opencode.json (green on a
 // profile with no entry of its own), or the default's row reading a named home.
+/** The user's jsonc gets its own ok row (id, path, the one-line notice) and the wiring row says nothing of it. */
+function expectOverlayRow(facts: HealthFacts, overlayPath: string): void {
+  const overlay = opencodeHealth.checks(facts, WORK).find((r) => r.id === "setup.opencode-overlay");
+  expect(overlay).toMatchObject({ status: "ok", value: { overlayFile: overlayPath } });
+  expect(overlay?.detail).toContain("copilot-env does not read it");
+  expect(checkOpencode(facts.opencode as OpencodeFacts, WORK).detail).not.toContain("jsonc");
+}
+
 test("the gatherer reads each profile's own home: the seam's for the default, the profile's under copilot-env's root for a named one; the identity is judged under OpenCode's own User-Agent; a user's opencode.jsonc beside the config is named", async () => {
   const restoreEnv = envSnapshot();
   const homes = isolateAgentHomes("copilot-opencode-gather-");
@@ -174,9 +187,7 @@ test("the gatherer reads each profile's own home: the seam's for the default, th
     writeFileSync(opencodeOverlayPath(opencodeProfileHome(WORK)), '{ "theme": "mine" }\n');
     const beside = await gatherFacts("opencode", { profile: WORK }, deps);
     expect(beside.opencode?.overlayPath).toBe(opencodeOverlayPath(opencodeProfileHome(WORK)));
-    const row = checkOpencode(beside.opencode as OpencodeFacts, WORK);
-    expect(row.detail).toContain("opencode.jsonc:");
-    expect(row.detail).toContain("copilot-env does not read it");
+    expectOverlayRow(beside, opencodeOverlayPath(opencodeProfileHome(WORK)));
 
     // The slot's pair stored (the codex identity) beside an entry baking no id: the expectation is
     // what a re-render resolves under OpenCode's own User-Agent (the first header-formed id the
@@ -384,12 +395,16 @@ test("a live failure is named in OpenCode's terms: a model the managed entry doe
   expect(named.detail).toContain(
     "opencode was asked for copilot-env/gone, which the managed entry does not list",
   );
+  // The event as OpenCode prints it, through the health formatter the live row reads (the message
+  // with the structured type and status beside it), then the namer.
+  const event =
+    '{"type":"error","error":{"type":"provider.auth","message":"Incorrect API key provided","status":401}}';
   const refused: LiveProbeFacts = {
     kind: "failed",
     cli: "/home/user/.opencode/bin/opencode",
-    detail:
-      '{"type":"error","error":{"type":"provider.auth","message":"Incorrect API key provided","status":401}}',
+    detail: formatLiveFailure(1, null, undefined, `${event}\n`, ""),
   };
+  expect(refused.detail).toBe("Incorrect API key provided (provider.auth, status 401)");
   const credential = nameOpencodeLiveFailure(refused);
   if (credential.kind !== "failed") throw new Error("expected failed");
   expect(credential.detail).toContain("Copilot refused the credential the key file carries (401)");

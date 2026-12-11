@@ -129,13 +129,20 @@ function opencodeModeMismatch(
 }
 
 function fileLines(f: OpencodeFacts): string[] {
-  const lines = [`opencode.json: ${f.configPath}`, `key: ${f.keyPath}`, `db: ${f.dbPath}`];
-  if (f.overlayPath !== null) {
-    lines.push(
-      `opencode.jsonc: ${f.overlayPath} (yours: OpenCode merges it over opencode.json last, so a key it sets wins; copilot-env does not read it)`,
-    );
-  }
-  return lines;
+  return [`opencode.json: ${f.configPath}`, `key: ${f.keyPath}`, `db: ${f.dbPath}`];
+}
+
+/** The user's `opencode.jsonc` beside the config, as its own row (ok: it is theirs), so the wiring
+ *  row judges the file copilot-env writes alone; null when none is there. */
+function overlayRow(f: OpencodeFacts, profile: Profile): CheckResult | null {
+  if (f.overlayPath === null) return null;
+  return {
+    ...meta("setup.opencode-overlay"),
+    profile,
+    value: { overlayFile: f.overlayPath },
+    status: "ok",
+    detail: `opencode.jsonc: ${f.overlayPath} (yours: OpenCode merges it over opencode.json last, so a key it sets wins; copilot-env does not read it)`,
+  };
 }
 
 /** The picker as the row prints it; an empty one carries what it means for OpenCode. */
@@ -326,8 +333,8 @@ export function checkOpencode(f: OpencodeFacts, profile: Profile): CheckResult {
 /** OpenCode 2.5.1's event for a model no provider lists (the probe, 2026-12-10); nameOpencodeLiveFailure says what it means through our wiring. */
 const UNAVAILABLE_MODEL_RE = /Model unavailable: (\S+)/;
 
-/** OpenCode 2.5.1's event for a credential the endpoint refused (the probe, 2026-12-10): the `provider.auth` error with the status. */
-const AUTH_ERROR_RE = /"type":"provider\.auth".*"status":(40[13])/;
+/** OpenCode 2.5.1's event for a credential the endpoint refused (the probe, 2026-12-10), as the live formatter prints it: the message, then the `provider.auth` type and the status (jsonOutputReason). */
+const AUTH_ERROR_RE = /\(provider\.auth, status (40[13])\)/;
 
 /** A live failure in its own words: the model OpenCode was asked for is no model of ours, or the
  *  credential the key file carries was refused by the host it reached. */
@@ -350,10 +357,14 @@ export function nameOpencodeLiveFailure(facts: LiveProbeFacts): LiveProbeFacts {
   return facts;
 }
 
-/** The OpenCode rows in report order: the wiring, then its live probe. */
+/** The OpenCode rows in report order: the wiring, the user's overlay when one is there, then its live probe. */
 function opencodeChecks(facts: HealthFacts, profile: Profile): CheckResult[] {
   const out: CheckResult[] = [];
-  if (facts.opencode) out.push(checkOpencode(facts.opencode, profile));
+  if (facts.opencode) {
+    out.push(checkOpencode(facts.opencode, profile));
+    const overlay = overlayRow(facts.opencode, profile);
+    if (overlay !== null) out.push(overlay);
+  }
   if (facts.live?.opencode) out.push(checkAgentLive("opencode", facts.live.opencode, profile));
   return out;
 }

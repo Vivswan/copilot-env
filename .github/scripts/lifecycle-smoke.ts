@@ -12,6 +12,7 @@ import { GATEWAY_MODELS_ENV } from "../../src/harness/antigravity/env.ts";
 import { GROK_API_KEY_ENV } from "../../src/harness/grok/env.ts";
 import { GROK_UPDATER_OFF_ENV } from "../../src/harness/grok/launch.ts";
 import { GROK_HOME_ENV, grokProfileHome } from "../../src/harness/grok/paths.ts";
+import { HARNESS_IDS, type HarnessId } from "../../src/harness/harness.ts";
 import { MODEL_KEY, PROVIDER_ID, PROVIDERS_KEY } from "../../src/harness/opencode/inspect.ts";
 import { referencedFile } from "../../src/harness/opencode/key.ts";
 import {
@@ -163,6 +164,19 @@ function assertOpencodeWiring(profile: Profile): void {
   }
 }
 
+/** What the smoke proves per harness once a profile is wired, by id, so a new harness takes a case here or opts out by name: claude and codex read their own files and export nothing picker-shaped; the other three render a picker from the key. */
+const WIRING_ASSERTIONS: Record<HarnessId, ((profile: Profile) => void) | null> = {
+  claude: null,
+  codex: null,
+  antigravity: assertAgyPicker,
+  grok: assertGrokExports,
+  opencode: assertOpencodeWiring,
+};
+
+function assertWiring(profile: Profile): void {
+  for (const id of HARNESS_IDS) WIRING_ASSERTIONS[id]?.(profile);
+}
+
 // `agent start` and every wiring command need a credential first; the fake proxy never reads the
 // token, so any string satisfies the gate headless. A daemon launch with a credential selects its
 // client identity and host by probing Copilot, which refuses a fake token; the pin and the literal
@@ -203,9 +217,7 @@ cliOrExit(["config", "set", "grok.models", GROK_MODELS]);
 cliOrExit(["config", "set", "opencode.models", OPENCODE_MODELS]);
 cliOrExit(["init", "--proxy"]);
 cliOrExit(["health", "--scope", "setup"]);
-assertAgyPicker(null);
-assertGrokExports(null);
-assertOpencodeWiring(null);
+assertWiring(null);
 console.log(`health OK while running on ${os}`);
 
 // Named-profile daemon BESIDE the default: `add` records the mode, `auth` lands the credential
@@ -219,9 +231,7 @@ cliOrExit(["profile", PROFILE, "add", "--proxy", "--no-auth"]);
 cliOrExit(["profile", PROFILE, "set", "identity", "copilot-developer-cli"]);
 cliOrExit(["profile", PROFILE, "set", "host", "https://copilot.invalid"]);
 cliOrExit(["profile", PROFILE, "auth", "--set", "fake-profile-token"]);
-assertAgyPicker(PROFILE);
-assertGrokExports(PROFILE);
-assertOpencodeWiring(PROFILE);
+assertWiring(PROFILE);
 if (!cliOrExit(["list"], { stdout: "piped" }).includes(PROFILE)) {
   failOn("agent list did not report the work profile");
 }

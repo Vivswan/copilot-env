@@ -14,7 +14,7 @@ import { cliVersion, resolveAgentCli } from "../cli/clis.ts";
 import { opencodeScratchRoots } from "./paths.ts";
 
 /** OpenCode's User-Agent product token (`opencode` of `opencode/latest/2.5.1/cli`): what a request log names the client by. */
-export const OPENCODE_USER_AGENT = "opencode";
+const OPENCODE_USER_AGENT = "opencode";
 
 /** The version a machine without opencode sends; the probed build keeps it plausible. */
 const FALLBACK_OPENCODE_UA_VERSION = "2.5.1";

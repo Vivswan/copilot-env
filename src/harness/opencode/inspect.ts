@@ -60,17 +60,19 @@ export function wireOfPackage(pkg: unknown): PickerWire | null {
  *  for the ownership compare. */
 export type ModelSelection =
   | { kind: "absent" }
-  | { kind: "named"; provider: string; id: string; raw: string }
+  | { kind: "named"; provider: string; id: string; variant: string | null; raw: string }
   | { kind: "other"; raw: unknown };
 
 /** A model ref as OpenCode's `-m` and `model` spell it, `provider/model#variant`, split into the
- *  provider and the model (the variant dropped); null for text of another shape. */
-export function parseModelRef(ref: string): { provider: string; id: string } | null {
+ *  provider, the model, and the variant (null for none); null for text of another shape. */
+export function parseModelRef(
+  ref: string,
+): { provider: string; id: string; variant: string | null } | null {
   // A reference OpenCode substitutes (`{env:}`, `{file:}`) is opaque here: never expanded, never a plain ref.
   if (/\{(?:env|file):/.test(ref)) return null;
-  const match = /^([^/#]+)\/([^#]+)(?:#[^#]+)?$/.exec(ref);
+  const match = /^([^/#]+)\/([^#]+?)(?:#([^#]+))?$/.exec(ref);
   return match?.[1] !== undefined && match[2] !== undefined
-    ? { provider: match[1], id: match[2] }
+    ? { provider: match[1], id: match[2], variant: match[3] ?? null }
     : null;
 }
 
@@ -325,103 +327,105 @@ function baseMode(
   return null;
 }
 
-/** The header names that steer a request's credential, lowercased: OpenCode merges the entry's and the model's headers by lowercased name, the later value winning, and sends them on every request. */
+/** The header names that steer a request's credential, lowercased: OpenCode merges the entry's, the model's, and the selected variant's headers by lowercased name, the later value winning, and sends them on every request. */
 const CREDENTIAL_HEADERS: ReadonlySet<string> = new Set(["authorization", "x-api-key"]);
 
-/** The credential headers `holder` carries, as spelled, with their values. */
-function credentialHeaders(holder: Record<string, unknown>): { name: string; value: unknown }[] {
-  if (!isRecord(holder.headers)) return [];
-  const headers = holder.headers;
-  return Object.keys(headers)
-    .filter((name) => CREDENTIAL_HEADERS.has(name.toLowerCase()))
-    .map((name) => ({ name, value: headers[name] }));
-}
-
-/** Whether `header` is the one credential header copilot-env writes: the bearer naming the key
- *  file, spelled `Authorization`, on a messages-wire model (bearerReference: exactly that value). */
-function isManagedBearer(header: { name: string; value: unknown }, keyPath: string): boolean {
-  return header.name === AUTHORIZATION_HEADER && header.value === bearerReference(keyPath);
-}
-
-/** The name of a credential header copilot-env did not write, on the entry (which carries none of
- *  ours) or the model: a literal or foreign Authorization, an X-Api-Key, or a second spelling of
- *  Authorization beside the managed bearer (the merge would send that one). Null for none. */
-function foreignCredentialHeader(
-  entry: Record<string, unknown>,
-  model: Record<string, unknown>,
-  keyPath: string,
-): string | null {
-  const onEntry = credentialHeaders(entry)[0];
-  if (onEntry !== undefined) return onEntry.name;
-  const foreign = credentialHeaders(model).find((header) => !isManagedBearer(header, keyPath));
-  return foreign?.name ?? null;
-}
-
-/** Whether a messages-wire model carries the bearer Copilot's Messages route takes (observed
- *  2026-12-10: `x-api-key` alone is refused with a 400, the header beside it answers). */
-function carriesManagedBearer(model: Record<string, unknown>, keyPath: string): boolean {
-  return credentialHeaders(model).some((header) => isManagedBearer(header, keyPath));
-}
-
-/** What the selected model posts through: its own package and base over the entry's. */
-interface EffectiveModel {
+/** What OpenCode resolves for the selected route: the entry's `settings` and `headers` with the
+ *  model's merged over them and the selected variant's over those (settings by key; headers by
+ *  lowercased name, the later value winning, the winning spelling kept), and the package the
+ *  model names, else the entry's. Every check below reads this, never a level on its own. */
+interface EffectiveSelection {
   pkg: unknown;
-  baseUrl: unknown;
+  settings: Record<string, unknown>;
+  headers: Record<string, { name: string; value: unknown }>;
 }
 
-function effectiveModel(entry: Record<string, unknown>, id: string): EffectiveModel {
-  const models = isRecord(entry.models) ? entry.models : {};
-  const model = isRecord(models[id]) ? models[id] : {};
-  const modelSettings = isRecord(model.settings) ? model.settings : {};
-  const entrySettings = isRecord(entry.settings) ? entry.settings : {};
-  return {
-    pkg: model.package ?? entry.package,
-    baseUrl: modelSettings.baseURL ?? entrySettings.baseURL,
-  };
-}
+/** OpenCode's name for the base model as a variant selector: `#default` applies no configured variant, one named `default` included. */
+const BASE_VARIANT = "default";
 
-/** Why the entry's credential would not be the key file copilot-env renders for the selected
- *  model, or null: the entry's `settings.apiKey` is not the reference to the key file, an
- *  `authToken` sits beside it, the model carries a credential setting of its own (OpenCode takes
- *  a per-model `apiKey` ahead of the entry's), or a credential header copilot-env did not write
- *  rides on the entry or the model. */
-function credentialIssue(
-  entry: Record<string, unknown>,
-  id: string,
+/** The variant `id` selects under `model`, in the shape OpenCode 2.5.1 decodes under `providers`
+ *  (an array of variants carrying `id`; the named map is the v1 shape its migration reads), folded
+ *  as OpenCode folds it: repeated ids in array order, the last one winning. Null for no id, for
+ *  `#default` (the base model), or for none of that id. */
+function selectedVariant(
   model: Record<string, unknown>,
-  keyPath: string,
-): string | null {
-  const settings = isRecord(entry.settings) ? entry.settings : {};
+  id: string | null,
+): Record<string, unknown> | null {
+  if (id === null || id === BASE_VARIANT || !Array.isArray(model.variants)) return null;
+  const found = model.variants.findLast((variant) => isRecord(variant) && variant.id === id);
+  return isRecord(found) ? found : null;
+}
+
+/** OpenCode's effective selection (EffectiveSelection) for `modelId` under `entry`, the variant
+ *  `variantId` names merged last (none: the base model). */
+function effectiveSelection(
+  entry: Record<string, unknown>,
+  modelId: string,
+  variantId: string | null,
+): EffectiveSelection {
+  const models = isRecord(entry.models) ? entry.models : {};
+  const model = isRecord(models[modelId]) ? models[modelId] : {};
+  const layers = [entry, model, selectedVariant(model, variantId)];
+  const settings: Record<string, unknown> = {};
+  const headers: Record<string, { name: string; value: unknown }> = {};
+  for (const layer of layers) {
+    if (layer === null) continue;
+    Object.assign(settings, isRecord(layer.settings) ? layer.settings : {});
+    if (!isRecord(layer.headers)) continue;
+    for (const [name, value] of Object.entries(layer.headers)) {
+      headers[name.toLowerCase()] = { name, value };
+    }
+  }
+  return { pkg: model.package ?? entry.package, settings, headers };
+}
+
+/** Whether the selection sends the bearer Copilot's Messages route takes (observed 2026-12-10:
+ *  `x-api-key` alone is refused with a 400, the header beside it answers): the effective
+ *  Authorization is the managed bearer, from whichever level it came. */
+function carriesManagedBearer(effective: EffectiveSelection, keyPath: string): boolean {
+  return effective.headers.authorization?.value === bearerReference(keyPath);
+}
+
+/** The credential header copilot-env did not write that wins the merge, as spelled where it won:
+ *  an Authorization other than the exact managed bearer (any spelling), or an X-Api-Key at all
+ *  (the daemon and Copilot read it ahead of the rendered credential). Null for none. */
+function foreignCredentialHeader(effective: EffectiveSelection, keyPath: string): string | null {
+  const foreign = Object.entries(effective.headers).find(
+    ([lower, header]) =>
+      CREDENTIAL_HEADERS.has(lower) &&
+      !(lower === "authorization" && header.value === bearerReference(keyPath)),
+  );
+  return foreign === undefined ? null : foreign[1].name;
+}
+
+/** Why the selection's credential would not be the key file copilot-env renders, or null: the
+ *  effective `settings.apiKey` is not the reference to the key file (the entry's missing or a
+ *  literal, or a model's or variant's own in its place), an `authToken` sits beside it, or a
+ *  credential header copilot-env did not write wins the merge. */
+function credentialIssue(effective: EffectiveSelection, keyPath: string): string | null {
+  const { settings } = effective;
   const referenced = referencedFile(settings.apiKey);
   if (referenced === null) {
     return typeof settings.apiKey === "string"
-      ? "carries a settings.apiKey that is not the key file copilot-env renders (a literal value, or an {env:} reference the shared service reads once)"
+      ? "resolves a settings.apiKey that is not the key file copilot-env renders (a literal value under the entry, the model, or the selected variant, or an {env:} reference the shared service reads once)"
       : "has no settings.apiKey naming the key file copilot-env renders";
   }
   if (referenced !== keyFileReference(keyPath)) {
     return `names ${referenced} as its settings.apiKey, not the key file copilot-env renders (${keyPath})`;
   }
   if (settings.authToken !== undefined) {
-    return wireOfPackage(model.package ?? entry.package) === "messages"
+    return wireOfPackage(effective.pkg) === "messages"
       ? "carries a settings.authToken beside the key file reference, which OpenCode's anthropic package refuses as a pair"
       : "carries a settings.authToken beside the key file reference; the managed credential is the key file alone (the OpenAI-compatible packages read settings.apiKey)";
   }
-  const modelSettings = isRecord(model.settings) ? model.settings : {};
-  if (modelSettings.apiKey !== undefined || modelSettings.authToken !== undefined) {
-    return `carries a credential under models.${id}.settings, which OpenCode takes ahead of the managed key reference (or refuses beside it)`;
-  }
-  const header = foreignCredentialHeader(entry, model, keyPath);
+  const header = foreignCredentialHeader(effective, keyPath);
   if (header === null) return null;
   return `carries ${header} under headers, which rides on every request beside the rendered credential (OpenCode merges header names case-insensitively, the later value winning)`;
 }
 
-/** Why the selected model's route would not reach Copilot as rendered, or null: a package outside
- *  the three wires, no base, or the messages wire to Copilot without the bearer its route takes. */
-function routeIssue(
-  effective: EffectiveModel,
-  model: Record<string, unknown>,
-  keyPath: string,
-): string | null {
+/** Why the selection's route would not reach Copilot as rendered, or null: a package outside the
+ *  three wires, no base, or the messages wire to Copilot without the bearer its route takes. */
+function routeIssue(effective: EffectiveSelection, keyPath: string): string | null {
   const wire = wireOfPackage(effective.pkg);
   if (wire === null) {
     const ours = Object.values(OPENCODE_PACKAGES)
@@ -429,36 +433,27 @@ function routeIssue(
       .join(", ");
     return `posts through package ${JSON.stringify(effective.pkg)}, not one of ${ours}`;
   }
-  if (typeof effective.baseUrl !== "string") return "has no settings.baseURL";
-  const direct = directBase(effective.baseUrl) !== null;
-  if (wire === "messages" && direct && !carriesManagedBearer(model, keyPath)) {
+  const base = effective.settings.baseURL;
+  if (typeof base !== "string") return "has no settings.baseURL";
+  if (
+    wire === "messages" &&
+    directBase(base) !== null &&
+    !carriesManagedBearer(effective, keyPath)
+  ) {
     return "posts on the messages wire to Copilot without the managed Authorization header (Copilot's Messages route refuses the anthropic package's x-api-key)";
   }
   return null;
 }
 
-/** Why the managed entry would not reach Copilot through our credential for the selected model,
- *  or null. `keyPath` is the key file the entry must name. */
-function entryIssue(
-  entry: Record<string, unknown>,
-  id: string,
-  keyPath: string,
-  effective: EffectiveModel,
-): string | null {
-  const models = isRecord(entry.models) ? entry.models : {};
-  const model = isRecord(models[id]) ? models[id] : {};
-  return credentialIssue(entry, id, model, keyPath) ?? routeIssue(effective, model, keyPath);
-}
-
 /**
  * The verdict authorizes `--check`, the `oc` start, the live start, and the route, so a file that
- * exists but cannot be read is "other", never "none". opencode.json, the file copilot-env writes,
- * decides first (a user's opencode.jsonc beside it is theirs and is not read); the key file then
- * names the credential. A `model` string naming another provider is the user's ("custom"); one
- * naming ours with an id the entry does not list is "unlisted"; any other shape (the object form,
- * an `{env:}` reference) is the user's too and the entry's first model is judged for the start; no
- * entry, or no selection, is an unfinished wiring ("none"), the picker and the key reported so the
- * rows can say which half is missing. `selection` (a `-m copilot-env/<id>`) is the model judged.
+ * exists but cannot be read is "other", never "none". opencode.json decides first (a user's
+ * opencode.jsonc beside it is not read); the key file then names the credential. A `model` naming
+ * another provider is the user's ("custom"); one naming ours with an id the entry does not list is
+ * "unlisted"; any other shape (the object form, an `{env:}` reference) is the user's too and the
+ * entry's first model is judged; no entry, or no selection, is an unfinished wiring ("none").
+ * `selection` (a `-m copilot-env/<id>`) is the model judged, its `variant` merged in as OpenCode
+ * merges it; the root `model` key's own `#<variant>` is discarded, as OpenCode discards it.
  */
 export function inspectOpencodeWiring(
   config: TextReadResult,
@@ -466,6 +461,7 @@ export function inspectOpencodeWiring(
   keyPath: string,
   expected: OpencodeRouteExpectation,
   selection: string | null = null,
+  variant: string | null = null,
 ): OpencodeWiringStatus {
   const read = parseConfigRead(config);
   const bare: NamedIds = { models: [], defaultModel: null, selected: selection };
@@ -483,20 +479,42 @@ export function inspectOpencodeWiring(
   if (key.kind === "unreadable") return otherStatus("key-read-error", ids);
   if (key.kind === "malformed") return otherStatus("key-malformed", ids);
   const token = key.kind === "key" ? key.token : null;
-  // No entry is the empty picker whatever the selection says; a selection of the user's beside an
-  // entry is theirs; no selection at all (no file selection, nothing explicit) is the unfinished
-  // wiring. An explicit selection needs no file selection: the model OpenCode will run is judged.
+  const settled = settleSelection(entry, ids, file.foreign, selection, token);
+  if ("providerMode" in settled) return settled;
+  return judgeSelected(settled.entry, {
+    ...ids,
+    selected: settled.selected,
+    token,
+    keyPath,
+    expected,
+    variant: selection === null ? null : variant,
+  });
+}
+
+/** The entry and the id judged, or the status that ends the inspection first: no entry is the
+ *  empty picker whatever the selection says; a selection of the user's beside an entry is theirs;
+ *  no selection at all (no file selection, nothing explicit) is the unfinished wiring; an id the
+ *  entry does not list is "unlisted". An explicit selection needs no file selection: the model
+ *  OpenCode will run is judged. */
+function settleSelection(
+  entry: Record<string, unknown> | null,
+  ids: NamedIds,
+  foreignFile: boolean,
+  selection: string | null,
+  token: string | null,
+): OpencodeWiringStatus | { entry: Record<string, unknown>; selected: string } {
   if (entry === null || ids.models.length === 0) return noneStatus(token, ids);
-  if (selection === null && file.foreign) return otherStatus("custom", ids);
+  if (selection === null && foreignFile) return otherStatus("custom", ids);
   const selected = ids.selected;
   if (selected === null) return noneStatus(token, ids);
   if (!ids.models.includes(selected)) return otherStatus("unlisted", ids);
-  return judgeSelected(entry, { ...ids, selected, token, keyPath, expected });
+  return { entry, selected };
 }
 
-/** The file's `model` as the readers take it: the id under our provider (`ours`, null for none),
- *  whether it names another provider (`foreign`: the start refuses), whether it is a shape the
- *  readers do not judge (`other`: the start runs through it), and the label a report prints. */
+/** The file's `model` as the readers take it: the id under our provider (`ours`, null for none;
+ *  its `#<variant>` discarded, as OpenCode discards it for its default), whether it names another
+ *  provider (`foreign`: the start refuses), whether it is a shape the readers do not judge
+ *  (`other`: the start runs through it), and the label a report prints. */
 function fileSelection(doc: Record<string, unknown>): {
   ours: string | null;
   foreign: boolean;
@@ -522,13 +540,15 @@ function judgeSelected(
     token: string | null;
     keyPath: string;
     expected: OpencodeRouteExpectation;
+    variant: string | null;
   },
 ): OpencodeWiringStatus {
-  const { models, defaultModel, selected, token, expected } = context;
+  const { models, defaultModel, selected, token, expected, keyPath } = context;
   const ids: NamedIds = { models, defaultModel, selected };
-  const effective = effectiveModel(entry, selected);
-  const url = typeof effective.baseUrl === "string" ? effective.baseUrl : null;
-  const issue = entryIssue(entry, selected, context.keyPath, effective);
+  const effective = effectiveSelection(entry, selected, context.variant);
+  const base = effective.settings.baseURL;
+  const url = typeof base === "string" ? base : null;
+  const issue = credentialIssue(effective, keyPath) ?? routeIssue(effective, keyPath);
   if (issue !== null) return otherStatus("entry", ids, url, issue);
   const wire = wireOfPackage(effective.pkg) ?? "chat";
   const mode = url === null ? null : baseMode(url, wire, expected);
@@ -559,6 +579,7 @@ export function inspectOpencodeProfile(
   profile: Profile,
   expected: OpencodeRouteExpectation = opencodeRouteExpectation(profile),
   selection: string | null = null,
+  variant: string | null = null,
 ): { configPath: string; keyPath: string; status: OpencodeWiringStatus } {
   const configPath = opencodeConfigPath(configDir);
   const keyPath = opencodeKeyPath(profile);
@@ -568,6 +589,7 @@ export function inspectOpencodeProfile(
     keyPath,
     expected,
     selection,
+    variant,
   );
   return { configPath, keyPath, status };
 }

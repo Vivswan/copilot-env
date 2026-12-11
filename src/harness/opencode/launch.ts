@@ -8,6 +8,7 @@
 // The model OpenCode will run is `-m` / `--model`, else the file's `model` key; `--continue`
 // resumes a session's own model and is the user's.
 
+import { parseArgs } from "node:util";
 import { displayUrl } from "../../lib/net/display_url.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
 import { isRecord } from "../../lib/text/json.ts";
@@ -43,14 +44,12 @@ const OPENCODE_RELAXED_FLAG = "--auto";
 /** A private server for the run instead of the shared background service (`opencode --help`, 2.5.1). */
 const STANDALONE_FLAG = "--standalone";
 
-/** OpenCode's model flag spellings (`opencode run --help`, 2.5.1): `-m <ref>`, `--model <ref>`, `--model=<ref>`; a ref is `provider/model#variant`. */
-const MODEL_FLAGS: ReadonlySet<string> = new Set(["-m", "--model"]);
-
-/** Dropped from every start of ours before the plan's own values land. */
+/** Dropped from every start of ours before the plan's own values land: the config overrides, the home pair, and `OPENCODE_CLIENT`, which would move the User-Agent off the `/cli` the identity was resolved under. */
 const OPENCODE_SCRUB_ENV = [
   "OPENCODE_CONFIG",
   "OPENCODE_CONFIG_CONTENT",
   "OPENCODE_CLI_CONFIG_CONTENT",
+  "OPENCODE_CLIENT",
   OPENCODE_CONFIG_DIR_ENV,
   OPENCODE_DB_ENV,
 ] as const;
@@ -81,16 +80,23 @@ function plainChoice(profile: Profile): LaunchChoice {
   return { args: [], recordedMode: recordedMode(profile) };
 }
 
-/** The model ref the user's arguments name (MODEL_FLAGS), or null; a `--` ends the flags, so what
- *  follows it is OpenCode's positional text, never a model. */
+/** The model ref the user's arguments name, or null: OpenCode's `-m <ref>`, `--model <ref>`, and
+ *  the `=` forms of both (its lexer strips the `=`; node's parser keeps it on a short flag), read
+ *  leniently so OpenCode's other flags pass through, with `--` ending the flags (what follows is
+ *  OpenCode's positional text, never a model). A flag given twice names nothing here: the
+ *  arguments go to OpenCode untouched and its own parser refuses the duplicate. */
 function modelArgument(args: readonly string[]): string | null {
-  let chosen: string | null = null;
-  for (const [index, arg] of args.entries()) {
-    if (arg === "--") break;
-    if (MODEL_FLAGS.has(arg)) chosen = args[index + 1] ?? chosen;
-    else if (arg.startsWith("--model=")) chosen = arg.slice("--model=".length);
-  }
-  return chosen;
+  const { tokens } = parseArgs({
+    args: [...args],
+    options: { model: { type: "string", short: "m" } },
+    strict: false,
+    allowPositionals: true,
+    tokens: true,
+  });
+  const given = tokens.filter((token) => token.kind === "option" && token.name === "model");
+  const [only] = given;
+  if (given.length !== 1 || only?.kind !== "option" || typeof only.value !== "string") return null;
+  return only.value.startsWith("=") ? only.value.slice(1) : only.value;
 }
 
 function refusal(
@@ -259,6 +265,7 @@ function judgeOpencodeLaunch(profile: Profile, choice: LaunchChoice): Verdict {
     profile,
     undefined,
     explicit?.id ?? null,
+    explicit?.variant ?? null,
   );
   const judged = wiredOrRefused(
     who,

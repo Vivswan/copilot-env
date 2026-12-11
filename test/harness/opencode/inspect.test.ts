@@ -111,6 +111,7 @@ interface Row {
   key?: OpencodeKeyRead;
   expected?: OpencodeRouteExpectation;
   selection?: string;
+  variant?: string;
   status: Partial<OpencodeWiringStatus>;
 }
 
@@ -320,6 +321,128 @@ const ROWS: Row[] = [
     },
   },
   {
+    name: "the managed bearer under the entry's own headers is not foreign (the same credential every route takes): wired",
+    config: config(
+      directEntry({ headers: { "Openai-Intent": "conversation-edits", Authorization: BEARER } }),
+      "copilot-env/gpt-4o-mini",
+    ),
+    status: { providerMode: "direct", wired: true },
+  },
+  {
+    name: "the root `model`'s `#<variant>` is discarded, as OpenCode discards it for its default: a foreign variant does not refuse the start",
+    config: config(
+      withModel("claude-haiku-5.5", {
+        package: OPENCODE_PACKAGES.messages,
+        settings: { baseURL: `${HOST}/v1` },
+        headers: { Authorization: BEARER },
+        variants: [{ id: "fast", headers: { Authorization: "Bearer other" } }],
+      }),
+      "copilot-env/claude-haiku-5.5#fast",
+    ),
+    status: { providerMode: "direct", wired: true, selected: "claude-haiku-5.5" },
+  },
+  {
+    name: "an explicit `-m copilot-env/<id>#<variant>` merges the variant in, as OpenCode does: its foreign bearer wins the merge and is other/entry",
+    config: config(
+      withModel("claude-haiku-5.5", {
+        package: OPENCODE_PACKAGES.messages,
+        settings: { baseURL: `${HOST}/v1` },
+        headers: { Authorization: BEARER },
+        variants: [{ id: "fast", headers: { Authorization: "Bearer other" } }],
+      }),
+      "copilot-env/claude-haiku-5.5",
+    ),
+    selection: "claude-haiku-5.5",
+    variant: "fast",
+    status: {
+      providerMode: "other",
+      otherReason: "entry",
+      issue: expect.stringContaining("carries Authorization under headers"),
+    },
+  },
+  {
+    name: "the selected variant's own base URL is the route judged: one off Copilot and the daemon is other/entry",
+    config: config(
+      withModel("gpt-4o-mini", {
+        variants: [{ id: "fast", settings: { baseURL: "https://gateway.example/api/v2" } }],
+      }),
+      "copilot-env/gpt-4o-mini",
+    ),
+    selection: "gpt-4o-mini",
+    variant: "fast",
+    status: {
+      providerMode: "other",
+      otherReason: "entry",
+      baseUrl: "https://gateway.example/api/v2",
+      issue: expect.stringContaining("neither a Copilot host nor the daemon"),
+    },
+  },
+  {
+    name: "repeated variant ids fold in array order, the last winning, as OpenCode folds them: the later base off the route is other/entry",
+    config: config(
+      withModel("gpt-4o-mini", {
+        variants: [
+          { id: "fast", settings: { baseURL: HOST } },
+          { id: "fast", settings: { baseURL: "https://gateway.example/api/v2" } },
+        ],
+      }),
+      "copilot-env/gpt-4o-mini",
+    ),
+    selection: "gpt-4o-mini",
+    variant: "fast",
+    status: {
+      providerMode: "other",
+      otherReason: "entry",
+      baseUrl: "https://gateway.example/api/v2",
+    },
+  },
+  {
+    name: "`#default` selects the base model: a configured variant named default is never applied, so its foreign bearer is not judged",
+    config: config(
+      withModel("gpt-4o-mini", {
+        variants: [{ id: "default", headers: { Authorization: "Bearer other" } }],
+      }),
+      "copilot-env/gpt-4o-mini",
+    ),
+    selection: "gpt-4o-mini",
+    variant: "default",
+    status: { providerMode: "direct", wired: true },
+  },
+  {
+    name: "the selected variant's own credential setting is other/entry: OpenCode merges it over the model's and the entry's",
+    config: config(
+      withModel("gpt-4o-mini", { variants: [{ id: "fast", settings: { apiKey: "literal" } }] }),
+      "copilot-env/gpt-4o-mini",
+    ),
+    selection: "gpt-4o-mini",
+    variant: "fast",
+    status: {
+      providerMode: "other",
+      otherReason: "entry",
+      issue: expect.stringContaining("not the key file copilot-env renders"),
+    },
+  },
+  {
+    name: "the managed bearer inherited from the entry satisfies the messages route: the effective headers decide, not the model's own",
+    config: config(
+      directEntry({
+        headers: {
+          "Openai-Intent": "conversation-edits",
+          "Copilot-Integration-Id": "vscode-chat",
+          Authorization: BEARER,
+        },
+        models: {
+          "claude-haiku-5.5": {
+            package: OPENCODE_PACKAGES.messages,
+            settings: { baseURL: `${HOST}/v1` },
+          },
+        },
+      }),
+      "copilot-env/claude-haiku-5.5",
+    ),
+    status: { providerMode: "direct", wired: true, baseUrlMatches: true },
+  },
+  {
     name: "an X-Api-Key of the user's under the entry is other/entry too: the daemon and Copilot read it ahead of the rendered credential",
     config: config(
       directEntry({ headers: { "Openai-Intent": "conversation-edits", "X-Api-Key": "k" } }),
@@ -407,6 +530,7 @@ test("inspectOpencodeWiring: the selection decides the arm over the managed entr
       KEY_PATH,
       row.expected ?? EXPECTED,
       row.selection ?? null,
+      row.variant ?? null,
     );
     expect(status, row.name).toMatchObject(row.status);
   }

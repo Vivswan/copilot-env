@@ -4,6 +4,7 @@
 // `--standalone` is on every start (the shared background service keeps its first start's
 // environment and config). The live launch is the same start minus interactivity, pinned to the
 // judged selection, judged by OpenCode's JSON events.
+
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -22,6 +23,7 @@ import {
   opencodeProfileHome,
 } from "../../../src/harness/opencode/paths.ts";
 import { errMessage } from "../../../src/lib/errors/error.ts";
+import { childEnv } from "../../../src/lib/os/command.ts";
 import { type Profile, parseProfileName } from "../../../src/store/profile.ts";
 import { writeOpencodeWiring } from "../../helpers/agent_files.ts";
 import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
@@ -83,15 +85,19 @@ test("the plan runs opencode --standalone with the user's args, pins a named pro
       [OPENCODE_CONFIG_DIR_ENV]: home,
       [OPENCODE_DB_ENV]: opencodeDbPath(WORK),
     });
-    // The scrub covers the two names the plan sets and every config override, so a shell export
-    // never outranks them.
-    expect(plan.scrub).toEqual([
-      "OPENCODE_CONFIG",
-      "OPENCODE_CONFIG_CONTENT",
-      "OPENCODE_CLI_CONFIG_CONTENT",
-      OPENCODE_CONFIG_DIR_ENV,
-      OPENCODE_DB_ENV,
-    ]);
+    // The child the launcher composes (childEnv over the plan's env and scrub) carries none of the
+    // shell's OpenCode overrides: a config override, a client override (which would move the
+    // User-Agent off the `/cli` the identity was resolved under), a home of the shell's own.
+    process.env.OPENCODE_CONFIG = "/elsewhere/opencode.json";
+    process.env.OPENCODE_CLIENT = "desktop";
+    process.env[OPENCODE_CONFIG_DIR_ENV] = "/elsewhere";
+    const child = childEnv({ extra: plan.env, omit: (key) => plan.scrub.includes(key) });
+    expect(child.OPENCODE_CONFIG).toBeUndefined();
+    expect(child.OPENCODE_CLIENT).toBeUndefined();
+    expect(child[OPENCODE_CONFIG_DIR_ENV]).toBe(home);
+    delete process.env.OPENCODE_CONFIG;
+    delete process.env.OPENCODE_CLIENT;
+    delete process.env[OPENCODE_CONFIG_DIR_ENV];
     expect(
       opencodeLaunch.plan({ profile: WORK, mode: "direct", relaxed: true, args: [] }).args,
     ).toEqual(["--standalone", "--auto"]);
@@ -162,6 +168,17 @@ test("a start refuses by name: no wiring, an empty picker, a wired config with i
     expect(
       launchOpencodeEnv(WORK, { ...PLAIN, args: ["-m", "copilot-env/gpt-4o-mini"] }).model,
     ).toBe("gpt-4o-mini");
+    // OpenCode's lexer takes `-m=<ref>` as it takes `--model=<ref>`; a flag given twice names
+    // nothing here (the file's selection is judged) and goes to OpenCode's own parser untouched.
+    expect(launchOpencodeEnv(WORK, { ...PLAIN, args: ["-m=copilot-env/gpt-4o-mini"] }).model).toBe(
+      "gpt-4o-mini",
+    );
+    expect(
+      launchOpencodeEnv(WORK, {
+        ...PLAIN,
+        args: ["-m", "copilot-env/gpt-4o-mini", "--model", "copilot-env/gpt-4o-mini"],
+      }).model,
+    ).toBe("claude-haiku-5.5");
     // A `--` ends the flags: what follows is OpenCode's own text, never a model.
     expect(launchOpencodeEnv(WORK, { ...PLAIN, args: ["--", "-m", "anthropic/x"] }).model).toBe(
       "claude-haiku-5.5",

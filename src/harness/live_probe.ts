@@ -196,9 +196,21 @@ export function jsonOutputReason(line: string): string | null {
     ...texts,
   ];
   for (const value of candidates) {
-    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "string" && value.trim()) return `${value.trim()}${errorTag(doc.error)}`;
   }
   return null;
+}
+
+/** The structured part of an error record beside its text: OpenCode's `error.type` and
+ *  `error.status` (`provider.auth`, 401) tell a reader what failed where the message alone does
+ *  not; empty for a record without them. */
+function errorTag(error: unknown): string {
+  if (!isRecord(error)) return "";
+  const parts = [
+    typeof error.type === "string" ? error.type : null,
+    typeof error.status === "number" ? `status ${error.status}` : null,
+  ].filter((part) => part !== null);
+  return parts.length === 0 ? "" : ` (${parts.join(", ")})`;
 }
 
 export function summarizeProbeFailure(

@@ -8,6 +8,7 @@ import {
   COPILOT_SANDBOX_INTEGRATION_ID,
   DEFAULT_COPILOT_API_BASE,
   INTEGRATION_ID_HEADER,
+  resetIntegrationIdentityCache,
 } from "../../../src/copilot/integration_identity.ts";
 import { type ModelListEntry, parseModelList } from "../../../src/copilot/models/model_list.ts";
 import { HARNESS_IDS, type HarnessId } from "../../../src/harness/harness.ts";
@@ -15,7 +16,7 @@ import { harnessFor } from "../../../src/harness/registry.ts";
 import { releaseFileLock } from "../../../src/lib/fs/file_lock.ts";
 import { ScannableError } from "../../../src/lib/terminal/message.ts";
 import { acquireDaemonLockForLife, daemonLockPath } from "../../../src/proxy/daemon/daemon_lock.ts";
-import { CopilotEnvState } from "../../../src/store/env_state.ts";
+import { CopilotEnvState, PROFILE_MODES } from "../../../src/store/env_state.ts";
 import { writeRunState } from "../../helpers/agent_files.ts";
 import { withColumns } from "../../helpers/columns.ts";
 import {
@@ -509,18 +510,32 @@ const SIBLING_CATALOG = {
   ],
 };
 
-/** The default profile on Direct under one identity, and a Copilot that serves AGENT_CATALOG to
- *  it, SIBLING_CATALOG to a second identity, and refuses every other. The oracle names
- *  VERIFIED_MODEL in its allowlist and the small ping answers 200, so discovery verifies it
- *  servable; the oversized 1M probe is refused. */
-function stubDirectCopilot(): void {
+/** Ten chat rows on the chat-completions route: a two-digit count for the heading's width pin. */
+const TEN_ROW_CATALOG = {
+  data: Array.from({ length: 10 }, (_, i) =>
+    catalogRow(`gpt-row-${i}`, "OpenAI", ["/chat/completions"]),
+  ),
+};
+
+/** The default profile wired to the proxy, its Direct pair under `own`, and a Copilot that serves
+ *  `catalog` to it and refuses every other identity, except SIBLING_CATALOG to the sandbox id
+ *  while the CLI id is ours (the CLI id is the probe's first candidate, so a listing under the
+ *  sandbox id is the probe's own verdict). The oracle names VERIFIED_MODEL in its allowlist and
+ *  the small ping answers 200, so discovery verifies it servable; the oversized 1M probe is
+ *  refused. */
+function stubDirectCopilot(
+  own = COPILOT_CLI_INTEGRATION_ID,
+  catalog: unknown = AGENT_CATALOG,
+): void {
   dir = isolateAgentHomes("copilot-models-list-").dir;
+  // A harness's own-identity probe is held once per (harness, token, host) in a process: the
+  // Copilot this stub stands up answers afresh.
+  resetIntegrationIdentityCache();
   const state = new CopilotEnvState();
   state.setCredential(null, { kind: "stored", provider: "gh-token", token: "github_pat_x" });
-  state.setProfileDirectPair(null, {
-    integrationId: COPILOT_CLI_INTEGRATION_ID,
-    host: DEFAULT_COPILOT_API_BASE,
-  });
+  state.recordDefaultMode("proxy");
+  state.setProfileDirectPair(null, { integrationId: own, host: DEFAULT_COPILOT_API_BASE });
+  const sibling = own === COPILOT_CLI_INTEGRATION_ID ? COPILOT_SANDBOX_INTEGRATION_ID : null;
   const stub = fetchStub((url, init) => {
     if (init?.method === "POST") {
       if (url.endsWith("/responses")) {
@@ -531,19 +546,28 @@ function stubDirectCopilot(): void {
       return new Response("{}", { status: small ? 200 : 400 });
     }
     const identity = new Headers(init?.headers).get(INTEGRATION_ID_HEADER);
-    if (identity === COPILOT_CLI_INTEGRATION_ID) return Response.json(AGENT_CATALOG);
-    if (identity === COPILOT_SANDBOX_INTEGRATION_ID) return Response.json(SIBLING_CATALOG);
+    if (identity === own) return Response.json(catalog);
+    if (identity === sibling) return Response.json(SIBLING_CATALOG);
     return new Response("unknown identity", { status: 400 });
   });
   spyOn(globalThis, "fetch").mockImplementation(stub.fetch);
 }
 
-/** What `agent models --<harness>` prints, as its lines or as its JSON document. */
-async function harnessList(harness: HarnessId, json: boolean): Promise<string> {
-  const captured = await withColumns(200, () =>
+/** What `agent models --<harness>` prints at `columns` wide, as its lines or as its JSON document. */
+async function harnessList(harness: HarnessId, json: boolean, columns = 200): Promise<string> {
+  const captured = await withColumns(columns, () =>
     captureChannels(() => printHarnessModels(null, harness, json)),
   );
   return captured.stdout;
+}
+
+/** The two heading lines of a harness's list: the count, the harness, and the identity read as,
+ *  then the read's source and the mode the profile records. */
+function heading(count: number, harness: HarnessId, identity: string, mode: string): string[] {
+  return [
+    `${count} models for ${harnessFor(harness).label} as ${identity}`,
+    `read from GitHub Copilot Direct; profile mode: ${mode}:`,
+  ];
 }
 
 /** The rows of AGENT_CATALOG each agent can call, and VERIFIED_MODEL for the one whose rule reads the id alone. */
@@ -594,17 +618,40 @@ const CALLABLE_LISTS: Record<HarnessId, string[]> = {
 // identity's catalog lists), dropping the model discovery verified on Claude's own route, or a
 // rule trusting the catalog's policy flag over what Copilot serves.
 // A model the agent can call does not borrow the 1M row only another identity's catalog lists.
-test("models --<agent> lists only the rows that agent can call, the verified unlisted one among them, and its heading counts those rows", async () => {
+// The heading on a proxy profile once read "via GitHub Copilot Direct", the read's route as the
+// profile's: it names the read and the profile's own mode apart.
+test("models --<agent> lists only the rows that agent can call, the verified unlisted one among them, and its heading counts those rows under the read and the profile's mode", async () => {
   stubDirectCopilot();
   for (const harness of HARNESS_IDS) {
     const rows = CALLABLE_LISTS[harness];
     const count = rows.filter((line) => line.startsWith("     ")).length;
-    const heading =
-      `${count} models for ${harnessFor(harness).label} as ${COPILOT_CLI_INTEGRATION_ID}, ` +
-      "via GitHub Copilot Direct:";
+    const expected = [
+      ...heading(count, harness, COPILOT_CLI_INTEGRATION_ID, "proxy (local copilot-api proxy)"),
+      ...rows,
+    ];
     const listed = (await harnessList(harness, false)).trimEnd().split("\n");
-    expect({ harness, listed }).toEqual({ harness, listed: [heading, ...rows] });
+    expect({ harness, listed }).toEqual({ harness, listed: expected });
   }
+});
+
+// What would drift silently: the route line following where the catalog was read (every mode
+// reads Copilot Direct) instead of the store's slot, claiming a wiring for a slot with none, or a
+// heading line wrapping at a terminal's 80 columns: the longest label under the longest identity
+// Copilot hands out, at a two-digit count, once put "Direct" on a line of its own.
+test("models --<agent>'s heading is two lines whole at 80 columns under the longest label and identity at a two-digit count, the route line the mode the profile records, none included", async () => {
+  stubDirectCopilot(COPILOT_SANDBOX_INTEGRATION_ID, TEN_ROW_CATALOG);
+  const state = new CopilotEnvState();
+  const sandbox = COPILOT_SANDBOX_INTEGRATION_ID;
+  const headings: Record<string, string[]> = {};
+  for (const mode of [null, ...PROFILE_MODES]) {
+    state.recordDefaultMode(mode);
+    headings[String(mode)] = (await harnessList("antigravity", false, 80)).split("\n").slice(0, 3);
+  }
+  expect(headings).toEqual({
+    null: [...heading(10, "antigravity", sandbox, "none (not wired)"), "   OpenAI"],
+    direct: [...heading(10, "antigravity", sandbox, "direct (GitHub Copilot Direct)"), "   OpenAI"],
+    proxy: [...heading(10, "antigravity", sandbox, "proxy (local copilot-api proxy)"), "   OpenAI"],
+  });
 });
 
 /** The ids CALLABLE_LISTS expects of an agent, id-sorted as the JSON lists them. */

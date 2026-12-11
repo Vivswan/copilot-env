@@ -184,17 +184,17 @@ export interface InstallHost {
   /** Root on POSIX: the Copilot installer's PREFIX then defaults to /usr/local. */
   root: boolean;
 
-  /** The Copilot installer picks a bash profile by which of the user's files exist. */
+  /** Whether anything sits at a path, through links: the files an installer's conditional writes need, and the directory an rc row's path resolves under. */
   exists(path: string): boolean;
 
   /** What sits at a path by lstat (HostEntry): the Grok installer's bin dir is read this way, a
    *  dangling link being as much in its way as a file. */
   entry(path: string): HostEntry;
 
-  /** The canonical file a link chain reaches; throws where it dangles. */
+  /** The canonical path a link chain reaches (an rc file's directory, Grok's alias target); throws where it dangles. */
   realpath(path: string): string;
 
-  /** A regular file, through links (the shell's `-f`): what Grok's own aliases must reach to be its, what ends Antigravity's installer early, and the rc file OpenCode's picks. */
+  /** A regular file, through links (the shell's `-f`): what Grok's own aliases must reach to be its, what ends Antigravity's installer early, and the rc files the Copilot and OpenCode installers pick. */
   isFile(path: string): boolean;
 
   /** Whether the CPU has AVX2: the OpenCode installer downloads a `-baseline` build without it. */
@@ -206,10 +206,10 @@ export interface InstallHost {
   /** The OS temp dir this runtime computes (node's os.tmpdir): where OpenCode's first run and copilot-env's Windows steps write. */
   tmpdir: string;
 
-  /** The shell bash fills an unset SHELL from (the account's), asked of bash itself: what the OpenCode installer reads as SHELL when the environment has none; null on Windows, or with no bash. */
+  /** The shell bash fills an unset SHELL from (the account's), asked of bash itself: what an installer run under bash reads as SHELL when the environment has none; null on Windows, or with no bash. */
   loginShell(): string | null;
 
-  /** A dry run only: the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
+  /** A dry run only: the canonical paths (physicalPath) of the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
   planned?: ReadonlySet<string>;
 }
 
@@ -328,6 +328,13 @@ function knob(host: InstallHost, name: string): string | undefined {
   return unset ? undefined : value;
 }
 
+/** The shell the Copilot, Grok, and OpenCode planners switch on, as `basename "$SHELL"` reads it
+ *  under the bash their installers run in: SHELL's, else the login shell's, which bash fills an
+ *  unset SHELL with (InstallHost.loginShell); empty with neither. */
+function shellName(host: InstallHost): string {
+  return posix.basename(host.env.SHELL ?? host.loginShell() ?? "");
+}
+
 /** The Codex installer's pick_profile: `case "$os:$SHELL"` on a SHELL ending in /zsh or /bash,
  *  else ~/.profile. */
 function codexProfile(host: InstallHost): string {
@@ -339,17 +346,17 @@ function codexProfile(host: InstallHost): string {
 }
 
 /** The Copilot installer's RC_FILE: zsh's `${ZDOTDIR:-$HOME}/.zprofile`; for bash the first of
- *  ~/.bash_profile and ~/.bash_login that exists, else ~/.profile; fish's conf.d file; else
- *  ~/.profile. */
+ *  ~/.bash_profile and ~/.bash_login that is a regular file, else ~/.profile; fish's conf.d file;
+ *  else ~/.profile, where its `${SHELL:-/bin/sh}` default lands too. */
 function copilotProfile(host: InstallHost): string {
-  switch (posix.basename(host.env.SHELL || "/bin/sh")) {
+  switch (shellName(host)) {
     case "zsh":
       return posix.join(knob(host, "ZDOTDIR") ?? host.home, ".zprofile");
     case "bash": {
       const candidates = [".bash_profile", ".bash_login"].map((name) =>
         posix.join(host.home, name),
       );
-      return candidates.find((path) => host.exists(path)) ?? posix.join(host.home, ".profile");
+      return candidates.find((path) => host.isFile(path)) ?? posix.join(host.home, ".profile");
     }
     case "fish":
       return posix.join(
@@ -424,7 +431,7 @@ function grokArtifacts(
 /** The rc file the Grok POSIX installer appends its block to, by `basename "$SHELL"`: bash, zsh,
  *  and fish each have one, any other shell none. */
 export function grokProfile(host: InstallHost): string | null {
-  switch (posix.basename(host.env.SHELL ?? "")) {
+  switch (shellName(host)) {
     case "bash":
       return posix.join(host.home, ".bashrc");
     case "zsh":
@@ -434,21 +441,6 @@ export function grokProfile(host: InstallHost): string | null {
     default:
       return null;
   }
-}
-
-/** A write an installer makes only when `present` exists: disclosed as it is when the file is on
- *  disk, as conditional when a dry run's earlier plan may create it, else not at all. */
-function whenPresent(
-  host: InstallHost,
-  present: string,
-  write: { path: string; detail: string },
-): VendorWrite[] {
-  if (host.exists(present)) return [{ kind: "file", ...write }];
-  if (host.planned?.has(present)) {
-    const detail = `${write.detail}, once the earlier installer creates the file`;
-    return [{ kind: "file", path: write.path, detail }];
-  }
-  return [];
 }
 
 /** The file a chain of symlinks at `path` ends at, whether or not it exists, as the Grok installer
@@ -468,20 +460,52 @@ function followLinks(host: InstallHost, path: string): string {
   return path;
 }
 
-/** The Grok POSIX installer's rc file edits, at the file a symlinked rc resolves to (the script
- *  follows the link first, dangling or not), in landing order: a `.bak.<timestamp>` copy of a file
- *  that exists and holds no block yet, on macOS bash a line sourcing ~/.bashrc in a ~/.bash_profile
- *  that exists (through its own symlink), a re-run's `.tmp.<pid>` staging file where a block
- *  already sits, then the fenced block itself. */
+/** The canonical path a write at `path` lands at: the realpath of the whole path where it reaches
+ *  a file or directory, else the end of its link chain (followLinks) under the realpath of its
+ *  nearest existing ancestor. The Grok installer resolves its rc file so (`pwd -P` per hop), the
+ *  other installers' `>>` reaches the same file, and a dry run's `planned` set holds and is asked
+ *  these, so a symlinked home (/home -> /var/home) compares equal on both sides. */
+function physicalPath(host: InstallHost, path: string): string {
+  if (host.exists(path)) return host.realpath(path);
+
+  const tail: string[] = [];
+  let ancestor = followLinks(host, path);
+  while (!host.exists(ancestor) && posix.dirname(ancestor) !== ancestor) {
+    tail.unshift(posix.basename(ancestor));
+    ancestor = posix.dirname(ancestor);
+  }
+  return posix.join(host.realpath(ancestor), ...tail);
+}
+
+/** A write an installer makes only when `present` exists: disclosed as it is when the file is on
+ *  disk, as conditional when a dry run's earlier plan may create it, else not at all. */
+function whenPresent(
+  host: InstallHost,
+  present: string,
+  write: { path: string; detail: string },
+): VendorWrite[] {
+  if (host.exists(present)) return [{ kind: "file", ...write }];
+  if (host.planned?.has(physicalPath(host, present))) {
+    const detail = `${write.detail}, once the earlier installer creates the file`;
+    return [{ kind: "file", path: write.path, detail }];
+  }
+  return [];
+}
+
+/** The Grok POSIX installer's rc file edits, at the file the rc path resolves to (physicalPath:
+ *  the script follows the link first, dangling or not, then `pwd -P`), in landing order: a
+ *  `.bak.<timestamp>` copy of a file that exists and holds no block yet, on macOS bash a line
+ *  sourcing ~/.bashrc in a ~/.bash_profile that exists (through its own symlink), a re-run's
+ *  `.tmp.<pid>` staging file where a block already sits, then the fenced block itself. */
 function grokProfileWrites(host: InstallHost): VendorWrite[] {
   const picked = grokProfile(host);
   if (picked === null) return [];
-  const rc = followLinks(host, picked);
+  const rc = physicalPath(host, picked);
   const bashProfile = posix.join(host.home, ".bash_profile");
   const sourcingLine =
     host.platform === "darwin" && picked.endsWith(".bashrc")
       ? whenPresent(host, bashProfile, {
-          path: followLinks(host, bashProfile),
+          path: physicalPath(host, bashProfile),
           detail: "a line sourcing ~/.bashrc, when it has none",
         })
       : [];
@@ -749,8 +773,7 @@ function opencodeStagingDir(host: InstallHost): string {
 
 /** The rc files the OpenCode installer tries for the shell `basename "$SHELL"` names (install
  *  lines 446-469) in its order, the file it makes when none exists (lines 480-489: zsh and fish
- *  only), and what it appends: an `export PATH=` line, or fish's `fish_add_path`. The script
- *  runs under bash, which fills an unset SHELL from the login shell (InstallHost.loginShell). */
+ *  only), and what it appends: an `export PATH=` line, or fish's `fish_add_path`. */
 interface OpencodeProfileRule {
   candidates: string[];
   made: string | null;
@@ -763,7 +786,7 @@ function opencodeProfileRule(host: InstallHost): OpencodeProfileRule | null {
   const xdg = knob(host, "XDG_CONFIG_HOME") ?? at(".config");
   const zdot = knob(host, "ZDOTDIR") ?? host.home;
   const label = "PATH";
-  switch (posix.basename(host.env.SHELL ?? host.loginShell() ?? "")) {
+  switch (shellName(host)) {
     case "fish": {
       const config = at(".config", "fish", "config.fish");
       return { candidates: [config], made: config, label: "fish_add_path" };
@@ -803,7 +826,8 @@ function opencodeProfileRule(host: InstallHost): OpencodeProfileRule | null {
  *  candidates that is a regular file, or that a dry run's earlier plan may create (disclosed as
  *  conditional), in the script's order; else the file it makes for zsh or fish; else nothing. The
  *  script's `-f` and `>>` go through a symlinked rc file, so the row names the file the kernel
- *  resolves it to (host.realpath: a relative link against its own directory's real path). It edits
+ *  resolves it to (physicalPath: host.realpath of the whole path, a relative link against its own
+ *  directory's real path; a file not there yet under its nearest existing ancestor's). It edits
  *  only when its bin dir is not on the PATH it inherits, which copilot-env leaves as the shell's. */
 function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
   const rule = opencodeProfileRule(host);
@@ -811,12 +835,13 @@ function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
   const detail = `a ${rule.label} line it appends when its directory is not on PATH`;
 
   for (const candidate of rule.candidates) {
-    if (host.isFile(candidate)) return [{ kind: "file", path: host.realpath(candidate), detail }];
-    if (host.planned?.has(candidate)) {
+    const path = physicalPath(host, candidate);
+    if (host.isFile(candidate)) return [{ kind: "file", path, detail }];
+    if (host.planned?.has(path)) {
       return [
         {
           kind: "file",
-          path: candidate,
+          path,
           detail: `${detail}, once the earlier installer creates the file`,
         },
       ];
@@ -826,7 +851,7 @@ function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
   return [
     {
       kind: "file",
-      path: rule.made,
+      path: physicalPath(host, rule.made),
       detail: `made when the shell has none of its rc files (a new Mac), its ${rule.label} line appended when its directory is not on PATH`,
     },
   ];
@@ -1164,7 +1189,7 @@ export const VENDORS = {
           { kind: "file", path: binary },
           {
             kind: "file",
-            path: copilotProfile(host),
+            path: physicalPath(host, copilotProfile(host)),
             detail: "a PATH line it offers to append when its directory is not on PATH",
           },
         ];
@@ -1284,7 +1309,7 @@ export const VENDORS = {
         standalone,
         {
           kind: "file",
-          path: codexProfile(host),
+          path: physicalPath(host, codexProfile(host)),
           detail: "a PATH block it appends when its directory is not on PATH",
         },
       ];
@@ -1334,7 +1359,10 @@ export const VENDORS = {
           detail: "a download it removes again",
         },
         ...profiles.flatMap((path) =>
-          whenPresent(host, path, { path, detail: "a PATH line it appends" }),
+          whenPresent(host, path, {
+            path: physicalPath(host, path),
+            detail: "a PATH line it appends",
+          }),
         ),
       ];
     },

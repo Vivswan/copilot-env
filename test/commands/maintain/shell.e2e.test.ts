@@ -565,7 +565,7 @@ test("the Claude writes follow the XDG homes and CLAUDE_CONFIG_DIR on POSIX, an 
 // scratch homes that day). An agy already at the binary path ends either script before its first
 // write (install.sh `-f` at line 57, install.ps1 Test-Path at line 44), so the plan discloses
 // nothing then. The binary and staging rows are the vendor table's own and are not restated here.
-test("the Antigravity writes name only the profile files already present, whatever SHELL says, and nothing once agy is installed", () => {
+test("the Antigravity writes name only the profile files already present, or planned by an earlier installer, whatever SHELL says, and nothing once agy is installed", () => {
   const writes = (at: InstallHost): VendorWrite[] | null => {
     const plan = planCliInstall(AGY, null, at, false);
     return plan.kind === "run" ? plan.command.writes : null;
@@ -586,6 +586,18 @@ test("the Antigravity writes name only the profile files already present, whatev
     { kind: "file", path: "/home/user/.config/fish/config.fish", detail: "a PATH line it appends" },
   ]);
   expect(profileEdits(host("win32"))).toEqual([]);
+  // A dry run after an earlier plan under a symlinked home (/home -> /var/home): the conditional
+  // row names the canonical file the earlier installer's row names, so the ledger pairs the two.
+  const linkedHome = host("linux", {
+    exists: (path) => path === "/home/user",
+    realpath: (path) => path.replace("/home/user", "/var/home/user"),
+    planned: new Set(["/var/home/user/.bashrc"]),
+  });
+  expect(writes(linkedHome)?.at(-1)).toEqual({
+    kind: "file",
+    path: "/var/home/user/.bashrc",
+    detail: "a PATH line it appends, once the earlier installer creates the file",
+  });
   // The script's test is `-f`: a directory at the destination lets the installer run on (cp then
   // fails at it), so the guard rests on isFile, and a host answering exists alone still discloses.
   const agy = "/home/user/.local/bin/agy";
@@ -643,12 +655,13 @@ function entriesOf(
 }
 
 // The Grok scripts (install.sh and install.ps1 at x.ai/cli, read 2026-12-09): the rc file
-// `basename "$SHELL"` picks is followed through its symlinks, dangling or not, to the file the
-// script writes; the .bak copy and the re-run's staging file exist only where that file does; the
-// knobs move their trees; and the PATH lead is spelled as the script spells BIN_DIR, since its PATH
-// test is a string match (a HOME with a trailing slash keeps it) and `ln -sf` into ~/.local/bin
-// would otherwise replace copilot-env's own `agent`.
-test("the Grok plan leads the child's PATH with the bin dir spelled as the script spells it, moves with GROK_BIN_DIR, GROK_HOME, and TMPDIR, and picks the rc file by SHELL", () => {
+// `basename "$SHELL"` picks (the login shell's with SHELL unset, which the bash the script runs
+// under fills it with) is followed through its symlinks, dangling or not, to the file the script
+// writes; the .bak copy and the re-run's staging file exist only where that file does; the knobs
+// move their trees; and the PATH lead is spelled as the script spells BIN_DIR, since its PATH test
+// is a string match (a HOME with a trailing slash keeps it) and `ln -sf` into ~/.local/bin would
+// otherwise replace copilot-env's own `agent`.
+test("the Grok plan leads the child's PATH with the bin dir spelled as the script spells it, moves with GROK_BIN_DIR, GROK_HOME, and TMPDIR, and picks the rc file by SHELL, else the login shell", () => {
   expect(grokPlan(host("linux")).leadPath).toEqual(["/home/user/.grok/bin"]);
   expect(grokPlan(host("linux", { home: "/home/user/" })).leadPath).toEqual([
     "/home/user//.grok/bin",
@@ -667,10 +680,16 @@ test("the Grok plan leads the child's PATH with the bin dir spelled as the scrip
     "/home/user/.grok/downloads/",
     "/srv/grok/docs/",
   ]);
-  // No SHELL, or one the script's case does not name: no rc file, no .bak copy.
-  expect(grokTail(host("linux"), 1)).toEqual(["/home/user/.grok/config.toml"]);
+  // No SHELL and no bash to ask, or a shell the script's case does not name: no rc file, no .bak copy.
+  expect(grokTail(host("linux", { loginShell: () => null }), 1)).toEqual([
+    "/home/user/.grok/config.toml",
+  ]);
   expect(grokTail(host("linux", { env: { SHELL: "/usr/bin/ksh" } }), 1)).toEqual([
     "/home/user/.grok/config.toml",
+  ]);
+  // No SHELL: the login shell's file.
+  expect(grokTail(host("linux", { loginShell: () => "/usr/bin/zsh" }), 1)).toEqual([
+    "/home/user/.zshrc",
   ]);
   // bash, zsh, and fish pick their files; one that does not exist gets no .bak copy and no staging file.
   expect(grokTail(host("linux", { env: { SHELL: "/bin/bash" } }), 2)).toEqual([
@@ -704,11 +723,11 @@ test(
       "/home/user/.bashrc.tmp.<pid>",
       "/home/user/.bashrc",
     ]);
-    // A symlinked rc file with a relative target: every row lands at the target.
+    // A symlinked rc file (realpath answers as the disk would): every row lands at the target.
     const linked = host("linux", {
       env: { SHELL: "/usr/bin/zsh" },
       exists: (path) => path === "/home/user/.zshrc",
-      entry: entriesOf([], { "/home/user/.zshrc": "dotfiles/zshrc" }),
+      realpath: (path) => (path === "/home/user/.zshrc" ? "/home/user/dotfiles/zshrc" : path),
     });
     expect(grokTail(linked, 3)).toEqual([
       "/home/user/dotfiles/zshrc.bak.<timestamp>",
@@ -726,7 +745,8 @@ test(
     const macBash = host("darwin", {
       env: { SHELL: "/bin/bash" },
       exists: (path) => path === "/home/user/.bash_profile",
-      entry: entriesOf([], { "/home/user/.bash_profile": "/home/user/dotfiles/bash_profile" }),
+      realpath: (path) =>
+        path === "/home/user/.bash_profile" ? "/home/user/dotfiles/bash_profile" : path,
     });
     expect(grokPlan(macBash).writes.slice(-2)).toEqual([
       {
@@ -760,10 +780,12 @@ test(
       },
     ]);
     // An existing config.toml gets the re-run's staging file; GROK_DEPLOYMENT_KEY the deployment's
-    // two files and the header file in the OS temp scratch; macOS names mktemp's own pick.
+    // two files and the header file in the OS temp scratch; macOS names mktemp's own pick. No
+    // shell to pick an rc file by, so the deployment files close the plan.
     const rerun = host("linux", {
       env: { GROK_DEPLOYMENT_KEY: "k" },
       exists: (path) => path === "/home/user/.grok/config.toml",
+      loginShell: () => null,
     });
     expect(grokTail(rerun, 4)).toEqual([
       "/home/user/.grok/config.toml.tmp.<pid>",
@@ -779,6 +801,47 @@ test(
     );
   },
 );
+
+/** A Linux fish host whose ~/.config/fish and its config.fish exist, with realpath answering as
+ *  the disk would for `physical` (the whole path's canonical form), the rest unchanged. */
+function linkedFishDir(physical: Record<string, string>): InstallHost {
+  return host("linux", {
+    env: { SHELL: "/usr/bin/fish" },
+    exists: (path) =>
+      path === "/home/user/.config/fish" || path === "/home/user/.config/fish/config.fish",
+    realpath: (path) => physical[path] ?? path,
+  });
+}
+
+// The script resolves the rc file with `pwd -P` per hop before it copies, stages, and appends:
+// under a symlinked directory (a dotfiles ~/.config/fish) the three rows land under the directory's
+// target, and a relative link inside it resolves against that target, never against the link's
+// own directory. The rows take the whole path's realpath, not a leaf-first walk.
+test("the Grok rc rows under a symlinked directory land where the whole path's realpath lands", () => {
+  const dirLinked = linkedFishDir({
+    "/home/user/.config/fish": "/home/user/dotfiles/fish",
+    "/home/user/.config/fish/config.fish": "/home/user/dotfiles/fish/config.fish",
+  });
+  expect(grokTail(dirLinked, 3)).toEqual([
+    "/home/user/dotfiles/fish/config.fish.bak.<timestamp>",
+    "/home/user/dotfiles/fish/config.fish.tmp.<pid>",
+    "/home/user/dotfiles/fish/config.fish",
+  ]);
+  // config.fish -> ../common.fish inside the linked directory: the target is the directory's
+  // target's sibling, not ~/.config/common.fish.
+  const relative: InstallHost = {
+    ...linkedFishDir({
+      "/home/user/.config/fish": "/srv/dotfiles/shells/fish",
+      "/home/user/.config/fish/config.fish": "/srv/dotfiles/shells/common.fish",
+    }),
+    entry: entriesOf([], { "/home/user/.config/fish/config.fish": "../common.fish" }),
+  };
+  expect(grokTail(relative, 3)).toEqual([
+    "/srv/dotfiles/shells/common.fish.bak.<timestamp>",
+    "/srv/dotfiles/shells/common.fish.tmp.<pid>",
+    "/srv/dotfiles/shells/common.fish",
+  ]);
+});
 
 /** A Linux host with GROK_BIN_DIR at ~/.local/bin whose `agent` lstat reads as `entry`, reaching
  *  `target` through realpath (a regular file when `file`), or nothing when `target` is null. */
@@ -897,11 +960,11 @@ function pathEdit(cli: AgentCli, at: InstallHost): VendorWrite | undefined {
   return VENDORS[cli.command].writes(at, installedBinaryPath(cli, at)).at(-1);
 }
 
-/** A Linux bash host on which exactly `present` exist. */
+/** A Linux bash host on which exactly `present` are regular files. */
 function bashProfile(...present: string[]): InstallHost {
   return host("linux", {
     env: { SHELL: "/bin/bash" },
-    exists: (path) => present.includes(path),
+    isFile: (path) => present.includes(path),
   });
 }
 
@@ -915,7 +978,7 @@ const CODEX_PROFILE_ROWS: Array<[string, InstallHost, string]> = [
   ["no SHELL", host("linux"), "/home/user/.profile"],
 ];
 
-/** The profile file the Copilot installer selects from `basename "${SHELL:-/bin/sh}"` and the files present. */
+/** The profile file the Copilot installer selects from `basename "${SHELL:-/bin/sh}"` (the login shell's with SHELL unset) and the regular files present, at the file a symlinked one reaches. */
 const COPILOT_PROFILE_ROWS: Array<[string, InstallHost, string]> = [
   ["zsh", host("linux", { env: { SHELL: "/bin/zsh" } }), "/home/user/.zprofile"],
   [
@@ -924,12 +987,30 @@ const COPILOT_PROFILE_ROWS: Array<[string, InstallHost, string]> = [
     "/home/user/.config/zsh/.zprofile",
   ],
   [
+    "zsh through a symlinked .zprofile",
+    host("linux", {
+      env: { SHELL: "/bin/zsh" },
+      exists: (path) => path === "/home/user/.zprofile",
+      realpath: (path) => (path === "/home/user/.zprofile" ? "/home/user/dotfiles/zprofile" : path),
+    }),
+    "/home/user/dotfiles/zprofile",
+  ],
+  [
     "bash with a .bash_profile",
     bashProfile("/home/user/.bash_profile"),
     "/home/user/.bash_profile",
   ],
   ["bash with only a .bash_login", bashProfile("/home/user/.bash_login"), "/home/user/.bash_login"],
   ["bash with neither", bashProfile(), "/home/user/.profile"],
+  [
+    "bash with a directory named .bash_profile and a .bash_login",
+    host("linux", {
+      env: { SHELL: "/bin/bash" },
+      exists: (path) => path === "/home/user/.bash_profile" || path === "/home/user/.bash_login",
+      isFile: rcFiles("/home/user/.bash_login"),
+    }),
+    "/home/user/.bash_login",
+  ],
   [
     "fish",
     host("linux", { env: { SHELL: "/usr/bin/fish" } }),
@@ -942,7 +1023,16 @@ const COPILOT_PROFILE_ROWS: Array<[string, InstallHost, string]> = [
     }),
     "/home/user/cfg/fish/conf.d/copilot.fish",
   ],
-  ["no SHELL (sh)", host("linux"), "/home/user/.profile"],
+  [
+    "no SHELL takes the login shell",
+    host("linux", { loginShell: () => "/bin/zsh" }),
+    "/home/user/.zprofile",
+  ],
+  [
+    "no SHELL and no bash to ask (sh)",
+    host("linux", { loginShell: () => null }),
+    "/home/user/.profile",
+  ],
 ];
 
 /** Codex's own row the plan puts after its installer's (Vendor.firstRun), in the Windows plan below. */
@@ -1028,8 +1118,8 @@ const WINGET_WRITES: VendorWrite[] = [
 // The profile files the vendors' scripts edit, as their scripts pick them (read 2026-10-17):
 // Codex's pick_profile switches on `$os:$SHELL` (`*/zsh`, `*/bash`, else ~/.profile); the
 // Copilot installer on `basename "${SHELL:-/bin/sh}"` (zsh: `${ZDOTDIR:-$HOME}/.zprofile`; bash:
-// the first of ~/.bash_profile and ~/.bash_login that exists, else ~/.profile; fish: its conf.d
-// file; else ~/.profile). The Codex Windows installer edits the User PATH in the registry, and its
+// the first of ~/.bash_profile and ~/.bash_login that is a regular file, else ~/.profile; fish: its
+// conf.d file; else ~/.profile), its `>>` landing through a symlinked file. The Codex Windows installer edits the User PATH in the registry, and its
 // bin dir holds codex.exe and rg.exe (its required files); on POSIX rg lives inside the standalone
 // tree.
 test("the disclosed profile file is the one each vendor's script picks from the shell, the platform, and the files present", () => {
@@ -1685,6 +1775,7 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, string[]]> = [
     host("linux", {
       env: { SHELL: "/usr/bin/zsh" },
       isFile: rcFiles("/home/user/.zshrc"),
+      exists: (path) => path === "/home/user/.zshrc",
       realpath: (path) => (path === "/home/user/.zshrc" ? "/home/user/dotfiles/zshrc" : path),
     }),
     ["/home/user/dotfiles/zshrc"],
@@ -1722,6 +1813,17 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, string[]]> = [
     host("linux", { env: { SHELL: "/bin/bash" }, planned: new Set(["/home/user/.bashrc"]) }),
     ["/home/user/.bashrc"],
   ],
+  [
+    "an earlier plan's .bashrc under a symlinked home, a .bash_profile present",
+    host("linux", {
+      env: { SHELL: "/bin/bash" },
+      exists: (path) => path === "/home/user" || path === "/home/user/.bash_profile",
+      isFile: rcFiles("/home/user/.bash_profile"),
+      realpath: (path) => path.replace("/home/user", "/var/home/user"),
+      planned: new Set(["/var/home/user/.bashrc"]),
+    }),
+    ["/var/home/user/.bashrc"],
+  ],
 ];
 
 // The OpenCode installer (https://opencode.ai/v2/install, read 2026-12-10) picks its rc file by
@@ -1731,7 +1833,8 @@ const OPENCODE_RC_ROWS: Array<[string, InstallHost, string[]]> = [
 // made; bash with none, or another shell, gets no edit. The script's `-f` is the host's isFile, so a
 // file `exists` knows but `isFile` denies (a directory) is skipped as the script skips it, and a
 // symlinked rc file is written through to its target. A dry run after an earlier plan takes the
-// first candidate that plan may create, as conditional.
+// first candidate that plan may create, as conditional, the two compared as the disk lands them (a
+// home under a symlinked /home).
 test(
   "the OpenCode rc row is the first rc file of SHELL's (the login shell's with none) that is a regular file, under ZDOTDIR and " +
     "XDG_CONFIG_HOME, through a symlink to its target, a made ~/.zshrc or config.fish when zsh or " +
@@ -1761,6 +1864,7 @@ test.skipIf(process.platform === "win32")(
       const at = host("linux", {
         home: dir,
         env: { SHELL: "/bin/zsh", ZDOTDIR: join(dir, ".config", "zsh") },
+        exists: existsSync,
         isFile: (path) => existsSync(path) && statSync(path).isFile(),
         realpath: realpathSync,
       });

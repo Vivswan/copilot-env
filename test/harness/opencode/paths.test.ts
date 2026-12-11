@@ -58,7 +58,7 @@ test("the default config dir and database follow the XDG dirs, then the shell's 
     expect(opencodeDbPath(null)).toBe(resolve(home, ".local", "share", "opencode", "mine.db"));
     process.env[OPENCODE_DB_ENV] = ":memory:";
     expect(opencodeDbPath(null)).toBe(":memory:");
-    process.env[OPENCODE_DB_ENV] = join(dir, "gone", "..", "sessions.db");
+    process.env[OPENCODE_DB_ENV] = [dir, "gone", "..", "sessions.db"].join(sep);
     expect(opencodeDbPath(null)).toBe(join(dir, "sessions.db"));
 
     // Ours by shape: a directory right under the root home's opencode directory, a `./`

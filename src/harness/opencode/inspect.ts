@@ -4,7 +4,6 @@
 // provider entry and the `model` selection live, and the profile's key file (key.ts), which
 // carries the credential value the entry names.
 
-import { basename } from "node:path";
 import { directOverlay } from "../../copilot/direct_pair.ts";
 import { INTEGRATION_ID_HEADER } from "../../copilot/integration_identity.ts";
 import type { TextReadResult } from "../../lib/fs/facade.ts";
@@ -19,13 +18,14 @@ import {
 import { CopilotEnvState } from "../../store/env_state.ts";
 import type { Profile } from "../../store/profile.ts";
 import type { PickerWire } from "../wiring/picker.ts";
-import { keyFileReference, type OpencodeKeyRead, readOpencodeKey, referencedFile } from "./key.ts";
 import {
-  opencodeConfigDir,
-  opencodeConfigPath,
-  opencodeKeyPath,
-  opencodeOverlayPath,
-} from "./paths.ts";
+  bearerReference,
+  keyFileReference,
+  type OpencodeKeyRead,
+  readOpencodeKey,
+  referencedFile,
+} from "./key.ts";
+import { opencodeConfigDir, opencodeConfigPath, opencodeKeyPath } from "./paths.ts";
 
 /** The key every provider entry sits under (OpenCode's own name). */
 export const PROVIDERS_KEY = "providers";
@@ -36,8 +36,10 @@ export const PROVIDER_ID = "copilot-env";
 /** The selection key (OpenCode's own name): `provider/model#variant`, or an object naming the two. */
 export const MODEL_KEY = "model";
 
-/** OpenCode's native package per Copilot wire (2.5.1): the entry names the chat one for every
- *  model, a model entry names one of the other two for itself. */
+/** The one header copilot-env writes itself: the bearer a messages-wire model carries on Direct. */
+export const AUTHORIZATION_HEADER = "Authorization";
+
+/** OpenCode's native package per Copilot wire (2.5.1): the entry names the chat one for every model, a model entry names one of the other two for itself. */
 export const OPENCODE_PACKAGES: Readonly<Record<PickerWire, string>> = {
   chat: "@opencode/ai/providers/openai-compatible",
   responses: "@opencode/ai/providers/openai-compatible/responses",
@@ -52,41 +54,32 @@ export function wireOfPackage(pkg: unknown): PickerWire | null {
   return wires.find((wire) => OPENCODE_PACKAGES[wire] === pkg) ?? null;
 }
 
-/** A `model` value as OpenCode reads it (2.5.1): `provider/model#variant`, the variant dropped,
- *  or `{providerID, model}`; `absent` for no key; `other` for a shape naming no such pair (the
- *  user's, whatever OpenCode makes of it). `raw` is the value as written, for the ownership compare. */
+/** A `model` value as the readers take it: a plain `provider/model#variant` string (`named`, the
+ *  variant dropped), `absent` for no key, `other` for every other shape (the object form, an
+ *  `{env:}` reference: the user's, whatever OpenCode makes of it). `raw` is the value as written,
+ *  for the ownership compare. */
 export type ModelSelection =
   | { kind: "absent" }
-  | { kind: "named"; provider: string; id: string; raw: unknown }
+  | { kind: "named"; provider: string; id: string; raw: string }
   | { kind: "other"; raw: unknown };
 
 /** A model ref as OpenCode's `-m` and `model` spell it, `provider/model#variant`, split into the
  *  provider and the model (the variant dropped); null for text of another shape. */
 export function parseModelRef(ref: string): { provider: string; id: string } | null {
+  // A reference OpenCode substitutes (`{env:}`, `{file:}`) is opaque here: never expanded, never a plain ref.
+  if (/\{(?:env|file):/.test(ref)) return null;
   const match = /^([^/#]+)\/([^#]+)(?:#[^#]+)?$/.exec(ref);
   return match?.[1] !== undefined && match[2] !== undefined
     ? { provider: match[1], id: match[2] }
     : null;
 }
 
-/** `{env:VAR}` in a config string as OpenCode substitutes it before parsing: the variable's value, empty when unset. */
-function substituteEnv(text: string): string {
-  return text.replace(/\{env:([^}]+)\}/g, (_, name: string) => process.env[name] ?? "");
-}
-
 export function modelSelection(doc: Record<string, unknown>): ModelSelection {
   const raw = doc[MODEL_KEY];
   if (raw === undefined) return { kind: "absent" };
-  if (typeof raw === "string") {
-    const text = substituteEnv(raw);
-    if (text === "") return { kind: "absent" };
-    const ref = parseModelRef(text);
-    return ref === null ? { kind: "other", raw } : { kind: "named", ...ref, raw };
-  }
-  if (isRecord(raw) && typeof raw.providerID === "string" && typeof raw.model === "string") {
-    return { kind: "named", provider: raw.providerID, id: raw.model, raw };
-  }
-  return { kind: "other", raw };
+  const ref = typeof raw === "string" ? parseModelRef(raw) : null;
+  if (ref === null || typeof raw !== "string") return { kind: "other", raw };
+  return { kind: "named", ...ref, raw };
 }
 
 /** The `model` value every writer of ours spells for a picker id. */
@@ -94,15 +87,10 @@ export function selectionText(id: string): string {
   return `${PROVIDER_ID}/${id}`;
 }
 
-/** A selection as a report prints it: the pair joined, or the raw JSON of a shape naming none;
- *  the user's `opencode.jsonc` named when it set the key. */
-function selectionLabel(selection: ModelSelection, overlaid: boolean): string | null {
+/** A selection as a report prints it: the string as written, or the JSON of another shape. */
+function selectionLabel(selection: ModelSelection): string | null {
   if (selection.kind === "absent") return null;
-  const text =
-    selection.kind === "named"
-      ? `${selection.provider}/${selection.id}`
-      : JSON.stringify(selection.raw);
-  return overlaid ? `${text} (${basename(OVERLAY_NAME)})` : text;
+  return selection.kind === "named" ? selection.raw : JSON.stringify(selection.raw);
 }
 
 /** A JSONC text as a document (OpenCode reads every config file so); null for anything else. */
@@ -113,26 +101,6 @@ export function parseJsoncRecord(text: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
-}
-
-/** The user's `opencode.jsonc` as a document; null when absent, unreadable, or not JSONC (OpenCode
- *  logs a diagnostic and loads the rest). Read-only: copilot-env never writes that file. */
-function parseOverlay(read: TextReadResult): Record<string, unknown> | null {
-  return read.kind === "text" ? parseJsoncRecord(read.text) : null;
-}
-
-/** The global pair as OpenCode loads it: `over` (opencode.jsonc) laid over `base` (opencode.json),
- *  records merged key by key at every depth, any other value the later file's. */
-function layered(
-  base: Record<string, unknown>,
-  over: Record<string, unknown>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(over)) {
-    const under = out[key];
-    out[key] = isRecord(under) && isRecord(value) ? layered(under, value) : value;
-  }
-  return out;
 }
 
 /** The managed entry as the file holds it: `providers["copilot-env"]`, ours by its id. */
@@ -180,16 +148,14 @@ type OpencodeOtherReason =
   | "key-malformed"
   | "key-read-error";
 
-/** Discriminated on providerMode, like grok's. `wired` is computed here, in the owner: the
- *  selected model is one of the managed entry's, the entry reads our key file, posts through one
- *  of the three packages, and sends to a Copilot host (direct) or the daemon (proxy). The
- *  credential is the key file: `static` while it holds a value, `none` while the entry stands and
- *  the file is gone.
- *    models          -> the managed entry's ids in file order (the picker); empty is no entry
+/** Discriminated on providerMode, like grok's. `wired` is computed here, in the owner: the selected
+ *  model is one of the managed entry's, the entry reads our key file, posts through one of the
+ *  three packages, and sends to a Copilot host (direct) or the daemon (proxy). The credential is
+ *  the key file: `static` while it holds a value, `none` while the entry stands and the file is gone.
+ *    models          -> the entry's ids in file order (the picker); empty is no entry
  *    defaultModel    -> the `model` key as a report prints it (null: unset)
  *    selected        -> the id judged: the caller's selection (`-m`), else the `model` key's
- *    baseUrl         -> the selected model's effective base (its own, else the entry's)
- *    baseUrlMatches  -> that base sends to THIS profile's route (any Copilot host while the slot holds none)
+ *    baseUrl         -> the selected model's effective base (its own, else the entry's); baseUrlMatches -> it sends to THIS profile's route (any Copilot host while the slot holds none)
  *    integrationId   -> direct: the entry's `Copilot-Integration-Id`; token -> the key file's value */
 export type OpencodeWiringStatus =
   | {
@@ -271,9 +237,6 @@ type ConfigRead =
   | { kind: "doc"; doc: Record<string, unknown> }
   | { kind: "read-error" }
   | { kind: "malformed" };
-
-/** The overlay's file name as a report prints it (opencodeOverlayPath spells the path). */
-const OVERLAY_NAME = opencodeOverlayPath("");
 
 function parseConfigRead(read: TextReadResult): ConfigRead {
   if (read.kind === "absent") return { kind: "absent" };
@@ -362,12 +325,42 @@ function baseMode(
   return null;
 }
 
-/** The one header that steers the credential: an `Authorization` (any case) under the entry's or
- *  the model's `headers` rides on every request (observed: configured headers arrive on the
- *  wire), so the rendered credential cannot be vouched for beside it. */
-function authorizationHeader(holder: Record<string, unknown>): string | null {
-  if (!isRecord(holder.headers)) return null;
-  return Object.keys(holder.headers).find((name) => name.toLowerCase() === "authorization") ?? null;
+/** The header names that steer a request's credential, lowercased: OpenCode merges the entry's and the model's headers by lowercased name, the later value winning, and sends them on every request. */
+const CREDENTIAL_HEADERS: ReadonlySet<string> = new Set(["authorization", "x-api-key"]);
+
+/** The credential headers `holder` carries, as spelled, with their values. */
+function credentialHeaders(holder: Record<string, unknown>): { name: string; value: unknown }[] {
+  if (!isRecord(holder.headers)) return [];
+  const headers = holder.headers;
+  return Object.keys(headers)
+    .filter((name) => CREDENTIAL_HEADERS.has(name.toLowerCase()))
+    .map((name) => ({ name, value: headers[name] }));
+}
+
+/** Whether `header` is the one credential header copilot-env writes: the bearer naming the key
+ *  file, spelled `Authorization`, on a messages-wire model (bearerReference: exactly that value). */
+function isManagedBearer(header: { name: string; value: unknown }, keyPath: string): boolean {
+  return header.name === AUTHORIZATION_HEADER && header.value === bearerReference(keyPath);
+}
+
+/** The name of a credential header copilot-env did not write, on the entry (which carries none of
+ *  ours) or the model: a literal or foreign Authorization, an X-Api-Key, or a second spelling of
+ *  Authorization beside the managed bearer (the merge would send that one). Null for none. */
+function foreignCredentialHeader(
+  entry: Record<string, unknown>,
+  model: Record<string, unknown>,
+  keyPath: string,
+): string | null {
+  const onEntry = credentialHeaders(entry)[0];
+  if (onEntry !== undefined) return onEntry.name;
+  const foreign = credentialHeaders(model).find((header) => !isManagedBearer(header, keyPath));
+  return foreign?.name ?? null;
+}
+
+/** Whether a messages-wire model carries the bearer Copilot's Messages route takes (observed
+ *  2026-12-10: `x-api-key` alone is refused with a 400, the header beside it answers). */
+function carriesManagedBearer(model: Record<string, unknown>, keyPath: string): boolean {
+  return credentialHeaders(model).some((header) => isManagedBearer(header, keyPath));
 }
 
 /** What the selected model posts through: its own package and base over the entry's. */
@@ -387,13 +380,16 @@ function effectiveModel(entry: Record<string, unknown>, id: string): EffectiveMo
   };
 }
 
-/** Why the managed entry would not reach Copilot through our credential for the selected model,
- *  or null. `keyPath` is the key file the entry must name. */
-function entryIssue(
+/** Why the entry's credential would not be the key file copilot-env renders for the selected
+ *  model, or null: the entry's `settings.apiKey` is not the reference to the key file, an
+ *  `authToken` sits beside it, the model carries a credential setting of its own (OpenCode takes
+ *  a per-model `apiKey` ahead of the entry's), or a credential header copilot-env did not write
+ *  rides on the entry or the model. */
+function credentialIssue(
   entry: Record<string, unknown>,
   id: string,
+  model: Record<string, unknown>,
   keyPath: string,
-  effective: EffectiveModel,
 ): string | null {
   const settings = isRecord(entry.settings) ? entry.settings : {};
   const referenced = referencedFile(settings.apiKey);
@@ -405,36 +401,67 @@ function entryIssue(
   if (referenced !== keyFileReference(keyPath)) {
     return `names ${referenced} as its settings.apiKey, not the key file copilot-env renders (${keyPath})`;
   }
-  const models = isRecord(entry.models) ? entry.models : {};
-  const model = isRecord(models[id]) ? models[id] : {};
-  const header = authorizationHeader(entry) ?? authorizationHeader(model);
-  if (header !== null) {
-    return `carries ${header} under headers, which rides on every request beside the rendered credential`;
+  if (settings.authToken !== undefined) {
+    return wireOfPackage(model.package ?? entry.package) === "messages"
+      ? "carries a settings.authToken beside the key file reference, which OpenCode's anthropic package refuses as a pair"
+      : "carries a settings.authToken beside the key file reference; the managed credential is the key file alone (the OpenAI-compatible packages read settings.apiKey)";
   }
-  if (wireOfPackage(effective.pkg) === null) {
+  const modelSettings = isRecord(model.settings) ? model.settings : {};
+  if (modelSettings.apiKey !== undefined || modelSettings.authToken !== undefined) {
+    return `carries a credential under models.${id}.settings, which OpenCode takes ahead of the managed key reference (or refuses beside it)`;
+  }
+  const header = foreignCredentialHeader(entry, model, keyPath);
+  if (header === null) return null;
+  return `carries ${header} under headers, which rides on every request beside the rendered credential (OpenCode merges header names case-insensitively, the later value winning)`;
+}
+
+/** Why the selected model's route would not reach Copilot as rendered, or null: a package outside
+ *  the three wires, no base, or the messages wire to Copilot without the bearer its route takes. */
+function routeIssue(
+  effective: EffectiveModel,
+  model: Record<string, unknown>,
+  keyPath: string,
+): string | null {
+  const wire = wireOfPackage(effective.pkg);
+  if (wire === null) {
     const ours = Object.values(OPENCODE_PACKAGES)
       .map((name) => JSON.stringify(name))
       .join(", ");
     return `posts through package ${JSON.stringify(effective.pkg)}, not one of ${ours}`;
   }
   if (typeof effective.baseUrl !== "string") return "has no settings.baseURL";
+  const direct = directBase(effective.baseUrl) !== null;
+  if (wire === "messages" && direct && !carriesManagedBearer(model, keyPath)) {
+    return "posts on the messages wire to Copilot without the managed Authorization header (Copilot's Messages route refuses the anthropic package's x-api-key)";
+  }
   return null;
+}
+
+/** Why the managed entry would not reach Copilot through our credential for the selected model,
+ *  or null. `keyPath` is the key file the entry must name. */
+function entryIssue(
+  entry: Record<string, unknown>,
+  id: string,
+  keyPath: string,
+  effective: EffectiveModel,
+): string | null {
+  const models = isRecord(entry.models) ? entry.models : {};
+  const model = isRecord(models[id]) ? models[id] : {};
+  return credentialIssue(entry, id, model, keyPath) ?? routeIssue(effective, model, keyPath);
 }
 
 /**
  * The verdict authorizes `--check`, the `oc` start, the live start, and the route, so a file that
- * exists but cannot be read is "other", never "none". The global pair decides first (opencode.json
- * with the user's opencode.jsonc laid over it, as OpenCode loads them: the entry and the
- * selection are the wiring); the key file then names the credential. A selection
- * naming another provider, or no provider, is the user's ("custom"); one naming ours with an id
- * the entry does not list is "unlisted"; no entry, or no selection, is an unfinished wiring
- * ("none"), the picker and the key reported so the rows can say which half is missing.
- * `selection` is the caller's effective id under our provider (a `-m copilot-env/<id>`): the
- * model judged is that one; the wiring's shape is still the files' selection.
+ * exists but cannot be read is "other", never "none". opencode.json, the file copilot-env writes,
+ * decides first (a user's opencode.jsonc beside it is theirs and is not read); the key file then
+ * names the credential. A `model` string naming another provider is the user's ("custom"); one
+ * naming ours with an id the entry does not list is "unlisted"; any other shape (the object form,
+ * an `{env:}` reference) is the user's too and the entry's first model is judged for the start; no
+ * entry, or no selection, is an unfinished wiring ("none"), the picker and the key reported so the
+ * rows can say which half is missing. `selection` (a `-m copilot-env/<id>`) is the model judged.
  */
-function inspectOpencodeWiring(
+export function inspectOpencodeWiring(
   config: TextReadResult,
-  overlay: Record<string, unknown> | null,
   key: OpencodeKeyRead,
   keyPath: string,
   expected: OpencodeRouteExpectation,
@@ -444,13 +471,14 @@ function inspectOpencodeWiring(
   const bare: NamedIds = { models: [], defaultModel: null, selected: selection };
   if (read.kind === "read-error") return otherStatus("read-error", bare);
   if (read.kind === "malformed") return otherStatus("malformed", bare);
-  const doc = layered(read.kind === "doc" ? read.doc : {}, overlay ?? {});
+  const doc = read.kind === "doc" ? read.doc : {};
   const entry = managedEntry(doc);
-  const file = fileSelection(doc, overlay);
+  const file = fileSelection(doc);
+  const models = entryModelIds(entry);
   const ids: NamedIds = {
-    models: entryModelIds(entry),
+    models,
     defaultModel: file.label,
-    selected: selection ?? file.ours,
+    selected: selection ?? file.ours ?? (file.other ? (models[0] ?? null) : null),
   };
   if (key.kind === "unreadable") return otherStatus("key-read-error", ids);
   if (key.kind === "malformed") return otherStatus("key-malformed", ids);
@@ -466,19 +494,22 @@ function inspectOpencodeWiring(
   return judgeSelected(entry, { ...ids, selected, token, keyPath, expected });
 }
 
-/** The files' `model` as the readers take it: the id under our provider (`ours`, null for none),
- *  whether a selection present names something else (`foreign`), and the label a report prints. */
-function fileSelection(
-  doc: Record<string, unknown>,
-  overlay: Record<string, unknown> | null,
-): { ours: string | null; foreign: boolean; label: string | null } {
-  const overlaid = overlay !== null && MODEL_KEY in overlay;
+/** The file's `model` as the readers take it: the id under our provider (`ours`, null for none),
+ *  whether it names another provider (`foreign`: the start refuses), whether it is a shape the
+ *  readers do not judge (`other`: the start runs through it), and the label a report prints. */
+function fileSelection(doc: Record<string, unknown>): {
+  ours: string | null;
+  foreign: boolean;
+  other: boolean;
+  label: string | null;
+} {
   const file = modelSelection(doc);
   const ours = file.kind === "named" && file.provider === PROVIDER_ID ? file.id : null;
   return {
     ours,
-    foreign: file.kind !== "absent" && ours === null,
-    label: selectionLabel(file, overlaid),
+    foreign: file.kind === "named" && ours === null,
+    other: file.kind === "other",
+    label: selectionLabel(file),
   };
 }
 
@@ -521,9 +552,8 @@ function judgeSelected(
   };
 }
 
-/** The files a profile's wiring is read from (opencode.json and the key file three-way each, the
- *  user's opencode.jsonc beside them for the selection), through the facade, judged against the
- *  profile's own route. */
+/** The two files a profile's wiring is read from, three-way each, through the facade, judged
+ *  against the profile's own route. */
 export function inspectOpencodeProfile(
   configDir: string,
   profile: Profile,
@@ -534,7 +564,6 @@ export function inspectOpencodeProfile(
   const keyPath = opencodeKeyPath(profile);
   const status = inspectOpencodeWiring(
     fs.readTextResult(configPath),
-    parseOverlay(fs.readTextResult(opencodeOverlayPath(configDir))),
     readOpencodeKey(profile),
     keyPath,
     expected,
@@ -550,11 +579,8 @@ export function inspectOpencodeProfile(
  *  may reserve) the profile's proxy port. */
 export function renderedOpencodeIntegrationId(profile: Profile): string | null {
   try {
-    const configDir = opencodeConfigDir(profile);
-    const read = parseConfigRead(fs.readTextResult(opencodeConfigPath(configDir)));
-    if (read.kind !== "doc") return null;
-    const overlay = parseOverlay(fs.readTextResult(opencodeOverlayPath(configDir)));
-    return storedOpencodeIdentity(layered(read.doc, overlay ?? {}));
+    const read = parseConfigRead(fs.readTextResult(opencodeConfigPath(opencodeConfigDir(profile))));
+    return read.kind === "doc" ? storedOpencodeIdentity(read.doc) : null;
   } catch {
     return null;
   }
@@ -571,12 +597,12 @@ export function opencodeOtherDetail(
   switch (status.otherReason) {
     case "custom":
       return {
-        line: `${MODEL_KEY} = ${status.defaultModel} names a provider copilot-env does not manage: OpenCode answers through it, not Copilot`,
+        line: `${MODEL_KEY} = ${JSON.stringify(status.defaultModel)} names a provider copilot-env does not manage: OpenCode answers through it, not Copilot`,
         repair: `set ${MODEL_KEY} to ${PROVIDER_ID}/<id> for one of the entry's ids, or remove it, then`,
       };
     case "unlisted":
       return {
-        line: `${MODEL_KEY} = ${status.defaultModel} names no model of the managed entry: OpenCode refuses the run (Model unavailable)`,
+        line: `${MODEL_KEY} = ${JSON.stringify(status.defaultModel)} names no model of the managed entry: OpenCode refuses the run (Model unavailable)`,
         repair: `set ${MODEL_KEY} to ${PROVIDER_ID}/<id> for one of the entry's ids, or remove it, then`,
       };
     case "entry":

@@ -30,6 +30,12 @@ export function fileReference(path: string): string {
   return `{file:${keyFileReference(path)}}`;
 }
 
+/** The `Authorization` value a messages-wire model carries on Direct: the bearer form of the same
+ *  reference (OpenCode substitutes `{file:}` anywhere in the text, a header value included). */
+export function bearerReference(path: string): string {
+  return `Bearer ${fileReference(path)}`;
+}
+
 /** The path a `{file:<path>}` reference names, or null for any other `apiKey` shape (a literal, `{env:}`). */
 export function referencedFile(value: unknown): string | null {
   if (typeof value !== "string") return null;

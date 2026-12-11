@@ -218,15 +218,20 @@ export function resolveAgentCli(
   return classifyAgentCli(command, look);
 }
 
-/** Exported for the installer smoke, which judges the same way. */
-export function cliVersion(path: string, searchPath: string): VersionProof {
+/** Exported for the installer smoke, which judges the same way. `extra` rides on the child's
+ *  environment (a harness whose CLI writes under its roots on any start moves them to a scratch dir). */
+export function cliVersion(
+  path: string,
+  searchPath: string,
+  extra: Record<string, string> = {},
+): VersionProof {
   const result = spawnSync(path, ["--version"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
     timeout: CLI_VERSION_TIMEOUT_MS,
     killSignal: LOOK_KILL_SIGNAL,
-    env: childEnv({ path: searchPath }),
+    env: childEnv({ path: searchPath, extra }),
   });
   if (result.error) {
     const code = (result.error as NodeJS.ErrnoException).code;

@@ -40,6 +40,7 @@ import {
 } from "../wiring/picker.ts";
 import { reportRendering, unfilledPickerLine } from "../wiring/rendering.ts";
 import {
+  AUTHORIZATION_HEADER,
   entryModelIds,
   MODEL_KEY,
   type ModelSelection,
@@ -53,7 +54,13 @@ import {
   storedOpencodeIdentity,
   wireOfPackage,
 } from "./inspect.ts";
-import { fileReference, keyAsRendering, readOpencodeKey, writeOpencodeKey } from "./key.ts";
+import {
+  bearerReference,
+  fileReference,
+  keyAsRendering,
+  readOpencodeKey,
+  writeOpencodeKey,
+} from "./key.ts";
 import { OPENCODE_PICKER_WIRES, opencodePickerReadiness } from "./models.ts";
 import {
   opencodeConfigDir,
@@ -79,12 +86,12 @@ export const OPENCODE_MODEL_CLAIM: OwnedArtifact = { key: "opencodeModelKey" };
  *  (canonicalPath, so a relative, re-cased, or symlink-alias spelling of one dir claims the same
  *  file), then the entry's JSON path. Every claim path, recorded or looked up, is built here or
  *  in modelClaimPath. */
-function entryClaimPath(configPath: string): string {
+export function entryClaimPath(configPath: string): string {
   return `${canonicalPath(configPath)} ${PROVIDERS_KEY}.${PROVIDER_ID}`;
 }
 
 /** The ledger path of the `model` key in one config file, carrying the value we wrote. */
-function modelClaimPath(configPath: string, value: string): string {
+export function modelClaimPath(configPath: string, value: string): string {
   return `${modelClaimPrefix(configPath)}${JSON.stringify(value)}`;
 }
 
@@ -131,14 +138,21 @@ const MANAGED_HEADER_NAMES: ReadonlySet<string> = new Set(
 );
 
 /** One picker model's managed fields inside the entry's `models`: the name and limits the
- *  catalog listed, and off the chat wire the package of its wire, with the `/v1` base the
- *  messages wire needs on Direct (the proxy's `/v1` base already serves it). */
-function managedOpencodeModel(model: PickerModel, route: OpencodeRoute): Record<string, unknown> {
+ *  catalog listed, and off the chat wire the package of its wire, with, on Direct, the `/v1` base
+ *  the messages wire needs and the bearer header Copilot's Messages route takes (the anthropic
+ *  package sends `x-api-key`, which that route refuses with a 400; the proxy's `/v1` base serves
+ *  the wire as it is). */
+function managedOpencodeModel(
+  model: PickerModel,
+  route: OpencodeRoute,
+  keyPath: string,
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (model.name !== null) out.name = model.name;
   if (model.wire !== "chat") out.package = OPENCODE_PACKAGES[model.wire];
   if (model.wire === "messages" && route.mode === "direct") {
     out.settings = { baseURL: `${route.baseUrl}/v1` };
+    out.headers = { [AUTHORIZATION_HEADER]: bearerReference(keyPath) };
   }
   const limit: Record<string, number> = {};
   if (model.contextWindow !== null) limit.context = model.contextWindow;
@@ -157,14 +171,12 @@ export function managedOpencodeEntry(
   entry.settings = { baseURL: providerBaseUrl(route), apiKey: fileReference(keyPath) };
   if (route.mode === "direct") entry.headers = directOpencodeHeaders(route.integrationId);
   entry.models = Object.fromEntries(
-    models.map((model) => [model.id, managedOpencodeModel(model, route)]),
+    models.map((model) => [model.id, managedOpencodeModel(model, route, keyPath)]),
   );
   return entry;
 }
 
-/** The entry keys the two modes manage, so a mode move strips the other mode's and a key the user
- *  added inside the entry (`compatibility`, a `settings.timeout`) stays. `settings` and `headers`
- *  merge by name; `models` is re-rendered whole from the picker. */
+/** The entry keys the two modes manage: a mode move strips the other mode's, a key the user added inside the entry (`compatibility`, a `settings.timeout`) stays; `settings` and `headers` merge by name, `models` re-renders whole from the picker. */
 const MANAGED_ENTRY_KEYS: readonly string[] = ["name", "package", "models"];
 
 /** The `settings` keys the entry manages; the user's other settings keys stay. */
@@ -441,53 +453,55 @@ function settleEntry(
   else doc[PROVIDERS_KEY] = providers;
   return {
     rendered: models.map((model) => model.id),
-    removed: existing !== null && models.length === 0,
+    removed: existing !== null && !(PROVIDER_ID in providers),
   };
 }
 
+/** What the `model` pass found: whether the key is ours (absent, or exactly the string we wrote),
+ *  and the user's selection naming another provider as a report prints it, or null. */
+interface ModelPass {
+  ours: boolean;
+  foreign: string | null;
+}
+
 /** The `model` key brought to the picker: set when absent, re-pinned to the new picker's first id
- *  while it still holds the value WE wrote or names our provider with an id the entry no longer
- *  lists (a dangling value protects nothing: OpenCode refuses the run), left as the user's
- *  otherwise (said when it names no provider of ours). With nothing rendered, a key we wrote goes.
- *  Returns the user's foreign selection as a report prints it, or null. */
+ *  while it still holds the exact string WE wrote (the ledger's value), left as the user's
+ *  otherwise (another string, the object form, an `{env:}` reference; said when it names another
+ *  provider). With nothing rendered, a key we wrote goes. */
 function settleModel(
   doc: Record<string, unknown>,
   configPath: string,
   pass: EntryPass,
   ledger: OwnershipLedger,
   plan: LedgerPlan,
-): string | null {
+): ModelPass {
   const written = writtenModel(ledger, configPath);
   const first = pass.rendered[0];
   const current = modelSelection(doc);
-  const ours = isOurSelection(current, written, pass.rendered);
+  const ours = isOurSelection(current, written);
   if (written !== null && (!ours || first === undefined || selectionText(first) !== written)) {
     plan.release.push(modelClaim(configPath, written));
   }
   if (!ours) {
-    if (current.kind === "named" && current.provider === PROVIDER_ID) return null;
-    return `${MODEL_KEY} = ${JSON.stringify("raw" in current ? current.raw : null)}`;
+    const foreign =
+      current.kind === "named" && current.provider !== PROVIDER_ID
+        ? `${MODEL_KEY} = ${JSON.stringify(current.raw)}`
+        : null;
+    return { ours, foreign };
   }
   if (first === undefined) {
     delete doc[MODEL_KEY];
-    return null;
+    return { ours, foreign: null };
   }
   const value = selectionText(first);
   doc[MODEL_KEY] = value;
   plan.record.push(modelClaim(configPath, value));
-  return null;
+  return { ours, foreign: null };
 }
 
-/** Whether the `model` key is ours to re-pin: absent, the value we wrote, or dangling on our provider. */
-function isOurSelection(
-  current: ModelSelection,
-  written: string | null,
-  rendered: readonly string[],
-): boolean {
-  if (current.kind === "absent") return true;
-  if (current.kind === "other") return false;
-  if (current.raw === written) return true;
-  return current.provider === PROVIDER_ID && !rendered.includes(current.id);
+/** Whether the `model` key is ours to re-pin: absent, or exactly the string we last wrote. */
+function isOurSelection(current: ModelSelection, written: string | null): boolean {
+  return current.kind === "absent" || (current.kind === "named" && current.raw === written);
 }
 
 /** The ledger brought to what the file now holds, after the save. */
@@ -594,27 +608,20 @@ async function passModels(
 }
 
 /** What a settled document says, for the write ledger's line: the entry's models, the selection
- *  as it stands (ours, or the user's, said), and what went; a refusal is the shared warning's to say. */
+ *  as the file holds it (the model pass's verdict says whose), and what went; a refusal is the
+ *  shared warning's to say. */
 function writeDetail(
   mode: string,
   doc: Record<string, unknown>,
   pass: EntryPass,
-  foreign: string | null,
+  model: ModelPass,
 ): string {
   const parts = [
     `OpenCode config, ${mode} mode: ${pass.rendered.length} model(s) under ${PROVIDER_ID}`,
   ];
   const selection = modelSelection(doc);
   if (selection.kind !== "absent") {
-    const text =
-      selection.kind === "named"
-        ? `${selection.provider}/${selection.id}`
-        : JSON.stringify(selection.raw);
-    const owner =
-      foreign === null && selection.kind === "named" && selection.provider === PROVIDER_ID
-        ? ""
-        : " (yours)";
-    parts.push(`${MODEL_KEY} = ${JSON.stringify(text)}${owner}`);
+    parts.push(`${MODEL_KEY} = ${JSON.stringify(selection.raw)}${model.ours ? "" : " (yours)"}`);
   }
   if (pass.removed) parts.push(`removed ${PROVIDERS_KEY}.${PROVIDER_ID}`);
   return parts.join("; ");
@@ -652,7 +659,8 @@ export async function configureOpencodeConfig(
   const ledger = new OwnershipLedger();
   const plan: LedgerPlan = { record: [], release: [] };
   const pass = settleEntry(doc, configPath, models, route, keyPath, plan);
-  const foreign = settleModel(doc, configPath, pass, ledger, plan);
+  const model = settleModel(doc, configPath, pass, ledger, plan);
+  const foreign = model.foreign;
   if (foreign !== null) {
     logger.warn(
       `  ${foreign} in ${configPath} is yours and names no Copilot model; OpenCode keeps it (set it to ${PROVIDER_ID}/<id> for one of ${pass.rendered.join(", ")} or remove it, then \`${opencodeSyncCommand(profile)}\`)`,
@@ -673,7 +681,7 @@ export async function configureOpencodeConfig(
   // the token included, and the line above names the credential landing.
   if (refusal?.kind === "credential") return;
 
-  const detail = writeDetail(request.mode, doc, pass, foreign);
+  const detail = writeDetail(request.mode, doc, pass, model);
   // Reserved only now that the document is settled: a throw above leaves no reservation behind.
   if (plannedPort !== null) reservePlannedPort(profile, plannedPort);
   fs.mkdir(configDir);
@@ -711,11 +719,12 @@ function releaseClaims(ledger: OwnershipLedger, configPath: string): void {
 }
 
 /**
- * The strip `agent uninstall` runs over the default's opencode.json: the managed entry (ours by
- * its id), the `model` key while it still holds the value WE wrote or names our provider (a key
- * the user re-pointed elsewhere stays), `providers` gone when emptied, the rest of the file as
- * parsed. A present-but-unparseable file throws: never blind-write over a config that could not
- * be read.
+ * The strip `agent uninstall` runs over the default's opencode.json: the managed fields of the
+ * entry (the user's own keys inside it stay, the entry goes once nothing remains), the `model` key
+ * while it still holds exactly the value WE wrote (the sync's own rule: a key the user re-pointed,
+ * to another model of ours included, stays), `providers` gone when emptied, the rest of the file
+ * as parsed. A present-but-unparseable file throws: never blind-write over a config that could
+ * not be read.
  */
 function stripOpencodeWiring(configPath: string): void {
   const ledger = new OwnershipLedger();
@@ -726,24 +735,23 @@ function stripOpencodeWiring(configPath: string): void {
   }
   const doc = loadConfig(configPath);
   const providers = isRecord(doc[PROVIDERS_KEY]) ? { ...doc[PROVIDERS_KEY] } : {};
-  let changed = false;
-  if (PROVIDER_ID in providers) {
-    delete providers[PROVIDER_ID];
-    changed = true;
+  const went: string[] = [];
+  const existing = managedEntry(doc);
+  if (existing !== null) {
+    const rest = unmanagedEntry(existing);
+    if (rest === null) delete providers[PROVIDER_ID];
+    else providers[PROVIDER_ID] = rest;
+    went.push(`${rest === null ? "" : "the managed fields of "}${PROVIDERS_KEY}.${PROVIDER_ID}`);
   }
   if (Object.keys(providers).length === 0) delete doc[PROVIDERS_KEY];
   else doc[PROVIDERS_KEY] = providers;
   const selection = modelSelection(doc);
-  const written = writtenModel(ledger, configPath);
-  if (
-    selection.kind === "named" &&
-    (selection.raw === written || selection.provider === PROVIDER_ID)
-  ) {
+  if (selection.kind !== "absent" && isOurSelection(selection, writtenModel(ledger, configPath))) {
     delete doc[MODEL_KEY];
-    changed = true;
+    went.push(MODEL_KEY);
   }
-  if (changed)
-    saveConfig(configPath, doc, `OpenCode config: removed ${PROVIDERS_KEY}.${PROVIDER_ID}`);
+  if (went.length > 0)
+    saveConfig(configPath, doc, `OpenCode config: removed ${went.join(" and ")}`);
   releaseClaims(ledger, configPath);
 }
 

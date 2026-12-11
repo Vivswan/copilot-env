@@ -35,6 +35,7 @@ const NOT_KEYS = new Set([
   "opencode.jsonc",
   "opencode.db",
   "opencode.log",
+  "opencode.log.trim",
   "probe.key",
   "claude.mcp",
   "claude.live",

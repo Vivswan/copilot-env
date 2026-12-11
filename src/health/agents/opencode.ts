@@ -14,10 +14,12 @@ import {
 import { EMPTY_PICKER_EVIDENCE, opencodePickerReadiness } from "../../harness/opencode/models.ts";
 import {
   opencodeDbPath,
+  opencodeOverlayPath,
   opencodeProfileHome,
   opencodeSyncCommand,
 } from "../../harness/opencode/paths.ts";
 import type { PickerReadiness } from "../../harness/wiring/rendering.ts";
+import * as fs from "../../lib/fs/facade.ts";
 import { displayUrl } from "../../lib/net/display_url.ts";
 import { type AuthProvider, CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
 import { agentStartCommand, type Profile } from "../../store/profile.ts";
@@ -51,6 +53,9 @@ export type OpencodeFacts = OpencodeWiringStatus &
 
     /** The database OpenCode writes the profile's sessions to. */
     dbPath: string;
+
+    /** The user's opencode.jsonc beside the config, when one sits there: OpenCode merges it last; copilot-env does not read it. */
+    overlayPath: string | null;
 
     /** directAuthFor's verdict; a static shape gets the unprobed row. */
     directAuth: DirectAuthFacts;
@@ -93,11 +98,13 @@ async function gatherOpencode(run: ProbeRun, facts: HealthFacts): Promise<void> 
   // The default's slot records a mode too (the one every harness shares); the launch holds the
   // wiring to it, so the row does as well.
   const expectedMode = new CopilotEnvState().readProfileSlot(profile).mode;
+  const overlayPath = opencodeOverlayPath(home);
   facts.opencode = {
     home,
     configPath,
     keyPath,
     dbPath: opencodeDbPath(profile),
+    overlayPath: fs.exists(overlayPath) ? overlayPath : null,
     directAuth,
     directUsesToken: status.providerMode === "direct" && noGhNeeded,
     ...status,
@@ -122,7 +129,13 @@ function opencodeModeMismatch(
 }
 
 function fileLines(f: OpencodeFacts): string[] {
-  return [`opencode.json: ${f.configPath}`, `key: ${f.keyPath}`, `db: ${f.dbPath}`];
+  const lines = [`opencode.json: ${f.configPath}`, `key: ${f.keyPath}`, `db: ${f.dbPath}`];
+  if (f.overlayPath !== null) {
+    lines.push(
+      `opencode.jsonc: ${f.overlayPath} (yours: OpenCode merges it over opencode.json last, so a key it sets wins; copilot-env does not read it)`,
+    );
+  }
+  return lines;
 }
 
 /** The picker as the row prints it; an empty one carries what it means for OpenCode. */
@@ -146,17 +159,17 @@ function missingKey(f: OpencodeFacts & { wired: true }, detail: string, fix: str
 }
 
 /** The selection line, with the destination judged against the profile's route; the URL's query
- *  values redacted (displayUrl), as a baseURL can carry a credential there. The `model` key goes
- *  three ways: the first of the entry is ours, another of the entry's is the user's pick among
- *  them, said; a value outside the entry is the "other" arm's. */
+ *  values redacted (displayUrl), as a baseURL can carry a credential there. A `model` of a shape
+ *  the readers do not judge (the object form, an `{env:}` reference) is the user's: the entry's
+ *  first model is the one judged, said. */
 function selectionLine(f: OpencodeFacts & { wired: true }): string {
   const note = f.baseUrlMatches ? "" : " (not this profile's Copilot route)";
-  const first = f.models[0];
-  const pick =
-    f.defaultModel !== null && f.defaultModel !== selectionText(first ?? "")
-      ? " (your pick among the entry's models)"
+  const judged = selectionText(f.selected);
+  const theirs =
+    f.defaultModel !== null && f.defaultModel !== judged
+      ? ` (the file's ${MODEL_KEY} = ${f.defaultModel} is yours; OpenCode decides)`
       : "";
-  return `${MODEL_KEY} ${selectionText(f.selected)} -> ${displayUrl(f.baseUrl)}${note}${pick}`;
+  return `${MODEL_KEY} ${judged} -> ${displayUrl(f.baseUrl)}${note}${theirs}`;
 }
 
 /** Direct: the entry's host is the slot's Copilot host, the baked token fresh. */
@@ -265,7 +278,7 @@ function opencodeUnconfiguredOutcome(
   return { status: "warn", detail, fix: profileAddFix(profile) };
 }
 
-function checkOpencode(f: OpencodeFacts, profile: Profile): CheckResult {
+export function checkOpencode(f: OpencodeFacts, profile: Profile): CheckResult {
   const base = {
     ...meta("setup.opencode"),
     profile,
@@ -318,7 +331,7 @@ const AUTH_ERROR_RE = /"type":"provider\.auth".*"status":(40[13])/;
 
 /** A live failure in its own words: the model OpenCode was asked for is no model of ours, or the
  *  credential the key file carries was refused by the host it reached. */
-function nameOpencodeLiveFailure(facts: LiveProbeFacts): LiveProbeFacts {
+export function nameOpencodeLiveFailure(facts: LiveProbeFacts): LiveProbeFacts {
   if (facts.kind !== "failed") return facts;
   const unavailable = UNAVAILABLE_MODEL_RE.exec(facts.detail);
   if (unavailable !== null) {

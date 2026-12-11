@@ -748,7 +748,7 @@ const upstreamDown: OwnAnswer = () => new Response("upstream", { status: 503 });
 /** Copilot refusing every id under an own User-Agent: none accepted. */
 const refusesEveryId: OwnAnswer = () => new Response("refused", { status: 400 });
 
-/** One case per state of Grok's and OpenCode's own probes on a Direct profile (agy's meets the slot's refusals there: none) and the proxy profile that runs none: the mode, Copilot's answers under grok-shell and under OpenCode's User-Agent (the same in every case), the own-identity harnesses' cells, the notes, the two `--json` lists. */
+/** One case per state of Grok's and OpenCode's own probes on a Direct profile (agy's meets the slot's refusals there: none) and the proxy profile that runs none: the mode, Copilot's answer under both User-Agents, the cells, the notes, the json lists. */
 const OWN_IDENTITY_CASES = [
   {
     fact: "the id Copilot accepts under grok-shell and OpenCode's User-Agent (copilot-developer-cli) puts Grok and OpenCode on that row as auto while the slot is codex",

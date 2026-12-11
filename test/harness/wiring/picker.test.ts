@@ -76,9 +76,7 @@ const CATALOG = {
 /** Both wires, chat first, so a model serving both lands on chat whatever order its endpoints list. */
 const BOTH_WIRES: readonly PickerWire[] = ["chat", "responses"];
 
-// The rows the configured-picker case expects: a stored entry, two ids as the catalog lists them, the same two bare.
-
-/** Stored with metadata of its own: stands in whenever the catalog does not list its id. */
+/** Stored with metadata of its own: stands in whenever the catalog does not list its id (the configured-picker case's row). */
 const MINI: PickerModel = {
   id: "gpt-4o-mini",
   wire: "chat",

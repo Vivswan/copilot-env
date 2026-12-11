@@ -7,8 +7,10 @@
 //   OPENCODE_CONFIG_DIR, OPENCODE_DB -> the home and the database (a named start sets its own after)
 // The model OpenCode will run is `-m` / `--model`, else the file's `model` key; `--continue`
 // resumes a session's own model and is the user's.
+
 import { displayUrl } from "../../lib/net/display_url.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
+import { isRecord } from "../../lib/text/json.ts";
 import { CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
 import type { Profile } from "../../store/profile.ts";
 import { type HarnessLaunch, jsonEvents, type LaunchPlan, type LiveLaunch } from "../harness.ts";
@@ -28,6 +30,8 @@ import {
   isManagedOpencodeHome,
   OPENCODE_CONFIG_DIR_ENV,
   OPENCODE_DB_ENV,
+  OPENCODE_HEADLESS_ENV,
+  OPENCODE_PROJECT_CONFIG_OFF_ENV,
   opencodeConfigDir,
   opencodeDbPath,
   opencodeSyncCommand,
@@ -50,9 +54,6 @@ const OPENCODE_SCRUB_ENV = [
   OPENCODE_CONFIG_DIR_ENV,
   OPENCODE_DB_ENV,
 ] as const;
-
-/** A headless one-shot never checks for an OpenCode update (2.5.1's quiet-run knob). */
-export const OPENCODE_HEADLESS_ENV = { OPENCODE_DISABLE_AUTOUPDATE: "1" } as const;
 
 /** A start the wiring supports: its environment, and the model that answers it. */
 export interface OpencodeLaunchable {
@@ -283,7 +284,7 @@ function judgeOpencodeLaunch(profile: Profile, choice: LaunchChoice): Verdict {
 }
 
 /** The start's wiring, or the refusal thrown (the `oc` start's own words on stderr). */
-function launchOpencodeEnv(profile: Profile, choice: LaunchChoice): OpencodeLaunchable {
+export function launchOpencodeEnv(profile: Profile, choice: LaunchChoice): OpencodeLaunchable {
   const verdict = judgeOpencodeLaunch(profile, choice);
   if (verdict.kind === "refused") throw verdict.error;
   return verdict.launchable;
@@ -317,19 +318,16 @@ export const opencodeLaunch: HarnessLaunch = {
 /** A headless turn answered: OpenCode 2.5.1's `run --format json` prints one event per line, a
  *  `text` event carrying the model's text under `part.text` (observed 2026-12-10); an `error`
  *  event (a 401, an unknown model) never counts, whatever else printed. */
-function opencodeAnswered(stdout: string): boolean {
+export function opencodeAnswered(stdout: string): boolean {
   const events = jsonEvents(stdout);
   if (events.some((event) => event.type === "error")) return false;
-  return events.some((event) => {
-    if (event.type !== "text") return false;
-    const part = event.part;
-    return (
-      typeof part === "object" &&
-      part !== null &&
-      typeof (part as Record<string, unknown>).text === "string" &&
-      ((part as Record<string, unknown>).text as string).trim() !== ""
-    );
-  });
+  return events.some(
+    (event) =>
+      event.type === "text" &&
+      isRecord(event.part) &&
+      typeof event.part.text === "string" &&
+      event.part.text.trim() !== "",
+  );
 }
 
 /** The user's real OpenCode start (`oc`, `oc --profile`) as a one-shot `run` with JSON output
@@ -347,7 +345,7 @@ export function opencodeLiveLaunch(launchable: OpencodeLaunchable): LiveLaunch {
       selectionText(launchable.model),
       PROBE_PROMPT,
     ],
-    env: { ...launchable.env, ...OPENCODE_HEADLESS_ENV, OPENCODE_DISABLE_PROJECT_CONFIG: "1" },
+    env: { ...launchable.env, ...OPENCODE_HEADLESS_ENV, ...OPENCODE_PROJECT_CONFIG_OFF_ENV },
     omitEnv: [...OPENCODE_SCRUB_ENV],
     answered: opencodeAnswered,
   };

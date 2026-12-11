@@ -25,7 +25,7 @@ import { consola } from "consola";
 import { defaultGrokHome, grokProfileHome } from "../../harness/grok/paths.ts";
 import { isEnoentOrNotdir } from "../../lib/fs/errno.ts";
 import { caught } from "../../lib/terminal/message.ts";
-import { isRecord, parseJsonRecord } from "../../lib/text/json.ts";
+import { isRecord, parseJsonRecord, positiveNumber } from "../../lib/text/json.ts";
 import { byCodeUnit } from "../../lib/text/order.ts";
 import { allProfileNames } from "../../store/env_state.ts";
 import {
@@ -46,7 +46,6 @@ import { scanLines } from "../scan.ts";
 import {
   inWindow,
   type OnCounted,
-  positiveNumber,
   record,
   sanitizeTokenCount,
   type TokenBuckets,

@@ -28,10 +28,10 @@ GitHub's Copilot rate card     cost.github-pricing-url   wins for every model it
 - **A Grok subagent's session** is counted through the prompt that spawned it and adds nothing of its own.
 - **Grok through the proxy** is counted from its session log when that log is read: the merged table then drops the proxy's rows for grok's requests (the daemon records the client), since a turn's record sums its calls and matches no single row; without a grok root the proxy rows stand.
 - **Grok's own summary and title requests** sit in no turn record, so once grok's log is read the merged table counts them on neither route; the `--sources` proxy table still lists them.
-- **An OpenCode request** is one assistant or compaction row of `opencode.db` that the `copilot-env` provider answered, counted once by its id; a row another provider answered never counts.
-- **An OpenCode row's counts** are OpenCode's own: the input column excludes the cache reads and writes, and the output column folds the reasoning count in.
-- **An OpenCode subagent's session** counts on its own, each of its responses a request; a fork's copied history counts once; a compaction row sums its retries, so its whole prompt cuts the long-context tier.
-- **OpenCode through the proxy** is paired with the daemon's row by content, one response one request, as a Claude or Antigravity request is.
+- **An OpenCode request** is one response, or one compaction, OpenCode made through copilot-env; a response through another provider never counts.
+- **An OpenCode request's counts** are OpenCode's own: the input column excludes the cache reads and writes, and the output column folds the reasoning count in.
+- **An OpenCode subagent's session** counts on its own; a fork's copied history counts once; a compaction sums its retries, so its whole prompt cuts the long-context tier.
+- **OpenCode through the proxy** counts once in the merged table when its response and the proxy row match, as a Claude or Antigravity request does; a compaction OpenCode applies long after the proxy answered counts on both.
 - **A live OpenCode session** counts as its usage lands: the next `agent cost` has its latest responses, and its database is left alone, nothing of copilot-env's beside it.
 - **The footer** names the models whose price the card changed, the day it was read, and what priced the run.
 - **Each source is read on its own;** a card that does not parse whole counts as a failed fetch. The keys are the [`cost.*` group](../reference/configuration.md#cost).

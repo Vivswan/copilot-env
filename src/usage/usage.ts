@@ -34,12 +34,6 @@ export function sanitizeTokenCount(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
 }
 
-/** The one clock rule the session readers share: a writer stamps 0 when its clock fails, so only a
- *  positive, finite number is a clock. */
-export function positiveNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
-}
-
 export interface ModelUsage extends TokenBuckets {
   events: number;
 }

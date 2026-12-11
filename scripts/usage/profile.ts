@@ -26,7 +26,7 @@ import { resolveClaudeHome } from "../../src/harness/claude/paths.ts";
 import { knownCodexHomes } from "../../src/harness/codex/home.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../../src/lib/fs/errno.ts";
-import { isRecord } from "../../src/lib/text/json.ts";
+import { isRecord, positiveNumber } from "../../src/lib/text/json.ts";
 import { byCodeUnit } from "../../src/lib/text/order.ts";
 import {
   CONTRIBUTION_VERSION,
@@ -47,7 +47,7 @@ import {
   walkGrokSessions,
 } from "../../src/usage/transcripts/grok.ts";
 import {
-  forkCopiedThrough,
+  forkCreations,
   opencodeDbCandidates,
   parseOpencodeMessage,
 } from "../../src/usage/transcripts/opencode.ts";
@@ -57,7 +57,7 @@ import {
   type TranscriptSourceId,
   USAGE_SOURCES,
 } from "../../src/usage/transcripts/sources.ts";
-import { positiveNumber, withDbCopy } from "../../src/usage/usage.ts";
+import { withDbCopy } from "../../src/usage/usage.ts";
 import { mulberry32, type Rng } from "../../test/usage/generator/generator.ts";
 import {
   codexLineType,
@@ -968,7 +968,7 @@ function profileOpencodeRow(
   acc: SourceAccumulator,
   trace: FileTrace,
   row: unknown,
-  copiedThrough: ReadonlyMap<string, number>,
+  forks: ReadonlyMap<string, number>,
   seen: Set<string>,
   sessions: OpencodeSessions,
 ): void {
@@ -986,7 +986,7 @@ function profileOpencodeRow(
   if (row.type === OPENCODE_PROMPT_ROW) sessions.prompts.add(session);
 
   const occurrences: OpencodeOccurrence[] = [];
-  parseOpencodeMessage(row, copiedThrough, occurrences);
+  parseOpencodeMessage(row, forks, occurrences);
   const occurrence = occurrences[0];
   if (occurrence === undefined) return;
   acc.usageLines++;
@@ -1007,9 +1007,9 @@ function profileOpencodeRow(
  *  here, not by finish(): a session's turns are its prompts, its events the requests they drew. */
 function profileOpencodeDatabase(acc: SourceAccumulator, file: string, seen: Set<string>): void {
   const trace = new FileTrace(acc);
-  const { rows, copiedThrough } = withDbCopy(file, (db) => ({
+  const { rows, forks } = withDbCopy(file, (db) => ({
     rows: db.prepare(OPENCODE_ALL_ROWS_SQL).all(),
-    copiedThrough: forkCopiedThrough(db),
+    forks: forkCreations(db),
   }));
   const sessions: OpencodeSessions = {
     prompts: new Counter(),
@@ -1017,7 +1017,7 @@ function profileOpencodeDatabase(acc: SourceAccumulator, file: string, seen: Set
     first: new Map(),
     current: "",
   };
-  for (const row of rows) profileOpencodeRow(acc, trace, row, copiedThrough, seen, sessions);
+  for (const row of rows) profileOpencodeRow(acc, trace, row, forks, seen, sessions);
   for (const session of new Set([
     ...sessions.prompts.counts.keys(),
     ...sessions.requests.counts.keys(),

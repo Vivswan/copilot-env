@@ -2,8 +2,8 @@
 // OpenCode stores them (the cache buckets beside the input, the reasoning count beside the
 // output) for an assistant message and a compaction alike, a row another provider answered, a torn
 // row, or one with no counts yet contributes nothing and says nothing, no message or session id
-// reaches the stored contribution, a fork's copied history is skipped by its boundary (before and
-// through told apart) while a fork whose parent is gone keeps it, the database walks with its -wal
+// reaches the stored contribution, a fork's copied history is skipped by its clock while a fork
+// whose parent is gone keeps it, the database walks with its -wal
 // so a live writer's rows are read and change the row's identity, through a symlink too, a
 // database that will not open throws rather than parsing empty, the long-context tier is cut on
 // the message's whole prompt, and the roots are every OpenCode home's database, the named
@@ -139,51 +139,46 @@ test("parseOpencodeWhole books one occurrence per request the managed provider a
   expect(undatedUsage(report).get("gpt-6-astra")?.events).toBe(1);
 });
 
-// OpenCode's fork copies the parent's settled rows into the new session with new ids and the same
-// seq (projector.ts): every row before the boundary row, or through it; the fork's own rows take
-// the next seq. A parent deleted later takes its rows with it (cascade), and the fork's copies are
-// then the only record.
-test("a fork's copied history is skipped up to its boundary, before and through told apart, a fork whose parent rows are gone keeps its copies, and one database under two roots counts once", () => {
+// OpenCode's fork copies the parent's settled rows into the new session with new ids and the parent's
+// clocks, then continues the sequence above the last copy with its own rows (projector.ts). A parent
+// deleted later takes its rows with it (cascade), and the fork's copies are then the only record.
+test("a fork's copied history is skipped by its clock, its own later row counted, a fork whose parent is gone keeps its copies, and one database under two roots counts once", () => {
   const dir = tempDir("opencode-db-");
+  // Seq 3 is a gap (a durable event took it), copied as the parent left it.
   const parent = [
     userMessage("ses_parent", 1, AT),
     assistantMessage("ses_parent", 2, AT, "gpt-6-astra", usage(10, 1)),
-    userMessage("ses_parent", 3, "2026-06-01T10:01:00Z"),
-    assistantMessage("ses_parent", 4, "2026-06-01T10:01:00Z", "gpt-6-astra", usage(20, 2)),
+    userMessage("ses_parent", 4, "2026-06-01T10:01:00Z"),
+    assistantMessage("ses_parent", 5, "2026-06-01T10:01:00Z", "gpt-6-astra", usage(20, 2)),
   ];
   const copiedInto = (session: string): OpencodeMessage[] =>
     parent.map((m) => ({ ...m, id: opencodeMessageId(session, m.seq), sessionId: session }));
-  const boundary = opencodeMessageId("ses_parent", 4);
+  const forkedAt = Date.parse("2026-06-01T10:30:00Z");
   const dbPath = writeOpencodeDb(
     join(dir, "a", "opencode.db"),
     [
       ...parent,
-      ...copiedInto("ses_before").slice(0, 3),
-      assistantMessage("ses_before", 4, "2026-06-01T11:00:00Z", "gpt-6-astra", usage(30, 3)),
-      ...copiedInto("ses_through"),
-      assistantMessage("ses_through", 5, "2026-06-01T12:00:00Z", "gpt-6-astra", usage(40, 4)),
+      ...copiedInto("ses_fork"),
+      // The fork's own response, above its copies and created after the fork.
+      assistantMessage("ses_fork", 6, "2026-06-01T11:00:00Z", "gpt-6-astra", usage(30, 3)),
       ...copiedInto("ses_orphan").slice(0, 2),
     ],
     [
-      { id: "ses_before", fork: { of: "ses_parent", boundary: "before", messageId: boundary } },
-      { id: "ses_through", fork: { of: "ses_parent", boundary: "through", messageId: boundary } },
-      {
-        id: "ses_orphan",
-        fork: { of: "ses_gone", boundary: "through", messageId: opencodeMessageId("ses_gone", 4) },
-      },
+      { id: "ses_fork", timeCreated: forkedAt, fork: { of: "ses_parent" } },
+      { id: "ses_orphan", timeCreated: forkedAt, fork: { of: "ses_gone" } },
     ],
   );
   mkdirSync(join(dir, "b"));
   copyFileSync(dbPath, join(dir, "b", "opencode.db"));
 
   const report = readOpencode([dbPath, join(dir, "b", "opencode.db")], undefined, "UTC");
-  // The parent's two, each fork's own turn, and the orphan's copy of the parent's first.
+  // The parent's two, the fork's own, and the orphan's copy of the parent's first.
   expect(report.byModel.get("gpt-6-astra")).toEqual({
-    input: 10 + 20 + 30 + 40 + 10,
-    output: 1 + 2 + 3 + 4 + 1,
+    input: 10 + 20 + 30 + 10,
+    output: 1 + 2 + 3 + 1,
     cacheRead: 0,
     cacheCreation: 0,
-    events: 5,
+    events: 4,
   });
 });
 

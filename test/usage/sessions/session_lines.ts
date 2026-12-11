@@ -312,12 +312,12 @@ export interface OpencodeMessage {
   data: Record<string, unknown> | string;
 }
 
-/** A `session_v2` row as the reader reads it: a fork names its parent and the boundary it copied up to. */
-export interface OpencodeSession {
-  id: string;
-  parentId?: string;
-  fork?: { of: string; boundary: "before" | "through"; messageId: string };
-}
+/** A `session_v2` row as the reader reads it: when the session was created (its first row's clock
+ *  unless set), its parent, and for a fork the session it copied and its own clock, which the
+ *  copied rows precede. */
+export type OpencodeSession =
+  | { id: string; timeCreated?: number; parentId?: string; fork?: undefined }
+  | { id: string; timeCreated: number; parentId?: string; fork: { of: string } };
 
 interface AssistantMessageOptions {
   /** The provider that answered; the managed entry's id unless set. */
@@ -408,13 +408,13 @@ export function compactionMessage(
   };
 }
 
-/** The DDL subset the reader reads of OpenCode 2.5.1's tables: `session_message` whole but for its indexes, and of `session_v2` the parent and fork columns. */
+/** The DDL subset the reader reads of OpenCode 2.5.1's tables: `session_message` whole but for its indexes, and of `session_v2` the parent, fork, and creation columns. */
 const OPENCODE_DDL = [
   `CREATE TABLE "session_v2" (
     "id" TEXT PRIMARY KEY,
     "parent_id" TEXT,
     "fork_session_id" TEXT,
-    "fork_boundary" TEXT
+    "time_created" INTEGER NOT NULL
   )`,
   `CREATE TABLE "session_message" (
     "id" TEXT PRIMARY KEY,
@@ -442,21 +442,24 @@ export function writeOpencodeDb(
   db.run("PRAGMA journal_mode = WAL");
   for (const ddl of OPENCODE_DDL) db.run(ddl);
   const bySession = new Map(sessions.map((session) => [session.id, session]));
+  const firstRowMs = new Map<string, number>();
   for (const message of messages) {
-    if (!bySession.has(message.sessionId)) {
+    if (!bySession.has(message.sessionId))
       bySession.set(message.sessionId, { id: message.sessionId });
+    const first = firstRowMs.get(message.sessionId);
+    if (first === undefined || message.timeCreated < first) {
+      firstRowMs.set(message.sessionId, message.timeCreated);
     }
   }
   const insertSession = db.prepare('INSERT INTO "session_v2" VALUES (?, ?, ?, ?)');
-  for (const session of bySession.values()) {
-    const fork = session.fork;
-    const boundary =
-      fork === undefined
-        ? null
-        : JSON.stringify({ type: fork.boundary, messageID: fork.messageId });
-    insertSession.run(session.id, session.parentId ?? null, fork?.of ?? null, boundary);
-  }
-  for (const message of messages) insertOpencodeMessage(db, message);
+  // One transaction: a commit per row is a disk sync per row, minutes for a golden tree on Windows.
+  db.transaction(() => {
+    for (const session of bySession.values()) {
+      const createdMs = session.timeCreated ?? firstRowMs.get(session.id) ?? 0;
+      insertSession.run(session.id, session.parentId ?? null, session.fork?.of ?? null, createdMs);
+    }
+    for (const message of messages) insertOpencodeMessage(db, message);
+  })();
   db.fileControl(constants.SQLITE_FCNTL_PERSIST_WAL, 0);
   db.run("PRAGMA wal_checkpoint(TRUNCATE)");
   return path;
@@ -484,12 +487,12 @@ export function dumpOpencodeDb(path: string): string {
   using db = new Database(path);
   const sessions = db
     .prepare(
-      'SELECT "id", "parent_id", "fork_session_id", "fork_boundary" FROM "session_v2" ORDER BY "id"',
+      'SELECT "id", "parent_id", "fork_session_id", "time_created" FROM "session_v2" ORDER BY "id"',
     )
     .all();
   const messages = db
     .prepare(
-      'SELECT "id", "session_id", "type", "seq", "time_created", "data" FROM "session_message" ORDER BY "session_id", "seq"',
+      'SELECT "id", "session_id", "type", "seq", "time_created", "time_updated", "data" FROM "session_message" ORDER BY "session_id", "seq"',
     )
     .all();
   return JSON.stringify({ sessions, messages });

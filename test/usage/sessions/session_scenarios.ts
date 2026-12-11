@@ -1623,12 +1623,7 @@ export const OPENCODE_SCENARIOS: readonly ReaderScenario<UsageReport>[] = [
           })),
           assistantMessage("ses_f", 3, "2026-06-01T11:00:00Z", HAIKU, opencodeUsage(1, 2)),
         ],
-        [
-          {
-            id: "ses_f",
-            fork: { of: "ses_p", boundary: "through", messageId: opencodeMessageId("ses_p", 2) },
-          },
-        ],
+        [{ id: "ses_f", timeCreated: Date.parse("2026-06-01T10:30:00Z"), fork: { of: "ses_p" } }],
       );
       mkdirSync(join(dir, "work"));
       const second = join(dir, "work", "opencode.db");

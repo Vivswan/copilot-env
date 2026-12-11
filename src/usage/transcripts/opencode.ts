@@ -13,10 +13,10 @@
 //                            proxy row, stamped at the stream's end, is paired against; a
 //                            compaction keeps the running row's clock, so its completion write
 //                            (the row's `time_updated`) stands in
-// A fork copies the parent's settled messages into the new session as new rows (new ids, the same
-// seq and data) up to its `fork_boundary`, so the copies are known by their seq and skipped at
-// parse; a fork whose boundary row is gone (the parent deleted) keeps its copies as the only
-// record. Rows change in place (the counts land at completion) and a live writer's rows sit in the
+// A fork copies the parent's settled messages into the new session as new rows (new ids, the
+// parent's clocks and data), so in a forked session a row older than the session itself is copied
+// history, skipped at parse, and a row the fork wrote is newer; a fork whose parent is gone
+// (deleted, its rows with it) keeps its copies as the only record. Rows change in place (the counts land at completion) and a live writer's rows sit in the
 // -wal until the checkpoint, so the database is read whole on every fold, through a temp copy of
 // the file and its sidecars (a read-only open of the original would leave an empty -wal and -shm
 // behind in OpenCode's directory), and its index row is keyed by the file and the -wal together
@@ -24,7 +24,7 @@
 import type { Database } from "bun:sqlite";
 import { PROVIDER_ID } from "../../harness/opencode/inspect.ts";
 import { opencodeDbPath } from "../../harness/opencode/paths.ts";
-import { isRecord, parseJsonRecord } from "../../lib/text/json.ts";
+import { isRecord, parseJsonRecord, positiveNumber } from "../../lib/text/json.ts";
 import { byCodeUnit } from "../../lib/text/order.ts";
 import { allProfileNames } from "../../store/env_state.ts";
 import {
@@ -42,7 +42,6 @@ import { canonicalModelNames, LONG_CONTEXT_PROMPT_TOKENS } from "../pricing.ts";
 import {
   inWindow,
   type OnCounted,
-  positiveNumber,
   record,
   sanitizeTokenCount,
   type TokenBuckets,
@@ -62,28 +61,19 @@ const COMPACTION = "compaction";
 const COUNTED_TYPES: readonly unknown[] = [ASSISTANT, COMPACTION];
 
 /** Every counted row in clock order, ties by id, so the fold sums in one order whatever order the writer committed. */
-const COUNTED_ROWS_SQL = `SELECT "id", "session_id" AS sessionId, "type", "seq", "time_created" AS timeCreated, "time_updated" AS timeUpdated, "data"
+const COUNTED_ROWS_SQL = `SELECT "id", "session_id" AS sessionId, "type", "time_created" AS timeCreated, "time_updated" AS timeUpdated, "data"
   FROM "session_message"
   WHERE "type" IN (${COUNTED_TYPES.map((type) => `'${type}'`).join(", ")})
   ORDER BY "time_created", "id"`;
 
-/** Every forked session with its boundary (`{"type":"before"|"through","messageID":...}`, JSON text). */
-const FORKS_SQL = `SELECT "id", "fork_boundary" AS boundary FROM "session_v2" WHERE "fork_session_id" IS NOT NULL`;
+/** Every fork whose parent is still there, with its creation instant (a row older is copied history); an orphan fork is left out, so its copies, the only record, count. */
+const FORKS_SQL = `SELECT f."id", f."time_created" AS createdMs
+  FROM "session_v2" f JOIN "session_v2" p ON p."id" = f."fork_session_id"`;
 
-/** The boundary row's own seq, which the fork's copies kept. */
-const BOUNDARY_SEQ_SQL = `SELECT "seq" FROM "session_message" WHERE "id" = ?`;
-
-/** The boundary kind whose row itself stays with the parent; `through` copies it too. */
-const FORK_BEFORE = "before";
-
-/** The pairing increment that only moves a request's clock. */
-const NO_TOKENS: TokenBuckets = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
-
-/** One read of a database: the counted rows the query returns, and per forked session the last
- *  seq its copies reach. */
+/** One read of a database: the counted rows the query returns, and every forked session by id. */
 interface OpencodeRows {
   messages: unknown[];
-  copiedThrough: Map<string, number>;
+  forks: Map<string, number>;
 }
 
 /** The database of every OpenCode home this machine may hold: the default profile's (OPENCODE_DB,
@@ -134,7 +124,7 @@ export const parseOpencodeWhole: ParseWhole<OpencodeContribution> = (file) => {
   };
   const rows = readOpencodeRows(file.path);
   for (const row of rows.messages) {
-    parseOpencodeMessage(row, rows.copiedThrough, contribution.occurrences);
+    parseOpencodeMessage(row, rows.forks, contribution.occurrences);
   }
   // Read whole: the resume point is the end, and there is no tail to probe.
   return { contribution, parsedThrough: file.size, tailProbeHex: "", bytesRead: file.size };
@@ -142,8 +132,8 @@ export const parseOpencodeWhole: ParseWhole<OpencodeContribution> = (file) => {
 
 /** Per occurrence: the window, then the id dedup (the same database under two roots is one
  *  database). The long-context tier is cut on the message's whole prompt: input, cache reads, and
- *  cache writes. The pairing sees the counts at the stream's end and a zero increment at the start,
- *  so the request's span runs from the one to the other. */
+ *  cache writes. The pairing sees the counts at the stream's end alone, where the proxy stamps its
+ *  row. */
 export function foldOpencode(
   records: readonly FileRecord<OpencodeContribution>[],
   sinceMs: number | undefined,
@@ -169,10 +159,8 @@ export function foldOpencode(
         { ...buckets, events: 1 },
         { longContext: input + cacheRead + cacheCreation > LONG_CONTEXT_PROMPT_TOKENS },
       );
-      onCounted?.({ id: idHash, tsMs: endMs ?? tsMs, model, buckets });
-      if (endMs !== null && tsMs !== null && tsMs !== endMs) {
-        onCounted?.({ id: idHash, tsMs, model, buckets: NO_TOKENS });
-      }
+      // The matcher sees the stream's end alone, where the proxy stamped its row; no end, no pairing.
+      onCounted?.({ id: idHash, tsMs: endMs, model, buckets });
     }
   }
   return report;
@@ -186,40 +174,33 @@ export function foldOpencode(
 function readOpencodeRows(path: string): OpencodeRows {
   return withDbCopy(path, (db) => ({
     messages: db.prepare(COUNTED_ROWS_SQL).all(),
-    copiedThrough: forkCopiedThrough(db),
+    forks: forkCreations(db),
   }));
 }
 
-/** Per forked session, the last seq the fork copied from its parent: the boundary row's seq, less
- *  one when the boundary is `before`. A fork whose boundary row is gone is left out, so its copies
- *  count. Exported for the profiler, which reads every row itself. */
-export function forkCopiedThrough(db: Database): Map<string, number> {
-  const copied = new Map<string, number>();
-  const boundarySeq = db.prepare(BOUNDARY_SEQ_SQL);
+/** The creation clock of every forked session by id (FORKS_SQL): a session with no clock is left
+ *  out, so its rows all count. Exported for the profiler, which reads every row itself. */
+export function forkCreations(db: Database): Map<string, number> {
+  const forks = new Map<string, number>();
   for (const fork of db.prepare(FORKS_SQL).all()) {
-    if (!isRecord(fork) || typeof fork.id !== "string" || typeof fork.boundary !== "string") {
-      continue;
-    }
-    const boundary = parseJsonRecord(fork.boundary);
-    if (boundary === null || typeof boundary.messageID !== "string") continue;
-    const row = boundarySeq.get(boundary.messageID);
-    if (!isRecord(row) || typeof row.seq !== "number") continue;
-    copied.set(fork.id, boundary.type === FORK_BEFORE ? row.seq - 1 : row.seq);
+    if (!isRecord(fork) || typeof fork.id !== "string") continue;
+    const createdMs = positiveNumber(fork.createdMs);
+    if (createdMs !== null) forks.set(fork.id, createdMs);
   }
-  return copied;
+  return forks;
 }
 
 /** One row into `occurrences`: a request the managed provider answered, with its counts. A fork's
- *  copy (its seq within `copiedThrough` for its session), another provider's row, a torn `data`,
+ *  copy (older than its forked session), another provider's row, a torn `data`,
  *  or a row with no `tokens` yet (a response still streaming, a compaction still running)
  *  contributes nothing. Exported for the profiler, which hands it the rows the reader reads. */
 export function parseOpencodeMessage(
   row: unknown,
-  copiedThrough: ReadonlyMap<string, number>,
+  forks: ReadonlyMap<string, number>,
   occurrences: OpencodeOccurrence[],
 ): void {
   if (!isRecord(row) || typeof row.id !== "string" || typeof row.data !== "string") return;
-  if (!COUNTED_TYPES.includes(row.type) || isForkCopy(row, copiedThrough)) return;
+  if (!COUNTED_TYPES.includes(row.type) || isForkCopy(row, forks)) return;
   const data = parseJsonRecord(row.data);
   if (data === null || !isRecord(data.model) || data.model.providerID !== PROVIDER_ID) return;
   if (!isRecord(data.tokens)) return;
@@ -246,12 +227,11 @@ function endClockMs(row: Record<string, unknown>, time: Record<string, unknown>)
   return positiveNumber(time.streamed) ?? positiveNumber(time.completed);
 }
 
-/** Whether `row` is one of its session's copied rows: a forked session, and a seq the copy reached. */
-function isForkCopy(
-  row: Record<string, unknown>,
-  copiedThrough: ReadonlyMap<string, number>,
-): boolean {
-  if (typeof row.sessionId !== "string" || typeof row.seq !== "number") return false;
-  const last = copiedThrough.get(row.sessionId);
-  return last !== undefined && row.seq <= last;
+/** Whether `row` is copied history: in a forked session (forkCreations), a row older than the fork
+ *  itself, since a copy keeps the parent's clock and the fork's own rows come after it. */
+function isForkCopy(row: Record<string, unknown>, forks: ReadonlyMap<string, number>): boolean {
+  const forkedMs = typeof row.sessionId === "string" ? forks.get(row.sessionId) : undefined;
+  if (forkedMs === undefined) return false;
+  const createdMs = positiveNumber(row.timeCreated);
+  return createdMs !== null && createdMs < forkedMs;
 }

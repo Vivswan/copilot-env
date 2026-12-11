@@ -27,7 +27,7 @@ import * as v from "valibot";
 import { PROVIDER_ID } from "../../../src/harness/opencode/inspect.ts";
 import { must } from "../../../src/lib/errors/assert.ts";
 import { sha256Hex } from "../../../src/lib/text/digest.ts";
-import { isRecord } from "../../../src/lib/text/json.ts";
+import { isRecord, parseJsonRecord } from "../../../src/lib/text/json.ts";
 import { byCodeUnit } from "../../../src/lib/text/order.ts";
 import { MILLISECONDS_PER_DAY } from "../../../src/lib/time/time.ts";
 import type { UsageSource } from "../../../src/usage/contribution.ts";
@@ -2481,10 +2481,17 @@ function opencodeSampledTurns(
   }
 }
 
+/** Whether a fork copies `row`: every row but a compaction still running. */
+function settledOpencodeRow(row: OpencodeMessage): boolean {
+  if (row.type !== "compaction") return true;
+  const data = typeof row.data === "string" ? parseJsonRecord(row.data) : row.data;
+  return data?.status === "completed";
+}
+
 /** The scripted first sessions, their bytes returned: a parent whose first response carries a
  *  reasoning count, a completed compaction and a running one, a response another provider answered,
- *  then its own turn; a fork `through` that turn's response, whose copies count for nothing and
- *  whose own turn counts; a child session (counted like any other); and sampled turns to size. */
+ *  then its own turn; a fork of the session as it stands, whose copies count for nothing and whose
+ *  own turn counts; a child session (counted like any other); and sampled turns to size. */
 function writeScriptedOpencodeSessions(
   g: Generator,
   rng: Rng,
@@ -2498,9 +2505,11 @@ function writeScriptedOpencodeSessions(
   opencodeCompaction(g, rng, parent, true);
   opencodeTurn(g, rng, parent, { calls: 1, provider: OPENCODE_OTHER_PROVIDER });
   opencodeTurn(g, rng, parent, { calls: 1 });
-  const boundary = must(parent.rows.at(-1), "a turn wrote rows").id;
-  const fork = opencodeSession(g, rng, parent.nowMs);
-  fork.rows = parent.rows.map((row) => ({
+  // The fork exists one tick after the last row it copies; its own rows come later still.
+  const forkedAt = Math.round(parent.nowMs) + 1;
+  const fork = opencodeSession(g, rng, forkedAt);
+  // Settled rows only, their seq kept: the running compaction stays on the parent (projector.ts).
+  fork.rows = parent.rows.filter(settledOpencodeRow).map((row) => ({
     ...row,
     id: opencodeMessageId(fork.id, row.seq),
     sessionId: fork.id,
@@ -2513,7 +2522,7 @@ function writeScriptedOpencodeSessions(
   opencodeSampledTurns(g, rng, parent, targetBytes);
   draft.sessions.push(
     { id: parent.id },
-    { id: fork.id, fork: { of: parent.id, boundary: "through", messageId: boundary } },
+    { id: fork.id, timeCreated: forkedAt, fork: { of: parent.id } },
     { id: child.id, parentId: parent.id },
   );
   draft.messages.push(...parent.rows, ...fork.rows, ...child.rows);

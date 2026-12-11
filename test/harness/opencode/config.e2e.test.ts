@@ -406,6 +406,23 @@ test("a key we do not own is never touched: the user's keys inside the entry and
     });
     expect(entry()?.compatibility).toEqual({ requireFinishReason: true });
 
+    // A variant of the user's under a managed model survives the sync and the launcher's quiet
+    // rewire: the writer renders the model's managed keys and keeps the rest.
+    const withVariant = config();
+    (
+      (withVariant.providers as Record<string, Record<string, unknown>>)["copilot-env"]
+        ?.models as Record<string, Record<string, unknown>>
+    )["gpt-4o-mini"] = {
+      ...models()["gpt-4o-mini"],
+      variants: [{ id: "fast", settings: { temperature: 0.2 } }],
+    };
+    writeConfig(withVariant);
+    await captureChannels(() => configureOpencodeConfig(WRITE, LOUD));
+    await captureChannels(() => configureOpencodeConfig(WRITE, { quiet: true }));
+    expect(models()["gpt-4o-mini"]?.variants).toEqual([
+      { id: "fast", settings: { temperature: 0.2 } },
+    ]);
+
     // Another provider's model: theirs, kept, and said; the object form: theirs, kept quietly.
     writeConfig({ ...config(), model: "anthropic/claude-x" });
     const said = await captureChannels(() => configureOpencodeConfig(WRITE, LOUD));
@@ -439,6 +456,30 @@ test("a key we do not own is never touched: the user's keys inside the entry and
     const start = opencodeLaunchable(null);
     if (!("refused" in start)) throw new Error("expected the start refused");
     expect(start.refused).toContain("the default profile's OpenCode picker is empty");
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: an empty picker (a seat accepting no identity) taking the user's own
+// `providers.copilot-env` apart, when the uninstall strip would leave it whole.
+test("an empty picker strips the managed fields through the uninstall strip's own ownership rule: a providers.copilot-env never ours is left whole", async () => {
+  isolate();
+  try {
+    const theirs = {
+      providers: {
+        "copilot-env": { settings: { baseURL: "https://x.example", apiKey: "theirs" } },
+      },
+      model: "copilot-env/x",
+    };
+    writeConfig(theirs);
+    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+    const refusing = (): Promise<Response> =>
+      Promise.resolve(new Response("bad request", { status: 400 }));
+    await captureChannels(() =>
+      configureOpencodeConfig(WRITE, { quiet: false, fetchImpl: refusing }),
+    );
+    expect(config()).toEqual(theirs);
   } finally {
     cleanup();
   }
@@ -574,7 +615,7 @@ test("a JSONC-commented opencode.json refuses the write and names the file; the 
 test("a dry run prints the key file's verdict alone and shows every removed credential leaf redacted: a literal apiKey and authToken the user put under a managed model, and a variant's", async () => {
   isolate();
   try {
-    setPicker("claude-haiku-5.5,gpt-4o-mini,gpt-6-luna");
+    setPicker("claude-haiku-5.5,gpt-4o-mini,gpt-6-luna,gpt-6-sol");
     await configureOpencodeConfig(WRITE, LOUD);
     const doc = config();
     const providers = doc.providers as Record<string, Record<string, unknown>>;
@@ -594,12 +635,15 @@ test("a dry run prints the key file's verdict alone and shows every removed cred
           },
         },
       },
-      "claude-haiku-5.5": {
-        ...(ours.models as Record<string, Record<string, unknown>>)["claude-haiku-5.5"],
+      "gpt-6-sol": {
+        ...(ours.models as Record<string, Record<string, unknown>>)["gpt-6-sol"],
         variants: [{ id: "fast", headers: { Authorization: "Bearer SECRET-ARR" } }],
       },
     };
     writeConfig(doc);
+    // The two models carrying the leaves leave the picker for the dry run: a model that stays keeps
+    // its variants, so only a dropped one shows them going.
+    setPicker("claude-haiku-5.5");
     const run = await withDryRun(() => configureOpencodeConfig(WRITE, LOUD));
     if (run.status === "failed") throw run.error;
     const rendered = renderDryRun(run.changes).join("\n");
@@ -608,7 +652,7 @@ test("a dry run prints the key file's verdict alone and shows every removed cred
     expect(rendered).toContain("models.gpt-4o-mini.settings.authToken");
     expect(rendered).toContain("models.gpt-4o-mini.variants.fast.settings.apiKey");
     expect(rendered).toContain("models.gpt-4o-mini.variants.fast.headers.X-Key");
-    expect(rendered).toContain('models."claude-haiku-5.5".variants');
+    expect(rendered).toContain("models.gpt-6-sol.variants");
     expect(rendered).not.toContain("SECRET-ARR");
     // The destinations show (host and path), never their queries: the named row and the URL-only array row.
     expect(rendered).toMatch(

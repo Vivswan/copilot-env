@@ -390,7 +390,7 @@ test("a live failure is named in OpenCode's terms: a model the managed entry doe
     cli: "/home/user/.opencode/bin/opencode",
     detail: "Error: Model unavailable: copilot-env/gone",
   };
-  const named = nameOpencodeLiveFailure(unavailable);
+  const named = nameOpencodeLiveFailure(unavailable, null);
   if (named.kind !== "failed") throw new Error("expected failed");
   expect(named.detail).toContain(
     "opencode was asked for copilot-env/gone, which the managed entry does not list",
@@ -405,10 +405,14 @@ test("a live failure is named in OpenCode's terms: a model the managed entry doe
     detail: formatLiveFailure(1, null, undefined, `${event}\n`, ""),
   };
   expect(refused.detail).toBe("Incorrect API key provided (provider.auth, status 401)");
-  const credential = nameOpencodeLiveFailure(refused);
+  const credential = nameOpencodeLiveFailure(refused, WORK);
   if (credential.kind !== "failed") throw new Error("expected failed");
   expect(credential.detail).toContain("Copilot refused the credential the key file carries (401)");
-  expect(nameOpencodeLiveFailure({ kind: "ok", cli: "opencode" })).toEqual({
+  // The repair is the shared credential-refusal remedy on the profile's own slot: the auth command
+  // with its provider choice, then the harness sync; never the default's.
+  expect(credential.detail).toContain("run agent profile work auth --provider <");
+  expect(credential.detail).toContain(">, then agent profile work sync --opencode");
+  expect(nameOpencodeLiveFailure({ kind: "ok", cli: "opencode" }, null)).toEqual({
     kind: "ok",
     cli: "opencode",
   });

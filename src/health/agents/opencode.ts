@@ -2,6 +2,7 @@
 // entry and the `model` selection) and the profile's key file, and the rows those facts earn.
 // Registered in registry.ts; the Direct-auth vocabulary it shares with the other agents is
 // shared.ts's.
+
 import {
   inspectOpencodeProfile,
   MODEL_KEY,
@@ -18,6 +19,7 @@ import {
   opencodeProfileHome,
   opencodeSyncCommand,
 } from "../../harness/opencode/paths.ts";
+import { credentialRefusalRemedy } from "../../harness/wiring/direct.ts";
 import type { PickerReadiness } from "../../harness/wiring/rendering.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { displayUrl } from "../../lib/net/display_url.ts";
@@ -338,7 +340,7 @@ const AUTH_ERROR_RE = /\(provider\.auth, status (40[13])\)/;
 
 /** A live failure in its own words: the model OpenCode was asked for is no model of ours, or the
  *  credential the key file carries was refused by the host it reached. */
-export function nameOpencodeLiveFailure(facts: LiveProbeFacts): LiveProbeFacts {
+export function nameOpencodeLiveFailure(facts: LiveProbeFacts, profile: Profile): LiveProbeFacts {
   if (facts.kind !== "failed") return facts;
   const unavailable = UNAVAILABLE_MODEL_RE.exec(facts.detail);
   if (unavailable !== null) {
@@ -351,7 +353,7 @@ export function nameOpencodeLiveFailure(facts: LiveProbeFacts): LiveProbeFacts {
   if (refused !== null) {
     return {
       ...facts,
-      detail: `Copilot refused the credential the key file carries (${refused[1]}); re-render after \`agent auth\`\n${facts.detail}`,
+      detail: `Copilot refused the credential the key file carries (${refused[1]}); run ${credentialRefusalRemedy(profile, opencodeSyncCommand(profile))}\n${facts.detail}`,
     };
   }
   return facts;
@@ -372,5 +374,5 @@ function opencodeChecks(facts: HealthFacts, profile: Profile): CheckResult[] {
 export const opencodeHealth: AgentHealth = {
   gather: (run, _scope, facts) => gatherOpencode(run, facts),
   checks: opencodeChecks,
-  judgeLive: (facts) => nameOpencodeLiveFailure(facts),
+  judgeLive: (facts, profile) => nameOpencodeLiveFailure(facts, profile),
 };

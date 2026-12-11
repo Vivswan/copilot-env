@@ -8,7 +8,6 @@
 // The model OpenCode will run is `-m` / `--model`, else the file's `model` key; `--continue`
 // resumes a session's own model and is the user's.
 
-import { parseArgs } from "node:util";
 import { displayUrl } from "../../lib/net/display_url.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
 import { isRecord } from "../../lib/text/json.ts";
@@ -80,23 +79,44 @@ function plainChoice(profile: Profile): LaunchChoice {
   return { args: [], recordedMode: recordedMode(profile) };
 }
 
-/** The model ref the user's arguments name, or null: OpenCode's `-m <ref>`, `--model <ref>`, and
- *  the `=` forms of both (its lexer strips the `=`; node's parser keeps it on a short flag), read
- *  leniently so OpenCode's other flags pass through, with `--` ending the flags (what follows is
- *  OpenCode's positional text, never a model). A flag given twice names nothing here: the
- *  arguments go to OpenCode untouched and its own parser refuses the duplicate. */
+/** The model flag's long spellings (`opencode run --help`, 2.5.1): `--model`, and the long form of its alias; the short `-m` ends a group of short flags (`-cm`), as OpenCode's lexer reads it. */
+const LONG_MODEL_FLAGS: ReadonlySet<string> = new Set(["--m", "--model"]);
+
+/** Whether `flag` (a token with its `=value` cut off) names the model: a long spelling, or a group of short flags whose last letter is `m` (the last letter of a group takes the value). */
+function namesModel(flag: string): boolean {
+  return LONG_MODEL_FLAGS.has(flag) || /^-[A-Za-z]*m$/.test(flag);
+}
+
+/** The model ref the user's arguments name, or null, read as OpenCode's lexer reads them: each
+ *  token split at its first `=`, a model flag (namesModel) taking the inline value or the next
+ *  token, `--` ending the flags (what follows is OpenCode's positional text), every other token
+ *  opaque (`-f=notes.md` is an attachment, never a model). A model flag given twice, or one with
+ *  no value (the end of the arguments, or `--` next), names nothing here: the arguments go to
+ *  OpenCode untouched and its own parser reports the duplicate or the missing value. */
 function modelArgument(args: readonly string[]): string | null {
-  const { tokens } = parseArgs({
-    args: [...args],
-    options: { model: { type: "string", short: "m" } },
-    strict: false,
-    allowPositionals: true,
-    tokens: true,
-  });
-  const given = tokens.filter((token) => token.kind === "option" && token.name === "model");
-  const [only] = given;
-  if (given.length !== 1 || only?.kind !== "option" || typeof only.value !== "string") return null;
-  return only.value.startsWith("=") ? only.value.slice(1) : only.value;
+  const refs: (string | null)[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const token = args[index] ?? "";
+    if (token === "--") break;
+    const read = modelFlagValue(token, args[index + 1]);
+    if (read === undefined) continue;
+    refs.push(read.value);
+    index += read.consumed;
+  }
+  const [only] = refs;
+  return refs.length === 1 && only !== undefined ? only : null;
+}
+
+/** What one token says about the model, or undefined for a token that is not a model flag: the
+ *  inline value after its `=`, else the next token (consumed) or null for none (the end, or `--`). */
+function modelFlagValue(
+  token: string,
+  next: string | undefined,
+): { value: string | null; consumed: number } | undefined {
+  const equals = token.indexOf("=");
+  if (!namesModel(equals === -1 ? token : token.slice(0, equals))) return undefined;
+  if (equals !== -1) return { value: token.slice(equals + 1), consumed: 0 };
+  return { value: next === undefined || next === "--" ? null : next, consumed: 1 };
 }
 
 function refusal(

@@ -431,7 +431,8 @@ function modelClaim(configPath: string, value: string): Claim {
 
 /** The managed fields over the entry as the file holds it: the other mode's fields stripped, the
  *  user's own keys inside the entry kept, `settings` and `headers` merged by name (ours written,
- *  the user's entries kept), `models` re-rendered whole. */
+ *  the user's entries kept), `models` re-rendered from the picker with each staying model's
+ *  unmanaged fields kept (mergedModels). */
 function mergedEntry(
   existing: Record<string, unknown> | null,
   rendered: Record<string, unknown>,
@@ -445,10 +446,36 @@ function mergedEntry(
     ...entry,
     ...rendered,
     settings: { ...settings, ...asRecord(rendered.settings) },
+    models: mergedModels(existing?.models, asRecord(rendered.models)),
   };
   if (headers === null) delete merged.headers;
   else merged.headers = headers;
   return merged;
+}
+
+/** The model keys the writer renders. Unmanaged per-model fields on a retained model (a `variants` array, a key OpenCode may add) are the user's and survive every pass, the quiet rewire before a launch included. */
+const MANAGED_MODEL_KEYS: ReadonlySet<string> = new Set([
+  "name",
+  "package",
+  "settings",
+  "headers",
+  "limit",
+]);
+
+/** The rendered models, each with the unmanaged keys of the file's model of the same id carried over; a model the picker dropped goes whole. */
+function mergedModels(
+  existing: unknown,
+  rendered: Record<string, unknown>,
+): Record<string, unknown> {
+  const before = asRecord(existing);
+  return Object.fromEntries(
+    Object.entries(rendered).map(([id, model]) => {
+      const kept = Object.fromEntries(
+        Object.entries(asRecord(before[id])).filter(([key]) => !MANAGED_MODEL_KEYS.has(key)),
+      );
+      return [id, { ...kept, ...asRecord(model) }];
+    }),
+  );
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -477,8 +504,21 @@ interface EntryPass {
   removed: boolean;
 }
 
-/** The entry with every managed field taken out (the user's own keys inside it left), for the
- *  empty picker; null when nothing of the user's remains. */
+/** The one strip the empty-picker pass and the uninstall take-back share: the managed fields out
+ *  of the owned entry in `providers`, the user's own keys inside it left, the entry gone once
+ *  nothing remains. Returns whether it went. */
+function stripManagedFields(
+  providers: Record<string, unknown>,
+  owned: Record<string, unknown>,
+): boolean {
+  const rest = unmanagedEntry(owned);
+  if (rest === null) delete providers[PROVIDER_ID];
+  else providers[PROVIDER_ID] = rest;
+  return rest === null;
+}
+
+/** The entry with every managed field taken out (the user's own keys inside it left); null when
+ *  nothing of the user's remains. */
 function unmanagedEntry(existing: Record<string, unknown> | null): Record<string, unknown> | null {
   if (existing === null) return null;
   const entry: Record<string, unknown> = { ...existing };
@@ -495,21 +535,21 @@ function unmanagedEntry(existing: Record<string, unknown> | null): Record<string
 
 /** The entry brought to the picker: rendered with its managed fields merged into the entry the
  *  file already had, or its managed fields taken out when nothing is rendered (the user's own keys
- *  inside it stay, the entry goes once nothing remains); every other provider stays. */
+ *  inside it stay, the entry goes once nothing remains), by the one ownership rule the uninstall
+ *  strip applies (ownedEntry): a `providers.copilot-env` never ours is left whole, the empty
+ *  picker said by the shared warning; every other provider stays. */
 function settleEntry(
   doc: Record<string, unknown>,
-  configPath: string,
   models: readonly PickerModel[],
   route: OpencodeRoute,
-  keyPath: string,
-  plan: LedgerPlan,
+  files: { configPath: string; keyPath: string; ledger: OwnershipLedger; plan: LedgerPlan },
 ): EntryPass {
+  const { configPath, keyPath, ledger, plan } = files;
   const providers = isRecord(doc[PROVIDERS_KEY]) ? { ...doc[PROVIDERS_KEY] } : {};
   const existing = managedEntry(doc);
   if (models.length === 0) {
-    const rest = unmanagedEntry(existing);
-    if (rest === null) delete providers[PROVIDER_ID];
-    else providers[PROVIDER_ID] = rest;
+    const owned = ownedEntry(existing, ledger, configPath, keyPath);
+    if (owned !== null) stripManagedFields(providers, owned);
     plan.release.push(entryClaim(configPath));
   } else {
     providers[PROVIDER_ID] = mergedEntry(existing, managedOpencodeEntry(models, route, keyPath));
@@ -724,7 +764,7 @@ export async function configureOpencodeConfig(
   const doc = loadConfig(configPath);
   const ledger = new OwnershipLedger();
   const plan: LedgerPlan = { record: [], release: [] };
-  const pass = settleEntry(doc, configPath, models, route, keyPath, plan);
+  const pass = settleEntry(doc, models, route, { configPath, keyPath, ledger, plan });
   const model = settleModel(doc, configPath, pass, ledger, plan);
   const foreign = model.foreign;
   if (foreign !== null) {
@@ -811,10 +851,8 @@ function stripOpencodeWiring(configPath: string, keyPath: string): void {
   const went: string[] = [];
   const existing = ownedEntry(managedEntry(doc), ledger, configPath, keyPath);
   if (existing !== null) {
-    const rest = unmanagedEntry(existing);
-    if (rest === null) delete providers[PROVIDER_ID];
-    else providers[PROVIDER_ID] = rest;
-    went.push(`${rest === null ? "" : "the managed fields of "}${PROVIDERS_KEY}.${PROVIDER_ID}`);
+    const gone = stripManagedFields(providers, existing);
+    went.push(`${gone ? "" : "the managed fields of "}${PROVIDERS_KEY}.${PROVIDER_ID}`);
   }
   if (Object.keys(providers).length === 0) delete doc[PROVIDERS_KEY];
   else doc[PROVIDERS_KEY] = providers;

@@ -271,12 +271,17 @@ test("`agent init --direct` prints no launch hint for a harness that rendered no
     // No `grok.models` key under the live-lookup seam: the catalog is not asked and nothing is
     // stored, so grok renders no table; agy's picker is seeded by key.
     new CopilotEnvConfig().del("grok.models");
+    new CopilotEnvConfig().del("opencode.models");
     const { all } = await withColumns(300, () =>
       captureChannels(() => addProfile(null, { mode: "direct" })),
     );
     expect(all).toContain("Every agent uses GitHub Copilot Direct");
     expect(all).toContain("run `ag` / `agx`");
     expect(all).not.toContain("run `gk` / `gkx`");
+    // A file-carrier harness gets the same readiness check: OpenCode rendered no entry, so it is
+    // not listed among the CLIs to run directly and its refusal line names the repair.
+    expect(all).toContain("`claude` and `codex` - read their own files");
+    expect(all).toContain("the default profile's OpenCode picker is empty");
     expect(all).toContain(
       "`grok` - grok is not wired for this profile: the default profile's Grok picker is empty",
     );

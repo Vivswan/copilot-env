@@ -378,12 +378,16 @@ const ROWS: Row[] = [
     },
   },
   {
-    name: "repeated variant ids fold in array order, the last winning, as OpenCode folds them: the later base off the route is other/entry",
+    name: "repeated variant ids merge settings and headers key by key in array order, as OpenCode folds them: a later row's other keys leave the earlier row's base and bearer standing, and both are judged",
     config: config(
       withModel("gpt-4o-mini", {
         variants: [
-          { id: "fast", settings: { baseURL: HOST } },
-          { id: "fast", settings: { baseURL: "https://gateway.example/api/v2" } },
+          {
+            id: "fast",
+            settings: { baseURL: "https://gateway.example/api/v2" },
+            headers: { Authorization: "Bearer other" },
+          },
+          { id: "fast", settings: { temperature: 0.2 }, headers: { "X-Request-Tags": "team" } },
         ],
       }),
       "copilot-env/gpt-4o-mini",
@@ -394,6 +398,7 @@ const ROWS: Row[] = [
       providerMode: "other",
       otherReason: "entry",
       baseUrl: "https://gateway.example/api/v2",
+      issue: expect.stringContaining("carries Authorization under headers"),
     },
   },
   {
@@ -421,6 +426,41 @@ const ROWS: Row[] = [
       otherReason: "entry",
       issue: expect.stringContaining("not the key file copilot-env renders"),
     },
+  },
+  {
+    name: "repeated variant rows merge headers by lowercased name: a later row's `authorization` replaces an earlier row's managed `Authorization`, so the foreign bearer is what OpenCode sends",
+    config: config(
+      withModel("claude-haiku-5.5", {
+        package: OPENCODE_PACKAGES.messages,
+        settings: { baseURL: `${HOST}/v1` },
+        variants: [
+          { id: "fast", headers: { Authorization: BEARER } },
+          { id: "fast", headers: { authorization: "Bearer other" } },
+        ],
+      }),
+      "copilot-env/claude-haiku-5.5",
+    ),
+    selection: "claude-haiku-5.5",
+    variant: "fast",
+    status: {
+      providerMode: "other",
+      otherReason: "entry",
+      issue: expect.stringContaining("carries authorization under headers"),
+    },
+  },
+  {
+    name: "the identity reported is the Copilot-Integration-Id winning the merge: a model's own spelling overrides the entry's",
+    config: config(
+      directEntry({
+        headers: {
+          "Openai-Intent": "conversation-edits",
+          "Copilot-Integration-Id": "copilot-developer-cli",
+        },
+        models: { "gpt-4o-mini": { headers: { "copilot-integration-id": "vscode-chat" } } },
+      }),
+      "copilot-env/gpt-4o-mini",
+    ),
+    status: { providerMode: "direct", wired: true, integrationId: "vscode-chat" },
   },
   {
     name: "the managed bearer inherited from the entry satisfies the messages route: the effective headers decide, not the model's own",

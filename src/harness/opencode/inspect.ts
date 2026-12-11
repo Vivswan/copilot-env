@@ -345,15 +345,51 @@ const BASE_VARIANT = "default";
 
 /** The variant `id` selects under `model`, in the shape OpenCode 2.5.1 decodes under `providers`
  *  (an array of variants carrying `id`; the named map is the v1 shape its migration reads), folded
- *  as OpenCode folds it: repeated ids in array order, the last one winning. Null for no id, for
- *  `#default` (the base model), or for none of that id. */
+ *  as OpenCode folds it: repeated ids merge in array order, `settings` key by key and `headers` by
+ *  lowercased name (a later row fills or overrides a key whatever its spelling, an earlier row's
+ *  keys it omits stay), the other fields whole. Null for no id, for `#default` (the base model), or for none of that id. */
 function selectedVariant(
   model: Record<string, unknown>,
   id: string | null,
 ): Record<string, unknown> | null {
   if (id === null || id === BASE_VARIANT || !Array.isArray(model.variants)) return null;
-  const found = model.variants.findLast((variant) => isRecord(variant) && variant.id === id);
-  return isRecord(found) ? found : null;
+  const entries = model.variants.filter(
+    (variant): variant is Record<string, unknown> => isRecord(variant) && variant.id === id,
+  );
+  if (entries.length === 0) return null;
+  const merged: Record<string, unknown> = {};
+  for (const entry of entries) {
+    const settings = mergedRecord(merged.settings, entry.settings, (key) => key);
+    const headers = mergedRecord(merged.headers, entry.headers, (key) => key.toLowerCase());
+    Object.assign(merged, entry);
+    if (settings !== null) merged.settings = settings;
+    if (headers !== null) merged.headers = headers;
+  }
+  return merged;
+}
+
+/** Two optional records merged key by key under `fold` (the identity for settings; lowercasing for
+ *  headers, which OpenCode merges by lowercased name), the later row's value and spelling winning;
+ *  null when neither is a record. */
+function mergedRecord(
+  earlier: unknown,
+  later: unknown,
+  fold: (key: string) => string,
+): Record<string, unknown> | null {
+  if (!isRecord(earlier) && !isRecord(later)) return null;
+  const byFold = new Map<string, [string, unknown]>();
+  for (const record of [earlier, later]) {
+    if (!isRecord(record)) continue;
+    for (const [key, value] of Object.entries(record)) byFold.set(fold(key), [key, value]);
+  }
+  return Object.fromEntries(byFold.values());
+}
+
+/** The integration id the selection sends: the `Copilot-Integration-Id` winning the merge of the
+ *  entry's, the model's, and the selected variant's headers; null for none or an empty one. */
+function effectiveIntegrationId(effective: EffectiveSelection): string | null {
+  const value = effective.headers[INTEGRATION_ID_HEADER.toLowerCase()]?.value;
+  return typeof value === "string" && value !== "" ? value : null;
 }
 
 /** OpenCode's effective selection (EffectiveSelection) for `modelId` under `entry`, the variant
@@ -564,7 +600,7 @@ function judgeSelected(
     credential: token === null ? "none" : "static",
     baseUrl: url,
     baseUrlMatches: mode.matches,
-    integrationId: mode.mode === "direct" ? headersIntegrationId(entry) : null,
+    integrationId: mode.mode === "direct" ? effectiveIntegrationId(effective) : null,
     models,
     defaultModel,
     selected,

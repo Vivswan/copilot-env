@@ -168,11 +168,19 @@ test("a start refuses by name: no wiring, an empty picker, a wired config with i
     expect(
       launchOpencodeEnv(WORK, { ...PLAIN, args: ["-m", "copilot-env/gpt-4o-mini"] }).model,
     ).toBe("gpt-4o-mini");
-    // OpenCode's lexer takes `-m=<ref>` as it takes `--model=<ref>`; a flag given twice names
-    // nothing here (the file's selection is judged) and goes to OpenCode's own parser untouched.
-    expect(launchOpencodeEnv(WORK, { ...PLAIN, args: ["-m=copilot-env/gpt-4o-mini"] }).model).toBe(
-      "gpt-4o-mini",
-    );
+    // OpenCode's lexer: `-m=<ref>`, `--m <ref>`, `--model=<ref>`, and a short group whose last
+    // letter is m (`-cm=<ref>`, `-cm <ref>`) name the model; a token that is not a model flag is
+    // opaque, so `run -f=notes.md` carries an attachment and names none; a flag given twice, or
+    // one with no value (`-m` last, `-m --`), names nothing here (the file's selection is judged)
+    // and goes to OpenCode's parser untouched.
+    const named = (args: string[]): string => launchOpencodeEnv(WORK, { ...PLAIN, args }).model;
+    expect(named(["-m=copilot-env/gpt-4o-mini"])).toBe("gpt-4o-mini");
+    expect(named(["--m", "copilot-env/gpt-4o-mini"])).toBe("gpt-4o-mini");
+    expect(named(["run", "-cm=copilot-env/gpt-4o-mini", "hi"])).toBe("gpt-4o-mini");
+    expect(named(["run", "-cm", "copilot-env/gpt-4o-mini", "hi"])).toBe("gpt-4o-mini");
+    expect(named(["run", "-f=notes.md", "hi"])).toBe("claude-haiku-5.5");
+    expect(named(["run", "hi", "-m"])).toBe("claude-haiku-5.5");
+    expect(named(["run", "-m", "--", "hi"])).toBe("claude-haiku-5.5");
     expect(
       launchOpencodeEnv(WORK, {
         ...PLAIN,

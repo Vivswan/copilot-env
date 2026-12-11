@@ -291,7 +291,8 @@ const PROFILE_SECTIONS = v.pipe(
   ),
   v.objectWithRest(
     {
-      // An override under this section could be removed by no command: the unset verbs reach the global map alone.
+      // The default's unset verbs reach the profile-only keys here (host, identity, ...) but route a
+      // proxy knob to the global map, so a proxy knob stored here could be removed by no command.
       [DEFAULT_PROFILE_NAME]: v.optional(strictMap<ProfileConfigData>(DEFAULT_SECTION_DEFS)),
     },
     strictMap<ProfileConfigData>(PROFILE_DEFS),

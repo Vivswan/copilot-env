@@ -134,7 +134,9 @@ function catalogView(
 /**
  * The model the POST names, from the one `proxy.message-websearch-model` value the proxy reads
  * too (start.ts):
- *   a configured value       -> resolved as an alias the way the proxy does
+ *   a configured value       -> resolved through the catalog's alias map here; the proxy's Messages
+ *                               web search resolves provider-qualified aliases alone and sends a plain
+ *                               model as the Responses model
  *   nothing configured       -> the catalog view's default; a substitute for DEFAULT_WEB_SEARCH_MODEL
  *                               is said on stderr as `agent start` says its own (reportCatalogStandIns)
  */

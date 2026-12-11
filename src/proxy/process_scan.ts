@@ -19,8 +19,8 @@ import { PROXY_PACKAGE_NAME } from "./float/version.ts";
 // The bare-word rule (MIDDLE_TOKEN), on two runtime paths:
 //   `/Users/John Smith/.bun/bin/bun`  -> two slash fragments, still matches
 //   `/x/Bun Runtime Tools/bun`        -> the slash-less `Runtime` breaks it: accepted loss
-// ENTRY_TOKEN is a path into the installed package or a COPILOT_API_ENTRY file; a POSIX entry whose own
-// name contains a space is an accepted loss.
+// ENTRY_TOKEN admits any path with a segment beginning `copilot-api`, whoever owns it (DaemonOwnership is the
+// separate check on the preload and entry roots). A POSIX entry whose own name contains a space is an accepted loss.
 
 /** The executable names both scans gate on (isDaemonProcess); a binary renamed on copy is an accepted loss. */
 export const DAEMON_RUNTIMES = ["bun", "copilot-env"] as const;

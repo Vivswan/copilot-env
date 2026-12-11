@@ -48,7 +48,7 @@ function dataOrDegrade(
   return read.data;
 }
 
-/** V8's JSON.parse message quotes the file around the fault, so a parse failure forwards none of it, not even a position (readJsonDocument). */
+/** V8's JSON.parse message sometimes quotes the raw input, so even a position a regex lifts from it can be the file's own text: readJsonDocument forwards none of it. */
 export const JSON_PARSE_DIAGNOSTIC =
   "SyntaxError; the parser's message is withheld, the file may hold keys";
 

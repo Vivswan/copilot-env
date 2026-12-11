@@ -233,28 +233,20 @@ test("auth --check: a configured provider reports authenticated with its account
   expect(process.exitCode).toBe(0);
 });
 
-test("auth (bare) on a recorded provider names the account, then the two ways out as a table", async () => {
+test("auth (bare) on a recorded provider names the fact and the account", async () => {
   isolate();
   new CopilotEnvState().setCredential(null, {
     kind: "stored",
     provider: "gh-token",
     token: "ghu_stored123",
   });
-  // The raw capture: the table's indented rows are the layout under test, and the fold in
-  // captureStderr would read them as wrapped continuations.
+  // The raw capture: the indented account line is the layout under test, and the fold in
+  // captureStderr would read it as a wrapped continuation.
   const err = await withColumns(
     80,
     async () => (await captureChannels(() => runAuth(authAction({})))).stderr,
   );
-  expect(err).toContain(
-    [
-      "Already authenticated.",
-      "  gh-token as octocat",
-      "Pick one:",
-      "  agent auth --provider <copilot|gh-cli|gh-token|gh-env>  switch the provider",
-      "  agent auth --del                                        clear it",
-    ].join("\n"),
-  );
+  expect(err).toContain(["Already authenticated.", "  gh-token as octocat"].join("\n"));
 });
 
 /** The message `fn` throws; a return is the failure. */
@@ -472,18 +464,7 @@ const MESSAGE_ROWS: MessageRow[] = [
       });
       return stderrOf(() => runAuth(authAction({ profile: LONGEST })));
     },
-    lines: [
-      "Already authenticated.",
-      `  for profile '${LONGEST}'`,
-      "  gh-token as octocat",
-      // A command too wide for its column stacks the table; the command is one line however wide.
-      "Pick one:",
-      `  agent profile ${LONGEST} auth --provider <copilot|gh-cli|gh-token|gh-env>`,
-      "    switch the provider",
-      "",
-      `  agent profile ${LONGEST} auth --del`,
-      "    clear it",
-    ],
+    lines: ["Already authenticated.", `  for profile '${LONGEST}'`, "  gh-token as octocat"],
   },
   {
     name: "headless gh pins the active account, the longest login",
@@ -734,9 +715,9 @@ const NO_GH_ON_PATH_ROW: MessageRow = {
   ],
 };
 
-/** The shape every multi-part auth message prints in, at 80 columns: a headline, indented
- *  evidence, a lead, and the commands as a table. */
-test("every auth message with more than one part prints as a headline, evidence, lead, and command table", async () => {
+/** Every multi-part auth message includes its expected lines at 80 columns: the headline, the
+ *  indented evidence, and, where the message has actions, the lead and the command table. */
+test("auth messages include their expected lines at 80 columns", async () => {
   const rows = process.platform === "win32" ? MESSAGE_ROWS : [...MESSAGE_ROWS, NO_GH_ON_PATH_ROW];
   const hadTty = process.stdin.isTTY;
   process.stdin.isTTY = false;

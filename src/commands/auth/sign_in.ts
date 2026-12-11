@@ -46,7 +46,7 @@ import { agentAuthCommand, type Profile, profileLabel } from "../../store/profil
 const logger = createStderrLogger();
 
 // Derived from AUTH_PROVIDERS (env_state.ts owns the list) so the flag hints can never drift.
-export const PROVIDER_CHOICES = AUTH_PROVIDERS.join("|");
+const PROVIDER_CHOICES = AUTH_PROVIDERS.join("|");
 
 function asProvider(provider: string): AuthProvider {
   const p = provider.trim().toLowerCase();

@@ -71,7 +71,9 @@ const CATALOG = {
 
 const BOTH_WIRES: readonly PickerWire[] = ["chat", "responses"];
 
-/** The rows the configured-picker case expects: a stored entry with metadata of its own, and two configured ids as the catalog lists them and as they land bare. */
+// The rows the configured-picker case expects: a stored entry, two ids as the catalog lists them, the same two bare.
+
+/** Stored with metadata of its own: stands in whenever the catalog does not list its id. */
 const MINI: PickerModel = {
   id: "gpt-4o-mini",
   wire: "chat",
@@ -80,6 +82,7 @@ const MINI: PickerModel = {
   reasoningEfforts: null,
 };
 
+/** As the catalog lists grok-4.6. */
 const GROK_LISTED: PickerModel = {
   id: "grok-4.6",
   wire: "responses",
@@ -88,6 +91,7 @@ const GROK_LISTED: PickerModel = {
   reasoningEfforts: GROK_EFFORTS,
 };
 
+/** As the catalog lists claude-haiku-5.5. */
 const HAIKU_LISTED: PickerModel = {
   id: "claude-haiku-5.5",
   wire: "chat",
@@ -96,6 +100,7 @@ const HAIKU_LISTED: PickerModel = {
   reasoningEfforts: null,
 };
 
+/** grok-4.6 with no catalog answer and nothing stored. */
 const GROK_BARE: PickerModel = {
   id: "grok-4.6",
   wire: "chat",
@@ -104,6 +109,7 @@ const GROK_BARE: PickerModel = {
   reasoningEfforts: null,
 };
 
+/** claude-haiku-5.5 the same way. */
 const HAIKU_BARE: PickerModel = { ...GROK_BARE, id: "claude-haiku-5.5" };
 
 // What would drift silently: agy's picker gaining a responses-only id its gateway cannot post to,

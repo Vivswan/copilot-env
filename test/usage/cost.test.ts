@@ -1625,7 +1625,6 @@ test("the combined view counts a grok turn the proxy served once, from its log, 
       "| 1 proxy db + 1 grok sessions root | 3 requests (3 served to Grok, counted from its log) | ",
     );
     expect(once.stdout).toMatch(/^\s+TOTAL\s+3\s+4\.6K \|/m);
-    expect(once.stdout).toContain("  a proxy row a Grok log covers: counted from the log");
     // --sources and --json report each source whole: the proxy's three rows and the log's record.
     const whole = await report({ grok: [sessions] }, { sources: true });
     expect(whole.stdout).toContain("Proxy usage by model - all time | 1 db | 3 requests | ");
@@ -1657,48 +1656,27 @@ test("the combined view counts a grok turn the proxy served once, from its log, 
     expect(other.stdout).toMatch(/^\s+TOTAL\s+2\s+2\.0K \|/m);
   }));
 
-// What would drift silently: the footer's note on the five sources prints as the scannable shape
-// at 80 columns in both views, its long evidence line wrapped under its own indent.
-test("the footer's note takes the scannable shape at 80 columns in the combined view and under --sources", () =>
+// What would drift silently: a line creeping back in between the last table and the disclaimer,
+// or after it, where the sources explanation and the `agent cost --sources` hint once printed,
+// in either view.
+test("the report ends with the last table's Median/day row, its unpriced note, and the disclaimer, in the combined view and under --sources", () =>
   withCostHome(async ({ claudeRoot }) => {
     const deps: CostDeps = {
       fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
       ...rootsOf({ claude: [claudeRoot] }),
     };
     const args: CostArgs = { pricingUrl: PRICE_URL, noIndex: true };
-    await withColumns(80, async () => {
-      const combined = await captureChannels(() => runCost(args, deps));
-      expect(combined.stdout).toContain(
-        [
-          "Six sources, merged into one table.",
-          "  proxy DBs: proxied traffic",
-          "  Codex session logs: Codex's full traffic, Direct included",
-          "  Claude transcripts: Claude's full traffic, Direct included",
-          "  Antigravity transcripts: agy's full traffic, Direct included",
-          "  Grok session logs: grok's full traffic, Direct included",
-          "  OpenCode sessions: opencode's traffic through copilot-env, Direct included",
-          "  a request in both the proxy and a client log (same model, token counts, and",
-          "    time): counted once",
-          "  a proxy row a Grok log covers: counted from the log",
-          "Then:",
-          "  agent cost --sources  one table per source",
-          "Prices are off: ",
-        ].join("\n"),
-      );
-      const perSource = await captureChannels(() => runCost({ ...args, sources: true }, deps));
-      expect(perSource.stdout).toContain(
-        [
-          "Six sources, one table each.",
-          "  proxy DBs: proxied traffic",
-          "  Codex session logs: Codex's full traffic, Direct included",
-          "  Claude transcripts: Claude's full traffic, Direct included",
-          "  Antigravity transcripts: agy's full traffic, Direct included",
-          "  Grok session logs: grok's full traffic, Direct included",
-          "  OpenCode sessions: opencode's traffic through copilot-env, Direct included",
-          "  summed tables: proxied traffic counted twice",
-          "  the default view: such a request counted once",
-          "Prices are off: ",
-        ].join("\n"),
-      );
-    });
+    const tail = [
+      "  Median/day              1  10 | $0.00  20 | $0.00   0 | $0.00    0 | $0.00     30     $0.00",
+      "",
+      "  Unpriced (excluded from total): claude-opus-4.8",
+      "",
+      "Prices are off: neither GitHub's rate card nor OpenRouter's price list could be fetched today.",
+      "",
+      "",
+    ].join("\n");
+    for (const sources of [false, true]) {
+      const { stdout } = await captureChannels(() => runCost({ ...args, sources }, deps));
+      expect(stdout).toEndWith(tail);
+    }
   }));

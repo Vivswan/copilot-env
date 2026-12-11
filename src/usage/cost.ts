@@ -1,5 +1,4 @@
 import { consola } from "consola";
-import { must } from "../lib/errors/assert.ts";
 import type { Fetch } from "../lib/net/fetch.ts";
 import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
 import {
@@ -68,24 +67,6 @@ import {
   usageReport,
 } from "./usage.ts";
 
-/** The footer's line per source, in the order the per-source tables print. */
-const SOURCE_LINES = [
-  "proxy DBs: proxied traffic",
-  "Codex session logs: Codex's full traffic, Direct included",
-  ...TRANSCRIPT_SOURCE_IDS.map((id) => TRANSCRIPT_SOURCES[id].sourceLine),
-];
-
-/** The footer's clause per source whose log stands for its proxied requests whole (TranscriptSource.proxyClient), under the content-pairing line. */
-const LOGGED_CLIENT_LINES = TRANSCRIPT_SOURCE_IDS.filter(
-  (id) => TRANSCRIPT_SOURCES[id].proxyClient !== null,
-).map((id) => `a proxy row a ${TRANSCRIPT_SOURCES[id].label} log covers: counted from the log`);
-
-/** Indexed by count; the sources headline spells its count out. */
-const COUNT_WORDS = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
-
-/** The proxy, Codex, and every transcript source: "Six" for the five harnesses. */
-const SOURCE_COUNT_WORD = must(COUNT_WORDS[SOURCE_LINES.length], "a word for the source count");
-
 /** Codex's block in the payload; a transcript source's key derives from its id (sessionsKey). */
 const CODEX_SESSIONS_KEY = "codexSessions";
 
@@ -98,37 +79,12 @@ const UNREAD_LIST = "OpenRouter's price list could not be fetched today";
 /** The disclaimer's clause when neither price source loaded. */
 const UNREAD_BOTH = "neither GitHub's rate card nor OpenRouter's price list could be fetched today";
 
-/** The footer's note on the sources, for stdout: the combined table pairs a proxied request's two
- *  records; the per-source tables are each whole. */
-function sourcesNote(perSource: boolean): ScannableMessage {
-  if (perSource) {
-    return scannable({
-      headline: `${SOURCE_COUNT_WORD} sources, one table each.`,
-      evidence: [
-        ...SOURCE_LINES,
-        "summed tables: proxied traffic counted twice",
-        "the default view: such a request counted once",
-      ],
-    });
-  }
-  return scannable({
-    headline: `${SOURCE_COUNT_WORD} sources, merged into one table.`,
-    evidence: [
-      ...SOURCE_LINES,
-      "a request in both the proxy and a client log (same model, token counts, and time): counted once",
-      ...LOGGED_CLIENT_LINES,
-    ],
-    lead: "Then:",
-    actions: [["agent cost --sources", "one table per source"]],
-  });
-}
-
 /** A source prices the run when read today or served from its last cached copy. */
 function prices(source: SourceRead): boolean {
   return source.kind !== "none";
 }
 
-/** What priced the run, for the footer and the --json note; `bothRead` is each one's own wording
+/** What priced the run, for the disclaimer and the --json note; `bothRead` is each one's own wording
  *  for the usual case. A source priced from a cached copy names the copy's day. */
 function pricingClause(sources: PriceSources, bothRead: string): string {
   const { openRouter, gitHub } = sources;
@@ -148,7 +104,7 @@ function pricingClause(sources: PriceSources, bothRead: string): string {
   return cached.length === 0 ? clause : `${clause}, ${cached.join(" and ")}`;
 }
 
-/** The footer's last line: the disclaimer when something priced the run, else the one line that
+/** The report's last line: the disclaimer when something priced the run, else the one line that
  *  says prices are off. */
 function disclaimer(sources: PriceSources): string {
   if (!prices(sources.openRouter) && !prices(sources.gitHub)) {
@@ -471,7 +427,6 @@ function printCostText(inputs: CostInputs, args: CostArgs, window: DaysWindow | 
     console.log("");
   }
   printBilledCheck([proxy.report, ...codexByProvider.values(), ...reportsOf(transcripts)], pricing);
-  printWrapped(sourcesNote(Boolean(args.sources)));
   printWrapped(disclaimer(inputs.sources));
   console.log("");
   if (inputs.logs.indexed) {

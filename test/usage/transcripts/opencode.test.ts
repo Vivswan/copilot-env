@@ -140,28 +140,34 @@ test("parseOpencodeWhole books one occurrence per request the managed provider a
 });
 
 // OpenCode's fork copies the parent's settled rows into the new session with new ids and the parent's
-// clocks, then continues the sequence above the last copy with its own rows (projector.ts). A parent
-// deleted later takes its rows with it (cascade), and the fork's copies are then the only record.
-test("a fork's copied history is skipped by its clock, its own later row counted, a fork whose parent is gone keeps its copies, and one database under two roots counts once", () => {
+// clocks, then continues the sequence above the last copy with its own rows (projector.ts), while the
+// parent goes on with its own: a cutoff at the parent's last seq would drop a fork's own response
+// below it. A parent deleted later takes its rows with it (cascade), and the fork's copies are then
+// the only record.
+test("a fork's copied history is skipped by its clock, its own later response counted below the parent's last seq, a fork whose parent is gone keeps its copies, and one database under two roots counts once", () => {
   const dir = tempDir("opencode-db-");
-  // Seq 3 is a gap (a durable event took it), copied as the parent left it.
-  const parent = [
+  const before = [
     userMessage("ses_parent", 1, AT),
     assistantMessage("ses_parent", 2, AT, "gpt-6-astra", usage(10, 1)),
-    userMessage("ses_parent", 4, "2026-06-01T10:01:00Z"),
-    assistantMessage("ses_parent", 5, "2026-06-01T10:01:00Z", "gpt-6-astra", usage(20, 2)),
+  ];
+  // The parent's turn after the fork: its last seq, 9, is above the fork's own response at 5.
+  const after = [
+    userMessage("ses_parent", 8, "2026-06-01T10:45:00Z"),
+    assistantMessage("ses_parent", 9, "2026-06-01T10:45:00Z", "gpt-6-astra", usage(20, 2)),
   ];
   const copiedInto = (session: string): OpencodeMessage[] =>
-    parent.map((m) => ({ ...m, id: opencodeMessageId(session, m.seq), sessionId: session }));
+    before.map((m) => ({ ...m, id: opencodeMessageId(session, m.seq), sessionId: session }));
   const forkedAt = Date.parse("2026-06-01T10:30:00Z");
   const dbPath = writeOpencodeDb(
     join(dir, "a", "opencode.db"),
     [
-      ...parent,
+      ...before,
+      ...after,
       ...copiedInto("ses_fork"),
-      // The fork's own response, above its copies and created after the fork.
-      assistantMessage("ses_fork", 6, "2026-06-01T11:00:00Z", "gpt-6-astra", usage(30, 3)),
-      ...copiedInto("ses_orphan").slice(0, 2),
+      // The fork's own turn, created after the fork, its seq continuing above its two copies.
+      userMessage("ses_fork", 4, "2026-06-01T11:00:00Z"),
+      assistantMessage("ses_fork", 5, "2026-06-01T11:00:00Z", "gpt-6-astra", usage(30, 3)),
+      ...copiedInto("ses_orphan"),
     ],
     [
       { id: "ses_fork", timeCreated: forkedAt, fork: { of: "ses_parent" } },

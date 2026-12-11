@@ -1481,11 +1481,17 @@ test("agent cost folds grok's sessions: a spawned child adds nothing, a dated id
     expect(combined.stdout).toMatch(/^\s+TOTAL\s+5\s+/m);
   }));
 
+/** The daemon's row of the opus response in the OpenCode command test: its model and counts, so the clock alone tells two rows apart. */
+function opusProxyRow(at: string, userAgent: string): ProxyRow {
+  return { at, model: "claude-opus-4.8", input: 20, output: 20, userAgent };
+}
+
 // OpenCode's database through the command, beside the home's Claude transcript. What would drift
 // silently: the places its figures sit (the JSON block right after grok's and the table after
 // Grok's, HARNESS_IDS order; the combined header naming the database), and a message the proxy
 // served counting twice: one message is one request, so the content pairing drops the daemon's
-// row, as it does a Claude message's, while another client's row of other counts stays.
+// row, as it does a Claude message's, while another client's row of equal counts outside the
+// end-clock window stays: both rows carry the response's counts, so the clock alone decides.
 test("agent cost folds OpenCode's database: the JSON key and table follow HARNESS_IDS, the header names the database, and a proxied message pairs with the daemon's row by content", () =>
   withCostHome(async ({ home, claudeRoot }) => {
     // The opus response streams for 65 seconds: the daemon stamps its row at the stream's end.
@@ -1496,9 +1502,7 @@ test("agent cost folds OpenCode's database: the JSON key and table follow HARNES
         "2026-06-01T10:00:05Z",
         "claude-opus-4.8",
         opencodeUsage(20, 20),
-        {
-          durationMs: 65_000,
-        },
+        { durationMs: 65_000 },
       ),
       assistantMessage(
         "ses_a",
@@ -1551,24 +1555,21 @@ test("agent cost folds OpenCode's database: the JSON key and table follow HARNES
     );
     expect(combined.stdout).toMatch(/^\s+TOTAL\s+3\s+/m);
 
-    // The proxy served the opus message (its row stamped 70 s after the message's start, 5 s after
-    // its stream ended) and another client's request of other counts: the message's row pairs on
-    // the end clock and drops, the other row stays: four requests over the proxy and the two logs.
+    // Both proxy rows carry the response's counts. Alone, another client's row 2 s after the message's
+    // start (63 s before its stream's end) is outside the end-clock window and stays its own request,
+    // where a span from the start would pair it; the message's own row, 5 s after that end, pairs.
+    const early = opusProxyRow("2026-06-01T10:00:07.000Z", "codex_exec/0.152.0");
+    const proxyDb = writeProxyDb(home, "work-bot", [early]);
+    const unpaired = await captureChannels(() =>
+      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+    );
+    expect(unpaired.stdout).toContain(
+      "| 1 proxy db + 1 claude projects root + 1 opencode database | 4 requests | ",
+    );
+    rmSync(proxyDb);
     writeProxyDb(home, "work-bot", [
-      {
-        at: "2026-06-01T10:01:15.000Z",
-        model: "claude-opus-4.8",
-        input: 20,
-        output: 20,
-        userAgent: "opencode/latest/2.5.1/cli",
-      },
-      {
-        at: "2026-06-01T10:00:07.000Z",
-        model: "claude-opus-4.8",
-        input: 7,
-        output: 7,
-        userAgent: "codex_exec/0.152.0",
-      },
+      early,
+      opusProxyRow("2026-06-01T10:01:15.000Z", "opencode/latest/2.5.1/cli"),
     ]);
     const merged = await captureChannels(() =>
       runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),

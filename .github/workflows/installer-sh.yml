@@ -16,12 +16,12 @@ on:
         required: true
         type: string
       expect-clis:
-        description: true asserts the agent CLIs (claude/copilot/codex/agy/grok) are installed after optional setup; false asserts they are absent.
+        description: true asserts the agent CLIs (claude/copilot/codex/agy/grok/opencode) are installed after optional setup; false asserts they are absent.
         type: boolean
         default: false
       setup-clis:
         description: >-
-          true runs `agent shell clis` after install: the five vendors'
+          true runs `agent shell clis` after install: the six vendors'
           own installers, at their latest (no --cooldown, so no anonymous
           GitHub API read that a shared runner IP could exhaust).
         type: boolean
@@ -94,6 +94,13 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # The plan before the installs: the smoke reads the rc file it says the OpenCode installer
+      # edits, and proves the edit landed there.
+      - name: Record the clis plan
+        if: ${{ inputs.setup-clis }}
+        run: |
+          "$HOME/.copilot-env/bin/agent" shell clis --dry-run > "$RUNNER_TEMP/clis-plan.txt" 2>&1
+
       - name: Run agent shell clis
         if: ${{ inputs.setup-clis }}
         run: |
@@ -111,3 +118,4 @@ jobs:
           EXPECT_CLIS: ${{ inputs.expect-clis }}
           EXPECT_WIRING: ${{ inputs.expect-wiring }}
           SETUP_LAUNCHERS: ${{ inputs.setup-launchers }}
+          CLIS_PLAN: ${{ runner.temp }}/clis-plan.txt

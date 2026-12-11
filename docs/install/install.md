@@ -22,7 +22,7 @@ This downloads one self-contained `agent` binary for your platform into `~/.copi
 
 - **Install from a release, not `main`.** `main` is for development and can run ahead of the released installer flow.
 - **Replaceable:** re-run the installer any time to move to the selected release.
-- **Optional:** `agent shell clis` installs or updates the Claude, Copilot, Codex, Antigravity, and Grok CLIs through [their vendors' installers](clis.md) and turns the `cl` / `co` / `cx` [launchers](../use/launchers.md#launchers) on (`agent config set shell.launchers false` turns them off again).
+- **Optional:** `agent shell clis` installs or updates the Claude, Copilot, Codex, Antigravity, Grok, and OpenCode CLIs through [their vendors' installers](clis.md) (OpenCode on Windows: copilot-env's PowerShell port of the vendor's install steps) and turns the `ag` / `cl` / `co` / `cx` / `gk` [launchers](../use/launchers.md#launchers) on (`agent config set shell.launchers false` turns them off in new shells).
 - **Windows needs only PowerShell:** Windows PowerShell 5.1 or pwsh 7; the installer uses `curl.exe` when PATH has it and PowerShell's own web cmdlets otherwise.
 
 ## A specific version

@@ -8,6 +8,7 @@ import {
   constants,
   existsSync,
   lstatSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -15,6 +16,7 @@ import {
 } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { launcherFunctionLines } from "../../src/commands/run/env.ts";
 import {
   AGENT_CLIS,
@@ -22,6 +24,7 @@ import {
   cliVersion,
   currentHost,
   hostSearchPath,
+  installedBinaryPath,
   resolveAgentCli,
 } from "../../src/harness/cli/clis.ts";
 import { installProofTarget } from "../../src/harness/cli/install.ts";
@@ -34,6 +37,8 @@ import {
   GROK_REMOVED_NAME,
   grokProfile,
   type InstallHost,
+  OPENCODE_SHIM_CMD,
+  OPENCODE_SHIM_SH,
   VENDORS,
 } from "../../src/harness/cli/vendors.ts";
 import { fileSha256 } from "../../src/install/checksums.ts";
@@ -149,6 +154,33 @@ function runInstall(): void {
   }
 }
 
+/** The log OpenCode's binary writes at its first run, under the data root the row names. */
+function opencodeLog(home: string): string {
+  return join(home, ".local", "share", "opencode", "log", "opencode.log");
+}
+
+/** Before `agent shell clis`: the two readings verify-outcome credits to it must be absent now, or
+ *  they prove nothing then: the OpenCode binary's first-run log, and its bin dir on a later step's
+ *  PATH (the GITHUB_PATH append). */
+function assertOpencodeControls(): void {
+  const host = currentHost();
+  const log = opencodeLog(host.home);
+  if (entryAt(log)) {
+    console.error(
+      `::error::${log} exists before agent shell clis, so its first-run write cannot be proven`,
+    );
+    process.exit(1);
+  }
+  const binDir = VENDORS.opencode.binDir(host);
+  if ((process.env.PATH ?? "").split(delimiter).includes(binDir)) {
+    console.error(
+      `::error::${binDir} is on PATH before agent shell clis, so its GITHUB_PATH append cannot be proven`,
+    );
+    process.exit(1);
+  }
+  console.log(`before agent shell clis: no ${log}, and ${binDir} is off PATH`);
+}
+
 function assertNoOptionalClis(): void {
   for (const cli of AGENT_CLIS) {
     if (cliPresence(cli).kind !== "absent") {
@@ -159,6 +191,7 @@ function assertNoOptionalClis(): void {
     }
     console.log(`${cli.command} correctly absent after installer`);
   }
+  assertOpencodeControls();
 }
 
 function verifyOptionalClis(): void {
@@ -432,6 +465,148 @@ async function verifyGrokInstallerWrites(): Promise<void> {
     `the Grok installer copied ${GROK_KEPT_NAMES.join(", ")} into ${binDir}, each the bytes of ${download}; agent shell clis removed ${removedExe}`,
   );
   assertUserPathAdded(binDir, "the Grok installer");
+}
+
+/** The OpenCode CLI's census entry, for the installed binary path the smoke proves. */
+function opencodeCli(): AgentCli {
+  const cli = AGENT_CLIS.find((candidate) => candidate.command === "opencode");
+  if (cli === undefined) throw new Error("AGENT_CLIS names no opencode");
+  return cli;
+}
+
+/** The OpenCode bin dir as `agent shell clis` leaves it, as the vendor row (VENDORS.opencode)
+ *  discloses it: the binary a regular file at installedBinaryPath, the shim beside it holding the
+ *  script's bytes (copilot-env's steps write the same on Windows) and mode 755 as the script
+ *  chmods it, and nothing else there. */
+function assertOpencodeBinDir(host: InstallHost, binDir: string): void {
+  const binary = installedBinaryPath(opencodeCli(), host);
+  if (!lstatSync(binary).isFile()) {
+    console.error(
+      `::error::${binary} must be a regular file: the OpenCode install moves the tarball's binary there`,
+    );
+    process.exit(1);
+  }
+  const shim = join(binDir, isWindows ? "opencode2.cmd" : "opencode2");
+  const expected = isWindows ? OPENCODE_SHIM_CMD : OPENCODE_SHIM_SH;
+  const content = readFileSync(shim, "utf8");
+  if (content !== expected) {
+    console.error(
+      `::error::${shim} holds ${JSON.stringify(content)}, not the shim the row discloses: ${JSON.stringify(expected)}`,
+    );
+    process.exit(1);
+  }
+  if (!isWindows && (lstatSync(shim).mode & 0o777) !== 0o755) {
+    console.error(`::error::${shim} is not mode 755, as the OpenCode installer chmods its shim`);
+    process.exit(1);
+  }
+  const names = readdirSync(binDir).sort();
+  const disclosed = [basename(binary), basename(shim)].sort();
+  if (!isDeepStrictEqual(names, disclosed)) {
+    console.error(
+      `::error::${binDir} holds ${names.join(", ")}: the OpenCode row discloses ${disclosed.join(" and ")} alone`,
+    );
+    process.exit(1);
+  }
+  console.log(
+    `the OpenCode install left ${disclosed.join(" and ")} in ${binDir}, the shim byte for byte`,
+  );
+}
+
+/** The log the OpenCode binary writes at its first run, which `agent shell clis` makes with its
+ *  --version proof: read before any command of this smoke runs opencode itself, so the smoke's own
+ *  probe cannot make it; assertOpencodeControls proved it absent before setup. */
+function assertOpencodeFirstRunLog(home: string): void {
+  const log = opencodeLog(home);
+  const stats = lstatSync(log, { throwIfNoEntry: false });
+  if (stats === undefined || !stats.isFile()) {
+    console.error(
+      `::error::${log} is missing: the row says the binary writes it when agent shell clis runs it for --version`,
+    );
+    process.exit(1);
+  }
+  console.log(`the OpenCode binary wrote ${log} at agent shell clis's --version proof`);
+}
+
+/** The rc row of OpenCode's plan, as the workflow recorded `agent shell clis --dry-run` before the
+ *  install (CLIS_PLAN): the file the plan said the installer would edit or make, and which line. */
+function opencodePlannedProfile(): { path: string; line: string } {
+  const planFile = process.env.CLIS_PLAN;
+  if (planFile === undefined || !existsSync(planFile)) {
+    console.error("::error::CLIS_PLAN must name the plan recorded before agent shell clis");
+    process.exit(1);
+  }
+  const row =
+    /^\s*(?:created|rewritten) -> (.+?) \((a PATH|a fish_add_path|made when the shell)[^\n]*by the OpenCode CLI installer\)\s*$/m.exec(
+      readFileSync(planFile, "utf8"),
+    );
+  // A zero carries its evidence: with no rc row planned, the line was not proven.
+  if (row === null || row[1] === undefined) {
+    console.error(
+      `::error::the plan in ${planFile} names no rc file for the OpenCode installer (SHELL ${process.env.SHELL ?? "unset"}), so its PATH line was not proven`,
+    );
+    process.exit(1);
+  }
+  const dir = `${process.env.HOME}/.opencode/bin`;
+  const fish =
+    row[2] === "a fish_add_path" ||
+    readFileSync(planFile, "utf8").includes("fish_add_path line appended");
+  return { path: row[1], line: fish ? `fish_add_path ${dir}` : `export PATH=${dir}:$PATH` };
+}
+
+/** The PATH line under its `# opencode` comment in the rc file the pre-install plan disclosed:
+ *  the script's own spelling of its bin dir, `$HOME/.opencode/bin`. */
+function assertOpencodeProfileLine(): void {
+  const rc = opencodePlannedProfile();
+  const lines = readFileSync(rc.path, "utf8").split("\n");
+  const at = lines.indexOf(rc.line);
+  if (at === -1 || lines[at - 1] !== "# opencode") {
+    console.error(
+      `::error::the OpenCode installer left ${rc.path} without its PATH line under its comment (${rc.line})`,
+    );
+    process.exit(1);
+  }
+  console.log(
+    `the OpenCode installer appended its PATH line to ${rc.path}, the file its plan named`,
+  );
+}
+
+/** The GITHUB_PATH append (the script's under Actions, copilot-env's Windows steps' the same): the
+ *  step after `agent shell clis` carries the bin dir on its PATH, which the User Path edit alone
+ *  never gives a later step; assertOpencodeControls proved it off PATH before setup. */
+function assertOpencodeOnStepPath(binDir: string): void {
+  if (!(process.env.PATH ?? "").split(delimiter).includes(binDir)) {
+    console.error(
+      `::error::this step's PATH lacks ${binDir}: the OpenCode install did not append it to GITHUB_PATH`,
+    );
+    process.exit(1);
+  }
+  console.log(
+    `the OpenCode install appended ${binDir} to GITHUB_PATH: this step's PATH carries it`,
+  );
+}
+
+/** The OpenCode CLI as `agent shell clis` leaves it, as the vendor row (VENDORS.opencode) discloses
+ *  it: its bin dir (assertOpencodeBinDir), no `opencode` in a PATH folder the row never names, the
+ *  rc line on POSIX, the user Path on Windows, and the GITHUB_PATH append on both; the first-run
+ *  log is read earlier (assertOpencodeFirstRunLog), before the smoke's own probes run opencode. */
+function verifyOpencodeInstallerWrites(): void {
+  const host = currentHost();
+  const binDir = VENDORS.opencode.binDir(host);
+  assertOpencodeBinDir(host, binDir);
+  if (isWindows) {
+    assertUserPathAdded(binDir, "copilot-env's OpenCode steps");
+  } else {
+    for (const dir of [join(host.home, ".local", "bin"), "/usr/local/bin"]) {
+      if (entryAt(join(dir, "opencode"))) {
+        console.error(
+          `::error::${join(dir, "opencode")} exists: the OpenCode installer wrote where its row names nothing`,
+        );
+        process.exit(1);
+      }
+    }
+    assertOpencodeProfileLine();
+  }
+  assertOpencodeOnStepPath(binDir);
 }
 
 function profilePaths(): string[] {
@@ -713,10 +888,13 @@ async function verifyOutcome(): Promise<void> {
   verifyInstallManifest();
   verifyCompiledHealth(launcher);
   verifyDaemonSpawn(launcher);
+  // Before verifyOptionalClis runs each CLI's --version itself.
+  if (envBool("EXPECT_CLIS")) assertOpencodeFirstRunLog(currentHost().home);
   verifyOptionalClis();
   if (envBool("EXPECT_CLIS")) {
     verifyAgyInstallerWrites();
     await verifyGrokInstallerWrites();
+    verifyOpencodeInstallerWrites();
   }
   verifyShellWiring();
   verifyLauncherWiring(launcher);

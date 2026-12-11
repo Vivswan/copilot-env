@@ -138,7 +138,8 @@ export function registerShellCommand(program: Command): void {
     .addOption(
       new Option(
         "--cooldown [days]",
-        "codex, copilot, and grok releases at least N days old (grok's dated by its npm package); " +
+        "codex, copilot, grok, and opencode releases at least N days old (grok's and opencode's " +
+          "dated by their npm packages); " +
           "a positive N puts claude on its stable channel (about a week behind latest); 0 means " +
           "latest. agy takes no pin: its installer fetches the newest build once and leaves an " +
           "existing agy to update itself.",

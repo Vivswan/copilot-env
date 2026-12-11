@@ -12,12 +12,12 @@ on:
         required: true
         type: string
       expect-clis:
-        description: true asserts the agent CLIs (claude/copilot/codex/agy/grok) are installed after optional setup; false asserts they are absent.
+        description: true asserts the agent CLIs (claude/copilot/codex/agy/grok/opencode) are installed after optional setup; false asserts they are absent.
         type: boolean
         default: false
       setup-clis:
         description: >-
-          true runs `agent shell clis` after install: the five vendors'
+          true runs `agent shell clis` after install: the six vendors'
           own installers, at their latest (no --cooldown, so no anonymous
           GitHub API read that a shared runner IP could exhaust).
         type: boolean
@@ -81,8 +81,8 @@ jobs:
 
       # The INSTALLED agent, not the checkout's launcher.
       #
-      # The user Path before the vendors' installers edit it: the smoke proves agy's and Grok's
-      # entries were ADDED by the run, not merely present.
+      # The user Path before the vendors' installers edit it: the smoke proves agy's, Grok's, and
+      # OpenCode's entries were ADDED by the run, not merely present.
       - name: Record the user Path before the installs
         if: ${{ inputs.setup-clis }}
         shell: pwsh

@@ -4,10 +4,12 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { consola } from "consola";
 import { runShell } from "../../../src/commands/maintain/shell.ts";
 import {
@@ -22,6 +24,7 @@ import {
   type CliSetup,
   defaultCliInstallDeps,
   type InstallerCommand,
+  type InstallerResult,
   judgeInstallerExit,
   judgePin,
   planCliInstall,
@@ -44,7 +47,7 @@ import { captureChannels } from "../../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../../helpers/testing.ts";
 
 /** The CLIs in census order, each a fixture's subject. */
-const [CLAUDE, COPILOT, CODEX, AGY, GROK] = AGENT_CLIS;
+const [CLAUDE, COPILOT, CODEX, AGY, GROK, OPENCODE] = AGENT_CLIS;
 
 /** `shell clis` with no knob: every vendor's latest, the system package manager allowed. */
 const INSTALL: CliSetup = { mode: "install", cooldown: null, noSudo: false };
@@ -91,6 +94,7 @@ const AGY_SH = "https://antigravity.google/cli/install.sh";
 const AGY_PS1 = "https://antigravity.google/cli/install.ps1";
 const GROK_SH = "https://x.ai/cli/install.sh";
 const GROK_PS1 = "https://x.ai/cli/install.ps1";
+const OPENCODE_SH = "https://opencode.ai/v2/install";
 const POWERSHELL_ARGS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"];
 const COPILOT_PACKAGE_DIR =
   "C:\\Users\\user\\AppData\\Local\\Microsoft\\WinGet\\Packages\\GitHub.Copilot_Microsoft.Winget.Source_8wekyb3d8bbwe";
@@ -109,8 +113,8 @@ const WINGET_ARGS = [
   "--accept-source-agreements",
 ];
 
-/** Hand-written hosts for the pure planner and path tests: a user on each platform, no vendor
- *  knobs set, no profile file present. */
+/** Hand-written hosts for the pure planner and path tests: a user on each platform with a bash
+ *  login shell, no vendor knobs set, no profile file present. */
 function host(platform: NodeJS.Platform, over: Partial<InstallHost> = {}): InstallHost {
   const windows = platform === "win32";
   return {
@@ -124,6 +128,10 @@ function host(platform: NodeJS.Platform, over: Partial<InstallHost> = {}): Insta
     entry: () => ({ kind: "absent" }),
     realpath: (path) => path,
     isFile: () => false,
+    avx2: () => true,
+    musl: () => false,
+    tmpdir: windows ? "C:\\Users\\user\\AppData\\Local\\Temp" : "/tmp",
+    loginShell: () => (windows ? null : "/bin/bash"),
     ...over,
   };
 }
@@ -135,7 +143,11 @@ const LATEST_POSIX_LINES = [
   `curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh`,
   `curl -fsSL ${AGY_SH} | bash`,
   `curl -fsSL ${GROK_SH} | bash`,
+  `curl -fsSL ${OPENCODE_SH} | bash`,
 ];
+
+/** The latest lines less grok's: what a run that refuses grok spawns. */
+const LATEST_WITHOUT_GROK = LATEST_POSIX_LINES.filter((line) => !line.includes(GROK_SH));
 
 /** Each vendor's documented POSIX installer line, latest and pinned; agy's takes no pin, grok's a positional version. */
 const POSIX_INSTALLER_ROWS: Array<[AgentCli, string | null, string]> = [
@@ -405,7 +417,7 @@ const BINARY_PATH_ROWS: Array<[string, AgentCli, InstallHost, string]> = [
 test(
   "installedBinaryPath follows each vendor's script: ~/.local/bin by default, CODEX_INSTALL_DIR " +
     "and PREFIX when set, /usr/local for a root Copilot install, the Windows dirs, winget's package " +
-    "directory for the Copilot CLI, and ~/.grok/bin (GROK_BIN_DIR) for the Grok CLI on every platform",
+    "directory for the Copilot CLI, and ~/.grok/bin (GROK_BIN_DIR) for the Grok CLI",
   () => {
     for (const [name, cli, at, path] of BINARY_PATH_ROWS) {
       expect(installedBinaryPath(cli, at), name).toBe(path);
@@ -413,7 +425,8 @@ test(
     // The Codex POSIX installer symlinks codex (and on macOS codex-code-mode-host) into the release
     // its `current` link selects.
     const plan = planCliInstall(CODEX, null, host("darwin", { env: { SHELL: "/bin/zsh" } }), false);
-    expect(plan.kind === "run" ? plan.command.writes : []).toEqual([
+    const writes = plan.kind === "run" ? plan.command.writes : [];
+    expect(writes.slice(0, 4)).toEqual([
       {
         kind: "link",
         path: "/home/user/.local/bin/codex",
@@ -430,6 +443,10 @@ test(
         path: "/home/user/.zprofile",
         detail: "a PATH block it appends when its directory is not on PATH",
       },
+    ]);
+    // The binary's own per-run dir follows the installer's rows; its OS word is Rust's (macos).
+    expect(writes.slice(4).map((write) => write.path)).toEqual([
+      "/home/user/.codex/tmp/arg0-macos/codex-arg0<random>/",
     ]);
   },
 );
@@ -875,10 +892,9 @@ test("the Grok plan ends with copilot-env's removal of grok's agent, signed as i
   expect(VENDORS.grok.ownsAlias(windows([grokExe]), agentExe)).toBe(false);
 });
 
-/** The PATH edit a vendor's script discloses: the last write of its plan. */
+/** The PATH edit a vendor's script discloses: the last write of its installer (the plan puts the binary's first-run rows after it). */
 function pathEdit(cli: AgentCli, at: InstallHost): VendorWrite | undefined {
-  const plan = planCliInstall(cli, null, at, false);
-  return plan.kind === "run" ? plan.command.writes.at(-1) : undefined;
+  return VENDORS[cli.command].writes(at, installedBinaryPath(cli, at)).at(-1);
 }
 
 /** A Linux bash host on which exactly `present` exist. */
@@ -927,6 +943,18 @@ const COPILOT_PROFILE_ROWS: Array<[string, InstallHost, string]> = [
     "/home/user/cfg/fish/conf.d/copilot.fish",
   ],
   ["no SHELL (sh)", host("linux"), "/home/user/.profile"],
+];
+
+/** Codex's own row the plan puts after its installer's (Vendor.firstRun), in the Windows plan below. */
+const CODEX_WINDOWS_FIRST_RUN_PATHS = [
+  "C:\\Users\\user\\.codex\\tmp\\arg0-windows\\codex-arg0<random>\\",
+];
+
+/** Copilot's own rows the plan puts after winget's (Vendor.firstRun), in the Windows plan below. */
+const COPILOT_WINDOWS_FIRST_RUN_PATHS = [
+  "C:\\Users\\user\\AppData\\Local\\copilot\\pkg\\<os>-<arch>\\<version>\\",
+  "C:\\Users\\user\\.copilot\\logs\\",
+  "C:\\Users\\user\\AppData\\Local\\Temp\\node-compile-cache\\",
 ];
 
 /** The visible bin dir is a junction (its Ensure-Junction) into the standalone tree's current release. */
@@ -1024,9 +1052,12 @@ test("the disclosed profile file is the one each vendor's script picks from the 
       detail: "a PATH line it offers to append when its directory is not on PATH",
     });
   }
+  // The plan's rows: the installer's, then the binary's own (Vendor.firstRun), pinned by path.
   const codexWindows = planCliInstall(CODEX, null, host("win32"), false);
-  expect(codexWindows.kind === "run" ? codexWindows.command.writes : null).toEqual(
-    CODEX_WINDOWS_WRITES,
+  const codexWrites = codexWindows.kind === "run" ? codexWindows.command.writes : [];
+  expect(codexWrites.slice(0, CODEX_WINDOWS_WRITES.length)).toEqual(CODEX_WINDOWS_WRITES);
+  expect(codexWrites.slice(CODEX_WINDOWS_WRITES.length).map((write) => write.path)).toEqual(
+    CODEX_WINDOWS_FIRST_RUN_PATHS,
   );
   const winget = planCliInstall(
     COPILOT,
@@ -1034,7 +1065,11 @@ test("the disclosed profile file is the one each vendor's script picks from the 
     host("win32", { env: { ProgramFiles: "D:\\Program Files" } }),
     false,
   );
-  expect(winget.kind === "run" ? winget.command.writes : null).toEqual(WINGET_WRITES);
+  const wingetWrites = winget.kind === "run" ? winget.command.writes : [];
+  expect(wingetWrites.slice(0, WINGET_WRITES.length)).toEqual(WINGET_WRITES);
+  expect(wingetWrites.slice(WINGET_WRITES.length).map((write) => write.path)).toEqual(
+    COPILOT_WINDOWS_FIRST_RUN_PATHS,
+  );
 });
 
 // --cooldown pins a release; the proof's `--version` line names whatever landed. A substring
@@ -1162,6 +1197,9 @@ interface Fixture {
   /** The Grok installer's bin dir under the fixture HOME, on PATH beside vendorBin. */
   grokBin: string;
 
+  /** The OpenCode installer's bin dir under the fixture HOME, on PATH beside vendorBin. */
+  opencodeBin: string;
+
   /** HOME for the run: the vendors' writes, CODEX_HOME and CLAUDE_CONFIG_DIR all sit under it. */
   home: string;
 
@@ -1199,6 +1237,11 @@ const VENDOR_KNOBS = [
   "GROK_VERSION",
   "GROK_DEPLOYMENT_KEY",
   "TMPDIR",
+  "TMP",
+  "TEMP",
+  "VERSION",
+  "OPENCODE_CONFIG_DIR",
+  "GITHUB_PATH",
 ] as const;
 
 /** A hand-written GitHub release row published `daysAgo` days before the run. */
@@ -1260,14 +1303,38 @@ function grokPackument(): object {
   };
 }
 
+/** A hand-written packument for the OpenCode rows: `latest` 2.4.6 two days old, 2.4.5 six, 2.4.4
+ *  eight; the `dev` tag's build carries no plain version. */
+function opencodePackument(): object {
+  const at = (daysAgo: number): string => new Date(Date.now() - daysAgo * DAY_MS).toISOString();
+  return {
+    "dist-tags": { latest: "2.4.6", dev: "0.0.0-dev-9" },
+    time: {
+      created: at(90),
+      modified: at(0),
+      "2.4.4": at(8),
+      "2.4.5": at(6),
+      "2.4.6": at(2),
+      "0.0.0-dev-9": at(0),
+    },
+    versions: { "2.4.4": {}, "2.4.5": {}, "2.4.6": {}, "0.0.0-dev-9": {} },
+  };
+}
+
 /** The npm answers an aged row's fixture gives: the Grok packument above. */
 const GROK_NPM = { "@xai-official/grok": grokPackument() };
+
+/** The npm answers for both npm vendors. */
+const NPM_PACKUMENTS = { ...GROK_NPM, "@opencode/cli": opencodePackument() };
 
 /** The download the Grok pick must have on the fixture's host: this OS, the arch the fixture pins (x64, whatever the real probe would find under Rosetta or on Apple Silicon). */
 const GROK_BUILD = `grok-2.3.9-${process.platform === "darwin" ? "macos" : "linux"}-x86_64`;
 
 /** The file the fake Grok installer lands under ~/.grok/downloads/ and links its names to, named as the real one names its download. */
 const GROK_DOWNLOAD = `grok-${process.platform === "darwin" ? "macos" : "linux"}-x86_64`;
+
+/** The tarball the OpenCode pick must have on npm for the fixture's host: this OS, x64 with AVX2 on a glibc libc, as the fixture pins them. */
+const OPENCODE_BUILD = `cli-${process.platform === "darwin" ? "darwin" : "linux"}-x64-2.4.4.tgz`;
 
 /** The base the Grok installer reads its channel pointer and downloads from first. */
 const XAI = "https://x.ai/cli";
@@ -1292,9 +1359,9 @@ function responseFor(answer: Answer): Promise<Response> {
   return Promise.resolve(new Response(answer === 204 ? null : "2.4.0\n", { status: answer }));
 }
 
-/** A fetch answering the npm registry from `npm` (a packument, or an HTTP status) and every other
- *  URL, the vendor's pointer and downloads among them, from `answer`; `asked` collects
- *  `METHOD url` in order. */
+/** A fetch answering the npm registry's packuments from `npm` (a packument, or an HTTP status)
+ *  and every other URL, the vendors' pointers and downloads and the registry's tarballs (`/-/`)
+ *  among them, from `answer`; `asked` collects `METHOD url` in order. */
 function webFetch(
   npm: Record<string, object | number>,
   answer: (url: URL) => Answer = () => 200,
@@ -1303,11 +1370,12 @@ function webFetch(
   return (input, init) => {
     const url = new URL(input);
     asked.push(`${init?.method ?? "GET"} ${url.href}`);
-    if (url.hostname !== "registry.npmjs.org") return responseFor(answer(url));
-    const packument = npm[decodeURIComponent(url.pathname.slice(1))] ?? 404;
-    return typeof packument === "number"
-      ? responseFor(packument)
-      : Promise.resolve(Response.json(packument));
+    const packument = url.hostname === "registry.npmjs.org" && !url.pathname.includes("/-/");
+    if (!packument) return responseFor(answer(url));
+    const document = npm[decodeURIComponent(url.pathname.slice(1))] ?? 404;
+    return typeof document === "number"
+      ? responseFor(document)
+      : Promise.resolve(Response.json(document));
   };
 }
 
@@ -1551,6 +1619,308 @@ test("the Grok build check tests the pointer's body per platform (POSIX strips t
   ]);
 });
 
+/** OpenCode's plan on `at`, which always runs: no refusal, no PATH lead. */
+function opencodePlan(at: InstallHost): InstallerCommand {
+  const plan = planCliInstall(OPENCODE, null, at, false);
+  if (plan.kind !== "run") throw new Error("the OpenCode plan runs on every host");
+  return plan.command;
+}
+
+/** The rc rows of OpenCode's plan, as paths: the rows at a path of the shell's, not one of OpenCode's own. */
+function opencodeRcRows(at: InstallHost): string[] {
+  return opencodePlan(at)
+    .writes.filter((write) => !write.path.includes("opencode"))
+    .map((write) => write.path);
+}
+
+/** A host's `isFile` answering yes for `present` alone. */
+function rcFiles(...present: string[]): InstallHost["isFile"] {
+  return (path) => present.includes(path);
+}
+
+/** The rc file the OpenCode plan names per shell and files present (the test below says the rule). */
+const OPENCODE_RC_ROWS: Array<[string, InstallHost, string[]]> = [
+  [
+    "bash, .profile alone",
+    host("linux", { env: { SHELL: "/bin/bash" }, isFile: rcFiles("/home/user/.profile") }),
+    ["/home/user/.profile"],
+  ],
+  [
+    "bash, .bash_profile before .profile",
+    host("linux", {
+      env: { SHELL: "/bin/bash" },
+      isFile: rcFiles("/home/user/.bash_profile", "/home/user/.profile"),
+    }),
+    ["/home/user/.bash_profile"],
+  ],
+  [
+    "bash under XDG_CONFIG_HOME",
+    host("linux", {
+      env: { SHELL: "/bin/bash", XDG_CONFIG_HOME: "/home/user/cfg" },
+      isFile: rcFiles("/home/user/cfg/bash/.bashrc"),
+    }),
+    ["/home/user/cfg/bash/.bashrc"],
+  ],
+  ["bash with none", host("linux", { env: { SHELL: "/bin/bash" } }), []],
+  [
+    "bash with a directory named .bashrc",
+    host("linux", { env: { SHELL: "/bin/bash" }, exists: rcFiles("/home/user/.bashrc") }),
+    [],
+  ],
+  [
+    "zsh with none makes .zshrc",
+    host("darwin", { env: { SHELL: "/bin/zsh" } }),
+    ["/home/user/.zshrc"],
+  ],
+  [
+    "zsh under ZDOTDIR",
+    host("darwin", {
+      env: { SHELL: "/bin/zsh", ZDOTDIR: "/home/user/.config/zsh" },
+      isFile: rcFiles("/home/user/.config/zsh/.zshenv"),
+    }),
+    ["/home/user/.config/zsh/.zshenv"],
+  ],
+  [
+    "zsh through a symlinked .zshrc",
+    host("linux", {
+      env: { SHELL: "/usr/bin/zsh" },
+      isFile: rcFiles("/home/user/.zshrc"),
+      realpath: (path) => (path === "/home/user/.zshrc" ? "/home/user/dotfiles/zshrc" : path),
+    }),
+    ["/home/user/dotfiles/zshrc"],
+  ],
+  [
+    "fish with none makes config.fish",
+    host("linux", { env: { SHELL: "/usr/bin/fish" } }),
+    ["/home/user/.config/fish/config.fish"],
+  ],
+  [
+    "fish",
+    host("linux", {
+      env: { SHELL: "/usr/bin/fish" },
+      isFile: rcFiles("/home/user/.config/fish/config.fish"),
+    }),
+    ["/home/user/.config/fish/config.fish"],
+  ],
+  [
+    "sh takes /etc/profile",
+    host("linux", { env: { SHELL: "/bin/sh" }, isFile: rcFiles("/etc/profile") }),
+    ["/etc/profile"],
+  ],
+  [
+    "ksh gets no edit",
+    host("linux", { env: { SHELL: "/usr/bin/ksh" }, isFile: rcFiles("/home/user/.bashrc") }),
+    [],
+  ],
+  [
+    "no SHELL takes the login shell",
+    host("linux", { loginShell: () => "/usr/bin/zsh", isFile: rcFiles("/home/user/.zshrc") }),
+    ["/home/user/.zshrc"],
+  ],
+  [
+    "an earlier plan's .bashrc",
+    host("linux", { env: { SHELL: "/bin/bash" }, planned: new Set(["/home/user/.bashrc"]) }),
+    ["/home/user/.bashrc"],
+  ],
+];
+
+// The OpenCode installer (https://opencode.ai/v2/install, read 2026-12-10) picks its rc file by
+// `basename "$SHELL"`, which the bash it runs under fills from the login shell when the environment
+// has none: the first of the shell's candidates that is a regular file, `${ZDOTDIR:-$HOME}`
+// and `${XDG_CONFIG_HOME:-~/.config}` spelled in; a zsh or fish host with none gets its main file
+// made; bash with none, or another shell, gets no edit. The script's `-f` is the host's isFile, so a
+// file `exists` knows but `isFile` denies (a directory) is skipped as the script skips it, and a
+// symlinked rc file is written through to its target. A dry run after an earlier plan takes the
+// first candidate that plan may create, as conditional.
+test(
+  "the OpenCode rc row is the first rc file of SHELL's (the login shell's with none) that is a regular file, under ZDOTDIR and " +
+    "XDG_CONFIG_HOME, through a symlink to its target, a made ~/.zshrc or config.fish when zsh or " +
+    "fish has none, nothing for bash with none or another shell, and an earlier plan's file as conditional",
+  () => {
+    for (const [name, at, expected] of OPENCODE_RC_ROWS) {
+      expect(opencodeRcRows(at), name).toEqual(expected);
+    }
+  },
+);
+
+// The script's `>>` goes through the kernel, which resolves a relative link against the real path
+// of the link's own directory. A hand-made tree: ZDOTDIR is a link to a dotfiles dir whose .zshrc
+// is a relative link into a sibling dir, so a normalization of the link's text under ZDOTDIR would
+// name a file that does not exist.
+test.skipIf(process.platform === "win32")(
+  "the OpenCode rc row names the file a chain of links reaches as the kernel resolves it: a relative link under a linked ZDOTDIR lands beside the link's real directory",
+  () => {
+    let dir = tempDir("copilot-setup-rc-links-");
+    try {
+      mkdirSync(join(dir, "dotfiles", "shared"), { recursive: true });
+      mkdirSync(join(dir, "dotfiles", "zsh"), { recursive: true });
+      mkdirSync(join(dir, ".config"), { recursive: true });
+      writeFileSync(join(dir, "dotfiles", "shared", "zshrc"), "");
+      symlinkSync(join("..", "shared", "zshrc"), join(dir, "dotfiles", "zsh", ".zshrc"));
+      symlinkSync(join(dir, "dotfiles", "zsh"), join(dir, ".config", "zsh"));
+      const at = host("linux", {
+        home: dir,
+        env: { SHELL: "/bin/zsh", ZDOTDIR: join(dir, ".config", "zsh") },
+        isFile: (path) => existsSync(path) && statSync(path).isFile(),
+        realpath: realpathSync,
+      });
+      // The rc row by its file name: the temp dir's own path may hold the word opencode.
+      const rcRows = opencodePlan(at)
+        .writes.map((write) => write.path)
+        .filter((path) => path.endsWith("zshrc"));
+      expect(rcRows).toEqual([join(realpathSync(dir), "dotfiles", "shared", "zshrc")]);
+    } finally {
+      dir = removeDir(dir);
+    }
+  },
+);
+
+// The OpenCode write table per platform, as the script (lines 353-417, 428-524) and the binary's
+// first run (opencode 2.5.1, scratch home, 2026-12-10) land them: the staging dir under the
+// script's ${TMPDIR:-/tmp}, the binary and the shim in the fixed ~/.opencode/bin, the rc row,
+// under GitHub Actions the GITHUB_PATH append, then the binary's roots under the XDG homes
+// (OPENCODE_CONFIG_DIR over the config one), its logger's lock dir beside its log, and its own dir
+// under the runtime's temp dir, which is node's os.tmpdir rule (TMP counts, the script's TMPDIR
+// read does not); on Windows copilot-env's steps stage under that runtime dir, then the copy, the
+// cmd shim, the User PATH, the append, and the same roots under the profile.
+test(
+  "the OpenCode writes follow TMPDIR for the staging dir, the runtime's temp dir for the binary's " +
+    "own, the XDG homes and OPENCODE_CONFIG_DIR, GITHUB_PATH under Actions, and the profile on " +
+    "Windows, in landing order",
+  () => {
+    const paths = (at: InstallHost): string[] => opencodePlan(at).writes.map((write) => write.path);
+    const linux = host("linux", {
+      tmpdir: "/scratch",
+      env: {
+        SHELL: "/bin/bash",
+        TMP: "/scratch",
+        XDG_DATA_HOME: "/data",
+        XDG_CACHE_HOME: "/cache",
+        OPENCODE_CONFIG_DIR: "/cfg/oc",
+        XDG_STATE_HOME: "/state",
+        GITHUB_ACTIONS: "true",
+        GITHUB_PATH: "/runner/add_path",
+      },
+    });
+    expect(paths(linux)).toEqual([
+      "/tmp/opencode_install_<pid>/",
+      "/home/user/.opencode/bin/opencode",
+      "/home/user/.opencode/bin/opencode2",
+      "/runner/add_path",
+      "/data/opencode/log/opencode.log",
+      "/data/opencode/log/opencode.log.trim/",
+      "/data/opencode/repos/",
+      "/cache/opencode/bin/",
+      "/cfg/oc/",
+      "/state/opencode/",
+      "/scratch/opencode/",
+    ]);
+    // GITHUB_ACTIONS without GITHUB_PATH appends nowhere; the defaults sit under the home.
+    expect(paths(host("darwin", { env: { GITHUB_ACTIONS: "true" } }))).toEqual([
+      "/tmp/opencode_install_<pid>/",
+      "/home/user/.opencode/bin/opencode",
+      "/home/user/.opencode/bin/opencode2",
+      "/home/user/.local/share/opencode/log/opencode.log",
+      "/home/user/.local/share/opencode/log/opencode.log.trim/",
+      "/home/user/.local/share/opencode/repos/",
+      "/home/user/.cache/opencode/bin/",
+      "/home/user/.config/opencode/",
+      "/home/user/.local/state/opencode/",
+      "/tmp/opencode/",
+    ]);
+    const windows = opencodePlan(
+      host("win32", { env: { GITHUB_ACTIONS: "true", GITHUB_PATH: "D:\\a\\_temp\\add_path" } }),
+    );
+    expect(windows.writes.map((write) => [write.kind, write.path])).toEqual([
+      ["file", "C:\\Users\\user\\AppData\\Local\\Temp\\opencode_install_<pid>\\"],
+      ["file", "C:\\Users\\user\\.opencode\\bin\\opencode.exe"],
+      ["file", "C:\\Users\\user\\.opencode\\bin\\opencode2.cmd"],
+      ["value", "HKCU\\Environment\\Path"],
+      ["file", "D:\\a\\_temp\\add_path"],
+      ["file", "C:\\Users\\user\\.local\\share\\opencode\\log\\opencode.log"],
+      ["file", "C:\\Users\\user\\.local\\share\\opencode\\log\\opencode.log.trim\\"],
+      ["file", "C:\\Users\\user\\.local\\share\\opencode\\repos\\"],
+      ["file", "C:\\Users\\user\\.cache\\opencode\\bin\\"],
+      ["file", "C:\\Users\\user\\.config\\opencode\\"],
+      ["file", "C:\\Users\\user\\.local\\state\\opencode\\"],
+      ["file", "C:\\Users\\user\\AppData\\Local\\Temp\\opencode\\"],
+    ]);
+  },
+);
+
+// The OpenCode script reads `VERSION` when its line names none (line 31), on either OS through
+// copilot-env's Windows steps too: an inherited one is the pin the proof compares with, carried
+// off the line. --cooldown's npm pick comes first, and it is announced only once this host's
+// tarball answers a HEAD, the build spelled as the script spells it: `-baseline` without AVX2,
+// `-musl` on musl, `darwin-arm64` on Apple Silicon, `windows-x64` whatever the CPU (copilot-env's
+// steps download no baseline build); a pinned install reads no version pointer, so nothing but
+// the registry is asked, and a 404 on the tarball is no build.
+test(
+  "resolvePin carries an inherited VERSION for OpenCode on both platforms with the line bare, lets " +
+    "--cooldown override it once the host's npm tarball answers a HEAD with no pointer asked, spells " +
+    "the baseline, musl, and arm64 builds as the script does, and skips opencode naming the tarball " +
+    "when npm holds none",
+  async () => {
+    const asked: string[] = [];
+    const deps = { ...defaultCliInstallDeps(), fetch: webFetch(NPM_PACKUMENTS, () => 200, asked) };
+    for (const platform of ["linux", "win32"] as const) {
+      const inherited = host(platform, { env: { VERSION: "2.4.5" } });
+      const fromEnv = await resolvePin(OPENCODE, null, deps, inherited);
+      expect(fromEnv, platform).toMatchObject({ kind: "version", value: "2.4.5" });
+      const spelled = fromEnv.kind === "skipped" ? null : spelledPin(fromEnv);
+      const plan = planCliInstall(OPENCODE, spelled, inherited, false);
+      expect(plan.kind === "run" ? plan.command.line : null, platform).toBe(
+        opencodePlan(host(platform)).line,
+      );
+    }
+    expect(
+      await resolvePin(OPENCODE, 7, deps, host("linux", { env: { VERSION: "2.4.5" } })),
+    ).toMatchObject({ kind: "version", value: "2.4.4" });
+    expect(beyondRegistry(asked)).toEqual([]);
+    expect(asked.filter((line) => line.startsWith("HEAD "))).toEqual([
+      "HEAD https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.4.4.tgz",
+    ]);
+    const builds: Array<[string, InstallHost, string]> = [
+      ["baseline", host("linux", { avx2: () => false }), "linux-x64-baseline"],
+      ["musl", host("linux", { musl: () => true }), "linux-x64-musl"],
+      [
+        "baseline musl",
+        host("linux", { avx2: () => false, musl: () => true }),
+        "linux-x64-baseline-musl",
+      ],
+      ["apple silicon", host("darwin", { arch: "arm64", avx2: () => false }), "darwin-arm64"],
+      ["intel mac without avx2", host("darwin", { avx2: () => false }), "darwin-x64-baseline"],
+      ["windows arm64", host("win32", { arch: "arm64" }), "windows-arm64"],
+      ["windows without avx2", host("win32", { avx2: () => false }), "windows-x64"],
+    ];
+    for (const [name, at, target] of builds) {
+      const heads: string[] = [];
+      const picked = await resolvePin(
+        OPENCODE,
+        7,
+        { ...deps, fetch: webFetch(NPM_PACKUMENTS, () => 200, heads) },
+        at,
+      );
+      expect(picked.kind, name).toBe("version");
+      expect(
+        heads.filter((line) => line.startsWith("HEAD ")),
+        name,
+      ).toEqual([
+        `HEAD https://registry.npmjs.org/@opencode/cli-${target}/-/cli-${target}-2.4.4.tgz`,
+      ]);
+    }
+    const missing = {
+      ...deps,
+      fetch: webFetch(NPM_PACKUMENTS, (url) => (url.pathname.includes("/-/") ? 404 : 200)),
+    };
+    const skipped = await resolvePin(OPENCODE, 7, missing, host("linux"));
+    expect(skipped.kind).toBe("skipped");
+    expect(skipped.kind === "skipped" ? skipped.headline : "").toContain(
+      "No cli-linux-x64-2.4.4.tgz",
+    );
+  },
+);
+
 /**
  * Nothing real may satisfy a look: PATH holds the fixture bin (`sh` for the shims plus any
  * pre-existing copies) and the vendors' install dirs under the fixture HOME; SHELL is bash and
@@ -1558,7 +1928,7 @@ test("the Grok build check tests the pointer's body per platform (POSIX strips t
  * Every vendor knob the planners read is cleared (VENDOR_KNOBS), so the fixture writes under its
  * scratch HOME alone.
  */
-function stageFixture(opts: {
+interface FixtureOpts {
   /** Where each CLI's installer leaves its binary; "vendor-dir" when absent. */
   lands?: Partial<Record<Command, Landing>>;
 
@@ -1591,28 +1961,87 @@ function stageFixture(opts: {
 
   /** The PATH look, where a row needs an answer no POSIX PATH can give (a `.cmd` shim). */
   look?: CliInstallDeps["look"];
-}): Fixture {
+}
+
+/** An `sh` script at `dest` answering `--version` with `body`, the fake binary every landing is. */
+function shim(dest: string, body = `echo "${basename(dest)} 9.9.9 (fake)"`): void {
+  mkdirSync(dirname(dest), { recursive: true });
+  writeFileSync(dest, `#!/bin/sh\n${body}\n`);
+  chmodSync(dest, 0o755);
+}
+
+/** The fake installer's landing for `command`: the binary where the vendor's script puts it, by
+ *  the fixture's own reckoning (~/.local/bin for most, ~/.opencode/bin for OpenCode), bar the Grok
+ *  script, which lands one download under ~/.grok/downloads and links its three names in
+ *  ~/.grok/bin to it. */
+function landFake(
+  opts: FixtureOpts,
+  command: InstallerCommand,
+  dirs: { home: string; vendorBin: string; grokBin: string },
+): InstallerResult {
+  if (opts.fails?.includes(command.cli)) return { status: 1 };
+  const landing = opts.lands?.[command.cli] ?? "vendor-dir";
+  if (landing === "nowhere") return { status: 0 };
+
+  const body = LANDING_BODY[landing](command.cli);
+  if (command.cli === "opencode") {
+    shim(join(dirs.home, ".opencode", "bin", "opencode"), body);
+    return { status: 0 };
+  }
+  if (command.cli !== "grok") {
+    shim(join(dirs.vendorBin, command.cli), body);
+    return { status: 0 };
+  }
+
+  const download = join(dirs.home, ".grok", "downloads", GROK_DOWNLOAD);
+  shim(download, body);
+  for (const name of GROK_LINK_NAMES) {
+    if (name === "agent" && opts.foreignGrokAgent) {
+      shim(join(dirs.grokBin, name), 'echo "copilot-env launcher"');
+      continue;
+    }
+    symlinkSync(download, join(dirs.grokBin, name));
+  }
+  return { status: 0 };
+}
+
+/** A fetch answering api.github.com from `releases` (pages, or an HTTP status) and every other URL from `elsewhere`. */
+function githubFetch(
+  releases: Record<string, unknown[][] | number>,
+  elsewhere: CliInstallDeps["fetch"],
+): CliInstallDeps["fetch"] {
+  return (input) => {
+    const url = new URL(input);
+    if (url.hostname !== "api.github.com") return elsewhere(input);
+    const repo = Object.keys(releases).find((name) => url.pathname.includes(`/repos/${name}/`));
+    const answer = repo === undefined ? 404 : (releases[repo] ?? 404);
+    if (typeof answer === "number") return Promise.resolve(new Response("", { status: answer }));
+    const page = Number(url.searchParams.get("page"));
+    return Promise.resolve(Response.json(answer[page - 1] ?? []));
+  };
+}
+
+function stageFixture(opts: FixtureOpts): Fixture {
   const dir = tempDir("copilot-setup-clis-");
   const pathBin = join(dir, "path-bin");
   const home = join(dir, "home");
   const vendorBin = join(home, ".local", "bin");
   const grokBin = join(home, ".grok", "bin");
+  const opencodeBin = join(home, ".opencode", "bin");
   const rcDir = join(dir, "rc");
-  for (const d of [pathBin, vendorBin, grokBin, rcDir]) mkdirSync(d, { recursive: true });
+  for (const d of [pathBin, vendorBin, grokBin, opencodeBin, rcDir]) {
+    mkdirSync(d, { recursive: true });
+  }
   const bashrc = join(rcDir, ".bashrc");
   writeFileSync(bashrc, "");
   symlinkSync("/bin/sh", join(pathBin, "sh"));
-
-  const shim = (dest: string, body = `echo "${basename(dest)} 9.9.9 (fake)"`): void => {
-    mkdirSync(dirname(dest), { recursive: true });
-    writeFileSync(dest, `#!/bin/sh\n${body}\n`);
-    chmodSync(dest, 0o755);
-  };
   for (const command of opts.preinstalled ?? []) shim(join(pathBin, command));
   for (const command of opts.brokenOnPath ?? [])
     shim(join(pathBin, command), "echo boom >&2; exit 1");
 
-  process.env.PATH = opts.vendorOffPath ? pathBin : [pathBin, vendorBin, grokBin].join(":");
+  process.env.PATH = opts.vendorOffPath
+    ? pathBin
+    : [pathBin, vendorBin, grokBin, opencodeBin].join(":");
   process.env.HOME = home;
   process.env.SHELL = "/bin/bash";
   for (const name of VENDOR_KNOBS) delete process.env[name];
@@ -1632,49 +2061,30 @@ function stageFixture(opts: {
 
   const runs: InstallerCommand[] = [];
   const real = defaultCliInstallDeps();
-  const releases = opts.releases ?? {};
-  const elsewhere = webFetch(opts.npm ?? {}, () => opts.artifacts ?? 200);
+  // The real host with its arch, AVX2, libc, and temp dir pinned: the build and the rows never
+  // depend on a probe or on this process's TMP and TEMP. The runtime's temp dir is its own, apart
+  // from the /tmp the installers stage under, so the two rows are pinned apart.
+  const host = (): InstallHost => ({
+    ...currentHost(),
+    arch: "x64",
+    avx2: () => true,
+    musl: () => false,
+    tmpdir: join(dir, "tmp"),
+  });
   const deps: CliInstallDeps = {
     run(command) {
       runs.push(command);
-      if (opts.fails?.includes(command.cli)) return { status: 1 };
-      const landing = opts.lands?.[command.cli] ?? "vendor-dir";
-      if (landing === "nowhere") return { status: 0 };
-
-      // The fake lands the binary where the vendor's script puts it, by the fixture's own
-      // reckoning: ~/.local/bin for most; the Grok script lands one download under
-      // ~/.grok/downloads and links its three names in ~/.grok/bin to it.
-      const body = LANDING_BODY[landing](command.cli);
-      if (command.cli !== "grok") {
-        shim(join(vendorBin, command.cli), body);
-        return { status: 0 };
-      }
-      const download = join(home, ".grok", "downloads", GROK_DOWNLOAD);
-      shim(download, body);
-      for (const name of GROK_LINK_NAMES) {
-        if (name === "agent" && opts.foreignGrokAgent) {
-          shim(join(grokBin, name), 'echo "copilot-env launcher"');
-          continue;
-        }
-        symlinkSync(download, join(grokBin, name));
-      }
-      return { status: 0 };
+      return landFake(opts, command, { home, vendorBin, grokBin });
     },
-    fetch: (input) => {
-      const url = new URL(input);
-      if (url.hostname !== "api.github.com") return elsewhere(input);
-      const repo = Object.keys(releases).find((name) => url.pathname.includes(`/repos/${name}/`));
-      const answer = repo === undefined ? 404 : (releases[repo] ?? 404);
-      if (typeof answer === "number") return Promise.resolve(new Response("", { status: answer }));
-      const page = Number(url.searchParams.get("page"));
-      return Promise.resolve(Response.json(answer[page - 1] ?? []));
-    },
+    fetch: githubFetch(
+      opts.releases ?? {},
+      webFetch(opts.npm ?? {}, () => opts.artifacts ?? 200),
+    ),
     look: opts.look ?? real.look,
     version: real.version,
-    // The real host with its arch pinned: the build the rows name never depends on the probe.
-    host: () => ({ ...currentHost(), arch: "x64" }),
+    host,
   };
-  return { dir, pathBin, vendorBin, grokBin, home, bashrc, runs, deps };
+  return { dir, pathBin, vendorBin, grokBin, opencodeBin, home, bashrc, runs, deps };
 }
 
 /** The keys a row's own snapshot restores: PATH and SHELL as stageFixture rewrites them, the homes it pins, the knobs it clears. */
@@ -1691,17 +2101,34 @@ const CLI_ENV_EXTRAS = [
 const CODEX_BASH_PROFILE = process.platform === "darwin" ? ".bash_profile" : ".bashrc";
 
 interface CliInstallRow {
+  /** The case, as the failure names it. */
   name: string;
+
+  /** The fixture's landings, failures, copies on PATH, and web answers. */
   opts: Parameters<typeof stageFixture>[0];
+
+  /** The `agent shell` arguments. */
   args: Parameters<typeof runShell>[0];
+
+  /** Lines the run's output must carry. */
   lines: (fixture: Fixture) => readonly string[];
+
+  /** Plan rows a dry run must carry once each, under its header. */
   plan?: (fixture: Fixture) => readonly string[];
 
   /** What the run left on disk beyond the rc file and the config, where a row changes it. */
   disk?: (fixture: Fixture) => void;
+
+  /** Lines the run's output must not carry. */
   never: readonly string[];
+
+  /** The installer lines handed to the fake runner, in order. */
   runs: readonly string[];
+
+  /** Whether the launchers key reads true afterwards. */
   launchers: boolean;
+
+  /** Whether the shell block landed in the rc file. */
   wired: boolean;
 }
 
@@ -1746,11 +2173,24 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
         : []),
       // copilot-env's own line lands through the seam once the installer ran, before the proof.
       `deleted -> ${join(f.grokBin, "agent")} (grok's second name, the same as copilot-env's agent; copilot-env removes it, by copilot-env)`,
+      // OpenCode's rows: the bash fixture HOME holds no rc file, so no PATH line is planned; the
+      // binary's own first-run writes follow the installer's.
+      "created -> /tmp/opencode_install_<pid>/ (the npm tarball and the package it unpacks, removed again, by the OpenCode CLI installer)",
+      `created -> ${join(f.opencodeBin, "opencode")} (the tarball's opencode, moved into place, by the OpenCode CLI installer)`,
+      `created -> ${join(f.opencodeBin, "opencode2")} (its second name, a #!/bin/sh exec of opencode; an older opencode2, opencode2.exe, or opencode2.cmd removed first, by the OpenCode CLI installer)`,
+      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log.trim")}/ (a lock dir its logger makes and removes again, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.home, ".local", "share", "opencode", "repos")}/ (empty, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.home, ".cache", "opencode", "bin")}/ (empty, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.home, ".config", "opencode")}/ (empty, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.home, ".local", "state", "opencode")}/ (empty, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.dir, "tmp", "opencode")}/ (a temp dir of its own, left empty, by the OpenCode CLI's first run)`,
       `Claude Code CLI: claude 9.9.9 (fake) (${join(f.vendorBin, "claude")}).`,
       `GitHub Copilot CLI: copilot 9.9.9 (fake) (${join(f.vendorBin, "copilot")}).`,
       `Codex CLI: codex 9.9.9 (fake) (${join(f.vendorBin, "codex")}).`,
       `Antigravity CLI: agy 9.9.9 (fake) (${join(f.vendorBin, "agy")}).`,
       `Grok CLI: grok 9.9.9 (fake) (${join(f.grokBin, "grok")}).`,
+      `OpenCode CLI: opencode 9.9.9 (fake) (${join(f.opencodeBin, "opencode")}).`,
       "Set shell.launchers to true (`shell clis` turns the launchers on).",
       "Launchers: enabled (the shell.launchers config key)",
     ],
@@ -1758,7 +2198,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     disk: (f) => {
       expect(readdirSync(f.grokBin).sort()).toEqual(["gork", "grok"]);
     },
-    never: ["Could not", "shadows", "would write"],
+    never: ["Could not", "shadows", "would write", "a PATH line it appends"],
     runs: LATEST_POSIX_LINES,
     launchers: true,
     wired: true,
@@ -1788,6 +2228,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     lines: (f) => [
       `Antigravity CLI: agy 9.9.9 (fake) (${join(f.vendorBin, "agy")}).`,
       `Grok CLI: grok 9.9.9 (fake) (${join(f.grokBin, "grok")}).`,
+      `OpenCode CLI: opencode 9.9.9 (fake) (${join(f.opencodeBin, "opencode")}).`,
       "Set shell.launchers to true (`shell clis` turns the launchers on).",
       "Shell block: not written (--no-rc); source it from a file of your own.",
       "Launchers: enabled (the shell.launchers config key)",
@@ -1807,6 +2248,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       "Codex CLI: codex 9.9.9 (fake)",
       "Antigravity CLI: agy 9.9.9 (fake)",
       "Grok CLI: grok 9.9.9 (fake)",
+      "OpenCode CLI: opencode 9.9.9 (fake)",
       "Launchers: enabled (the shell.launchers config key)",
     ],
     never: ["GitHub Copilot CLI: copilot"],
@@ -1815,10 +2257,10 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     wired: true,
   },
   {
-    name: "--cooldown pins codex and copilot to the newest stable release old enough, grok to the newest npm version old enough, puts claude on its stable channel, and leaves agy on its latest",
+    name: "--cooldown pins codex and copilot to the newest stable release old enough, grok and opencode to the newest npm version old enough, puts claude on its stable channel, and leaves agy on its latest",
     opts: {
       releases: { "github/copilot-cli": COPILOT_PAGES, "openai/codex": CODEX_PAGES },
-      npm: GROK_NPM,
+      npm: NPM_PACKUMENTS,
     },
     args: { clis: AGED },
     lines: () => [
@@ -1827,9 +2269,11 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       "Installing Codex CLI (0.163.0, the newest release at least 7 days old) through its vendor's installer ...",
       "Installing Antigravity CLI (latest; the installer takes no version and leaves an existing agy to update itself) through its vendor's installer ...",
       "Installing Grok CLI (2.3.9, the newest version at least 7 days old) through its vendor's installer ...",
+      "Installing OpenCode CLI (2.4.4, the newest version at least 7 days old) through its vendor's installer ...",
       "GitHub Copilot CLI proved 9.9.9, not the pinned v1.0.95.",
       "Codex CLI proved 9.9.9, not the pinned 0.163.0.",
       "Grok CLI proved 9.9.9, not the pinned 2.3.9.",
+      "OpenCode CLI proved 9.9.9, not the pinned 2.4.4.",
     ],
     never: ["Could not", "Antigravity CLI proved"],
     runs: [
@@ -1838,6 +2282,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh -s -- --release 0.163.0`,
       `curl -fsSL ${AGY_SH} | bash`,
       `curl -fsSL ${GROK_SH} | bash -s 2.3.9`,
+      `curl -fsSL ${OPENCODE_SH} | bash -s -- --version 2.4.4`,
     ],
     launchers: true,
     wired: true,
@@ -1846,7 +2291,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     name: "a --version line naming no version cannot be checked against the pin, and the proof says so instead of guessing",
     opts: {
       releases: { "github/copilot-cli": COPILOT_PAGES, "openai/codex": CODEX_PAGES },
-      npm: GROK_NPM,
+      npm: NPM_PACKUMENTS,
       lands: { codex: "unversioned" },
     },
     args: { clis: AGED },
@@ -1860,6 +2305,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh -s -- --release 0.163.0`,
       `curl -fsSL ${AGY_SH} | bash`,
       `curl -fsSL ${GROK_SH} | bash -s 2.3.9`,
+      `curl -fsSL ${OPENCODE_SH} | bash -s -- --version 2.4.4`,
     ],
     launchers: true,
     wired: true,
@@ -1868,7 +2314,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     name: "a week-old release on the second page is still the pin",
     opts: {
       releases: { "github/copilot-cli": COPILOT_PAGES, "openai/codex": CODEX_PAGED },
-      npm: GROK_NPM,
+      npm: NPM_PACKUMENTS,
     },
     args: { clis: AGED },
     lines: () => ["Installing Codex CLI (0.163.0, the newest release at least 7 days old)"],
@@ -1879,6 +2325,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `curl -fsSL ${CODEX_SH} | CODEX_NON_INTERACTIVE=1 sh -s -- --release 0.163.0`,
       `curl -fsSL ${AGY_SH} | bash`,
       `curl -fsSL ${GROK_SH} | bash -s 2.3.9`,
+      `curl -fsSL ${OPENCODE_SH} | bash -s -- --version 2.4.4`,
     ],
     launchers: true,
     wired: true,
@@ -1887,7 +2334,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     name: "a failed release lookup skips that CLI with its repo named; the rest still install",
     opts: {
       releases: { "github/copilot-cli": COPILOT_PAGES, "openai/codex": 404 },
-      npm: GROK_NPM,
+      npm: NPM_PACKUMENTS,
     },
     args: { clis: AGED },
     lines: () => [
@@ -1901,6 +2348,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `curl -fsSL ${COPILOT_SH} | VERSION=v1.0.95 bash`,
       `curl -fsSL ${AGY_SH} | bash`,
       `curl -fsSL ${GROK_SH} | bash -s 2.3.9`,
+      `curl -fsSL ${OPENCODE_SH} | bash -s -- --version 2.4.4`,
     ],
     launchers: true,
     wired: true,
@@ -1912,7 +2360,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
         "github/copilot-cli": COPILOT_PAGES,
         "openai/codex": [[release("rust-v0.164.0", 2)]],
       },
-      npm: GROK_NPM,
+      npm: NPM_PACKUMENTS,
     },
     args: { clis: AGED },
     lines: () => [
@@ -1925,6 +2373,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `curl -fsSL ${COPILOT_SH} | VERSION=v1.0.95 bash`,
       `curl -fsSL ${AGY_SH} | bash`,
       `curl -fsSL ${GROK_SH} | bash -s 2.3.9`,
+      `curl -fsSL ${OPENCODE_SH} | bash -s -- --version 2.4.4`,
     ],
     launchers: true,
     wired: true,
@@ -1951,17 +2400,24 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     wired: true,
   },
   {
-    name: "a Grok pick x.ai holds no build of for this machine skips grok with the build named, never a fresher version",
+    name: "a Grok pick x.ai holds no build of for this machine, or an OpenCode pick npm holds no tarball of, skips that CLI with the build named, never a fresher version",
     opts: {
       releases: { "github/copilot-cli": COPILOT_PAGES, "openai/codex": CODEX_PAGES },
-      npm: GROK_NPM,
+      npm: NPM_PACKUMENTS,
       artifacts: 404,
     },
     args: { clis: AGED },
     lines: () => [
       `No ${GROK_BUILD} to download for Grok CLI (2.3.9, the newest version at least 7 days old); skipping Grok CLI.`,
+      `No ${OPENCODE_BUILD} to download for OpenCode CLI (2.4.4, the newest version at least 7 days old); skipping OpenCode CLI.`,
     ],
-    never: ["Installing Grok CLI", "2.4.0", "Could not install"],
+    never: [
+      "Installing Grok CLI",
+      "Installing OpenCode CLI",
+      "2.4.0",
+      "2.4.6",
+      "Could not install",
+    ],
     runs: [
       `curl -fsSL ${CLAUDE_SH} | bash -s stable`,
       `curl -fsSL ${COPILOT_SH} | VERSION=v1.0.95 bash`,
@@ -1984,7 +2440,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `Antigravity CLI: agy 9.9.9 (fake) (${join(f.vendorBin, "agy")}).`,
     ],
     never: ["Installing Grok CLI", "Could not install"],
-    runs: LATEST_POSIX_LINES.slice(0, 4),
+    runs: LATEST_WITHOUT_GROK,
     launchers: true,
     wired: true,
   },
@@ -1998,7 +2454,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `Grok CLI is left alone: ${join(f.vendorBin, "agent")} is not Grok's, and its installer would replace it with a link to its download (GROK_BIN_DIR=${f.vendorBin}).`,
     ],
     never: ["Installing Grok CLI", "Could not install"],
-    runs: LATEST_POSIX_LINES.slice(0, 4),
+    runs: LATEST_WITHOUT_GROK,
     launchers: true,
     wired: true,
   },
@@ -2008,6 +2464,7 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     args: { clis: INSTALL },
     lines: (f) => [
       `Claude Code CLI: claude 9.9.9 (fake) (${join(f.vendorBin, "claude")}); ${f.vendorBin} is not on this shell's PATH: add it where the installer did not, then open a new shell.`,
+      `OpenCode CLI: opencode 9.9.9 (fake) (${join(f.opencodeBin, "opencode")}); ${f.opencodeBin} is not on this shell's PATH: add it where the installer did not, then open a new shell.`,
     ],
     never: ["Could not"],
     runs: LATEST_POSIX_LINES,
@@ -2090,6 +2547,8 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       "Would install Grok CLI (latest) through its vendor's installer.",
       `runs: curl -fsSL ${GROK_SH} | bash`,
       `with PATH led by ${f.grokBin}, the rest this shell's`,
+      "Would install OpenCode CLI (latest) through its vendor's installer.",
+      `runs: curl -fsSL ${OPENCODE_SH} | bash`,
       "Would set shell.launchers to true (`shell clis` turns the launchers on).",
       "Launchers: enabled (the shell.launchers config key)",
       "DRY RUN: nothing was written.",
@@ -2111,6 +2570,10 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       // copilot-env's own row reaches the plan by disclosure: the link it would remove never
       // reaches the overlay, since the installer never runs under a dry run.
       `deleted -> ${join(f.grokBin, "agent")} (grok's second name, the same as copilot-env's agent; copilot-env removes it, by copilot-env)`,
+      // OpenCode's bash pick is ~/.bashrc, which Codex's (Linux) and grok's plans name first, so
+      // its PATH line is conditional on that file being made; the shim row stands alone.
+      `created -> ${join(f.opencodeBin, "opencode2")} (its second name, a #!/bin/sh exec of opencode; an older opencode2, opencode2.exe, or opencode2.cmd removed first, by the OpenCode CLI installer)`,
+      `rewritten -> ${join(f.home, ".bashrc")} (a PATH line it appends when its directory is not on PATH, once the earlier installer creates the file, by the OpenCode CLI installer)`,
     ],
     never: ["Installing", "Set shell.launchers", "would write", "would link"],
     runs: [],
@@ -2139,8 +2602,8 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
     wired: false,
   },
   {
-    name: "--no-prereqs reports each CLI as found, absent, or broken with the reason, installs nothing, and leaves the launchers off",
-    opts: { preinstalled: ["claude"], brokenOnPath: ["codex"] },
+    name: "--no-prereqs reports each CLI as found, absent, or broken with the reason, puts a found binary's first-run rows on the ledger, installs nothing, and leaves the launchers off",
+    opts: { preinstalled: ["claude", "opencode"], brokenOnPath: ["codex"] },
     args: { clis: VERIFY },
     lines: (f) => [
       `Claude Code CLI: claude 9.9.9 (fake) (${join(f.pathBin, "claude")}).`,
@@ -2149,12 +2612,36 @@ const CLI_INSTALL_ROWS: readonly CliInstallRow[] = [
       `Codex CLI: ${join(f.pathBin, "codex")} is installed, but 'codex --version' did not run (exit 1; stderr: boom).`,
       "Antigravity CLI ('agy') is not installed; `agent shell clis` installs it.",
       "Grok CLI ('grok') is not installed; `agent shell clis` installs it.",
+      // The --version probe is the binary's first run: its writes are named before it runs, as the install pass names them.
+      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.dir, "tmp", "opencode")}${sep} (a temp dir of its own, left empty, by the OpenCode CLI's first run)`,
+      `OpenCode CLI: opencode 9.9.9 (fake) (${join(f.pathBin, "opencode")}).`,
       "Launchers: disabled (the shell.launchers config key)",
     ],
     never: ["Installing", "Would", "shell.launchers to true"],
     runs: [],
     launchers: false,
     wired: true,
+  },
+  {
+    name: "--no-prereqs under --dry-run plans a found binary's first-run rows and does not run it, still probes a binary with none, and writes nothing",
+    opts: { preinstalled: ["claude", "opencode"] },
+    args: { clis: VERIFY, dryRun: true },
+    lines: (f) => [
+      // A binary with no first-run rows is probed as ever: nothing of it writes.
+      `Claude Code CLI: claude 9.9.9 (fake) (${join(f.pathBin, "claude")}).`,
+      `OpenCode CLI: ${join(f.pathBin, "opencode")}, its version unchecked in the dry run (a run would write the files the plan names).`,
+      "DRY RUN: nothing was written.",
+    ],
+    plan: (f) => [
+      `created -> ${join(f.home, ".local", "share", "opencode", "log", "opencode.log")} (its log, its version unchecked in the dry run, by the OpenCode CLI's first run)`,
+      `created -> ${join(f.dir, "tmp", "opencode")}${sep} (a temp dir of its own, left empty, its version unchecked in the dry run, by the OpenCode CLI's first run)`,
+    ],
+    // The fake prints its version when run, and a probe that fails warns: neither line, so no spawn.
+    never: ["Installing", "Would install", "opencode 9.9.9", "'opencode --version' did not run"],
+    runs: [],
+    launchers: false,
+    wired: false,
   },
   {
     name: "--no-prereqs reads an npm .cmd shim on PATH as broken by its extension, with the uninstall line, and never spawns it",

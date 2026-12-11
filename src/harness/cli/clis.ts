@@ -1,6 +1,7 @@
 // The agent CLIs copilot-env installs (`agent shell clis`), probes (`agent health`), and spawns:
 // the look for an agent CLI, and the host facts the vendors' installers read.
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { win32 } from "node:path";
 import { consola } from "consola";
 import { errMessage } from "../../lib/errors/error.ts";
@@ -27,6 +28,7 @@ export const AGENT_CLIS = [
   { command: "codex", name: "Codex CLI" },
   { command: "agy", name: "Antigravity CLI" },
   { command: "grok", name: "Grok CLI" },
+  { command: "opencode", name: "OpenCode CLI" },
 ] as const;
 
 export type AgentCli = (typeof AGENT_CLIS)[number];
@@ -35,11 +37,12 @@ export type CliCommand = AgentCli["command"];
 /** A `--version` can cold-start a CLI, so seconds; a minute would be a hang. */
 const CLI_VERSION_TIMEOUT_MS = 15_000;
 
-/** One sysctl read answers at once; the bound is for a hung kernel call, never a wait. */
-const SYSCTL_TIMEOUT_MS = 5_000;
+/** One sysctl, ldd, or cpuinfo read answers at once; the bound is for a hung call, never a wait. */
+const HOST_PROBE_TIMEOUT_MS = 5_000;
 
-/** The one CLI also looked for at its install dir (resolveAgentCli says why). */
-const OFF_PATH_CLI = "grok" satisfies CliCommand;
+/** The CLIs also looked for at their install dir: each installer puts the binary in a dir of its
+ *  own and on PATH only through one shell's rc file (resolveAgentCli says why). */
+const OFF_PATH_CLIS: ReadonlySet<CliCommand> = new Set<CliCommand>(["grok", "opencode"]);
 
 export type VersionProof = { kind: "version"; line: string } | { kind: "failed"; detail: string };
 
@@ -50,8 +53,8 @@ export type AgentCliLook =
   | { kind: "absent" }
   | { kind: "command-script"; path: string; note: string };
 
-/** findCommand's shape: the raw look resolveAgentCli takes over PATH, then over grok's install
- *  dir; a test injects one. */
+/** findCommand's shape: the raw look resolveAgentCli takes over PATH, then over an off-PATH CLI's
+ *  install dir; a test injects one. */
 export type CommandFind = (command: string, path: string) => CommandLook;
 
 /** The line that removes a vendor's npm copy, or null for a vendor that ships no npm package. */
@@ -97,19 +100,56 @@ function hostEntry(path: string): HostEntry {
   }
 }
 
-/** The build the Grok installer selects: an x86_64 macOS process may be a Rosetta shell on Apple
- *  Silicon, which its install.sh detects through `sysctl -n hw.optional.arm64` (on PATH, else
- *  /usr/sbin/sysctl); the same probe here, so the download checked is the one it makes. */
-function hostArch(): NodeJS.Architecture {
-  if (process.platform !== "darwin" || process.arch !== "x64") return process.arch;
+/** The output of `sysctl -n <key>` (on PATH, else /usr/sbin/sysctl), trimmed, or null when it
+ *  fails: the macOS probes the Grok and OpenCode installers make. */
+function sysctlRead(key: string): string | null {
   const sysctl = findCommand("sysctl").kind === "found" ? "sysctl" : "/usr/sbin/sysctl";
-  const probe = spawnSync(sysctl, ["-n", "hw.optional.arm64"], {
+  const probe = spawnSync(sysctl, ["-n", key], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
-    timeout: SYSCTL_TIMEOUT_MS,
+    timeout: HOST_PROBE_TIMEOUT_MS,
     killSignal: LOOK_KILL_SIGNAL,
   });
-  return probe.stdout?.trim() === "1" ? "arm64" : process.arch;
+  return probe.status === 0 ? (probe.stdout?.trim() ?? null) : null;
+}
+
+/** The build the Grok installer selects: an x86_64 macOS process may be a Rosetta shell on Apple
+ *  Silicon, which its install.sh detects through `sysctl -n hw.optional.arm64`; the same probe
+ *  here, so the download checked is the one it makes. */
+function hostArch(): NodeJS.Architecture {
+  if (process.platform !== "darwin" || process.arch !== "x64") return process.arch;
+  return sysctlRead("hw.optional.arm64") === "1" ? "arm64" : process.arch;
+}
+
+/** Whether the CPU has AVX2, asked as the OpenCode installer asks on Linux and macOS (install
+ *  lines 136-149): the word in /proc/cpuinfo, `sysctl -n hw.optional.avx2_0`. A probe that fails
+ *  reads as no AVX2, as the script's does. Not asked on Windows, where copilot-env's own steps
+ *  download the plain build. */
+function hostAvx2(): boolean {
+  switch (process.platform) {
+    case "linux":
+      return /\bavx2\b/i.test(fs.readTextOrNull("/proc/cpuinfo") ?? "");
+    case "darwin":
+      return sysctlRead("hw.optional.avx2_0") === "1";
+    default:
+      return true;
+  }
+}
+
+/** Whether the libc is musl, as the OpenCode installer tells (install lines 122-133): an Alpine
+ *  release file, or the `ldd` on PATH saying so on either stream of `--version`. */
+function hostMusl(): boolean {
+  if (process.platform !== "linux") return false;
+  if (fs.exists("/etc/alpine-release")) return true;
+  const ldd = findCommand("ldd");
+  if (ldd.kind === "absent") return false;
+  const version = spawnSync(ldd.path, ["--version"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: HOST_PROBE_TIMEOUT_MS,
+    killSignal: LOOK_KILL_SIGNAL,
+  });
+  return /musl/i.test(`${version.stdout ?? ""}${version.stderr ?? ""}`);
 }
 
 export function currentHost(): InstallHost {
@@ -125,22 +165,25 @@ export function currentHost(): InstallHost {
     entry: hostEntry,
     realpath: fs.realpath,
     isFile: fs.isFile,
+    avx2: hostAvx2,
+    musl: hostMusl,
+    tmpdir: tmpdir(),
   };
 }
 
-/** The look for an agent CLI: PATH (`searchPath`), then for grok alone (OFF_PATH_CLI) the same look
- *  over its installer's bin dir, for a shell whose PATH lacks it. The Grok installer puts ~/.grok/bin
- *  on PATH through the rc file $SHELL names, so a shell $SHELL does not name (zsh under a bash
- *  $SHELL) can have the binary and not the entry. The path found is the one spawned. Every presence
- *  read of an agent CLI outside the installer's own PATH check is this look, over `find` (the raw
- *  look, findCommand; a test injects one). */
+/** The look for an agent CLI: PATH (`searchPath`), then for the CLIs of OFF_PATH_CLIS the same look
+ *  over their installer's bin dir, for a shell whose PATH lacks it. Those installers put their bin
+ *  dir (~/.grok/bin, ~/.opencode/bin) on PATH through the rc file $SHELL names, so a shell $SHELL
+ *  does not name (zsh under a bash $SHELL) can have the binary and not the entry. The path found
+ *  is the one spawned. Every presence read of an agent CLI outside the installer's own PATH check
+ *  is this look, over `find` (the raw look, findCommand; a test injects one). */
 export function resolveAgentCli(
   command: CliCommand,
   opts: { searchPath?: string; find?: CommandFind } = {},
 ): AgentCliLook {
   const { searchPath = currentPath(), find = findCommand } = opts;
   let look = find(command, searchPath);
-  if (look.kind === "absent" && command === OFF_PATH_CLI) {
+  if (look.kind === "absent" && OFF_PATH_CLIS.has(command)) {
     look = find(command, VENDORS[command].binDir(currentHost()));
   }
   return classifyAgentCli(command, look);

@@ -103,8 +103,29 @@ export const AGY_PROFILE_FILES = [
 /** The comment `agy install` writes above its PATH line in each of those files (agy 1.5.27). */
 export const AGY_PROFILE_MARKER = "# Added by Antigravity CLI installer";
 
-/** The User PATH the Codex and Antigravity Windows installers and winget edit. */
+/** The User PATH the Codex, Antigravity, and Grok Windows installers, winget, and copilot-env's OpenCode steps edit. */
 const WINDOWS_USER_PATH = "HKCU\\Environment\\Path";
+
+/** The OpenCode 2 installer: `bash -s -- --version <pin>` pins it, and the `VERSION` variable does when the line names none. */
+const OPENCODE_INSTALL_SH = "https://opencode.ai/v2/install";
+
+/** The npm package OpenCode 2 is published as: its `time` map dates each version for `--cooldown`, and its `latest` tag is the version the pointer names. */
+const OPENCODE_NPM_PACKAGE = "@opencode/cli";
+
+/** Where the OpenCode installer reads its version and package scope when its line names none (install line 180); a pinned install never reads it. */
+const OPENCODE_VERSION_POINTER = "https://opencode.ai/update/api/latest/cli/npm";
+
+/** The registry the OpenCode installer downloads one `@opencode/cli-<target>` tarball from (install line 5). */
+const NPM_REGISTRY = "https://registry.npmjs.org";
+
+/** The OpenCode installer's `os` word per platform (install lines 83-87); anything else is `linux`. */
+const OPENCODE_OS: Partial<Record<NodeJS.Platform, string>> = {
+  darwin: "darwin",
+  win32: "windows",
+};
+
+/** OpenCode's second name: the shim the installer writes beside the binary (install lines 396-417). */
+const OPENCODE_SHIM_NAME = "opencode2";
 
 /** What lstat finds at a path: nothing, a symlink with its raw target (dangling or not), anything
  *  else, or a refusal to look (EACCES, a transient fault). Fail-closed: a reader that must not
@@ -119,8 +140,9 @@ export type HostEntry =
  *  they write. The knobs `env` carries, as the installers read them: CODEX_INSTALL_DIR and
  *  CODEX_HOME (Codex), PREFIX, ZDOTDIR, and XDG_CONFIG_HOME (the Copilot CLI), XDG_DATA_HOME,
  *  XDG_STATE_HOME, XDG_CACHE_HOME, and CLAUDE_CONFIG_DIR (Claude Code), GROK_BIN_DIR,
- *  GROK_HOME, GROK_VERSION, GROK_CHANNEL, GROK_DEPLOYMENT_KEY, and TMPDIR (the Grok CLI), and
- *  SHELL (the profile picks). */
+ *  GROK_HOME, GROK_VERSION, GROK_CHANNEL, GROK_DEPLOYMENT_KEY, and TMPDIR (the Grok CLI),
+ *  VERSION, OPENCODE_CONFIG_DIR, GITHUB_ACTIONS, and GITHUB_PATH (the OpenCode CLI), and SHELL
+ *  (the profile picks). */
 export interface InstallHost {
   /** Picks the path flavour and each vendor's Windows arm, so any OS's plan is computable here. */
   platform: NodeJS.Platform;
@@ -150,8 +172,18 @@ export interface InstallHost {
   /** The canonical file a link chain reaches; throws where it dangles. */
   realpath(path: string): string;
 
-  /** A regular file, through links (the shell's `-f`): what Grok's own aliases must reach to be its, and what ends Antigravity's installer early. */
+  /** A regular file, through links (the shell's `-f`): what Grok's own aliases must reach to be its, what ends Antigravity's installer early, and the rc file OpenCode's picks. */
   isFile(path: string): boolean;
+
+  /** Whether the CPU has AVX2: the OpenCode installer downloads a `-baseline` build without it. */
+  avx2(): boolean;
+
+  /** Whether the libc is musl (Alpine): the OpenCode installer downloads a `-musl` build on it. */
+  musl(): boolean;
+
+  /** The OS temp dir this runtime computes (node's os.tmpdir): the one a bun-built binary such as
+   *  OpenCode's reads at its first run, and where copilot-env's Windows steps stage. */
+  tmpdir: string;
 
   /** A dry run only: the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
   planned?: ReadonlySet<string>;
@@ -181,15 +213,14 @@ type VendorReleases =
   | { kind: "channel"; pin: string; label: string }
   | { kind: "none"; label: string };
 
-/** A vendor's download for one version on one host, as its installer would make it: the
- *  pointer it probes first, the URLs it tries at that host in its order (the extensions `has`
- *  says the host can decode), and the same at its fallback host, taken only when the pointer
- *  does not answer. */
+/** A vendor's download for one version on one host, as its installer would make it: the URLs it
+ *  tries in its order (the extensions `has` says the host can decode), and for an installer with
+ *  a fallback host the pointer it probes first and the same URLs there, taken only when the
+ *  pointer does not answer. */
 export interface Artifact {
   name: string;
-  pointer: string;
   urls: string[];
-  fallbackUrls: string[];
+  fallback?: { pointer: string; urls: string[] };
 }
 
 /** A version an installer reads from this process's environment when its line names none. */
@@ -213,9 +244,10 @@ export interface Vendor {
   /** The vendor's documented one-liner for a POSIX shell. */
   posixLine(pin: string | null): string;
 
-  /** The vendor's PowerShell installer, or winget where that is all the vendor offers. */
+  /** The vendor's PowerShell installer, winget where that is all the vendor offers, or
+   *  copilot-env's PowerShell steps where the vendor ships only archives. */
   windows:
-    | { kind: "powershell"; line(pin: string | null): string }
+    | { kind: "powershell"; line(pin: string | null, host: InstallHost): string }
     | { kind: "winget"; id: string; manualDownload: string };
 
   /** The directory the installer puts the binary in, as its script resolves it from `host`
@@ -350,9 +382,11 @@ function grokArtifacts(
   const channel = knob(host, "GROK_CHANNEL") ?? "stable";
   return {
     name,
-    pointer: `${primary}/${channel}`,
     urls: suffixes.map((suffix) => `${primary}/${name}${suffix}`),
-    fallbackUrls: suffixes.map((suffix) => `${fallback}/${name}${suffix}`),
+    fallback: {
+      pointer: `${primary}/${channel}`,
+      urls: suffixes.map((suffix) => `${fallback}/${name}${suffix}`),
+    },
   };
 }
 
@@ -648,6 +682,257 @@ function grokWindowsWrites(host: InstallHost, binary: string): VendorWrite[] {
     ...grokDeploymentWrites(host, grokHome),
     { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
     grokSecondNameRemoval(host),
+  ];
+}
+
+/** The OpenCode installer's bin dir, `$HOME/.opencode/bin` (install line 70), with no knob. */
+function opencodeBinDir(host: InstallHost): string {
+  return pathOf(host).join(host.home, ".opencode", "bin");
+}
+
+/** The build the OpenCode installer picks on `host` (install lines 81-171): `<os>-<arch>`,
+ *  `-baseline` for an x64 CPU without AVX2, `-musl` for a musl libc. copilot-env's Windows steps
+ *  download the plain build, so no `-baseline` there. */
+function opencodeTarget(host: InstallHost): string {
+  const os = OPENCODE_OS[host.platform] ?? "linux";
+  const arch = host.arch === "arm64" ? "arm64" : "x64";
+  const baseline = host.platform !== "win32" && arch === "x64" && !host.avx2();
+  const musl = os === "linux" && host.musl();
+  return `${os}-${arch}${baseline ? "-baseline" : ""}${musl ? "-musl" : ""}`;
+}
+
+/** The OpenCode installer's download of `version` on `host`: the one npm tarball of the host's
+ *  build (install lines 215-234); a pinned install reads no pointer (line 179). */
+function opencodeArtifacts(version: string, host: InstallHost): Artifact {
+  const target = opencodeTarget(host);
+  const name = `cli-${target}-${version}.tgz`;
+  return { name, urls: [`${NPM_REGISTRY}/${OPENCODE_NPM_PACKAGE}-${target}/-/${name}`] };
+}
+
+/** The OS temp dir the OpenCode installer stages in, `${TMPDIR:-/tmp}` (install line 355); on
+ *  Windows the runtime's, which copilot-env's steps take from the plan. */
+function opencodeStagingDir(host: InstallHost): string {
+  if (host.platform === "win32") return host.tmpdir;
+  return knob(host, "TMPDIR") ?? "/tmp";
+}
+
+/** The rc files the OpenCode installer tries for the shell `basename "$SHELL"` names (install
+ *  lines 446-469) in its order, the file it makes when none exists (lines 480-489: zsh and fish
+ *  only), and what it appends: an `export PATH=` line, or fish's `fish_add_path`. */
+interface OpencodeProfileRule {
+  candidates: string[];
+  made: string | null;
+  label: "PATH" | "fish_add_path";
+}
+
+/** The rule for `host`, or null for a shell the script edits no file for (lines 512-516). */
+function opencodeProfileRule(host: InstallHost): OpencodeProfileRule | null {
+  const at = (...segments: string[]): string => posix.join(host.home, ...segments);
+  const xdg = knob(host, "XDG_CONFIG_HOME") ?? at(".config");
+  const zdot = knob(host, "ZDOTDIR") ?? host.home;
+  const label = "PATH";
+  switch (posix.basename(host.env.SHELL ?? "")) {
+    case "fish": {
+      const config = at(".config", "fish", "config.fish");
+      return { candidates: [config], made: config, label: "fish_add_path" };
+    }
+    case "zsh":
+      return {
+        candidates: [
+          posix.join(zdot, ".zshrc"),
+          posix.join(zdot, ".zshenv"),
+          posix.join(xdg, "zsh", ".zshrc"),
+          posix.join(xdg, "zsh", ".zshenv"),
+        ],
+        made: posix.join(zdot, ".zshrc"),
+        label,
+      };
+    case "bash":
+      return {
+        candidates: [
+          at(".bashrc"),
+          at(".bash_profile"),
+          at(".profile"),
+          posix.join(xdg, "bash", ".bashrc"),
+          posix.join(xdg, "bash", ".bash_profile"),
+        ],
+        made: null,
+        label,
+      };
+    case "ash":
+    case "sh":
+      return { candidates: [at(".ashrc"), at(".profile"), "/etc/profile"], made: null, label };
+    default:
+      return null;
+  }
+}
+
+/** The OpenCode installer's rc edit: its PATH line appended to the first of the shell's
+ *  candidates that is a regular file, or that a dry run's earlier plan may create (disclosed as
+ *  conditional), in the script's order; else the file it makes for zsh or fish; else nothing. The
+ *  script's `-f` and `>>` go through a symlinked rc file, so the row names the file the link
+ *  reaches (followLinks). It edits only when its bin dir is not on the PATH it inherits, which
+ *  copilot-env leaves as the shell's. */
+function opencodeProfileWrites(host: InstallHost): VendorWrite[] {
+  const rule = opencodeProfileRule(host);
+  if (rule === null) return [];
+  const detail = `a ${rule.label} line it appends when its directory is not on PATH`;
+
+  for (const candidate of rule.candidates) {
+    const path = followLinks(host, candidate);
+    if (host.isFile(candidate)) return [{ kind: "file", path, detail }];
+    if (host.planned?.has(candidate)) {
+      return [
+        { kind: "file", path, detail: `${detail}, once the earlier installer creates the file` },
+      ];
+    }
+  }
+  if (rule.made === null) return [];
+  return [
+    {
+      kind: "file",
+      path: followLinks(host, rule.made),
+      detail: `made when the shell has none of its rc files (a new Mac), its ${rule.label} line appended when its directory is not on PATH`,
+    },
+  ];
+}
+
+/** What the binary writes at its first run, which copilot-env's `--version` proof is (opencode
+ *  2.5.1 in a scratch home on Linux, 2026-12-10): its log and an empty repos/ under its data root,
+ *  an empty bin/ under its cache root, its config and state roots made empty, and its own temp dir
+ *  under the OS temp dir. The roots are XDG_DATA_HOME, XDG_CACHE_HOME, XDG_CONFIG_HOME
+ *  (OPENCODE_CONFIG_DIR over it), and XDG_STATE_HOME, each else its ~/.local/share, ~/.cache,
+ *  ~/.config, ~/.local/state default on every OS; the temp dir is the runtime's (InstallHost.tmpdir). */
+function opencodeFirstRunWrites(host: InstallHost): VendorWrite[] {
+  const path = pathOf(host);
+  const root = (name: string, ...fallback: string[]): string =>
+    knob(host, name) ?? path.join(host.home, ...fallback);
+  const data = path.join(root("XDG_DATA_HOME", ".local", "share"), "opencode");
+  const config =
+    knob(host, "OPENCODE_CONFIG_DIR") ?? path.join(root("XDG_CONFIG_HOME", ".config"), "opencode");
+  const made = "made by the binary when copilot-env runs it for --version";
+  return [
+    { kind: "file", path: path.join(data, "log", "opencode.log"), detail: `its log, ${made}` },
+    { kind: "file", path: tree(host, data, "repos"), detail: `empty, ${made}` },
+    {
+      kind: "file",
+      path: tree(host, root("XDG_CACHE_HOME", ".cache"), "opencode", "bin"),
+      detail: `empty, ${made}`,
+    },
+    { kind: "file", path: `${config}${path.sep}`, detail: `empty, ${made}` },
+    {
+      kind: "file",
+      path: tree(host, root("XDG_STATE_HOME", ".local", "state"), "opencode"),
+      detail: `empty, ${made}`,
+    },
+    {
+      kind: "file",
+      path: tree(host, host.tmpdir, "opencode"),
+      detail: `a temp dir of its own, left empty, ${made}`,
+    },
+  ];
+}
+
+/** The line the OpenCode installer appends to GITHUB_PATH under GitHub Actions (install lines
+ *  521-523), and copilot-env's Windows steps the same; nothing without both variables. */
+function githubPathWrite(host: InstallHost): VendorWrite[] {
+  if (host.env.GITHUB_ACTIONS !== "true" || !host.env.GITHUB_PATH) return [];
+  return [
+    {
+      kind: "file",
+      path: host.env.GITHUB_PATH,
+      detail: "its bin dir appended, under GitHub Actions",
+    },
+  ];
+}
+
+/** copilot-env's PowerShell steps for OpenCode, where the vendor ships no Windows installer: its
+ *  bash script's own procedure (install lines 31-239 and 353-417), one statement each, in
+ *  single-quoted strings so the line travels through `-Command` as the other vendors' do. The
+ *  version is the pin, else VERSION, else the pointer's; the build is windows-x64 or
+ *  windows-arm64 (the script's processor reads), never `-baseline`; the tarball is unpacked by the
+ *  tar Windows ships in the runtime's temp dir (the plan's own, so the disclosure names the same
+ *  one) and opencode.exe copied into the bin dir, the staging dir removed on any exit; then the
+ *  shim beside it, the bin dir first on the User Path as the Codex and Grok installers put theirs,
+ *  and under GitHub Actions the GITHUB_PATH append. */
+function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
+  const version =
+    pin === null
+      ? `$v = $env:VERSION; if ([string]::IsNullOrWhiteSpace($v)) { $v = (Invoke-RestMethod -UseBasicParsing -Uri '${OPENCODE_VERSION_POINTER}').version }`
+      : `$v = ${quotePowerShell(pin)}`;
+  const tarball = `'${NPM_REGISTRY}/${OPENCODE_NPM_PACKAGE}-' + $t + '/-/cli-' + $t + '-' + $v + '.tgz'`;
+  const staged = [
+    "$tgz = Join-Path $tmp ('cli-' + $t + '-' + $v + '.tgz')",
+    `Invoke-WebRequest -UseBasicParsing -Uri (${tarball}) -OutFile $tgz`,
+    "tar -xzf $tgz -C $tmp",
+    "if ($LASTEXITCODE -ne 0) { throw ('tar exited ' + $LASTEXITCODE) }",
+    "Copy-Item -Force -Path (Join-Path $tmp 'package\\bin\\opencode.exe') -Destination (Join-Path $bin 'opencode.exe')",
+  ].join("; ");
+  const shim = `Join-Path $bin '${OPENCODE_SHIM_NAME}.cmd'`;
+  const older = `(Join-Path $bin '${OPENCODE_SHIM_NAME}'), (Join-Path $bin '${OPENCODE_SHIM_NAME}.exe')`;
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    "$ProgressPreference = 'SilentlyContinue'",
+    "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12",
+    version,
+    "$v = $v -replace '^v', ''",
+    "$t = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_IDENTIFIER -like 'ARM*') { 'windows-arm64' } else { 'windows-x64' }",
+    "$bin = Join-Path $env:USERPROFILE '.opencode\\bin'",
+    `$tmp = Join-Path ${quotePowerShell(host.tmpdir)} ('opencode_install_' + $PID)`,
+    "New-Item -ItemType Directory -Force -Path $bin, $tmp | Out-Null",
+    `try { ${staged} } finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -Path $tmp }`,
+    `Remove-Item -Force -ErrorAction SilentlyContinue -Path ${older}`,
+    `[IO.File]::WriteAllText((${shim}), (('@echo off', ([char]34 + '%~dp0opencode.exe' + [char]34 + ' %*'), 'exit /b %errorlevel%', '') -join [char]10))`,
+    "$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')",
+    "$entries = if ($userPath) { $userPath -split ';' | Where-Object { $_ -ne '' } } else { @() }",
+    "if ($entries -notcontains $bin) { [Environment]::SetEnvironmentVariable('Path', ((@($bin) + $entries) -join ';'), 'User') }",
+    "if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_PATH) { Add-Content -Path $env:GITHUB_PATH -Value $bin }",
+  ].join("; ");
+}
+
+/** The writes of copilot-env's OpenCode steps on Windows (opencodeWindowsLine), in landing order:
+ *  the staging dir, the binary, the shim, the User PATH, under GitHub Actions the GITHUB_PATH
+ *  append, then what the binary writes at the proof. */
+function opencodeWindowsWrites(host: InstallHost, binary: string): VendorWrite[] {
+  const bin = opencodeBinDir(host);
+  return [
+    {
+      kind: "file",
+      path: tree(host, opencodeStagingDir(host), "opencode_install_<pid>"),
+      detail: "the npm tarball and the package it unpacks, removed again",
+    },
+    { kind: "file", path: binary, detail: "a copy of the tarball's opencode.exe" },
+    {
+      kind: "file",
+      path: win32.join(bin, `${OPENCODE_SHIM_NAME}.cmd`),
+      detail: `its second name, a cmd shim of opencode.exe; an older ${OPENCODE_SHIM_NAME} or ${OPENCODE_SHIM_NAME}.exe removed first`,
+    },
+    { kind: "value", path: WINDOWS_USER_PATH, detail: "the User PATH" },
+    ...githubPathWrite(host),
+    ...opencodeFirstRunWrites(host),
+  ];
+}
+
+/** The OpenCode installer's POSIX writes (install lines 353-417 and 428-524), in landing order:
+ *  its staging dir, the binary, the shim, the rc edit, under GitHub Actions the GITHUB_PATH
+ *  append, then what the binary writes at the proof. */
+function opencodePosixWrites(host: InstallHost, binary: string): VendorWrite[] {
+  const bin = opencodeBinDir(host);
+  return [
+    {
+      kind: "file",
+      path: tree(host, opencodeStagingDir(host), "opencode_install_<pid>"),
+      detail: "the npm tarball and the package it unpacks, removed again",
+    },
+    { kind: "file", path: binary, detail: "the tarball's opencode, moved into place" },
+    {
+      kind: "file",
+      path: posix.join(bin, OPENCODE_SHIM_NAME),
+      detail: `its second name, a #!/bin/sh exec of opencode; an older ${OPENCODE_SHIM_NAME}, ${OPENCODE_SHIM_NAME}.exe, or ${OPENCODE_SHIM_NAME}.cmd removed first`,
+    },
+    ...opencodeProfileWrites(host),
+    ...githubPathWrite(host),
+    ...opencodeFirstRunWrites(host),
   ];
 }
 
@@ -1021,5 +1306,28 @@ export const VENDORS = {
         grokSecondNameRemoval(host),
       ];
     },
+  },
+  // OpenCode 2's installer (read 2026-12-10) unpacks one npm tarball in its staging dir, moves the
+  // binary into ~/.opencode/bin, writes the opencode2 shim beside it, and appends a PATH line to
+  // the rc file $SHELL names when its bin dir is off the PATH it inherits: copilot-env leaves that
+  // PATH as the shell's, so the edit lands as the vendor documents it. The vendor ships no Windows
+  // installer, so the Windows arm is copilot-env's PowerShell port of the script's own steps.
+  opencode: {
+    releases: { kind: "npm", package: OPENCODE_NPM_PACKAGE, artifacts: opencodeArtifacts },
+    npmPackage: OPENCODE_NPM_PACKAGE,
+    posixLine: (pin) =>
+      `curl -fsSL ${OPENCODE_INSTALL_SH} | bash${pin === null ? "" : ` -s -- --version ${pin}`}`,
+    windows: { kind: "powershell", line: opencodeWindowsLine },
+    binDir: opencodeBinDir,
+    // `requested_version=${VERSION:-}` (install line 31): a VERSION in the shell is the pin when
+    // the line names none, on Windows through the same read in copilot-env's steps.
+    inheritedPin: (host) => {
+      const value = knob(host, "VERSION");
+      return value === undefined ? null : { variable: "VERSION", value };
+    },
+    writes: (host, binary) =>
+      host.platform === "win32"
+        ? opencodeWindowsWrites(host, binary)
+        : opencodePosixWrites(host, binary),
   },
 } satisfies Record<CliCommand, Vendor>;

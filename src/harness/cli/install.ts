@@ -180,7 +180,7 @@ export function planCliInstall(
 
   const windows = vendor.windows;
   if (windows.kind === "powershell") {
-    const line = windows.line(pin);
+    const line = windows.line(pin, host);
     return {
       kind: "run",
       command: {
@@ -469,18 +469,21 @@ async function pointerAnswers(
   }
 }
 
-/** Whether the vendor's download for a pin is there, found as its installer finds it: the channel
- *  pointer decides the host (x.ai while it answers, else the fallback), then each extension is
- *  asked with a HEAD in the installer's order. `missing` only when every one answered 404; a 5xx,
- *  or a request that threw, leaves the question open, never "no build". */
+/** Whether the vendor's download for a pin is there, found as its installer finds it: for an
+ *  installer with a fallback host the channel pointer decides the host (x.ai while it answers,
+ *  else the fallback), then each URL is asked with a HEAD in the installer's order. `missing` only
+ *  when every one answered 404; a 5xx, or a request that threw, leaves the question open, never
+ *  "no build". */
 async function artifactAnswers(
   artifact: Artifact,
   fetchImpl: Fetch,
   platform: NodeJS.Platform,
 ): Promise<"found" | "missing" | "unverified"> {
-  const urls = (await pointerAnswers(artifact.pointer, fetchImpl, platform))
-    ? artifact.urls
-    : artifact.fallbackUrls;
+  const { fallback } = artifact;
+  const urls =
+    fallback === undefined || (await pointerAnswers(fallback.pointer, fetchImpl, platform))
+      ? artifact.urls
+      : fallback.urls;
   let everyMissing = true;
   for (const url of urls) {
     const status = await headStatus(url, fetchImpl);

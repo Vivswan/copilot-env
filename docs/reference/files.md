@@ -9,6 +9,7 @@ order: 2
 Every file copilot-env leaves outside its own homes (`~/.copilot-env`, `~/.local/share/copilot-env`), in both directions: what creates or rewrites it, and what removes it. Every command prints the files it touched.
 
 ```text
+~/.config/opencode          = $OPENCODE_CONFIG_DIR when set, else $XDG_CONFIG_HOME/opencode
 ~/.grok                     = $GROK_HOME when set
 ~/.codex                    = $CODEX_HOME when set
                             = the active per-host home while codex.host is on
@@ -160,6 +161,39 @@ The writers:
 - `agent profile [<name>] set identity` (the Direct resync), `agent settings import`, `agent profile [<name>] settings import`.
 
 The explicit passes name the rendering they wrote, created or rewritten or unchanged; the launchers' reuse of a stored wiring is quiet.
+
+## OpenCode
+
+| File                                     | Written by           | Removed by |
+| ---------------------------------------- | -------------------- | ---------- |
+| `~/.config/opencode/opencode.json`       | a wiring pass, below | below      |
+| `<copilot-env home>/opencode/<name>/`    | a named wiring pass  | below      |
+| `<copilot-env home>/opencode/<name>.key` | every wiring pass    | below      |
+| `~/.local/share/opencode/opencode.db`    | opencode itself      | nothing    |
+
+What each holds:
+
+- **`opencode.json`:** the default profile's `copilot-env` provider entry, one model per picker model on the route Copilot lists for it, its key file named as `{file:<path>}`, and the `model` selection that picks the first ([OpenCode](../agents/opencode.md)). A sync rewrites the entry's name, package, base URL, key reference, Direct headers, and whole model map; every other provider and key stays, `providers.github-copilot` and a `model` of your own included.
+- **`opencode.jsonc`** beside it is yours: never written, never read for the wiring. `agent health` names it in one row; of the global pair OpenCode reads it last, so a key it sets wins over `opencode.json` (a project config overrides both).
+- **`<name>/`:** a named profile's whole `OPENCODE_CONFIG_DIR`: its `opencode.json` with that profile's entry, and the `opencode.db` OpenCode writes there as its `OPENCODE_DB` (the log stays in OpenCode's data dir, `$XDG_DATA_HOME/opencode/log/`, default `~/.local/share/opencode/log/`). A shell `OPENCODE_CONFIG_DIR` or `OPENCODE_DB` naming one of these never redirects the default profile's wiring: the default keeps OpenCode's own dirs.
+- **`<name>.key`:** the credential value the entry reads through `{file:...}`: the GitHub token on Direct, the daemon's key on the proxy; `default.key` for the default profile. Nothing of it is written into `opencode.json`.
+- **`opencode.db`:** OpenCode's own sessions database: `$OPENCODE_DB` when set, else `$XDG_DATA_HOME/opencode/opencode.db`, else `~/.local/share/opencode/opencode.db`. copilot-env never writes it; `agent cost` reads it, and a named profile's inside its `<name>/` ([cost reporting](../use/cost.md)).
+- **Who reads them:** `oc` / `oc --profile <name>`, `agent profile [<name>] check --opencode`, `agent health`, and `agent cost`.
+- **The Direct autodetect** (`agent init` with no mode flag, or `agent profile <name> add --auto`) runs one `opencode --standalone run` against a temporary `opencode.json` holding the catalog's pick as its one model, its key file and database beside it, in a scratch home it removes again; with no `opencode` on the machine, one minimal request to the Copilot endpoint judges the credential instead.
+
+When each is written and removed:
+
+- **`opencode.json`:** written by every default OpenCode wiring pass. `agent uninstall` removes the managed fields of the `copilot-env` entry and leaves your own keys inside it (the entry goes once nothing remains); `model` goes only while it still holds the exact string copilot-env wrote.
+- **`<name>/`:** written by every named OpenCode wiring pass. `agent profile <name> del` and `agent uninstall` remove it whole, the database inside included.
+- **`<name>.key`:** written by every OpenCode wiring pass, one per profile. `agent profile <name> del` and `agent uninstall` remove it.
+
+The writers:
+
+- `agent profile [<name>] add` / `sync`, `agent sync`, and `agent profile <name> auth` (the named profile's entry and key file).
+- `oc` / `oc --profile` (the proxy or unwired default, and every named profile), and a named launch of any other harness (`cl --profile <name>`, say, re-renders every harness's wiring for that profile).
+- `agent profile [<name>] set identity` (the Direct resync), `agent settings import`, `agent profile [<name>] settings import`.
+
+The explicit passes name the entry they wrote, created or rewritten or unchanged; the launchers reuse a stored wiring quietly, except that a default proxy launch (`oc`) re-renders it and may print an `unchanged` line for `opencode.json`.
 
 ## Shell profiles
 

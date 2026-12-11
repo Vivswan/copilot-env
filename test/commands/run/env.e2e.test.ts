@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { runEnv } from "../../../src/commands/run/env.ts";
 import { directHelperCommand, proxyHelperCommand } from "../../../src/harness/claude/config.ts";
 import { codexHostDriftLine, getHostLocalCodexHome } from "../../../src/harness/codex/host_farm.ts";
+import { childEnv } from "../../../src/lib/os/command.ts";
 import { CI_PS_DOCUMENTS_DIR_ENV, CI_RC_DIR_ENV } from "../../../src/shell/integration.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
@@ -13,7 +14,7 @@ import {
   writeClaudeSettings,
   writeRunState,
 } from "../../helpers/agent_files.ts";
-import { envSnapshot } from "../../helpers/env.ts";
+import { envSnapshot, MANAGED_SHELL_EXPORTS } from "../../helpers/env.ts";
 import { captureChannelsSync } from "../../helpers/output.ts";
 import {
   CHILD_VALUES,
@@ -59,9 +60,9 @@ function isolate(): string {
   dir = tempDir("copilot-env-cmd-");
   process.env.HOME = dir;
   process.env.COPILOT_API_HOME = join(dir, "gw"); // empty state -> no host CODEX_HOME
-  // `agent profile env` emits or clears these exports based on their CURRENT values, so both must start unset.
-  delete process.env.CODEX_HOME;
-  delete process.env.ANTHROPIC_BASE_URL;
+  // `agent profile env` emits or clears the managed exports by their CURRENT values, so every one
+  // starts unset, or the runner's own wiring (an agy gateway, a grok key) adds lines.
+  for (const name of MANAGED_SHELL_EXPORTS) delete process.env[name];
   const claudeHome = join(dir, ".claude");
   mkdirSync(claudeHome, { recursive: true });
   process.env.CLAUDE_CONFIG_DIR = claudeHome;
@@ -70,32 +71,34 @@ function isolate(): string {
 
 // In production `agent profile env` is always a fresh process spawned by the shell wrapper, so these cases
 // run runEnv the same way: a child whose spawn environment carries the isolated homes.
-function childEnvLines(env: Record<string, string | undefined>, profile?: string): string[] {
+function childEnvLines(env: Record<string, string>, profile?: string): string[] {
   const script = `import{runEnv}from${importSpecifier(
     join(ROOT, "src/commands/run/env.ts"),
   )};runEnv(${CHILD_VALUES});`;
   const result = runSync(process.execPath, ["-e", script], {
-    env: { ...process.env, ...env, ...childValuesEnv({ format: "posix", profile: profile }) },
+    env: { ...env, ...childValuesEnv({ format: "posix", profile: profile }) },
   });
   if (result.exitCode !== 0) throw new Error(`child env failed: ${result.stderr}`);
   return result.stdout.split("\n").filter((l) => l.length > 0);
 }
 
-function childBaseEnv(): Record<string, string | undefined> {
+/** A child's WHOLE env: this process's minus the managed exports, the isolated homes on top. */
+function childBaseEnv(): Record<string, string> {
   const claudeHome = join(dir, ".claude");
   mkdirSync(claudeHome, { recursive: true });
-  return {
-    HOME: dir,
-    USERPROFILE: dir,
-    // The suite floor redirects rc lookups away from every real home; this child wants them under
-    // ITS home, so both seams (POSIX rc and Windows PS-Documents) point there explicitly.
-    [CI_RC_DIR_ENV]: dir,
-    [CI_PS_DOCUMENTS_DIR_ENV]: join(dir, "Documents"),
-    COPILOT_API_HOME: join(dir, "gw"),
-    CLAUDE_CONFIG_DIR: claudeHome,
-    CODEX_HOME: undefined,
-    ANTHROPIC_BASE_URL: undefined,
-  };
+  return childEnv({
+    omit: (upper) => MANAGED_SHELL_EXPORTS.includes(upper),
+    extra: {
+      HOME: dir,
+      USERPROFILE: dir,
+      // The suite floor redirects rc lookups away from every real home; this child wants them under
+      // ITS home, so both seams (POSIX rc and Windows PS-Documents) point there explicitly.
+      [CI_RC_DIR_ENV]: dir,
+      [CI_PS_DOCUMENTS_DIR_ENV]: join(dir, "Documents"),
+      COPILOT_API_HOME: join(dir, "gw"),
+      CLAUDE_CONFIG_DIR: claudeHome,
+    },
+  });
 }
 
 function writeClaude(home: string, apiKeyHelper: string, baseUrl: string): void {
@@ -332,9 +335,7 @@ skipWin(
   () => {
     isolate();
     new CopilotEnvConfig().set({ "codex.host": true });
-    const proc = runCli(["profile", "env"], {
-      env: { ...process.env, ...childBaseEnv(), CONSOLA_LEVEL: "5" },
-    });
+    const proc = runCli(["profile", "env"], { env: { ...childBaseEnv(), CONSOLA_LEVEL: "5" } });
     expect(proc.exitCode).toBe(0);
     expect(proc.stdout).toBe(`export CODEX_HOME='${getHostLocalCodexHome()}'\n`);
     expect(proc.stderr).toContain("codex.host is on but the per-host CODEX_HOME farm is missing");
@@ -451,7 +452,7 @@ test("profile env with an unknown name hard-fails naming the known profiles, and
   const home = isolate();
   expect(() => envLines("nope")).toThrow("no such profile 'nope'.\n  no profiles exist");
   const proc = runCli(["profile", "nope", "env"], {
-    env: { ...process.env, ...childBaseEnv(), CONSOLA_LEVEL: "5" },
+    env: { ...childBaseEnv(), CONSOLA_LEVEL: "5" },
   });
   expect(proc.exitCode).toBe(1);
   // NOTHING may reach stdout: the shell wrapper evals it verbatim.

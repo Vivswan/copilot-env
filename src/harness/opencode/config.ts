@@ -453,29 +453,55 @@ function mergedEntry(
   return merged;
 }
 
-/** The model keys the writer renders. Unmanaged per-model fields on a retained model (a `variants` array, a key OpenCode may add) are the user's and survive every pass, the quiet rewire before a launch included. */
-const MANAGED_MODEL_KEYS: ReadonlySet<string> = new Set([
-  "name",
-  "package",
-  "settings",
-  "headers",
-  "limit",
-]);
+/** The route-owned leaves regenerated on every pass (with `name` and `package`); every other leaf of a retained model (`variants`, `settings.timeout`, `headers.X-Request-Tags`) is the user's and survives, the quiet rewire included. */
+const ROUTE_OWNED_LEAVES: Readonly<Record<"settings" | "headers" | "limit", readonly string[]>> = {
+  settings: ["baseURL"],
+  headers: [AUTHORIZATION_HEADER],
+  limit: ["context", "output"],
+};
 
-/** The rendered models, each with the unmanaged keys of the file's model of the same id carried over; a model the picker dropped goes whole. */
+/** The rendered models, each merged over the file's model of the same id: the route-owned leaves
+ *  (ROUTE_OWNED_LEAVES, `name`, `package`) as rendered, every other leaf as the file had it; a
+ *  model the picker dropped goes whole. */
 function mergedModels(
   existing: unknown,
   rendered: Record<string, unknown>,
 ): Record<string, unknown> {
   const before = asRecord(existing);
   return Object.fromEntries(
-    Object.entries(rendered).map(([id, model]) => {
-      const kept = Object.fromEntries(
-        Object.entries(asRecord(before[id])).filter(([key]) => !MANAGED_MODEL_KEYS.has(key)),
-      );
-      return [id, { ...kept, ...asRecord(model) }];
-    }),
+    Object.entries(rendered).map(([id, model]) => [
+      id,
+      mergedModel(asRecord(before[id]), asRecord(model)),
+    ]),
   );
+}
+
+/** One retained model: the user's leaves kept, the route-owned ones regenerated (absent when the route renders none). */
+function mergedModel(
+  before: Record<string, unknown>,
+  rendered: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...before, ...rendered };
+  for (const key of ["name", "package"]) if (!(key in rendered)) delete out[key];
+  for (const [group, leaves] of Object.entries(ROUTE_OWNED_LEAVES)) {
+    const merged = mergedLeaves(asRecord(before[group]), asRecord(rendered[group]), leaves);
+    if (Object.keys(merged).length === 0) delete out[group];
+    else out[group] = merged;
+  }
+  return out;
+}
+
+/** `before` with the route-owned `leaves` regenerated: the spread keeps an existing key's position
+ *  (OpenCode merges headers case-insensitively, the later key winning, so the order decides between
+ *  `Authorization` and a user's `authorization`), a leaf not rendered goes, one the file lacked lands last. */
+function mergedLeaves(
+  before: Record<string, unknown>,
+  rendered: Record<string, unknown>,
+  leaves: readonly string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...before, ...rendered };
+  for (const leaf of leaves) if (!(leaf in rendered)) delete out[leaf];
+  return out;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

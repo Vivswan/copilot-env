@@ -449,6 +449,24 @@ const ROWS: Row[] = [
     },
   },
   {
+    name: "three variant rows in mixed case: a later row's `Authorization` restores the managed bearer over a middle row's foreign `authorization`, so the selection is wired",
+    config: config(
+      withModel("claude-haiku-5.5", {
+        package: OPENCODE_PACKAGES.messages,
+        settings: { baseURL: `${HOST}/v1` },
+        variants: [
+          { id: "fast", headers: { Authorization: BEARER } },
+          { id: "fast", headers: { authorization: "Bearer other" } },
+          { id: "fast", headers: { Authorization: BEARER } },
+        ],
+      }),
+      "copilot-env/claude-haiku-5.5",
+    ),
+    selection: "claude-haiku-5.5",
+    variant: "fast",
+    status: { providerMode: "direct", wired: true },
+  },
+  {
     name: "the identity reported is the Copilot-Integration-Id winning the merge: a model's own spelling overrides the entry's",
     config: config(
       directEntry({

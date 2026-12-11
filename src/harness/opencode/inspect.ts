@@ -344,10 +344,11 @@ interface EffectiveSelection {
 const BASE_VARIANT = "default";
 
 /** The variant `id` selects under `model`, in the shape OpenCode 2.5.1 decodes under `providers`
- *  (an array of variants carrying `id`; the named map is the v1 shape its migration reads), folded
- *  as OpenCode folds it: repeated ids merge in array order, `settings` key by key and `headers` by
- *  lowercased name (a later row fills or overrides a key whatever its spelling, an earlier row's
- *  keys it omits stay), the other fields whole. Null for no id, for `#default` (the base model), or for none of that id. */
+ *  (an array of variants carrying `id`; the named map is the v1 shape its migration reads), with
+ *  the two fields the inspector judges folded as OpenCode folds them: repeated ids merge in array
+ *  order, `settings` key by key and `headers` by lowercased name (a later row fills or overrides a
+ *  key whatever its spelling, an earlier row's keys it omits stay). Null for no id, for `#default`
+ *  (the base model), or for none of that id. */
 function selectedVariant(
   model: Record<string, unknown>,
   id: string | null,

@@ -406,23 +406,6 @@ test("a key we do not own is never touched: the user's keys inside the entry and
     });
     expect(entry()?.compatibility).toEqual({ requireFinishReason: true });
 
-    // A variant of the user's under a managed model survives the sync and the launcher's quiet
-    // rewire: the writer renders the model's managed keys and keeps the rest.
-    const withVariant = config();
-    (
-      (withVariant.providers as Record<string, Record<string, unknown>>)["copilot-env"]
-        ?.models as Record<string, Record<string, unknown>>
-    )["gpt-4o-mini"] = {
-      ...models()["gpt-4o-mini"],
-      variants: [{ id: "fast", settings: { temperature: 0.2 } }],
-    };
-    writeConfig(withVariant);
-    await captureChannels(() => configureOpencodeConfig(WRITE, LOUD));
-    await captureChannels(() => configureOpencodeConfig(WRITE, { quiet: true }));
-    expect(models()["gpt-4o-mini"]?.variants).toEqual([
-      { id: "fast", settings: { temperature: 0.2 } },
-    ]);
-
     // Another provider's model: theirs, kept, and said; the object form: theirs, kept quietly.
     writeConfig({ ...config(), model: "anthropic/claude-x" });
     const said = await captureChannels(() => configureOpencodeConfig(WRITE, LOUD));
@@ -456,6 +439,59 @@ test("a key we do not own is never touched: the user's keys inside the entry and
     const start = opencodeLaunchable(null);
     if (!("refused" in start)) throw new Error("expected the start refused");
     expect(start.refused).toContain("the default profile's OpenCode picker is empty");
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: a sync or the launcher's quiet rewire taking the user's own leaves out
+// of a retained model (a variant, a header, a setting), or re-appending the managed bearer after a
+// header the user placed behind it, which would change which value OpenCode's merge sends.
+test("a retained model keeps the user's leaves through the sync and the quiet rewire, and the managed bearer is replaced where it stands", async () => {
+  isolate();
+  try {
+    // The routed catalog, so claude-haiku-5.5 renders on the messages wire with the managed bearer.
+    new CopilotEnvConfig().del("opencode.models");
+    delete process.env[CI_NO_LIVE_LOOKUPS_ENV];
+    const serving = (): Promise<Response> => Promise.resolve(Response.json(CATALOG));
+    const routed = { quiet: false, fetchImpl: serving };
+    await configureOpencodeConfig(WRITE, routed);
+    const withVariant = config();
+    (
+      (withVariant.providers as Record<string, Record<string, unknown>>)["copilot-env"]
+        ?.models as Record<string, Record<string, unknown>>
+    )["gpt-4o-mini"] = {
+      ...models()["gpt-4o-mini"],
+      variants: [{ id: "fast", settings: { temperature: 0.2 } }],
+      headers: { "X-Request-Tags": "team" },
+      settings: { timeout: 30000 },
+    };
+    // A header the user placed after the managed bearer keeps its place (and so its precedence
+    // in OpenCode's merge) through the re-render: a stale managed value is replaced where it stands
+    // with the fresh key-file reference, the user's spelling after it untouched.
+    const haiku = (withVariant.providers as Record<string, Record<string, unknown>>)["copilot-env"]
+      ?.models as Record<string, Record<string, unknown>>;
+    haiku["claude-haiku-5.5"] = {
+      ...haiku["claude-haiku-5.5"],
+      headers: {
+        Authorization: "Bearer {file:/stale/opencode.key}",
+        authorization: "Bearer theirs",
+      },
+    };
+    writeConfig(withVariant);
+    await captureChannels(() => configureOpencodeConfig(WRITE, routed));
+    await captureChannels(() => configureOpencodeConfig(WRITE, { quiet: true }));
+    expect(models()["gpt-4o-mini"]).toMatchObject({
+      variants: [{ id: "fast", settings: { temperature: 0.2 } }],
+      headers: { "X-Request-Tags": "team" },
+      settings: { timeout: 30000 },
+    });
+    const headers = models()["claude-haiku-5.5"]?.headers as Record<string, unknown>;
+    expect(Object.keys(headers)).toEqual(["Authorization", "authorization"]);
+    expect(headers).toEqual({
+      Authorization: `Bearer ${keyRef()}`,
+      authorization: "Bearer theirs",
+    });
   } finally {
     cleanup();
   }

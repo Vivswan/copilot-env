@@ -168,19 +168,6 @@ test("a start refuses by name: no wiring, an empty picker, a wired config with i
     expect(
       launchOpencodeEnv(WORK, { ...PLAIN, args: ["-m", "copilot-env/gpt-4o-mini"] }).model,
     ).toBe("gpt-4o-mini");
-    // OpenCode's lexer: `-m=<ref>`, `--m <ref>`, `--model=<ref>`, and a short group whose last
-    // letter is m (`-cm=<ref>`, `-cm <ref>`) name the model; a token that is not a model flag is
-    // opaque, so `run -f=notes.md` carries an attachment and names none; a flag given twice, or
-    // one with no value (`-m` last, `-m --`), names nothing here (the file's selection is judged)
-    // and goes to OpenCode's parser untouched.
-    const named = (args: string[]): string => launchOpencodeEnv(WORK, { ...PLAIN, args }).model;
-    expect(named(["-m=copilot-env/gpt-4o-mini"])).toBe("gpt-4o-mini");
-    expect(named(["--m", "copilot-env/gpt-4o-mini"])).toBe("gpt-4o-mini");
-    expect(named(["run", "-cm=copilot-env/gpt-4o-mini", "hi"])).toBe("gpt-4o-mini");
-    expect(named(["run", "-cm", "copilot-env/gpt-4o-mini", "hi"])).toBe("gpt-4o-mini");
-    expect(named(["run", "-f=notes.md", "hi"])).toBe("claude-haiku-5.5");
-    expect(named(["run", "hi", "-m"])).toBe("claude-haiku-5.5");
-    expect(named(["run", "-m", "--", "hi"])).toBe("claude-haiku-5.5");
     expect(
       launchOpencodeEnv(WORK, {
         ...PLAIN,
@@ -201,6 +188,42 @@ test("a start refuses by name: no wiring, an empty picker, a wired config with i
     expect(message).toContain("profile 'work''s OpenCode wiring cannot be read.");
     expect(message).toContain("not JSON");
     expect(message).not.toContain("another provider");
+  } finally {
+    restoreEnv();
+    dir = removeDir(dir);
+  }
+});
+
+// OpenCode 2.5.1's lexer (Effect CLI) is the contract the start reads the model flag by: a token
+// split at its first `=`, a short group's last letter taking the value, `--` ending the flags, an
+// empty value no override, a repeated flag or a missing value its own error after the launch. What
+// would drift silently: the start approving a model OpenCode would not run, or refusing one it would.
+test("the model flag is read as OpenCode's lexer reads it: every spelling names the model, an attachment never does, an empty value is no override, a repeated flag or a missing value approves nothing", () => {
+  dir = isolateProxyHome("copilot-opencode-launch-flag-");
+  delete process.env[OPENCODE_CONFIG_DIR_ENV];
+  delete process.env[OPENCODE_DB_ENV];
+  try {
+    const home = opencodeProfileHome(WORK);
+    stage(home, WORK, ["claude-haiku-5.5", "gpt-4o-mini"], "gho_w");
+    const named = (args: string[]): string => launchOpencodeEnv(WORK, { ...PLAIN, args }).model;
+    expect(named(["-m=copilot-env/gpt-4o-mini"])).toBe("gpt-4o-mini");
+    expect(named(["--m", "copilot-env/gpt-4o-mini"])).toBe("gpt-4o-mini");
+    expect(named(["run", "-cm=copilot-env/gpt-4o-mini", "hi"])).toBe("gpt-4o-mini");
+    expect(named(["run", "-cm", "copilot-env/gpt-4o-mini", "hi"])).toBe("gpt-4o-mini");
+    expect(named(["run", "-f=notes.md", "hi"])).toBe("claude-haiku-5.5");
+    expect(named(["run", "hi", "-m"])).toBe("claude-haiku-5.5");
+    expect(named(["run", "-m", "--", "hi"])).toBe("claude-haiku-5.5");
+    // An empty value is no override (OpenCode takes it so): the configured default runs; a group
+    // naming the model twice (`-mm=`) approves nothing, like a repeated flag.
+    expect(named(["run", "--model=", "hi"])).toBe("claude-haiku-5.5");
+    expect(named(["run", "-m", "", "hi"])).toBe("claude-haiku-5.5");
+    expect(named(["run", "-mm=copilot-env/gpt-4o-mini", "hi"])).toBe("claude-haiku-5.5");
+    // Occurrences are counted across every form before an empty value reads as no override: an
+    // empty one beside a full one, or a `-mmc` group (m, m, c) beside a full one, approve nothing.
+    expect(named(["run", "--model=", "-m", "copilot-env/gpt-4o-mini", "hi"])).toBe(
+      "claude-haiku-5.5",
+    );
+    expect(named(["run", "-mmc", "-m", "copilot-env/gpt-4o-mini", "hi"])).toBe("claude-haiku-5.5");
   } finally {
     restoreEnv();
     dir = removeDir(dir);

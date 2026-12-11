@@ -82,41 +82,50 @@ function plainChoice(profile: Profile): LaunchChoice {
 /** The model flag's long spellings (`opencode run --help`, 2.5.1): `--model`, and the long form of its alias; the short `-m` ends a group of short flags (`-cm`), as OpenCode's lexer reads it. */
 const LONG_MODEL_FLAGS: ReadonlySet<string> = new Set(["--m", "--model"]);
 
-/** Whether `flag` (a token with its `=value` cut off) names the model: a long spelling, or a group of short flags whose last letter is `m` (the last letter of a group takes the value). */
-function namesModel(flag: string): boolean {
-  return LONG_MODEL_FLAGS.has(flag) || /^-[A-Za-z]*m$/.test(flag);
+/** The model-flag occurrences one token carries, as OpenCode's lexer counts them: a long spelling
+ *  is one, taking the inline value or the next token; a group of short flags is one per `m` letter,
+ *  the last letter of the group taking the value and every earlier `m` missing its value (null);
+ *  any other token carries none. `consumed` says whether the next token was taken as the value. */
+function modelFlagOccurrences(
+  token: string,
+  next: string | undefined,
+): { values: (string | null)[]; consumed: number } {
+  const equals = token.indexOf("=");
+  const flag = equals === -1 ? token : token.slice(0, equals);
+  const following = next === undefined || next === "--" ? null : next;
+  const taken = equals === -1 ? following : token.slice(equals + 1);
+  const consumed = equals === -1 && taken !== null ? 1 : 0;
+  if (LONG_MODEL_FLAGS.has(flag)) return { values: [taken], consumed };
+  if (!/^-[A-Za-z]+$/.test(flag)) return { values: [], consumed: 0 };
+  const letters = flag.slice(1);
+  const values = [...letters].flatMap((letter, index) =>
+    letter === "m" ? [index === letters.length - 1 ? taken : null] : [],
+  );
+  return { values, consumed: letters.endsWith("m") ? consumed : 0 };
 }
 
 /** The model ref the user's arguments name, or null, read as OpenCode's lexer reads them: each
- *  token split at its first `=`, a model flag (namesModel) taking the inline value or the next
- *  token, `--` ending the flags (what follows is OpenCode's positional text), every other token
- *  opaque (`-f=notes.md` is an attachment, never a model). A model flag given twice, or one with
- *  no value (the end of the arguments, or `--` next), names nothing here: the arguments go to
- *  OpenCode untouched and its own parser reports the duplicate or the missing value. */
+ *  token split at its first `=`, the model flag's occurrences counted across every form first
+ *  (modelFlagOccurrences), `--` ending the flags (what follows is OpenCode's positional text),
+ *  every other token opaque (`-f=notes.md` is an attachment, never a model). More than one
+ *  occurrence (a repeated flag, a `-mm` group), or one with no value (the end of the arguments,
+ *  `--` next, an earlier letter of a group), names nothing here: the arguments go to OpenCode
+ *  untouched and its own parser reports the duplicate or the missing value. Exactly one with an
+ *  empty value (`--model=`, `-m ""`) is no override, as OpenCode takes it: the configured default
+ *  is judged. */
 function modelArgument(args: readonly string[]): string | null {
-  const refs: (string | null)[] = [];
+  const occurrences: (string | null)[] = [];
   for (let index = 0; index < args.length; index++) {
     const token = args[index] ?? "";
     if (token === "--") break;
-    const read = modelFlagValue(token, args[index + 1]);
-    if (read === undefined) continue;
-    refs.push(read.value);
+    const read = modelFlagOccurrences(token, args[index + 1]);
+    occurrences.push(...read.values);
     index += read.consumed;
   }
-  const [only] = refs;
-  return refs.length === 1 && only !== undefined ? only : null;
-}
-
-/** What one token says about the model, or undefined for a token that is not a model flag: the
- *  inline value after its `=`, else the next token (consumed) or null for none (the end, or `--`). */
-function modelFlagValue(
-  token: string,
-  next: string | undefined,
-): { value: string | null; consumed: number } | undefined {
-  const equals = token.indexOf("=");
-  if (!namesModel(equals === -1 ? token : token.slice(0, equals))) return undefined;
-  if (equals !== -1) return { value: token.slice(equals + 1), consumed: 0 };
-  return { value: next === undefined || next === "--" ? null : next, consumed: 1 };
+  const [only] = occurrences;
+  return occurrences.length === 1 && only !== undefined && only !== null && only !== ""
+    ? only
+    : null;
 }
 
 function refusal(

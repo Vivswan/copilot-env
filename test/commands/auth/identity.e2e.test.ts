@@ -226,10 +226,11 @@ function keyOf(view: string): string[][] {
   return cells(end === -1 ? lines : lines.slice(0, end));
 }
 
-/** The model table's lines: what follows the count heading. A view with no model rows has none. */
+/** The model table's lines: between the key's blank line and the hint's. A view with no model rows has none. */
 function modelLinesOf(lines: string[]): string[] {
-  const heading = lines.findIndex((line) => /^\d+ models? via /.test(line));
-  return heading === -1 ? [] : lines.slice(heading + 1);
+  const start = lines.indexOf("");
+  const end = lines.lastIndexOf("");
+  return start === -1 || end === start ? [] : lines.slice(start + 1, end);
 }
 
 /** The model rows under the key: the cells of the model table's lines. */
@@ -269,8 +270,8 @@ function hostHeadersOf(view: string): string[] {
   return (keyOf(view)[0] ?? []).slice(1 + HARNESS_LABELS.length);
 }
 
-/** The line under the key's rows on the default profile: the pin's command. */
-const SWITCH_HINT = ["To switch: agent identity --set <id>"];
+/** The view's last line on the default profile, under a blank one: the pin's command. */
+const SWITCH_HINT = "To switch: agent identity --set <id>";
 
 /** The key's header and identity rows for the PAT stub on the generic host in use: the CLI
  *  identity's harness cells are `cli` and the sandbox's `sandbox`. */
@@ -284,11 +285,6 @@ function patRows(cli: string[] = NOBODY, sandbox: string[] = NOBODY): string[][]
   ];
 }
 
-/** `patRows` with the hint under them: the key down to its notes when no other identity is listed. */
-function patRowsWithHint(cli: string[] = NOBODY, sandbox: string[] = NOBODY): string[][] {
-  return [...patRows(cli, sandbox), SWITCH_HINT];
-}
-
 /** Every rejection the PAT stub answers, as the lines under the key name them. */
 const PAT_REJECTIONS = [
   [`codex on api.githubcopilot.com: ${PAT_REJECTION}`],
@@ -298,9 +294,12 @@ const PAT_REJECTIONS = [
   [`vscode-chat on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`],
 ];
 
-/** The default profile's view, through the action both registrations run. */
-function identityView(): Promise<string> {
-  return captureStdout(() => listingAction({}, null));
+/** The default profile's view, through the action both registrations run. Every view ends with
+ *  a blank line and the pin's command, model rows or not. */
+async function identityView(): Promise<string> {
+  const view = await captureStdout(() => listingAction({}, null));
+  expect(view.trimEnd().split("\n").slice(-2)).toEqual(["", SWITCH_HINT]);
+  return view;
 }
 
 /** `identity --set <value>` on the default profile, through the action both registrations run. */
@@ -359,7 +358,7 @@ async function expectFreshView(): Promise<void> {
   expect(fresh).not.toContain("\x1b");
   // A slot never probed has nothing in use, so no harness sends anything; the next landing's
   // pick is the first candidate the host in use accepts (the codex identity is rejected there).
-  expect(keyOf(fresh)).toEqual([...patRowsWithHint(SLOT_NEXT), ...PAT_REJECTIONS]);
+  expect(keyOf(fresh)).toEqual([...patRows(SLOT_NEXT), ...PAT_REJECTIONS]);
   expect(new CopilotEnvState().readProfileDirectPair(null)).toEqual({});
 }
 
@@ -369,7 +368,7 @@ async function expectFreshView(): Promise<void> {
 async function expectPinWithoutPairShowsThePin(): Promise<void> {
   new CopilotEnvConfig().setProfile(null, { identity: COPILOT_CLI_INTEGRATION_ID });
   expect(keyOf(await identityView())).toEqual([
-    ...patRowsWithHint(SLOT_PINNED),
+    ...patRows(SLOT_PINNED),
     ["Host not stored for this profile."],
     ...PAT_REJECTIONS,
   ]);
@@ -394,7 +393,6 @@ async function expectHalfStoredSlotPreviewsNothing(): Promise<void> {
     ["d", "copilot-developer-cli", ...NOBODY, "37 models", "5 models"],
     ["s", "copilot-developer-sandbox", ...NOBODY, "rejected (400)", "2 models"],
     ["v", "vscode-chat", ...NOBODY, "rejected (400)", "rejected (400)"],
-    SWITCH_HINT,
     ["Identity not stored for this profile."],
     [`codex on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`],
     [`codex on api.githubcopilot.com: ${PAT_REJECTION}`],
@@ -457,10 +455,8 @@ async function expectStoredPairInUse(): Promise<string> {
     models: 37,
   });
   const stored = await identityView();
-  const lines = stored.split("\n");
-  expect(lines[lines.indexOf("") + 1]).toBe("37 models via GitHub Copilot Direct:");
   expect(modelRowsOf(stored)).toEqual(storedPairModelRows());
-  expect(keyOf(stored)).toEqual([...patRowsWithHint(EVERY_AUTO), ...PAT_REJECTIONS]);
+  expect(keyOf(stored)).toEqual([...patRows(EVERY_AUTO), ...PAT_REJECTIONS]);
   return stored;
 }
 
@@ -480,7 +476,7 @@ async function expectAgentFileIgnored(claudeHome: string, stored: string): Promi
 async function expectPinOverlaysStored(): Promise<void> {
   await setIdentityFlag(COPILOT_SANDBOX_INTEGRATION_ID);
   expect(keyOf(await identityView())).toEqual([
-    ...patRowsWithHint(OWN_AUTO, SLOT_PINNED),
+    ...patRows(OWN_AUTO, SLOT_PINNED),
     ...PAT_REJECTIONS,
   ]);
 }
@@ -573,7 +569,6 @@ async function expectForeignIdentityRows(): Promise<void> {
   expect(keyOf(await identityView())).toEqual([
     ...patRows(OWN_AUTO),
     foreignRow(SLOT_PINNED),
-    SWITCH_HINT,
     ...PAT_REJECTIONS,
     ...foreignRejections,
   ]);
@@ -586,7 +581,6 @@ async function expectForeignIdentityRows(): Promise<void> {
   expect(keyOf(await identityView())).toEqual([
     ...patRows(OWN_AUTO),
     foreignRow(SLOT_AUTO),
-    SWITCH_HINT,
     ...PAT_REJECTIONS,
     ...foreignRejections,
   ]);
@@ -601,7 +595,7 @@ async function expectExchangedCredentialClearsSlot(): Promise<void> {
     token: "ghu_device",
   });
   const exchanged = await identityView();
-  expect(keyOf(exchanged).slice(0, 6)).toEqual(patRowsWithHint(SLOT_NEXT));
+  expect(keyOf(exchanged).slice(0, 5)).toEqual(patRows(SLOT_NEXT));
   expect(exchanged).not.toContain("passthrough");
 }
 
@@ -697,7 +691,6 @@ function codexSlotKey(
     ["d", "copilot-developer-cli", "-", "-", agy.cli, grok.cli, opencode.cli, rejected],
     ["s", "copilot-developer-sandbox", ...NOBODY, rejected],
     ["v", "vscode-chat", ...NOBODY, rejected],
-    SWITCH_HINT,
     ...notes,
     [`copilot-developer-cli on api.githubcopilot.com: ${PAT_REJECTION}`],
     [`copilot-developer-sandbox on api.githubcopilot.com: ${PAT_REJECTION}`],
@@ -958,7 +951,7 @@ const AGY_UNANSWERED_VIEW: IdentityViewPage = {
 /** Opens every SGR sequence; a line painted dim end to end splits on it into exactly three parts. */
 const ESC = "\x1b";
 
-/** PAINTED_VIEW in plain text: the key, then the model rows, the two no harness can run last. */
+/** PAINTED_VIEW in plain text: the key, the model rows (the two no harness can run last), then the pin's command. */
 const PAINTED_LINES = [
   "   identity                   Claude  Codex  Antigravity  Grok  OpenCode  api.githubcopilot.com (1,\u00a0in\u00a0use)  api.enterprise.githubcopilot.com (2,\u00a0account)",
   "-  -------------------------  ------  -----  -----------  ----  --------  ---------------------------------  ---------------------------------------------",
@@ -966,22 +959,22 @@ const PAINTED_LINES = [
   "d  copilot-developer-cli      auto    auto   auto         auto  auto      1 model                            3 models",
   "s  copilot-developer-sandbox  -       -      -            -     -         1 model                            unclear (network error)",
   "v  vscode-chat                -       -      -            -     -         unclear (503)                      accepted",
-  "To switch: agent identity --set <id>",
   `  codex on api.githubcopilot.com: ${PAT_REJECTION}`,
   `  codex on api.enterprise.githubcopilot.com (account): ${PAT_REJECTION}`,
   "  copilot-developer-sandbox on api.enterprise.githubcopilot.com (account): network error: offline",
   "  vscode-chat on api.githubcopilot.com: 503 upstream unavailable",
   "",
-  "6 models via GitHub Copilot Direct:",
-  "     model      name  1     2     details",
-  "     ---------  ----  ----  ----  --------",
-  "   Acme",
-  "     extra            .d.?        unlisted",
-  "     extra[1m]        .d.?        unlisted",
-  "     hidden           .d.?  ..??  unlisted",
-  "     shared           .d.?",
-  "     alone            ..s?",
-  "     wide             ...?  .d??",
+  "  model      name  1     2     details",
+  "  ---------  ----  ----  ----  --------",
+  "Acme",
+  "  extra            .d.?        unlisted",
+  "  extra[1m]        .d.?        unlisted",
+  "  hidden           .d.?  ..??  unlisted",
+  "  shared           .d.?",
+  "  alone            ..s?",
+  "  wide             ...?  .d??",
+  "",
+  SWITCH_HINT,
 ];
 
 // What would drift silently: an escape sequence widening a cell so the painted table no longer
@@ -1043,15 +1036,15 @@ test("identityViewLines: with color on, green is what a harness sends, yellow a 
 test("identityViewLines: a row is unrunnable only on known absence, so with agy on an identity whose catalog gave no answer every row keeps its id order and none is dim", async () => {
   await withColumns(160, () => {
     expect(modelLinesOf(identityViewLines(AGY_UNANSWERED_VIEW))).toEqual([
-      "     model      name  1     2     details",
-      "     ---------  ----  ----  ----  --------",
-      "   Acme",
-      "     alone            ..s?",
-      "     extra            .d.?        unlisted",
-      "     extra[1m]        .d.?        unlisted",
-      "     hidden           .d.?  ..??  unlisted",
-      "     shared           .d.?",
-      "     wide             ...?  .d??",
+      "  model      name  1     2     details",
+      "  ---------  ----  ----  ----  --------",
+      "Acme",
+      "  alone            ..s?",
+      "  extra            .d.?        unlisted",
+      "  extra[1m]        .d.?        unlisted",
+      "  hidden           .d.?  ..??  unlisted",
+      "  shared           .d.?",
+      "  wide             ...?  .d??",
     ]);
     const painted = identityViewLines({ ...AGY_UNANSWERED_VIEW, color: true }).join("\n");
     expect(painted).not.toContain("\x1b[2malone\x1b[22m");
@@ -1785,7 +1778,7 @@ async function expectHarnessPinRendersThatHarnessAlone(agyEnvPath: string): Prom
  *  OpenCode sit there too, by their own probes), and agy sits on its own, `pinned`. */
 async function expectHarnessesInTheKey(): Promise<void> {
   expect(keyOf(await identityView())).toEqual([
-    ...patRowsWithHint(["auto", "auto", "-", "auto", "auto"], ["-", "-", "pinned", "-", "-"]),
+    ...patRows(["auto", "auto", "-", "auto", "auto"], ["-", "-", "pinned", "-", "-"]),
     ...PAT_REJECTIONS,
   ]);
 }
@@ -1828,10 +1821,10 @@ async function expectModelsUnderTheHarnessIdentity(): Promise<void> {
   expect(listing.trimEnd().split("\n")).toEqual([
     `3 models for Antigravity as ${COPILOT_SANDBOX_INTEGRATION_ID}`,
     "read from GitHub Copilot Direct; profile mode: direct (GitHub Copilot Direct):",
-    "   Other",
-    `     ${AGY_ONLY_MODEL}`,
-    "     m0",
-    "     m1",
+    "Other",
+    `  ${AGY_ONLY_MODEL}`,
+    "  m0",
+    "  m1",
   ]);
   expect(await identityView()).not.toContain(AGY_ONLY_MODEL);
 }

@@ -110,5 +110,6 @@ export function modelTableLines<T extends ModelListEntry>(
   // One group is the host in use and needs no label; a second one names every column.
   const header = groups.length > 1 ? ["model", "name", ...groups, "details"] : undefined;
   const wrap = [false, false, ...groups.map(() => false), true];
-  return formatTable(rows, { header, indent: "   ", wrap, width, color });
+  // Flush like the key above it in the view; the rows nest under their vendor heading on their own.
+  return formatTable(rows, { header, indent: "", wrap, width, color });
 }

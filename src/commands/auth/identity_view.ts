@@ -1,7 +1,7 @@
 // The lines of `agent profile [<name>] identity` and its `models` alias: the key (one row per
 // identity: its slot letter, a cell per harness, its verdict on each host, the hosts as its
-// column headers), the notes, then the model rows with a slot group per host. The data is
-// src/harness/identity_view.ts's; the rows are model_table.ts's.
+// column headers), the notes, the model rows with a slot group per host, then the pin's command.
+// The data is src/harness/identity_view.ts's; the rows are model_table.ts's.
 
 import {
   COPILOT_CLI_INTEGRATION_ID,
@@ -18,7 +18,6 @@ import type {
   ViewIdentity,
   ViewModel,
 } from "../../harness/identity_view.ts";
-import { MANAGED_MODE_DETAIL } from "../../harness/provider_mode.ts";
 import { harnessFor } from "../../harness/registry.ts";
 import { harnessIdentitySource } from "../../harness/wiring/direct_user_agent.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
@@ -240,7 +239,7 @@ function otherGroup(model: ViewModel, host: number, key: SlotKey, paint: ViewPai
     .join("");
 }
 
-/** The model rows under their count; nothing when no catalog answered. */
+/** The model rows; none when no catalog answered. */
 function modelLines(page: IdentityViewPage, paint: ViewPaint, width: number | null): string[] {
   const { view, color } = page;
   if (view.models.length === 0) return [];
@@ -251,22 +250,19 @@ function modelLines(page: IdentityViewPage, paint: ViewPaint, width: number | nu
   const unrunnable = (model: ViewModel): boolean =>
     key.complete && model.listings[0].every((listing, i) => !key.sent[i] || listing === "absent");
 
-  return [
-    ...wrapLine(`${modelCount(view.models.length)} via ${MANAGED_MODE_DETAIL.direct}:`, width),
-    ...modelTableLines(view.models, {
-      slots: {
-        // The digits are the key's host columns.
-        header: hosts.map((host) => String(host + 1)),
-        cells: (model) =>
-          hosts.map((host) =>
-            host === 0 ? inUseGroup(model, key, paint) : otherGroup(model, host, key, paint),
-          ),
-      },
-      unrunnable,
-      width,
-      color,
-    }),
-  ];
+  return modelTableLines(view.models, {
+    slots: {
+      // The digits are the key's host columns.
+      header: hosts.map((host) => String(host + 1)),
+      cells: (model) =>
+        hosts.map((host) =>
+          host === 0 ? inUseGroup(model, key, paint) : otherGroup(model, host, key, paint),
+        ),
+    },
+    unrunnable,
+    width,
+    color,
+  });
 }
 
 /** Whether `harness` follows the profile's identity (its pin, the landing's pick) in this view: a
@@ -432,24 +428,25 @@ function verdictReasonLines(
   );
 }
 
-/** The pin's command under the key: what a reader does next with it. */
+/** The pin's command, the view's last line: what a reader does next with it. */
 function switchHint(profile: Profile): string {
   const command = profile === null ? "agent identity" : `agent profile ${profile} identity`;
   return `To switch: ${command} --set <id>`;
 }
 
-/** The key with its hint and notes, then the model rows. A row's first slot group is the host in use; a
- *  later group shows only where its host differs. */
+/** The key with its notes, the model rows, then the pin's command under a blank line. A row's
+ *  first slot group is the host in use; a later group shows only where its host differs. */
 export function identityViewLines(page: IdentityViewPage): string[] {
   const width = terminalWidth();
   const paint = paintFor(page.color);
   const models = modelLines(page, paint, width);
   return [
     ...keyLines(page, paint, width),
-    ...wrapLine(switchHint(page.profile), width, "", "  "),
     ...notes(page).flatMap((note) => wrapLine(paint.dim(note), width, "", "  ")),
     ...verdictReasonLines(page, paint, width),
     ...(models.length === 0 ? [] : ["", ...models]),
+    "",
+    ...wrapLine(switchHint(page.profile), width, "", "  "),
   ];
 }
 

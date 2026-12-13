@@ -219,14 +219,14 @@ test("modelTableLines groups by vendor, a vendor's runnable rows first (chat bef
   ];
 
   expect(modelTableLines(models, { width: null, color: false })).toEqual([
-    "   Anthropic",
-    "     claude-opus-4.8                  32K out, unlisted",
-    "   OpenAI",
-    "     gpt-4.1                 GPT-4.1",
-    "     gpt-5.5                 GPT-5.5  128K context, preview",
-    "     text-embedding-3-small           embeddings",
-    "   Other",
-    "     mystery-model",
+    "Anthropic",
+    "  claude-opus-4.8                  32K out, unlisted",
+    "OpenAI",
+    "  gpt-4.1                 GPT-4.1",
+    "  gpt-5.5                 GPT-5.5  128K context, preview",
+    "  text-embedding-3-small           embeddings",
+    "Other",
+    "  mystery-model",
   ]);
   expect(
     modelTableLines(models, {
@@ -236,14 +236,14 @@ test("modelTableLines groups by vendor, a vendor's runnable rows first (chat bef
       color: false,
     }),
   ).toEqual([
-    "   Anthropic",
-    "     claude-opus-4.8                  c.v  32K out, unlisted",
-    "   OpenAI",
-    "     gpt-5.5                 GPT-5.5  c.v  128K context, preview",
-    "     text-embedding-3-small           c.v  embeddings",
-    "     gpt-4.1                 GPT-4.1  ..v",
-    "   Other",
-    "     mystery-model                    c.v",
+    "Anthropic",
+    "  claude-opus-4.8                  c.v  32K out, unlisted",
+    "OpenAI",
+    "  gpt-5.5                 GPT-5.5  c.v  128K context, preview",
+    "  text-embedding-3-small           c.v  embeddings",
+    "  gpt-4.1                 GPT-4.1  ..v",
+    "Other",
+    "  mystery-model                    c.v",
   ]);
   expect(
     modelTableLines(models, {
@@ -253,16 +253,16 @@ test("modelTableLines groups by vendor, a vendor's runnable rows first (chat bef
       color: false,
     }),
   ).toEqual([
-    "     model                   name     1    2    details",
-    "     ----------------------  -------  ---  ---  ---------------------",
-    "   Anthropic",
-    "     claude-opus-4.8                  c.v       32K out, unlisted",
-    "   OpenAI",
-    "     gpt-5.5                 GPT-5.5  c.v  cdv  128K context, preview",
-    "     text-embedding-3-small           c.v       embeddings",
-    "     gpt-4.1                 GPT-4.1  ..v",
-    "   Other",
-    "     mystery-model                    c.v",
+    "  model                   name     1    2    details",
+    "  ----------------------  -------  ---  ---  ---------------------",
+    "Anthropic",
+    "  claude-opus-4.8                  c.v       32K out, unlisted",
+    "OpenAI",
+    "  gpt-5.5                 GPT-5.5  c.v  cdv  128K context, preview",
+    "  text-embedding-3-small           c.v       embeddings",
+    "  gpt-4.1                 GPT-4.1  ..v",
+    "Other",
+    "  mystery-model                    c.v",
   ]);
 });
 
@@ -573,58 +573,58 @@ function heading(count: number, harness: HarnessId, identity: string, mode: stri
 /** The rows of AGENT_CATALOG each agent can call, and VERIFIED_MODEL for the one whose rule reads the id alone. */
 const CALLABLE_LISTS: Record<HarnessId, string[]> = {
   claude: [
-    "   Anthropic",
-    "     claude-alpha-5",
-    "     claude-beta-5",
-    `     ${VERIFIED_MODEL}      400K context, unlisted`,
+    "Anthropic",
+    "  claude-alpha-5",
+    "  claude-beta-5",
+    `  ${VERIFIED_MODEL}      400K context, unlisted`,
   ],
   codex: [
-    "   OpenAI",
-    "     gpt-delta-6        400K context",
-    "     gpt-gamma-6        400K context",
-    "     gpt-kappa-6        400K context",
-    "     gpt-kappa-6[1m]    1M context",
-    "     gpt-theta-6        400K context",
+    "OpenAI",
+    "  gpt-delta-6        400K context",
+    "  gpt-gamma-6        400K context",
+    "  gpt-kappa-6        400K context",
+    "  gpt-kappa-6[1m]    1M context",
+    "  gpt-theta-6        400K context",
   ],
   antigravity: [
-    "   Anthropic",
-    "     claude-alpha-5",
-    "   Google",
-    "     gemini-zeta-4",
-    "   OpenAI",
-    "     gpt-delta-6       400K context",
-    "     gpt-kappa-6       400K context",
-    "     gpt-theta-6       400K context",
+    "Anthropic",
+    "  claude-alpha-5",
+    "Google",
+    "  gemini-zeta-4",
+    "OpenAI",
+    "  gpt-delta-6       400K context",
+    "  gpt-kappa-6       400K context",
+    "  gpt-theta-6       400K context",
   ],
   // grok posts on the chat-completions route and the responses route, so its callable rows are
   // agy's plus the responses-only ids, limits or not (its picker reads none).
   grok: [
-    "   Anthropic",
-    "     claude-alpha-5",
-    "   Google",
-    "     gemini-zeta-4",
-    "   OpenAI",
-    "     gpt-delta-6        400K context",
-    "     gpt-gamma-6        400K context",
-    "     gpt-iota-6",
-    "     gpt-kappa-6        400K context",
-    "     gpt-kappa-6[1m]    1M context",
-    "     gpt-theta-6        400K context",
+    "Anthropic",
+    "  claude-alpha-5",
+    "Google",
+    "  gemini-zeta-4",
+    "OpenAI",
+    "  gpt-delta-6        400K context",
+    "  gpt-gamma-6        400K context",
+    "  gpt-iota-6",
+    "  gpt-kappa-6        400K context",
+    "  gpt-kappa-6[1m]    1M context",
+    "  gpt-theta-6        400K context",
   ],
   // OpenCode posts on the messages route too, so its rows are grok's plus the messages-only id.
   opencode: [
-    "   Anthropic",
-    "     claude-alpha-5",
-    "     claude-beta-5",
-    "   Google",
-    "     gemini-zeta-4",
-    "   OpenAI",
-    "     gpt-delta-6        400K context",
-    "     gpt-gamma-6        400K context",
-    "     gpt-iota-6",
-    "     gpt-kappa-6        400K context",
-    "     gpt-kappa-6[1m]    1M context",
-    "     gpt-theta-6        400K context",
+    "Anthropic",
+    "  claude-alpha-5",
+    "  claude-beta-5",
+    "Google",
+    "  gemini-zeta-4",
+    "OpenAI",
+    "  gpt-delta-6        400K context",
+    "  gpt-gamma-6        400K context",
+    "  gpt-iota-6",
+    "  gpt-kappa-6        400K context",
+    "  gpt-kappa-6[1m]    1M context",
+    "  gpt-theta-6        400K context",
   ],
 };
 
@@ -639,7 +639,7 @@ test("models --<agent> lists only the rows that agent can call, the verified unl
   stubDirectCopilot();
   for (const harness of HARNESS_IDS) {
     const rows = CALLABLE_LISTS[harness];
-    const count = rows.filter((line) => line.startsWith("     ")).length;
+    const count = rows.filter((line) => line.startsWith("  ")).length;
     const expected = [
       ...heading(count, harness, COPILOT_CLI_INTEGRATION_ID, "proxy (local copilot-api proxy)"),
       ...rows,
@@ -663,16 +663,16 @@ test("models --<agent>'s heading is two lines whole at 80 columns under the long
     headings[String(mode)] = (await harnessList("antigravity", false, 80)).split("\n").slice(0, 3);
   }
   expect(headings).toEqual({
-    null: [...heading(10, "antigravity", sandbox, "none (not wired)"), "   OpenAI"],
-    direct: [...heading(10, "antigravity", sandbox, "direct (GitHub Copilot Direct)"), "   OpenAI"],
-    proxy: [...heading(10, "antigravity", sandbox, "proxy (local copilot-api proxy)"), "   OpenAI"],
+    null: [...heading(10, "antigravity", sandbox, "none (not wired)"), "OpenAI"],
+    direct: [...heading(10, "antigravity", sandbox, "direct (GitHub Copilot Direct)"), "OpenAI"],
+    proxy: [...heading(10, "antigravity", sandbox, "proxy (local copilot-api proxy)"), "OpenAI"],
   });
 });
 
 /** The ids CALLABLE_LISTS expects of an agent, id-sorted as the JSON lists them. */
 function expectedIds(harness: HarnessId): string[] {
   return CALLABLE_LISTS[harness]
-    .filter((line) => line.startsWith("     "))
+    .filter((line) => line.startsWith("  "))
     .map((line) => line.trim().split(" ")[0] ?? "")
     .sort();
 }

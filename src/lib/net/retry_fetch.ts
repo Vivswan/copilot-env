@@ -5,8 +5,7 @@
 import { retry } from "@std/async";
 import type { Fetch } from "./fetch.ts";
 
-// The endpoints occasionally 5xx, rate-limit, or drop; a few backed-off retries resolve those.
-// GitHub answers a spent or burst-flagged address with 403 or 429 alike.
+// Backed-off retries resolve a 5xx, a drop, or a bare 403 or 429, GitHub's two limit statuses.
 const RETRYABLE_STATUSES = new Set([403, 408, 425, 429, 500, 502, 503, 504]);
 
 // GitHub's rate-limit statuses; a refusal under one is read for its rate-limit signals.

@@ -6,13 +6,13 @@ import { expect, removeDir, test } from "../../helpers/testing.ts";
 
 // The order is the contract docs/install/update.md states for what the release lookup sends. The
 // gh step, pinned or active, is a live lookup of this machine the suite must never reach, and a
-// look that misses is made once: the credential's own ask and the fallback share it.
+// look that misses is made once: the credential's own ask and the fallback share it. A row's `gh`
+// is gh's answer per account asked, "" for its active login; an absent account is a miss.
 test("githubApiToken: the own credential, then the shell's token, then gh's login, asked once; the live-lookups knob keeps gh out of every step", () => {
   const rows: {
     name: string;
     stored?: ProvisionedCredential;
     env: Record<string, string>;
-    /** gh's answer per account asked, "" for its active login; absent is a miss. */
     gh: Record<string, string>;
     liveLookups: boolean;
     token: string | null;

@@ -122,6 +122,15 @@ export function ghAuthToken(ghUser: string | null = null): string | null {
   return look.kind === "found" ? look.token : null;
 }
 
+/** One gh probe per account, memoized: a batch caller (the settings-bundle import) and the API
+ *  token pick (github_api_token.ts) each ask gh once per account, never twice for one look. */
+export function memoizedGhToken(
+  probe: typeof ghAuthToken,
+): (ghUser: string | null) => string | null {
+  const tokens = new Map<string | null, string | null>();
+  return (ghUser) => tokens.getOrInsertComputed(ghUser, probe);
+}
+
 /** The account listing: a choice-menu and naming input. A listing is proven even when empty (gh
  *  absent, or no login saved); `unproven` is a look that never RAN to completion; `failed` is a gh
  *  that ran and refused to list, its `detail` naming why. chooseGhAccount refuses every miss: an

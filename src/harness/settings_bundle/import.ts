@@ -13,7 +13,7 @@
 //   profile absent from the bundle      -> untouched
 //   bundle mode "none"                  -> that agent left alone
 import { Credential } from "../../copilot/auth/credential.ts";
-import { ghAuthToken } from "../../copilot/auth/gh_look.ts";
+import { ghAuthToken, memoizedGhToken } from "../../copilot/auth/gh_look.ts";
 import { directOverlayIn } from "../../copilot/direct_pair.ts";
 import { type FileChange, underDryRunMarker, withDryRun } from "../../lib/fs/dry_run.ts";
 import { underInternalRoot } from "../../lib/fs/report_write.ts";
@@ -187,20 +187,6 @@ export interface ImportPlan {
  *  that profile's entry). */
 export interface ImportScope {
   defaultWiring: boolean;
-}
-
-/** One gh probe per pinned account, memoized, shared by every gh-cli slot and reused by the
- *  apply. */
-function memoizedGhToken(probe: typeof ghAuthToken): (ghUser: string | null) => string | null {
-  const tokens = new Map<string | null, string | null>();
-  return (ghUser) => {
-    let token = tokens.get(ghUser);
-    if (token === undefined) {
-      token = probe(ghUser);
-      tokens.set(ghUser, token);
-    }
-    return token;
-  };
 }
 
 /** One value per harness, keyed by its id: the bundle's `modes` keys ARE the harness ids. */

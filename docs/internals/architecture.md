@@ -446,6 +446,7 @@ graph TD
   health --> shell
   health --> store
   health --> lib
+  install --> copilot
   install --> store
   install --> shell
   install --> lib

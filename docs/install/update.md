@@ -14,8 +14,9 @@ fetches the newest release's binary, checks its SHA256 against `checksums.txt`, 
 The attestation must be signed by a GitHub Actions workflow of the repository owner's GitHub account (any repository, any ref), and both files must be among the attested bytes.
 
 - **On by default.** `agent update --no-verify` skips it once, `agent config set update.verify-provenance false` turns it off.
-- **The release lookup is anonymous:** no `GH_TOKEN` / `GITHUB_TOKEN` from the shell and no stored Copilot credential is sent, so a token for another account cannot turn the lookup into a 401.
-- **The anonymous limit** (60 requests an hour per IP) covers one lookup per `--check` or autoupdate cooldown; when nothing resolves (no eligible release, a refusal, or no network) `agent update --check` says so and exits 2.
+- **The release lookup sends the GitHub token at hand:** the stored credential, else `COPILOT_GITHUB_TOKEN` / `GH_TOKEN` / `GITHUB_TOKEN`, else `gh auth token`. With none it is anonymous, and a token GitHub answers 401 to falls back to anonymous.
+- **A token lifts GitHub's limit** from 60 requests an hour per address (shared by every machine behind one egress) to the token's own: 5,000 an hour for a personal token.
+- **A refused read is retried:** a 403, 429, or one of the usual server errors (500, 502, 503, 504) is tried again a few times over a few seconds; a rate-limit refusal is not retried, since GitHub names when to come back. When nothing resolves after that (no eligible release, a refusal, or no network), `agent update --check` says so and exits 2.
 - **Your config, credentials, and profiles** live outside the install directory and are untouched.
 - **`agent config set update.auto true`** self-updates daily, with the cooldown from [`update.cooldown`](../reference/configuration.md#update).
 

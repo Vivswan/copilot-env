@@ -3,10 +3,11 @@
 // CLI vendors' for `agent shell clis --cooldown`. install.sh / install.ps1 resolve `latest`
 // themselves: they run before anything of ours is on disk.
 //
-// The lookup is anonymous on purpose: the stored credential exists to reach Copilot, and a token
-// exported in the shell may belong to another account. The anonymous limit (60/hour/IP) covers a
-// lookup that runs once per `--check`, per autoupdate cooldown, or per CLI install.
+// Every read carries the GitHub token at hand (githubApiToken), picked once per lookup: the
+// anonymous limit of 60 reads an hour is per address, which every machine behind one egress
+// shares, and a user has 5,000 of their own. With none the read is anonymous.
 
+import { githubApiToken } from "../copilot/auth/github_api_token.ts";
 import { fetchTextWithRetry, type RetryFetchOptions } from "../lib/net/retry_fetch.ts";
 import { COPILOT_ENV_USER_AGENT } from "../lib/net/user_agent.ts";
 import { SECONDS_PER_DAY } from "../lib/time/time.ts";
@@ -38,11 +39,16 @@ function releasesApi(repo: string, page: number): string {
   return `https://api.github.com/repos/${repo}/releases?per_page=${PER_PAGE}&page=${page}`;
 }
 
-const GH = {
-  Accept: "application/vnd.github+json",
-  "X-GitHub-Api-Version": "2026-03-10",
-  "User-Agent": COPILOT_ENV_USER_AGENT,
-} as const;
+/** The Releases API's headers, with the bearer when a token is at hand. */
+function githubHeaders(token: string | null): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2026-03-10",
+    "User-Agent": COPILOT_ENV_USER_AGENT,
+  };
+  if (token !== null) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
 
 /** The tag picks the release and the running platform picks the asset within it
  *  (releaseAssetName, src/install/targets.ts), so nothing else from the API row is needed. */
@@ -100,23 +106,34 @@ export function pickAged(releases: Release[], nowSeconds: number, days: number):
   return releases.find((r) => r.dateSeconds <= cutoff) ?? null; // newest-first
 }
 
-/** The fetch and its retry base (src/lib/net/retry_fetch.ts), as the callers hand them in. */
-export type ResolveOptions = RetryFetchOptions;
+/** The fetch and its retry base (src/lib/net/retry_fetch.ts), as the callers hand them in, and
+ *  the token the reads carry: absent, the one at hand (githubApiToken); null, none. */
+export interface ResolveOptions extends RetryFetchOptions {
+  token?: string | null;
+}
 
-async function fetchReleasePage(
-  source: ReleaseRepo,
-  page: number,
-  opts: ResolveOptions,
-): Promise<ReleasePage | null> {
-  const text = await fetchTextWithRetry(releasesApi(source.repo, page), GH, opts);
-  return text === null ? null : parseReleasesJson(text, source.tagPattern);
+type PageReader = (source: ReleaseRepo, page: number) => Promise<ReleasePage | null>;
+
+/** One lookup's reader. The token is picked once, and dropped for the lookup's remaining pages
+ *  the first time GitHub rejects it (401), that page read again anonymously. */
+function pageReader(opts: ResolveOptions): PageReader {
+  let token = opts.token === undefined ? githubApiToken() : opts.token;
+  return async (source, page) => {
+    const url = releasesApi(source.repo, page);
+    let read = await fetchTextWithRetry(url, githubHeaders(token), opts);
+    if (read.kind === "refused" && read.status === 401 && token !== null) {
+      token = null;
+      read = await fetchTextWithRetry(url, githubHeaders(token), opts);
+    }
+    return read.kind === "text" ? parseReleasesJson(read.text, source.tagPattern) : null;
+  };
 }
 
 async function resolveLatest(
   source: ReleaseRepo,
   opts: ResolveOptions = {},
 ): Promise<Release | null> {
-  const page = await fetchReleasePage(source, 1, opts);
+  const page = await pageReader(opts)(source, 1);
   return page?.releases[0] ?? null;
 }
 
@@ -134,15 +151,16 @@ export async function resolveAged(
   opts: ResolveOptions = {},
 ): Promise<AgedRelease> {
   const now = Date.now() / 1000;
+  const read = pageReader(opts);
   let oldest: Release | null = null;
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const read = await fetchReleasePage(source, page, opts);
-    if (read === null) return { kind: "unread" };
+    const listing = await read(source, page);
+    if (listing === null) return { kind: "unread" };
 
-    const pick = pickAged(read.releases, now, days);
+    const pick = pickAged(listing.releases, now, days);
     if (pick !== null) return { kind: "release", release: pick };
-    oldest = read.releases.at(-1) ?? oldest;
-    if (read.rows < PER_PAGE) break;
+    oldest = listing.releases.at(-1) ?? oldest;
+    if (listing.rows < PER_PAGE) break;
   }
   return { kind: "none", oldest };
 }

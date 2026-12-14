@@ -72,7 +72,7 @@
       "store",
       "lib"
     ],
-    "install": ["store", "shell", "lib"],
+    "install": ["copilot", "store", "shell", "lib"],
     "autoupdate": ["install", "store", "lib"],
     "usage": [
       "antigravity",

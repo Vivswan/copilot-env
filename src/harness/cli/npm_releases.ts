@@ -62,8 +62,8 @@ export async function resolveAgedNpm(
   opts: RetryFetchOptions = {},
   nowMs: number = Date.now(),
 ): Promise<AgedRelease> {
-  const text = await fetchTextWithRetry(packumentUrl(pkg), NPM_HEADERS, opts);
-  const releases = text === null ? null : parsePackument(text);
+  const read = await fetchTextWithRetry(packumentUrl(pkg), NPM_HEADERS, opts);
+  const releases = read.kind === "text" ? parsePackument(read.text) : null;
   if (releases === null) return { kind: "unread" };
 
   const cutoffMs = nowMs - days * MILLISECONDS_PER_DAY;

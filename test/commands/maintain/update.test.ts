@@ -221,28 +221,70 @@ test("resolveTarget with a cooldown falls back to the oldest release when none i
 describe("resolveTarget retry (de-flakes the release lookup)", () => {
   const releasesJson = JSON.stringify([rel("v1.0.0", "2026-06-01T00:00:00Z")]);
 
-  function resolveWith(answer: (init?: RequestInit) => Promise<Response>): Promise<Release | null> {
+  /** A lookup over `answer`, anonymous unless `token` says otherwise (the pick stays out). */
+  function resolveWith(
+    answer: (init?: RequestInit) => Promise<Response>,
+    token: string | null = null,
+  ): Promise<Release | null> {
     return resolveTarget(null, {
-      fetchImpl: (_input: string | URL | Request, init?: RequestInit) => answer(init),
+      fetchImpl: (_input: string, init?: RequestInit) => answer(init),
       retryBaseMs: 0,
+      token,
     });
   }
 
-  test("retries transient failures, gives up at once on a 404, and stops after the last attempt", async () => {
-    // Each row is the fetch outcome per attempt; "throw" is a network error, a number a status.
-    const rows: {
-      name: string;
-      attempts: (number | "throw")[];
-      tag: string | null;
-      calls: number;
-    }[] = [
+  /** One attempt's outcome: a thrown fetch, a bare status, or a status with its headers or body. */
+  type Attempt =
+    | number
+    | "throw"
+    | { status: number; headers?: Record<string, string>; body?: string };
+
+  // GitHub answers a spent or burst-flagged address with 403 or 429 alike: an anonymous read from
+  // a shared egress address was refused with 403 while the same read carrying a token passed. A
+  // rate-limit refusal names its wait (a reset, a retry-after, else a minute), so a retry within
+  // seconds only spends requests GitHub asks a limited client not to make.
+  test("retries transient failures, gives up at once on a 404, an anonymous 401, or a rate limit, and stops after the last attempt", async () => {
+    const rows: { name: string; attempts: Attempt[]; tag: string | null; calls: number }[] = [
       {
         name: "a thrown error, then a 503, then success",
         attempts: ["throw", 503, 200],
         tag: "v1.0.0",
         calls: 3,
       },
+      {
+        name: "a bare 403, then success",
+        attempts: [403, 200],
+        tag: "v1.0.0",
+        calls: 2,
+      },
+      {
+        name: "a 403 with the budget spent (x-ratelimit-remaining: 0) is not retried",
+        attempts: [{ status: 403, headers: { "x-ratelimit-remaining": "0" } }],
+        tag: null,
+        calls: 1,
+      },
+      {
+        name: "a 429 with retry-after (a burst) is not retried",
+        attempts: [{ status: 429, headers: { "retry-after": "60" } }],
+        tag: null,
+        calls: 1,
+      },
+      {
+        name: "a 403 saying so in its body (a secondary limit, no header) is not retried",
+        attempts: [
+          { status: 403, body: '{"message":"You have exceeded a secondary rate limit."}' },
+        ],
+        tag: null,
+        calls: 1,
+      },
+      {
+        name: "a 503 with retry-after is a server error still: retried",
+        attempts: [{ status: 503, headers: { "retry-after": "1" } }, 200],
+        tag: "v1.0.0",
+        calls: 2,
+      },
       { name: "a 404 is not retried", attempts: [404], tag: null, calls: 1 },
+      { name: "an anonymous 401 is not retried", attempts: [401], tag: null, calls: 1 },
       {
         name: "a persistent 503 exhausts the attempts",
         attempts: [503, 503, 503, 503],
@@ -256,8 +298,10 @@ describe("resolveTarget retry (de-flakes the release lookup)", () => {
         const outcome = attempts[seen] ?? 200;
         seen++;
         if (outcome === "throw") return Promise.reject(new Error("ECONNRESET"));
+        const attempt = typeof outcome === "number" ? { status: outcome } : outcome;
+        const body = attempt.status === 200 ? releasesJson : (attempt.body ?? "");
         return Promise.resolve(
-          new Response(outcome === 200 ? releasesJson : "", { status: outcome }),
+          new Response(body, { status: attempt.status, headers: attempt.headers }),
         );
       });
       expect(resolved?.tag ?? null, name).toBe(tag);
@@ -265,29 +309,101 @@ describe("resolveTarget retry (de-flakes the release lookup)", () => {
     }
   });
 
-  // The lookup is anonymous: a shell GH_TOKEN for another account or the stored Copilot
-  // credential would otherwise turn `agent update --check` into that token's 401.
-  test("sends no Authorization header with GH_TOKEN exported and a credential stored", async () => {
+  // A stored token GitHub no longer accepts (rotated at its source, revoked) must not turn a
+  // public read into the 401 the anonymous lookup never had.
+  test("a 401 on the token at hand reads that page again anonymously, once", async () => {
+    const rows: { name: string; anonymous: number; tag: string | null }[] = [
+      { name: "the anonymous read succeeds", anonymous: 200, tag: "v1.0.0" },
+      { name: "the anonymous read is refused too: no third read", anonymous: 401, tag: null },
+    ];
+    for (const row of rows) {
+      const bearers: boolean[] = [];
+      const resolved = await resolveWith((init) => {
+        const bearer = new Headers(init?.headers).has("authorization");
+        bearers.push(bearer);
+        const status = bearer ? 401 : row.anonymous;
+        return Promise.resolve(new Response(status === 200 ? releasesJson : "", { status }));
+      }, "ghp_stale");
+      expect(resolved?.tag ?? null, row.name).toBe(row.tag);
+      expect(bearers, row.name).toEqual([true, false]);
+    }
+  });
+
+  test("the drop holds for the lookup's remaining pages", async () => {
+    const reads: [page: number, bearer: boolean][] = [];
+    const fetchImpl = (input: string, init?: RequestInit): Promise<Response> => {
+      const page = Number(new URL(input).searchParams.get("page"));
+      const bearer = new Headers(init?.headers).has("authorization");
+      reads.push([page, bearer]);
+      if (bearer) return Promise.resolve(new Response("", { status: 401 }));
+      return Promise.resolve(Response.json(page === 1 ? FRESH_PAGE : [rel("v1.0.0", daysAgo(9))]));
+    };
+    const aged = await resolveAged(COPILOT_ENV, 7, {
+      fetchImpl,
+      retryBaseMs: 0,
+      token: "ghp_stale",
+    });
+    expect(aged).toEqual({
+      kind: "release",
+      release: { tag: "v1.0.0", dateSeconds: expect.any(Number) },
+    });
+    expect(reads).toEqual([
+      [1, true],
+      [1, false],
+      [2, false],
+    ]);
+  });
+
+  // The pick (githubApiToken) at the boundary it serves: what the request carries. Under the
+  // suite the live-lookups knob keeps gh out, so "nothing at hand" needs no gh-free PATH.
+  test("the request carries the token at hand: the stored credential over the shell's, the shell's with none stored, none when nothing is at hand", async () => {
+    const rows: {
+      name: string;
+      stored: string | null;
+      env: Record<string, string>;
+      authorization: string | null;
+    }[] = [
+      {
+        name: "the stored credential over the shell's",
+        stored: "ghu_stored",
+        env: { GH_TOKEN: "ghp_shell", GITHUB_TOKEN: "ghp_shell" },
+        authorization: "Bearer ghu_stored",
+      },
+      {
+        name: "the shell's with nothing stored",
+        stored: null,
+        env: { GITHUB_TOKEN: "ghp_shell" },
+        authorization: "Bearer ghp_shell",
+      },
+      { name: "nothing at hand", stored: null, env: {}, authorization: null },
+    ];
     const restoreEnv = envSnapshot();
     let home = "";
-    const sent: Headers[] = [];
     try {
-      home = isolateProxyHome("copilot-update-anon-");
-      process.env.GH_TOKEN = "ghp_someone_elses";
-      process.env.GITHUB_TOKEN = "ghp_someone_elses";
-      new CopilotEnvState().setCredential(null, {
-        kind: "stored",
-        provider: "gh-token",
-        token: "ghu_stored",
-      });
-      const resolved = await resolveWith((init) => {
-        sent.push(new Headers(init?.headers));
-        return Promise.resolve(new Response(releasesJson, { status: 200 }));
-      });
-      expect(resolved?.tag).toBe("v1.0.0");
-      const headers = must(sent[0], "the fetch stub saw the one request");
-      expect(headers.has("authorization")).toBe(false);
-      expect(headers.get("accept")).toBe("application/vnd.github+json");
+      for (const row of rows) {
+        home = removeDir(home);
+        home = isolateProxyHome("copilot-update-token-");
+        Object.assign(process.env, row.env);
+        if (row.stored !== null) {
+          new CopilotEnvState().setCredential(null, {
+            kind: "stored",
+            provider: "gh-token",
+            token: row.stored,
+          });
+        }
+        const sent: Headers[] = [];
+        const resolved = await resolveTarget(null, {
+          fetchImpl: (_input: string, init?: RequestInit) => {
+            sent.push(new Headers(init?.headers));
+            return Promise.resolve(new Response(releasesJson, { status: 200 }));
+          },
+          retryBaseMs: 0,
+        });
+        expect(resolved?.tag, row.name).toBe("v1.0.0");
+        const headers = must(sent[0], `${row.name}: the fetch stub saw the one request`);
+        expect(headers.get("authorization"), row.name).toBe(row.authorization);
+        expect(headers.get("accept"), row.name).toBe("application/vnd.github+json");
+      }
     } finally {
       restoreEnv();
       removeDir(home);

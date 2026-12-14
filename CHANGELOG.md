@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.0.10](https://github.com/Vivswan/copilot-env/compare/v5.0.9...v5.0.10) (2026-12-14)
+
+
+### Bug Fixes
+
+* **identity:** the models view ends with the switch hint; the count line and the table indent go ([#665](https://github.com/Vivswan/copilot-env/issues/665)) ([a471513](https://github.com/Vivswan/copilot-env/commit/a471513b0040f2a4d908475892c71f866588bd73))
+* **update:** the release lookup carries the GitHub token at hand and retries a refused read ([#666](https://github.com/Vivswan/copilot-env/issues/666)) ([b953c5d](https://github.com/Vivswan/copilot-env/commit/b953c5ded22291ac6dd135481848e534559b8d60))
+
 ## [5.0.9](https://github.com/Vivswan/copilot-env/compare/v5.0.8...v5.0.9) (2026-12-11)
 
 

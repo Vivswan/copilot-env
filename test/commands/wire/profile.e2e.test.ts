@@ -42,8 +42,7 @@ const PORT = await freePort();
 /** The named profile the in-process Direct landing commits. */
 const WORK = parseProfileName("work");
 
-/** The commands that take one agent flag (a target, never a selection: which agents are managed
- *  is the `<id>.enabled` keys'), each with the operands its handler needs. */
+/** The commands that take one agent flag, a target never a selection, with their operands. */
 const ONE_AGENT_COMMANDS: Record<string, string[]> = {
   identity: [],
   models: [],

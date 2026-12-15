@@ -9,12 +9,13 @@ import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { expect, test } from "../helpers/testing.ts";
 import { tsFilesUnder } from "./tree.ts";
 
+/** The tree the census reads: the CLI's wiring hints are spelled under src. */
 const SRC = join(PROJECT_ROOT, "src");
 
-/** A wiring verb, literal (`sync --`) or built (`"sync")} --`), followed by an agent flag, literal
- *  (`--codex`) or built from a harness id (a hole naming a harness, an agent, or an id, as every
- *  such builder did): all four pairings. A mode flag built the same way (`--${mode}`) is not one. */
+/** An agent flag, literal (`--codex`) or a hole naming a harness, an agent, or an id. */
 const FLAG = `--(?:(?:${HARNESS_IDS.join("|")})\\b|\\$\\{[^}]*(?:harness|agent|id)\\b[^}]*\\})`;
+
+/** A wiring verb, literal (`sync`) or built (`"sync")}`, `${sync}`), followed by an agent flag. */
 const STALE_HINT = new RegExp(
   `\\b(?:sync|init|add) ${FLAG}|"(?:sync|init|add)"\\)\\} ${FLAG}|\\$\\{sync\\} ${FLAG}`,
 );

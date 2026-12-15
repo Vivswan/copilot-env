@@ -329,8 +329,9 @@ async function gatherNamedTarget(
 }
 
 /**
- * One health run's shared state: the addressed profile, the seams, and the reads several jobs
- * consult, each made at most once per run. The gh probes run asynchronously, so each ~5s
+ * One health run's shared state: the addressed profile, the seams, the harnesses it reports on
+ * (managedHarnesses, read once), and the reads several jobs consult, each made at most once per
+ * run. The gh probes run asynchronously, so each ~5s
  * `gh auth token` call overlaps the other probes instead of serializing into the health timeout.
  */
 export class ProbeRun {
@@ -338,7 +339,6 @@ export class ProbeRun {
 
   readonly deps: ProbeDeps;
 
-  /** The harnesses this run reports on (managedHarnesses), read once for every gather. */
   readonly managed: readonly Harness[];
 
   private wiringPortCache: number | null | undefined;

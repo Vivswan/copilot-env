@@ -10,13 +10,12 @@ import { enabledHarnesses } from "../registry.ts";
 /** A caller's already-resolved agent homes, by harness id (tests, health's seams). */
 export type HarnessHomes = Partial<Record<HarnessId, string>>;
 
-/** Overrides for tests and callers that already resolved the homes/port; the defaults are the
- *  effective ones (each harness's own home, copilotApiResolvePort). */
+/** Overrides for tests and callers that already resolved the homes, port, or harness set; the
+ *  defaults are the effective ones (each harness's own home, copilotApiResolvePort, the managed
+ *  harnesses by `<id>.enabled`). */
 export interface AgentWiringOptions {
   homes?: HarnessHomes;
   expectedPort?: number;
-
-  /** The harnesses whose routes are read; absent, the managed ones (`<id>.enabled`). */
   harnesses?: readonly Harness[];
 }
 

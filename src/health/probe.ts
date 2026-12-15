@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { AutoupdateState, effectiveUpdateCooldownDays } from "../autoupdate/state.ts";
 import { Credential } from "../copilot/auth/credential.ts";
 import { AGENT_CLIS } from "../harness/cli/clis.ts";
-import { HARNESS_IDS, type HarnessId } from "../harness/harness.ts";
+import type { Harness, HarnessId } from "../harness/harness.ts";
+import { harnessByCli, harnessesEnabledBy, launcherNamesFor } from "../harness/registry.ts";
 import {
   type DirectWiring,
   harnessIntegrationId,
@@ -266,13 +267,18 @@ async function interrogateDaemon(
 /** Always interrogated, with the configured default port as the fallback. */
 async function gatherDefaultTarget(
   scope: HealthScope,
-  deps: ProbeDeps,
+  run: ProbeRun,
 ): Promise<DefaultRuntimeTarget> {
+  const { deps } = run;
   const state = CopilotEnvRunState.forProfile(null).read();
   const port = expectedProxyPort(null, state);
   // When nothing in the default setup routes to the local daemon (every agent direct AND
   // Claude's base URL not aimed at it), a down proxy must not read as a runtime failure.
-  const proxyExpected = defaultSetupNeedsProxy({ homes: harnessHomes(deps), expectedPort: port });
+  const proxyExpected = defaultSetupNeedsProxy({
+    homes: harnessHomes(deps, run.managed),
+    expectedPort: port,
+    harnesses: run.managed,
+  });
   return {
     profile: null,
     ...snapshotTarget(null, deps, state, port, proxyExpected),
@@ -323,14 +329,17 @@ async function gatherNamedTarget(
 }
 
 /**
- * One health run's shared state: the addressed profile, the seams, and the reads several jobs
- * consult, each made at most once per run. The gh probes run asynchronously, so each ~5s
+ * One health run's shared state: the addressed profile, the seams, the harnesses it reports on
+ * (managedHarnesses, read once), and the reads several jobs consult, each made at most once per
+ * run. The gh probes run asynchronously, so each ~5s
  * `gh auth token` call overlaps the other probes instead of serializing into the health timeout.
  */
 export class ProbeRun {
   readonly profile: Profile;
 
   readonly deps: ProbeDeps;
+
+  readonly managed: readonly Harness[];
 
   private wiringPortCache: number | null | undefined;
 
@@ -343,6 +352,7 @@ export class ProbeRun {
   constructor(profile: Profile, deps: ProbeDeps) {
     this.profile = profile;
     this.deps = deps;
+    this.managed = managedHarnesses();
   }
 
   /** The addressed target's resolved port (READ-ONLY: a named profile's reservation is peeked,
@@ -532,7 +542,7 @@ export class ProbeRun {
 async function gatherRuntime(run: ProbeRun, scope: HealthScope, facts: HealthFacts): Promise<void> {
   const target: RuntimeTarget =
     run.profile === null
-      ? await gatherDefaultTarget(scope, run.deps)
+      ? await gatherDefaultTarget(scope, run)
       : await gatherNamedTarget(run.profile, scope, run.deps);
   facts.runtimes = [target];
 }
@@ -577,9 +587,9 @@ function floatedProxyFacts(rootHome: string): Pick<ProxyFacts, "resolved" | "ver
 /** An env pin is per-invocation intent and forces the normal path; a stored `daemon.version` pin
  *  does NOT, since the config only matters once an agent is wired to the proxy again.
  *  proxyFacts reports a skipped float instead of a stale one. */
-export function proxyFloatSkips(homes?: HarnessHomes): boolean {
+export function proxyFloatSkips(homes?: HarnessHomes, harnesses?: readonly Harness[]): boolean {
   const envPinned = Boolean(process.env[PROXY_VERSION_ENV]?.trim());
-  return !envPinned && proxyUnusedEverywhere({ homes });
+  return !envPinned && proxyUnusedEverywhere({ homes, harnesses });
 }
 
 function proxyFacts(run: ProbeRun, standalone: boolean): ProxyFacts {
@@ -595,7 +605,7 @@ function proxyFacts(run: ProbeRun, standalone: boolean): ProxyFacts {
   // proxy-check failure rather than crashing the whole report. The exemption uses the
   // float's OWN skip predicate (not the runtime checks' looser both-direct read) so health
   // and the float can never disagree about whether the bounds are enforced.
-  const floatSkips = proxyFloatSkips(harnessHomes(run.deps));
+  const floatSkips = proxyFloatSkips(harnessHomes(run.deps, run.managed), run.managed);
   const common = { version, cooldownSeconds, floatSkips, resolved, standalone };
   try {
     const bounds = proxyVersionBoundsStatus(version, readProjectConfig());
@@ -634,7 +644,7 @@ async function gatherAuth(run: ProbeRun, facts: HealthFacts): Promise<void> {
       profiles: authProfiles(),
       // The `identity` config key; null when unset or `auto` (src/store/env_config.ts).
       pinnedIntegrationId: new CopilotEnvConfig().pinnedIntegrationId(null),
-      harnessIntegrationIds: { ...new CopilotEnvState().readHarnessIdentities(null) },
+      harnessIntegrationIds: managedPins(null, run.managed),
     };
     return;
   }
@@ -642,14 +652,34 @@ async function gatherAuth(run: ProbeRun, facts: HealthFacts): Promise<void> {
     profile,
     ...resolution,
     slot: credential.slotExists ? { provider: credential.provider, mode: credential.mode } : null,
-    harnessIntegrationIds: { ...new CopilotEnvState().readHarnessIdentities(profile) },
+    harnessIntegrationIds: managedPins(profile, run.managed),
   };
+}
+
+/** The harnesses `agent health` reports on, by the `<id>.enabled` keys on one degraded store
+ *  read: the selection degrades on its own (an unreadable store manages every agent), whatever a
+ *  strict read elsewhere in the run does. */
+export function managedHarnesses(): Harness[] {
+  const config = new CopilotEnvConfig();
+  return harnessesEnabledBy((keys) => config.harnessesEnabledDegraded(keys));
+}
+
+/** The per-harness identity pins of `profile`, the managed harnesses' alone: a pin on an agent
+ *  that is off waits with it. */
+function managedPins(profile: Profile, managed: readonly Harness[]): Record<string, string> {
+  const pins = new CopilotEnvState().readHarnessIdentities(profile);
+  return Object.fromEntries(
+    managed.flatMap((harness) => {
+      const pin = pins[harness.id];
+      return pin === undefined ? [] : [[harness.id, pin]];
+    }),
+  );
 }
 
 /** Resolving shell targets shells out to PowerShell on Windows and can throw; degrade to "no
  *  targets" rather than crashing the diagnostic, but MARKED (targetsUnproven), so the empty
  *  census renders "could not check", never a confident "not wired". */
-function shellFacts(deps: ProbeDeps): ShellFacts {
+function shellFacts(deps: ProbeDeps, managed: readonly Harness[]): ShellFacts {
   let targets: string[] = [];
   let targetsUnproven = false;
   try {
@@ -666,13 +696,19 @@ function shellFacts(deps: ProbeDeps): ShellFacts {
     integrationWired: files.some((f) => f.hasIntegration),
     // The `shell.launchers` config key (see ShellFacts).
     launchersWired: new CopilotEnvConfig().launchersEnabled(),
+    launcherNames: launcherNamesFor(managed, "/"),
     ...(targetsUnproven ? { targetsUnproven: true as const } : {}),
   };
 }
 
 async function gatherSetup(run: ProbeRun, facts: HealthFacts): Promise<void> {
-  facts.shell = shellFacts(run.deps);
-  facts.clis = AGENT_CLIS.map((c) => ({
+  facts.shell = shellFacts(run.deps, run.managed);
+  // The managed agents' CLIs and the Copilot CLI (no harness): an agent that is off has no row.
+  const managed = new Set(run.managed.map((harness) => harness.id));
+  facts.clis = AGENT_CLIS.filter((c) => {
+    const harness = harnessByCli(c.command);
+    return harness === null || managed.has(harness.id);
+  }).map((c) => ({
     command: c.command,
     name: c.name,
     look: run.deps.commandLook(c.command),
@@ -695,7 +731,9 @@ function agentJobs(
 ): Promise<void>[] {
   const jobs: Promise<void>[] = [];
   const liveFacts: NonNullable<HealthFacts["live"]> = {};
-  for (const id of HARNESS_IDS) {
+  // An agent that is off gets no rows: nothing of it is gathered, and each agent's checks place
+  // rows for gathered facts alone.
+  for (const { id } of run.managed) {
     const agent = AGENT_HEALTH[id];
     if (agentScopes(id).includes(scope)) jobs.push(agent.gather(run, scope, facts));
     if (!live || !agentLiveScopes(id).includes(scope)) continue;

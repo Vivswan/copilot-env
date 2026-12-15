@@ -655,6 +655,11 @@ const ABS_CODEX_HOME = resolve("/srv/codex");
 
 // One valid `set` string per registry key; typed over ConfigKey, so a key without an entry here is a compile error.
 const ROUND_TRIP_RAW: Record<ConfigKey, string> = {
+  "antigravity.enabled": "false",
+  "claude.enabled": "false",
+  "codex.enabled": "false",
+  "grok.enabled": "false",
+  "opencode.enabled": "false",
   "antigravity.models": "gpt-4.1,gpt-4o-mini",
   "grok.models": "gpt-4.1,gpt-4o-mini",
   "opencode.models": "gpt-4.1,gpt-4o-mini",

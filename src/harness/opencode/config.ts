@@ -22,7 +22,7 @@ import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { dottedKey, isRecord, parseJsonRecord } from "../../lib/text/json.ts";
 import { copilotApiResolvePort, openaiBaseUrl } from "../../proxy/port.ts";
 import { type OwnedArtifact, OwnershipLedger } from "../../store/ownership.ts";
-import type { Profile, ProfileName } from "../../store/profile.ts";
+import { agentProfileVerbCommand, type Profile, type ProfileName } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, ManagedWriteFor } from "../adapter.ts";
 import { reservePlannedPort } from "../wiring/credential.ts";
 import {
@@ -69,7 +69,6 @@ import {
   opencodeConfigPath,
   opencodeKeyPath,
   opencodeProfileHome,
-  opencodeSyncCommand,
 } from "./paths.ts";
 
 // Narration goes to stderr; stdout is the `--check` report's.
@@ -728,7 +727,7 @@ async function passModels(
     onFailure: (message) =>
       logger.warn(
         `Could not refresh OpenCode's picker from Copilot's catalog (${message}); the stored entry ` +
-          `stands in until \`${opencodeSyncCommand(profile)}\` (a listed id with no entry lands on the chat route).`,
+          `stands in until \`${agentProfileVerbCommand(profile, "sync")}\` (a listed id with no entry lands on the chat route).`,
       ),
   });
 }
@@ -789,7 +788,7 @@ export async function configureOpencodeConfig(
   const foreign = model.foreign;
   if (foreign !== null) {
     logger.warn(
-      `  ${foreign} in ${configPath} is yours and names no Copilot model; OpenCode keeps it (set it to ${PROVIDER_ID}/<id> for one of ${pass.rendered.join(", ")} or remove it, then \`${opencodeSyncCommand(profile)}\`)`,
+      `  ${foreign} in ${configPath} is yours and names no Copilot model; OpenCode keeps it (set it to ${PROVIDER_ID}/<id> for one of ${pass.rendered.join(", ")} or remove it, then \`${agentProfileVerbCommand(profile, "sync")}\`)`,
     );
   }
   // Said at every write that could have filled the picker (the fetch, the live-lookup seam, a

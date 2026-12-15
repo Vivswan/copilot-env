@@ -1,8 +1,9 @@
-// The default profile's writers: one credential, ONE mode, always every agent. The record (`mode`
-// in the default slot) and the Direct pair land only after every agent's write succeeded, so a
+// The default profile's writers: one credential, ONE mode, always every managed agent. The record
+// (`mode` in the default slot) and the Direct pair land only after every managed agent's write succeeded, so a
 // half-written default never reads as wired. The mode is the Direct-capable pair's; a proxy-only harness
-// rides the proxy under either. The one other writer of the record is the default's
-// `add` with no credential yet (src/commands/wire/add.ts), which records the mode alone.
+// rides the proxy under either. The record's other writers record the mode alone: the default's
+// `add` with no credential yet (src/commands/wire/add.ts), and a settings import with no agent on
+// (src/harness/settings_bundle/import.ts).
 
 import { Credential } from "../copilot/auth/credential.ts";
 import { directOverlay, storeProbedPair } from "../copilot/direct_pair.ts";
@@ -24,7 +25,7 @@ import {
 } from "./adapter.ts";
 import { HARNESS_IDS, type HarnessId } from "./harness.ts";
 import type { AgentProviderMode, RequestedMode } from "./provider_mode.ts";
-import { harnessFor, managedAgents } from "./registry.ts";
+import { enabledAgents, harnessFor } from "./registry.ts";
 import { type CredentialWiring, proxyOnlyWrite } from "./wiring/credential.ts";
 import {
   type DirectWiring,
@@ -96,7 +97,7 @@ export async function decideDefaultMode(
   }
   if (probedVerdict(verdicts, adapters) === "direct") return verdicts;
   if ([...verdicts.values()].some((v) => v.mode === "direct")) {
-    logger.log("  the Direct probes disagree → every agent uses the local proxy");
+    logger.log("  the Direct probes disagree → every managed agent uses the local proxy");
   }
   return new Map(
     [...verdicts.keys()].map((id): [HarnessId, ManagedMode] => [id, { mode: "proxy" }]),
@@ -163,30 +164,23 @@ export async function resolveDefaultMode(
   }
 }
 
-/** The `--<id>` flags that name `adapters` on `agent init`: none when every harness is among them. */
-function selectionFlags(adapters: readonly AgentAdapter[]): string[] {
-  const ids = adapters.map((adapter) => adapter.id);
-  return HARNESS_IDS.every((id) => ids.includes(id)) ? [] : ids.map((id) => `--${id}`);
-}
-
-/** The `agent init` spelling of a landing over `adapters`: `agent init --claude --direct`; the
- *  landing's narration and the closing box's repair line spell it through here alone. */
-export function initCommand(mode: RequestedMode, adapters: readonly AgentAdapter[]): string {
-  const flags = [...selectionFlags(adapters), ...(mode === "auto" ? [] : [`--${mode}`])];
-  return ["agent init", ...flags].join(" ");
+/** The `agent init` spelling of a landing: `agent init --direct`, or bare for a probe; the
+ *  landing's narration spells it through here alone. */
+function initCommand(mode: RequestedMode): string {
+  return mode === "auto" ? "agent init" : `agent init --${mode}`;
 }
 
 /**
- * One agent's re-render behind `agent profile sync --codex|--claude` and the launchers' proxy
- * re-sync. It never writes the record or the pair: one agent's write cannot set what every agent
- * share, so the two states with nothing to re-render land every adapter in `adapters` (the
- * registry's, or a `sync --<id>` selection's), as `agent init` with the same flags would.
+ * One agent's re-render behind `agent profile sync` and the launchers' proxy re-sync. It never
+ * writes the record or the pair: one agent's write cannot set what every agent shares, so the two
+ * states with nothing to re-render land every adapter in `adapters` (the managed set), as
+ * `agent init` would.
  */
 export async function runAgentConfig(
   adapter: AgentAdapter,
   action: AgentRunAction,
   opts: AgentRunOptions = {},
-  adapters: readonly AgentAdapter[] = managedAgents(),
+  adapters: readonly AgentAdapter[] = enabledAgents(),
 ): Promise<ProfileMode | null> {
   if (action.kind === "check") {
     adapter.check();
@@ -194,8 +188,7 @@ export async function runAgentConfig(
   }
   const recorded = new CopilotEnvState().readProfileSlot(null).mode;
   const landAdapters = async (mode: RequestedMode, why: string): Promise<ProfileMode | null> => {
-    const scope = selectionFlags(adapters).length === 0 ? "every agent" : "the selected agents";
-    logger.log(`  ${why}: wiring ${scope}, as \`${initCommand(mode, adapters)}\` would.`);
+    logger.log(`  ${why}: wiring every managed agent, as \`${initCommand(mode)}\` would.`);
     const outcome = await configureDefaultAgents(
       { ...everyAgent(mode), ghToken: opts.ghToken, quiet: opts.quiet },
       adapters,
@@ -219,10 +212,10 @@ export async function runAgentConfig(
   // A proxy-only agent's `--proxy` is never a move: proxy is what it takes under either record.
   if (action.mode !== "auto" && action.mode !== recorded && adapter.directCapable) {
     throw new ScannableError({
-      headline: `the default profile records ${recorded} as the one mode for every agent.`,
+      headline: `the default profile records ${recorded} as the one mode for every managed agent.`,
       evidence: [`a ${action.mode} write of ${adapter.id} alone, leaving the others apart`],
       lead: "Fix:",
-      actions: [[`agent init --${action.mode}`, "move every agent together"]],
+      actions: [[`agent init --${action.mode}`, "move every managed agent together"]],
     });
   }
   if (recorded === "direct") {
@@ -261,7 +254,7 @@ export function everyAgent<T>(mode: T): Record<HarnessId, T> {
 
 /** null leaves that agent alone (its own re-render, or nothing) unless the default has no record,
  *  where the other agent's request is the first landing and wires both. Indexed by `adapter.id`,
- *  so a new agent in managedAgents() is a compile error here until the request names it.
+ *  so a new agent in allAgents() is a compile error here until the request names it.
  *    ghToken    -> the pre-resolved default credential for BOTH writers (undefined = each writer
  *                  resolves from the store itself; see AgentRunOptions.ghToken)
  *    onVerdict  -> a both-`auto` request whose probe verdict differs from the recorded mode asks it
@@ -348,7 +341,7 @@ async function landDefaultAgent(
  */
 export async function configureDefaultAgents(
   request: DefaultAgentRequest,
-  adapters: readonly AgentAdapter[] = managedAgents(),
+  adapters: readonly AgentAdapter[] = enabledAgents(),
 ): Promise<DefaultAgentsOutcome> {
   const failures: Message[] = [];
   const failedAgents: HarnessId[] = [];

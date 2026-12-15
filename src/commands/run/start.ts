@@ -4,7 +4,12 @@ import { type Command, Option } from "commander";
 import { consola } from "consola";
 import { type PreflightOptions, runPreflight } from "../../autoupdate/preflight.ts";
 import { Credential, credentialSourceLabel } from "../../copilot/auth/credential.ts";
-import { profileLaunchers } from "../../harness/registry.ts";
+import {
+  enabledHarnesses,
+  harnessByCli,
+  managedLaunchers,
+  profileLaunchers,
+} from "../../harness/registry.ts";
 import { codexUserAgent } from "../../harness/wiring/direct_user_agent.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
@@ -50,11 +55,38 @@ import {
   agentStartCommand,
   agentStopCommand,
   type Profile,
+  type ProfileName,
   parseProfileFlag,
 } from "../../store/profile.ts";
 import { runDryRun } from "../dry_run.ts";
 import { DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
+
+/** The named profile's launch line for the box, none with no managed harness to launch: the
+ *  launchers while the shell defines them (`shell.launchers`), else the verb they stand for. */
+function profileLaunchLine(profile: ProfileName): string[] {
+  const commands = new CopilotEnvConfig().launchersEnabled()
+    ? profileLaunchers(profile).map(({ command }) => `\`${command}\``)
+    : enabledHarnesses().map((harness) => `\`agent profile ${profile} launch ${harness.cli}\``);
+  if (commands.length === 0) return [];
+  return [`  • Launch an agent under this profile:  ${commands.join(" / ")}`];
+}
+
+/** The managed agents' own CLIs, which run under the default's wiring once the shell evaluated
+ *  `agent profile env`: "`claude` / `codex`"; empty with none managed. */
+function directClis(): string {
+  return enabledHarnesses()
+    .map((harness) => `\`${harness.cli}\``)
+    .join(" / ");
+}
+
+/** The managed plain launchers with their agents, for the box: "`cl` (Claude) / `co` (Copilot)". */
+function launchHints(): string {
+  return managedLaunchers()
+    .filter((launcher) => !launcher.relaxed)
+    .map((launcher) => `\`${launcher.name}\` (${harnessByCli(launcher.cli)?.label ?? "Copilot"})`)
+    .join(" / ");
+}
 
 /** `--check` is the proxy resolver's probe and rides with no launch flag (the CLI refuses the pair,
  *  Commander's conflicts), so the two shapes are two arms. */
@@ -294,18 +326,15 @@ async function reportStartSummary(
       ? [
           "Next steps",
           "",
-          "  • Launch an agent:  `cl` (Claude) / `cx` (Codex) / `co` (Copilot)",
-          "    ...or run `claude` / `codex` directly.",
+          `  • Launch an agent:  ${launchHints()}`,
+          ...(directClis() === "" ? [] : [`    ...or run ${directClis()} directly.`]),
           `  • Enable those launchers:  \`${configSetCommand("shell.launchers", "true")}\``,
           "  • `agent cost` reports proxy usage  ·  `agent stop` stops the proxy.",
         ].join("\n")
       : [
           "Next steps",
           "",
-          `  • Launch an agent under this profile:  ${profileLaunchers(profile)
-            .map(({ command }) => `\`${command}\``)
-            .join(" / ")}`,
-          `    ...or \`claude --settings <the path cl --profile ${profile} resolves>\` / \`codex --profile ${profile}\`.`,
+          ...profileLaunchLine(profile),
           `  • \`${agentStopCommand(
             profile,
           )}\` stops this daemon (\`agent stop --all\` stops every one).`,

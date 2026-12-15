@@ -372,7 +372,7 @@ test(
 
 // What would drift silently: the first write and a re-render of the same picker laying the entry's
 // keys out in two orders. Right after `agent init --direct` on 2026-12-11, the first `agent profile
-// sync --opencode` said `rewritten` with the same ids and selection and the second `unchanged`: the
+// sync` said `rewritten` with the same ids and selection and the second `unchanged`: the
 // sync's `unchanged` is a byte compare, so the explicit re-render and the launcher's quiet reuse
 // must land the first write's text.
 test("a re-render of an unchanged picker lands the first write's bytes: the explicit sync and the quiet reuse alike", async () => {
@@ -573,7 +573,7 @@ test("a Direct write under a credential Copilot refuses outright writes nothing:
     expect(token()).toBe("gho_baked");
     const line = refused.all.split("\n").find((row) => row.includes("credential refused"));
     expect(line).toContain(
-      "opencode: credential refused (401); run agent auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile sync --opencode",
+      "opencode: credential refused (401); run agent auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile sync",
     );
     expect(line).not.toContain("--proxy");
     expect(refused.all).not.toContain("OpenCode key, direct mode");

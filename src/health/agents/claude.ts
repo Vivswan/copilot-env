@@ -108,7 +108,7 @@ function claudeDirectOutcome(f: ClaudeFacts, profile: Profile): CheckOutcome {
   const directFix = profile === null ? "agent init --direct" : profileAddFix(profile);
   const baseOk = f.baseUrl !== null && isDirectBaseUrl(f.baseUrl);
   const verdict = directAuthVerdict(f, baseOk, directFix, profile);
-  const identity = bakedIdentityLine(f.identity, "claude", profile);
+  const identity = bakedIdentityLine(f.identity, profile);
   const baseUrlNote = baseOk ? "" : " (not an https Copilot host)";
   const detail = [
     "provider: direct",
@@ -177,7 +177,7 @@ function claudeOtherOutcome(
     return {
       status: "warn",
       detail: lines(claudeOtherLine(f)),
-      fix: `repair ${f.settingsPath}, then re-run \`agent profile sync --claude\``,
+      fix: `repair ${f.settingsPath}, then re-run \`agent profile sync\``,
     };
   }
   return { status: "ok", detail: lines(`${claudeOtherLine(f)}; not managed`) };
@@ -192,7 +192,7 @@ function claudeUnconfiguredOutcome(f: ClaudeFacts, profile: Profile): CheckOutco
       detail: [
         "provider: none",
         `settings.json: ${f.settingsPath}`,
-        "not configured; run `agent profile sync --claude` (or `agent init --direct|--proxy`)",
+        "not configured; run `agent profile sync` (or `agent init --direct|--proxy`)",
       ].join("\n"),
     };
   }

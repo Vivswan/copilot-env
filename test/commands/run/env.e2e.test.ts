@@ -146,6 +146,23 @@ test("env exports the proxy URL for a proxy-wired Claude and clears a stale loca
   }
 });
 
+// What would drift silently: `agent profile env` exporting a variable, or defining a launcher,
+// for an agent `<id>.enabled` switched off.
+test("env leaves an agent that is off out: none of its directives and no launcher for it, both back once it is on", () => {
+  const home = isolate();
+  writeClaude(home, proxyHelperCommand(), "http://127.0.0.1:4141");
+  const config = new CopilotEnvConfig();
+  config.set({ "shell.launchers": true, "claude.enabled": false });
+  const off = envLines();
+  expect(off.some((line) => line.includes("ANTHROPIC_BASE_URL"))).toBe(false);
+  expect(off.some((line) => line.includes("cl()"))).toBe(false);
+  expect(off.some((line) => line.includes("cx()"))).toBe(true);
+  config.set({ "claude.enabled": true });
+  const on = envLines();
+  expect(on).toContain("export ANTHROPIC_BASE_URL='http://127.0.0.1:4141'");
+  expect(on.some((line) => line.includes("cl()"))).toBe(true);
+});
+
 // --- CODEX_HOME: the `codex-home` path and the `codex-host` farm ---------------------------
 
 test("env exports a `codex-home` path on every platform, quietly, and never unsets a CODEX_HOME the user pointed elsewhere", () => {
@@ -291,7 +308,7 @@ const FARM_CASES: FarmCase[] = [
     stderr: missingFarmLine,
   },
   // With a codex-home path the farm under the path is the subject: exported all the same
-  // before it is built (the next `agent profile sync --codex` builds it), quiet once it is.
+  // before it is built (the next `agent profile sync` builds it), quiet once it is.
   {
     name: "key on under a codex-home root, not built",
     config: { "codex.host": true, root: true },

@@ -59,7 +59,7 @@ export function syncCodexCatalogReference(): void {
         logger.warn(
           `codex model catalog: ${catalogFile} is ${
             verdict === "unusable" ? "missing or unreadable" : "rejected by the installed codex"
-          }; reference removed (regenerate with \`agent profile sync --codex\`)`,
+          }; reference removed (regenerate with \`agent profile sync\`)`,
         );
       }
       return;
@@ -90,7 +90,7 @@ export function syncCodexCatalogReference(): void {
         (verdict === "unverifiable" ? UNVERIFIED_SUFFIX : ""),
     );
   } catch {
-    // An unreadable config (non-ENOENT) or a write race: the next `agent profile sync --codex`/`agent init` wiring
+    // An unreadable config (non-ENOENT) or a write race: the next `agent profile sync`/`agent init` wiring
     // writes the key anyway.
   }
 }
@@ -107,6 +107,8 @@ function recordCatalogOwnership(configPath: string): boolean {
 /** The one catalog freshness hook every launch path runs (the wiring write seeds, then syncs): the throttled regeneration,
  *  then the reference sync, under ONE refresh deadline so the two paths cannot drift. */
 export function refreshCodexCatalogAndSync(source: CatalogSource): Promise<void> {
+  // Codex off: another agent's launch runs this hook too, and Codex's files stay as they are.
+  if (!new CopilotEnvConfig().harnessEnabled("codex.enabled")) return Promise.resolve();
   return withCatalogRefreshDeadline(async () => {
     await refreshCodexModelCatalogIfStale(source);
     syncCodexCatalogReference();

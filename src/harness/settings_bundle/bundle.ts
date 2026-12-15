@@ -32,7 +32,7 @@ import {
 } from "../../store/profile.ts";
 import { HARNESS_IDS, type HarnessId } from "../harness.ts";
 import { AGENT_PROVIDER_MODES, type AgentProviderMode } from "../provider_mode.ts";
-import { managedAgents } from "../registry.ts";
+import { allAgents } from "../registry.ts";
 
 // Both are external contracts: a bundle one copilot-env wrote is read by another.
 
@@ -243,7 +243,7 @@ const MODES = v.pipe(
       return managed.size < 2;
     },
     (issue) =>
-      `names ${managedAgents()
+      `names ${allAgents()
         .map((agent) => `${issue.input[agent.id]} for ${agent.label}`)
         .join(", ")}; the default profile is one mode for every agent`,
   ),

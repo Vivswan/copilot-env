@@ -4,10 +4,9 @@
 // a table under a built-in's id standing in for it: `grok models` lists the id once and a `-m`
 // posts to the table (observed on 1.0.106).
 import { configSetCommand } from "../../store/env_config.ts";
-import type { Profile } from "../../store/profile.ts";
+import { agentProfileVerbCommand, type Profile } from "../../store/profile.ts";
 import type { PickerWire } from "../wiring/picker.ts";
 import { type PickerReadiness, pickerReadiness } from "../wiring/rendering.ts";
-import { grokSyncCommand } from "./paths.ts";
 
 /** The wires grok posts to Copilot, each table's `api_backend` following the one its model lists: a model listing `/chat/completions` renders a chat-completions table, one listing `/responses` alone a responses table. */
 export const GROK_PICKER_WIRES: readonly PickerWire[] = ["chat", "responses"];
@@ -31,7 +30,7 @@ export function grokPickerReadiness(models: readonly string[], profile: Profile)
   return pickerReadiness(models, {
     label: "Grok",
     evidence: EMPTY_PICKER_EVIDENCE,
-    repair: grokSyncCommand(profile),
+    repair: agentProfileVerbCommand(profile, "sync"),
     alternative: configSetCommand("grok.models", "<id,...>", profile),
   });
 }

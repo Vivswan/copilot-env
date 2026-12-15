@@ -10,8 +10,8 @@
 // idempotent. Disabling emits nothing, so functions a shell already defined live until it exits.
 
 import { type Command, Option } from "commander";
-import type { ManagedEnvValue } from "../../harness/harness.ts";
-import { harnesses, launchers } from "../../harness/registry.ts";
+import type { Harness, ManagedEnvValue } from "../../harness/harness.ts";
+import { enabledHarnesses, launchersFor } from "../../harness/registry.ts";
 import { quotePosix, quotePowerShell } from "../../lib/text/shell_quote.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { assertKnownProfile } from "../../store/env_state.ts";
@@ -35,8 +35,8 @@ type EnvDirective = { key: string; value: string } | { key: string; unset: true 
  * These call the `agent` wrapper function (shell/agents.bashrc, agents.ps1), so the env refresh
  * after each successful launch keeps working.
  */
-export function launcherFunctionLines(powershell: boolean): string[] {
-  return launchers().map(({ name, cli, relaxed }) => {
+export function launcherFunctionLines(powershell: boolean, managed: readonly Harness[]): string[] {
+  return launchersFor(managed).map(({ name, cli, relaxed }) => {
     const flag = relaxed ? " --relaxed" : "";
     if (powershell) {
       // '--' quoted   -> unquoted it is PowerShell's own end-of-parameters token and would be swallowed
@@ -79,15 +79,16 @@ export function runEnv(args: EnvArgs): void {
   const profile: Profile = parseProfileFlag(args.profile);
   if (profile !== null) assertKnownProfile(profile);
 
-  const directives = harnesses().flatMap((harness) =>
-    Object.entries(harness.env(profile)).flatMap(([key, managed]) => directivesFor(key, managed)),
+  const managed = enabledHarnesses();
+  const directives = managed.flatMap((harness) =>
+    Object.entries(harness.env(profile)).flatMap(([key, value]) => directivesFor(key, value)),
   );
   for (const directive of directives) console.log(directiveLine(directive, isPowershell));
 
   // The functions only delegate to the launch verb, which never runs `agent profile env` itself,
-  // so this cannot recurse.
+  // so this cannot recurse. The managed harnesses' and the Copilot CLI's alone.
   if (new CopilotEnvConfig().launchersEnabled()) {
-    for (const line of launcherFunctionLines(isPowershell)) console.log(line);
+    for (const line of launcherFunctionLines(isPowershell, managed)) console.log(line);
   }
 }
 

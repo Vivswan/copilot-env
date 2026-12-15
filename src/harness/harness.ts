@@ -117,8 +117,8 @@ export interface Harness {
   /** The `cl`-style start: its letters, its plan, and its named-profile policy. */
   readonly launch: HarnessLaunch;
 
-  /** The help of the `--<id>` flag on `sync` and `check`. */
-  readonly flags: { sync: string; check: string };
+  /** The help of the `--<id>` flag on `check`: that agent's own file. */
+  readonly flags: { check: string };
 
   /** Env families the Direct probe strips from its child (an api key, an org, a base url). */
   readonly providerEnvPrefixes: readonly string[];

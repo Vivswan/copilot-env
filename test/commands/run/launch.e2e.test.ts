@@ -107,6 +107,17 @@ test("renderModelAliases wraps a long alias list inside its own column at width 
 
 // --- parseLaunchAction ----------------------------------------------------------
 
+// What would drift silently: `agent profile launch grok` (and so `gk`) wiring and starting an
+// agent `grok.enabled` switched off.
+test("parseLaunchAction refuses a harness that is off, naming the switch; a managed one parses", () => {
+  scratchState();
+  new CopilotEnvConfig().set({ "grok.enabled": false });
+  const off = () => parseLaunchAction({ cli: "grok", args: [] });
+  expect(off).toThrow("Grok is off");
+  expect(off).toThrow("agent config set grok.enabled true");
+  expect(parseLaunchAction({ cli: "codex", args: [] })).toMatchObject({ kind: "codex" });
+});
+
 // One flag shape per row. The shell rc launcher (`cl --profile work --resume`) hands the whole tail
 // through as args, so a LEADING pair is hoisted; a non-leading pair, or one after an explicit flag,
 // is the agent CLI's own business, and copilot never hoists.

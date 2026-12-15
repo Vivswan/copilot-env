@@ -3,7 +3,7 @@
 // never answer for a named profile.
 
 import { ScannableError } from "../../lib/terminal/message.ts";
-import type { Profile } from "../../store/profile.ts";
+import { agentProfileVerbCommand, type Profile } from "../../store/profile.ts";
 import { type HarnessLaunch, jsonEvents, type LaunchPlan, type LiveLaunch } from "../harness.ts";
 import { PROBE_PROMPT } from "../live_probe.ts";
 import {
@@ -13,7 +13,6 @@ import {
   pickerReadiness,
   readGatewayEnv,
 } from "./env.ts";
-import { antigravitySyncCommand } from "./paths.ts";
 
 /** agy's own `--dangerously-skip-permissions` (agy 1.5.25), the `agx` start's addition. */
 const ANTIGRAVITY_RELAXED_FLAG = "--dangerously-skip-permissions";
@@ -29,7 +28,7 @@ export function launchGatewayEnv(profile: Profile): GatewayEnv {
       headline: `${who} has no Antigravity rendering yet.`,
       evidence: [`the env file is ${read.kind}`],
       lead: "Fix:",
-      actions: [[antigravitySyncCommand(profile), "render it, then launch again"]],
+      actions: [[agentProfileVerbCommand(profile, "sync"), "render it, then launch again"]],
     });
   }
   const picker = pickerReadiness(read.env, profile);

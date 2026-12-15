@@ -1,21 +1,19 @@
-// `agent init --<id>` and the default's `agent profile add --<id>`: the named harnesses render
-// alone, under the profile's one recorded mode. Pinned here through the CLI: the plan names the
-// selected harnesses' files and no other, a real run leaves the others' bytes and says so in the
-// summary, a mode that differs from the record is refused under a selection, a named profile
-// refuses the flags with nothing written, and the flag set is the registry's, so a fourth harness
-// appears in it with no edit here. In process, on the real adapters: a selected Direct rewire runs
-// on the stored pair, and a selected first landing initialises it.
+// `<id>.enabled` on `agent init` and the default's `agent profile add`: the managed harnesses
+// render, under the profile's one recorded mode, and an agent that is off is left alone. Pinned
+// here through the CLI: the plan names the managed harnesses' files and no other, a real run
+// leaves the others' bytes and names them off in the summary, a verb naming an agent that is off
+// is refused with the switch, and the shell env defines no launcher for it. In process, on the
+// real adapters: the closing box's rows for a harness that rendered no model or accepted no identity.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { addProfile, selectionOf } from "../../../src/commands/wire/add.ts";
-import { syncProfile } from "../../../src/commands/wire/sync.ts";
+import { addProfile } from "../../../src/commands/wire/add.ts";
 import {
   INTEGRATION_ID_HEADER,
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../../src/copilot/integration_identity.ts";
 import { CLAUDE_DESKTOP_DIR_ENV } from "../../../src/harness/claude/desktop/library.ts";
-import { HARNESS_IDS } from "../../../src/harness/harness.ts";
+import { HARNESS_IDS, type HarnessId } from "../../../src/harness/harness.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { withColumns } from "../../helpers/columns.ts";
@@ -25,7 +23,6 @@ import { freePort } from "../../helpers/net.ts";
 import { captureChannels } from "../../helpers/output.ts";
 import { expect, test } from "../../helpers/testing.ts";
 import {
-  expectIdentical,
   observe,
   type ScratchHome,
   SEEDED_AGY_MODELS,
@@ -35,9 +32,6 @@ import {
 
 /** This file's own daemon port: the files run as concurrent processes, so a shared literal would collide. */
 const PORT = await freePort();
-
-/** A Direct host the probe stub never picks (it accepts the first candidate, on the default host), so a pair carrying it can only come from the store. */
-const PLANTED_HOST = "https://api.individual.githubcopilot.com";
 
 /** A fresh data home and agent homes, pinned to PORT (test/commands/wire/scratch_home.ts). */
 const scratchHome = () => scratchHomeOf("copilot-add-only-", PORT);
@@ -54,6 +48,18 @@ function files(scratch: ScratchHome) {
     opencode: join(scratch.home, ".config", "opencode", "opencode.json"),
     opencodeKey: join(scratch.home, "opencode", "default.key"),
   };
+}
+
+/** `<id>.enabled` set to `value` for each of `ids`, through the CLI. */
+function setEnabled(
+  scratch: ScratchHome,
+  ids: readonly HarnessId[],
+  value: "true" | "false",
+): void {
+  for (const id of ids) {
+    const args = ["config", "set", `${id}.enabled`, value];
+    expect(observe(args, scratch).exitCode, args.join(" ")).toBe(0);
+  }
 }
 
 /** A stored token and the Antigravity and Grok pickers by key, so every wiring runs offline. */
@@ -93,9 +99,9 @@ function restoreDirectHomes(restoreEnv: () => void): void {
   restoreEnv();
 }
 
-// What would drift silently: a selection whose plan or real write still reaches an unselected
-// harness's file, or whose summary reports that harness as wired.
-test("`agent init --<id>` plans and writes the named harnesses' files alone; the others keep their bytes and read `unchanged`", () => {
+// What would drift silently: an agent that is off still planned, written, or reported as wired
+// by `init`, still reached by a verb naming it, or still given a launcher.
+test("`<id>.enabled` off: `agent init` plans and writes the managed harnesses' files alone, names the others off, and a verb naming one is refused; the shell env leaves it out", () => {
   const seam = scratchHome();
   // Claude Desktop installed (its seam dir), so the Claude pass writes an entry there.
   const desktop = join(seam.home, "claude-desktop");
@@ -104,15 +110,22 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
   const { store, claude, codex, antigravity, grok, grokEnv, opencode, opencodeKey } =
     files(scratch);
   seedCredential(scratch);
-  const twin = scratchHome();
-  seedCredential(twin);
-  // A fresh default under a selection, as `agent init` and as the default's `add` in twin homes
-  // (one code path: same exit, output, and files): the selected harness lands, the record is the
-  // profile's, and the unselected harnesses' files do not come into being.
-  const first = expectIdentical(
-    { args: ["init", "--codex", "--proxy"], scratch },
-    { args: ["profile", "add", "--codex", "--proxy"], scratch: twin },
-  );
+  const others = HARNESS_IDS.filter((id) => id !== "codex");
+  setEnabled(scratch, others, "false");
+
+  // Every agent off: the pass is refused with every switch, before any step, nothing written.
+  setEnabled(scratch, ["codex"], "false");
+  const none = observe(["init", "--proxy"], scratch);
+  expect(none.exitCode).toBe(1);
+  expect(none.stderr).toContain("no agent is on");
+  expect(none.stderr).toContain("agent config set codex.enabled true");
+  expect(existsSync(codex)).toBe(false);
+  setEnabled(scratch, ["codex"], "true");
+
+  // A fresh default with Codex alone managed: Codex lands, the record is the profile's, the box
+  // rows Codex alone and names the others off with the keys, and the other files do not come
+  // into being.
+  const first = observe(["init", "--proxy"], scratch);
   expect(first.exitCode).toBe(0);
   expect([
     existsSync(codex),
@@ -121,18 +134,36 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
     existsSync(grok),
     existsSync(opencode),
   ]).toEqual([true, false, false, false, false]);
-  expect(first.stderr).toContain("Claude       cl / clx  →  unchanged (not selected)");
-  expect(first.stderr).toContain("Antigravity  ag / agx  →  unchanged (not selected)");
-  expect(first.stderr).toContain("Grok         gk / gkx  →  unchanged (not selected)");
-  expect(first.stderr).toContain("OpenCode     oc / ocx  →  unchanged (not selected)");
-  expect(first.stderr).toContain("Codex        cx / cxx  →  the local proxy");
+  expect(first.stderr).toContain("Codex  cx / cxx  →  the local proxy");
+  expect(first.stderr).not.toContain("cl / clx");
+  expect(first.stderr).toContain(
+    "Off: Claude, Antigravity, Grok, OpenCode (claude.enabled, antigravity.enabled, grok.enabled, opencode.enabled).",
+  );
   expect(observe(["profile", "check"], scratch).exitCode).toBe(2);
 
-  // The rest, one at a time, under the record; the Claude pass writes the Desktop entry.
-  expect(
-    observe(["init", "--claude", "--antigravity", "--grok", "--opencode", "--proxy"], scratch)
-      .exitCode,
-  ).toBe(0);
+  // A verb naming an agent that is off is refused with the switch.
+  for (const args of [
+    ["profile", "check", "--claude"],
+    ["health", "--scope", "claude"],
+    ["profile", "launch", "claude"],
+  ]) {
+    const refused = observe(args, scratch);
+    expect(refused.exitCode, args.join(" ")).toBe(1);
+    expect(refused.stderr, args.join(" ")).toContain("Claude is off");
+    expect(refused.stderr, args.join(" ")).toContain("agent config set claude.enabled true");
+  }
+  // The shell env: Codex's launchers, and no directive or launcher of Claude's.
+  expect(observe(["config", "set", "shell.launchers", "true"], scratch).exitCode).toBe(0);
+  const env = observe(["profile", "env"], scratch);
+  expect(env.exitCode).toBe(0);
+  expect(env.stdout).toContain("cx()");
+  expect(env.stdout).not.toContain("cl()");
+  expect(env.stdout).not.toContain("ANTHROPIC_BASE_URL");
+
+  // The rest switched on: `init` wires them under the record; the Claude pass writes the Desktop
+  // entry, and the env now carries Claude's directive and launchers.
+  setEnabled(scratch, others, "true");
+  expect(observe(["init", "--proxy"], scratch).exitCode).toBe(0);
   expect([
     existsSync(claude),
     existsSync(antigravity),
@@ -141,22 +172,22 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
     existsSync(opencode),
     existsSync(opencodeKey),
   ]).toEqual([true, true, true, true, true, true]);
-  const desktopEntries = contentTree(desktop);
-  expect([...desktopEntries.values()].some((entry) => entry !== "d")).toBe(true);
+  expect([...contentTree(desktop).values()].some((entry) => entry !== "d")).toBe(true);
+  const on = observe(["profile", "env"], scratch);
+  expect(on.stdout).toContain("cl()");
+  expect(on.stdout).toContain("ANTHROPIC_BASE_URL");
 
-  // The plan names the selection's files and no other; several flags select several.
+  // Grok and OpenCode off again: the plans name the managed harnesses' files and no other, and a
+  // real run leaves the two agents' files byte for byte.
+  setEnabled(scratch, ["grok", "opencode"], "false");
   const rows: [string[], string[]][] = [
     [
-      ["init", "--codex", "--proxy", "--dry-run"],
-      [store, codex],
-    ],
-    [
-      ["init", "--claude", "--antigravity", "--proxy", "--dry-run"],
-      [store, claude, antigravity],
-    ],
-    [
       ["init", "--proxy", "--dry-run"],
-      [store, claude, codex, antigravity, grok, grokEnv, opencode, opencodeKey],
+      [store, claude, codex, antigravity],
+    ],
+    [
+      ["profile", "sync", "--dry-run"],
+      [claude, codex, antigravity],
     ],
   ];
   for (const [args, named] of rows) {
@@ -164,101 +195,12 @@ test("`agent init --<id>` plans and writes the named harnesses' files alone; the
     expect(proc.exitCode, args.join(" ")).toBe(0);
     expect(plannedPaths(proc.stdout).sort(), args.join(" ")).toEqual([...named].sort());
   }
-
-  // A real selected write leaves the others byte for byte, Claude Desktop's entry included: no
-  // Claude pass runs, so neither its write nor its reconcile touches the library.
-  const others = [claude, antigravity, grok, grokEnv, opencode, opencodeKey];
-  const before = others.map((file) => readFileSync(file, "utf8"));
-  expect(observe(["init", "--codex", "--proxy"], scratch).exitCode).toBe(0);
-  expect(others.map((file) => readFileSync(file, "utf8"))).toEqual(before);
-  expect(contentTree(desktop)).toEqual(desktopEntries);
-  // Twelve cold CLI spawns; generous headroom for loaded Windows CI runners.
-}, 300_000);
-
-// What would drift silently: a selection that moves the one mode every harness shares (a flag, or
-// --yes on a probe verdict), leaving the unselected harnesses on the old one; or a named profile's
-// add taking the flags, whose slot commits before the writes.
-test("under a selection a mode that differs from the record is refused naming `agent init --<mode>`, --yes included; a named profile's add refuses the flags naming its sync, dry run included, with nothing written", () => {
-  const scratch = scratchHome();
-  seedCredential(scratch);
+  const left = [grok, grokEnv, opencode, opencodeKey];
+  const before = left.map((file) => readFileSync(file, "utf8"));
   expect(observe(["init", "--proxy"], scratch).exitCode).toBe(0);
-  const before = contentTree(scratch.home);
-  const refusals: [string[], string[]][] = [
-    [
-      ["init", "--codex", "--direct"],
-      ["records proxy", "agent init --direct"],
-    ],
-    [
-      ["init", "--codex", "--direct", "--yes"],
-      ["records proxy", "agent init --direct"],
-    ],
-    [["profile", "work", "add", "--codex", "--proxy"], ["agent profile work sync --codex"]],
-    [
-      ["profile", "work", "add", "--codex", "--proxy", "--dry-run"],
-      ["agent profile work sync --codex"],
-    ],
-  ];
-  for (const [args, needles] of refusals) {
-    const proc = observe(args, scratch);
-    expect(proc.exitCode, args.join(" ")).toBe(1);
-    for (const needle of needles) expect(proc.stderr, args.join(" ")).toContain(needle);
-  }
-  // Refused before anything landed: no byte of any file or the store moved, the record still
-  // proxy (contentTree hashes every file; the twin-home comparison folds minted keys and would
-  // miss a rewritten one).
-  expect(contentTree(scratch.home)).toEqual(before);
-  expect(observe(["profile", "check"], scratch).exitCode).toBe(2);
-}, 180_000);
-
-// What would drift silently: a fourth harness in HARNESS_IDS with no `--<id>` flag on init or add.
-test("`init --help` and `profile add --help` list one `--<id>` flag per harness in HARNESS_IDS", () => {
-  const scratch = scratchHome();
-  for (const args of [
-    ["init", "--help"],
-    ["profile", "add", "--help"],
-  ]) {
-    const help = observe(args, scratch);
-    expect(help.exitCode, args.join(" ")).toBe(0);
-    for (const id of HARNESS_IDS) expect(help.stdout, args.join(" ")).toContain(`--${id}`);
-  }
-}, 60_000);
-
-// What would drift silently: a selected Direct rewire resolving and storing a fresh identity/host
-// pair, leaving the unselected agents on the old one. Named incident:
-// a complete Direct default on the individual host, then `agent init --codex --direct` stored the
-// other host.
-test("a selected Direct rewire runs on the stored pair: the pair and the unselected files stay, the selected file bakes it; an all-agent pass replaces it", async () => {
-  const restoreEnv = envSnapshot();
-  const homes = directHomes("copilot-add-pair-");
-  try {
-    const state = new CopilotEnvState();
-    await captureChannels(() => addProfile(null, { mode: "direct" }));
-    const settings = join(homes.claudeHome, "settings.json");
-    const config = join(homes.codexHome, "config.toml");
-    const probed = state.readProfileDirectPair(null);
-    expect(probed.host).not.toBe(PLANTED_HOST);
-    // The default as it stands on the other host: the pair says so, the files still carry the
-    // probed one.
-    state.setProfileDirectPair(null, { ...probed, host: PLANTED_HOST });
-    const claudeBefore = readFileSync(settings, "utf8");
-    resetIntegrationIdentityCache();
-
-    // The selected rewire: Codex bakes the stored host; the pair and Claude's file stay.
-    await captureChannels(() =>
-      addProfile(null, { mode: "direct", selection: selectionOf(["codex"]) }),
-    );
-    expect(readFileSync(config, "utf8")).toContain(PLANTED_HOST);
-    expect(readFileSync(settings, "utf8")).toBe(claudeBefore);
-    expect(state.readProfileDirectPair(null).host).toBe(PLANTED_HOST);
-
-    // The control: the all-agent pass probes again and replaces the pair everywhere.
-    await captureChannels(() => addProfile(null, { mode: "direct" }));
-    expect(state.readProfileDirectPair(null).host).toBe(probed.host);
-    expect(readFileSync(config, "utf8")).not.toContain(PLANTED_HOST);
-  } finally {
-    restoreDirectHomes(restoreEnv);
-  }
-}, 120_000);
+  expect(left.map((file) => readFileSync(file, "utf8"))).toEqual(before);
+  // Twenty-eight cold CLI spawns; generous headroom for loaded Windows CI runners.
+}, 540_000);
 
 // What would drift silently: `agent init --direct` closing with a Direct row for a grok that
 // rendered no table (the live incident: grok rendered nothing yet reported success, the hint
@@ -291,11 +233,11 @@ test("`agent init --direct` rows a harness that rendered no model with its start
       .map((line) => (line.startsWith(boxLead) ? line.slice(boxLead.length) : line))
       .join(" ")
       .replace(/\s+/g, " ");
-    expect(all).toContain("Every agent uses GitHub Copilot Direct");
+    expect(all).toContain("Every managed agent uses GitHub Copilot Direct");
     expect(all).toContain("Antigravity  ag / agx  →  GitHub Copilot Direct");
     expect(all).toContain("Grok         gk / gkx  →  grok is not wired for this profile");
     expect(unboxed).toContain(
-      "the default profile's Grok picker is empty. Fix: agent profile sync --grok",
+      "the default profile's Grok picker is empty. Fix: agent profile sync",
     );
     // A file-carrier harness gets the same readiness check: OpenCode rendered no entry, so its row
     // carries the refusal, wrapped under the status column, and `Fix:` follows the headline there
@@ -306,7 +248,7 @@ test("`agent init --direct` rows a harness that rendered no model with its start
     expect(boxLines.slice(rowAt + 1, rowAt + 6)).toEqual([
       `${boxLead}${column}profile's OpenCode picker is empty.`,
       `${boxLead}${column}Fix:`,
-      `${boxLead}  agent profile sync --opencode              fetch the picker, then launch`,
+      `${boxLead}  agent profile sync                         fetch the picker, then launch`,
       `${boxLead}                                             again`,
       `${boxLead}  agent config set opencode.models <id,...>  or name the models`,
     ]);
@@ -326,7 +268,7 @@ test("`agent init --direct` rows a harness that rendered no model with its start
     const refused = await withColumns(300, () =>
       captureChannels(() => addProfile(null, { mode: "direct" })),
     );
-    expect(refused.all).toContain("Every agent uses GitHub Copilot Direct");
+    expect(refused.all).toContain("Every managed agent uses GitHub Copilot Direct");
     expect(refused.all).not.toContain("no local proxy needed");
     expect(refused.all).toContain(
       "Grok         gk / gkx  →  no identity accepted under its User-Agent; run `agent init --proxy`",
@@ -335,39 +277,6 @@ test("`agent init --direct` rows a harness that rendered no model with its start
       "Antigravity  ag / agx  →  no identity accepted under its User-Agent; run `agent init --proxy`",
     );
     expect(refused.all).not.toContain("picker is empty");
-  } finally {
-    restoreDirectHomes(restoreEnv);
-  }
-}, 120_000);
-
-// What would drift silently: a selected first landing on a fresh default leaving the Direct pair
-// unstored (the next launch would probe again), or reaching an unselected harness.
-test("a selected Direct landing on a fresh default initialises the pair as the all-agent landing would, and leaves the unselected files unwritten", async () => {
-  const restoreEnv = envSnapshot();
-  const homes = directHomes("copilot-add-fresh-pair-");
-  try {
-    const state = new CopilotEnvState();
-    expect(state.readProfileDirectPair(null)).toEqual({});
-    const { all } = await captureChannels(() =>
-      addProfile(null, { mode: "direct", selection: selectionOf(["codex"]) }),
-    );
-    // The box claims the selection alone: the unselected agents were neither written nor read.
-    expect(all).toContain("Every selected agent uses GitHub Copilot Direct");
-    expect(all).not.toContain("Every agent uses GitHub Copilot Direct");
-    const selectedPair = state.readProfileDirectPair(null);
-    expect([selectedPair.integrationId !== undefined, selectedPair.host !== undefined]).toEqual([
-      true,
-      true,
-    ]);
-    expect(state.readProfileSlot(null).mode).toBe("direct");
-    expect(existsSync(join(homes.codexHome, "config.toml"))).toBe(true);
-    expect(existsSync(join(homes.claudeHome, "settings.json"))).toBe(false);
-    // The pair the selection initialised is the one the all-agent landing selects under the same
-    // credential and probe, and a following all-agent sync keeps it.
-    await captureChannels(() => addProfile(null, { mode: "direct" }));
-    expect(state.readProfileDirectPair(null)).toEqual(selectedPair);
-    await captureChannels(() => syncProfile(null, [], false));
-    expect(state.readProfileDirectPair(null)).toEqual(selectedPair);
   } finally {
     restoreDirectHomes(restoreEnv);
   }

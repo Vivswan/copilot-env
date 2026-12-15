@@ -106,7 +106,7 @@ test("a start refuses by name: no wiring, an empty picker, a wired config with i
   delete process.env.GROK_DEFAULT_MODEL;
   try {
     const home = grokProfileHome(WORK);
-    const sync = "agent profile work sync --grok";
+    const sync = "agent profile work sync";
     let message = refusal(WORK);
     expect(message).toContain("profile 'work' has no Grok wiring yet.");
     expect(message).toContain(sync);
@@ -269,7 +269,7 @@ test("the chosen table is the one judged: an override whose table posts elsewher
       "profile 'work''s Grok wiring is out of step with its recorded mode.",
     );
     expect(message).toContain("the selected table posts direct, the profile records proxy");
-    expect(message).toContain("agent profile work sync --grok");
+    expect(message).toContain("agent profile work sync");
     expect(launchGrokEnv(WORK, { ...PLAIN, recordedMode: "direct" }).model).toBe(
       "claude-haiku-5.5",
     );

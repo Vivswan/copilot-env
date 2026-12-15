@@ -45,7 +45,7 @@ test("the plan lays the profile's rendering over the child and scrubs every inhe
       message = errMessage(e);
     }
     expect(message).toContain("the default profile has no Antigravity rendering yet.");
-    expect(message).toContain("agent profile sync --antigravity");
+    expect(message).toContain("agent profile sync");
     // A rendering whose picker is empty is refused too: agy would fail the first prompt itself.
     writeGatewayEnv(WORK, { ...DIRECT, AGY_LLM_GATEWAY_MODELS: " " });
     let empty = "";
@@ -55,7 +55,7 @@ test("the plan lays the profile's rendering over the child and scrubs every inhe
       empty = errMessage(e);
     }
     expect(empty).toContain("profile 'work''s Antigravity picker is empty.");
-    expect(empty).toContain("agent profile work sync --antigravity");
+    expect(empty).toContain("agent profile work sync");
     expect(empty).toContain("antigravity.models");
   } finally {
     restoreEnv();

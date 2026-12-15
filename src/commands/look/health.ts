@@ -5,8 +5,8 @@
 // exit code is a contract for scripts that branch on it (src/health/aggregate.ts, exitCodeFor).
 
 import { type Command, Option } from "commander";
-import { HARNESS_IDS } from "../../harness/harness.ts";
-import { harnesses } from "../../harness/registry.ts";
+import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
+import { harnesses, harnessOffError } from "../../harness/registry.ts";
 import {
   buildHealthJson,
   exitCodeFor,
@@ -14,7 +14,7 @@ import {
   profileModes,
 } from "../../health/aggregate.ts";
 import { evaluateAll } from "../../health/checks.ts";
-import { gatherFacts } from "../../health/probe.ts";
+import { gatherFacts, managedHarnesses } from "../../health/probe.ts";
 import { renderReport } from "../../health/report.ts";
 import type { CheckResult } from "../../health/types.ts";
 import { agentLiveScopes, HEALTH_SCOPES, type HealthScope } from "../../health/types.ts";
@@ -110,13 +110,20 @@ function addHealthOptions(cmd: Command): Command {
     .option("--live", `Also run a live prompt (${liveScopeList()} scopes).`);
 }
 
+/** Whether a scope is one agent's, as the agent scopes are its id. */
+function isAgentScope(scope: HealthScope): scope is HarnessId {
+  return (HARNESS_IDS as readonly string[]).includes(scope);
+}
+
 function healthFlags(opts: Opts): { scope: HealthScope; json: boolean; live: boolean } {
-  return {
-    // Commander's choices admit HEALTH_SCOPES alone, so the cast names what the parse proved.
-    scope: (opts.scope ?? "full") as HealthScope,
-    json: Boolean(opts.json),
-    live: Boolean(opts.live),
-  };
+  // Commander's choices admit HEALTH_SCOPES alone, so the cast names what the parse proved.
+  const scope = (opts.scope ?? "full") as HealthScope;
+  // An agent that is off has no rows to report, so its scope is refused with the switch; health's
+  // own degraded reading of the keys.
+  if (isAgentScope(scope) && !managedHarnesses().some((harness) => harness.id === scope)) {
+    throw harnessOffError(scope);
+  }
+  return { scope, json: Boolean(opts.json), live: Boolean(opts.live) };
 }
 
 export function registerHealthVerb({

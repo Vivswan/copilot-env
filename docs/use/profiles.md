@@ -6,10 +6,10 @@ order: 1
 
 # Profiles
 
-A profile is ONE credential + ONE mode, wired into EVERY agent. The default setup is a profile too: `agent profile <verb>` with no name addresses it, and `agent init`, `agent auth`, and the other shortcuts are its verbs.
+A profile is ONE credential + ONE mode, wired into every agent you use ([the agents you use](../reference/configuration.md#the-agents-you-use)). The default setup is a profile too: `agent profile <verb>` with no name addresses it, and `agent init`, `agent auth`, and the other shortcuts are its verbs.
 
 ```bash
-agent profile add        # the first wiring: asks for the credential, picks the mode, wires every agent
+agent profile add        # the first wiring: asks for the credential, picks the mode, wires every managed agent
 agent profile            # every profile: NAME  MODE  PROVIDER  DAEMON
 agent profile --help     # every verb
 ```
@@ -23,7 +23,7 @@ agent profile --help     # every verb
 | Claude's search | an MCP tool    | builtin WebSearch |
 
 - **No mode flag:** on the default profile, `add` probes whether the credential can use Direct, and picks the proxy when it cannot. A rerun keeps the recorded mode unless you accept the switch. A new named profile needs `--direct`, `--proxy`, or `--auto`.
-- **`--direct` and `--proxy`** skip the probe and force one mode for every agent.
+- **`--direct` and `--proxy`** skip the probe and force one mode for every managed agent.
 - **Switch mode:** re-run `add` with the other flag.
 - **The daemon** is [`@jeffreycao/copilot-api`](https://www.npmjs.com/package/@jeffreycao/copilot-api), fetched on first use. Run it with `agent start` / `agent stop`, or let the [managed lifecycle](proxy.md) do it.
 - **Search on Direct:** an MCP tool replaces Claude Code's WebSearch ([web search](../agents/claude.md#web-search-for-claude-code)).
@@ -49,7 +49,7 @@ Several sessions run at once, each under its own credential and mode, without to
 ```bash
 agent profile work add --proxy                # the mode, then the credential step (it asks how)
 agent profile work add --proxy --no-auth      # headless: the mode alone, then
-agent profile work auth --provider gh-env     # the credential; wires every agent
+agent profile work auth --provider gh-env     # the credential; wires every managed agent
 cl --profile work        # Claude under the profile (its own proxy daemon, own port)
 cx --profile work        # Codex under the same profile
 ag --profile work        # Antigravity under the same profile

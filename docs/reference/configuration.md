@@ -67,6 +67,22 @@ state.json
 
 A state key is refused by `set` and `unset` by name, naming the command that owns it.
 
+## The agents you use
+
+Every agent has an `<agent>.enabled` key, `true` by default. Off, copilot-env leaves that agent alone.
+
+```bash
+agent config set grok.enabled false          # grok is yours to run; copilot-env stops managing it
+agent config set antigravity.enabled false
+agent init                                   # wires Claude Code, Codex, and OpenCode
+```
+
+- **Off:** `agent init`, `agent profile [<name>] add` and `sync`, and `agent sync` skip the agent and leave its files as they are; `agent health` has no rows for it, `agent profile env` defines no launcher for it, and `agent profile identity` has no column for it. A verb that names it (`--grok`, `agent health --scope grok`, `agent profile launch grok`) says it is off.
+- **On again:** `agent config set grok.enabled true`, then `agent init` or `agent profile [<name>] sync` wires it.
+- **A credential baked into an off agent's file stays there:** `agent auth` lists the holders the profile's `static-key` names, with the agent's switch to run before the rewire.
+- **`agent shell clis`** still installs or updates every CLI, on or off: the keys govern the wiring and the commands above, not the installers.
+- **Uninstall and `agent profile <name> del`** still clean up every agent, on or off.
+
 ## profile
 
 | Key           | Scope     | Default                       | Effect                         |
@@ -121,6 +137,7 @@ A state key is refused by `set` and `unset` by name, naming the command that own
 
 | Key                   | Scope    | Default | Effect                        |
 | --------------------- | -------- | ------- | ----------------------------- |
+| `codex.enabled`       | `global` | `true`  | Manage Codex                  |
 | `codex.home`          | `global` | `auto`  | Codex home root; auto detects |
 | `codex.host`          | `global` | `false` | Codex home per host (POSIX)   |
 | `codex.model-catalog` | `global` | `false` | Patch the Codex model catalog |
@@ -135,31 +152,35 @@ A state key is refused by `set` and `unset` by name, naming the command that own
 | ----------------------- | -------- | ------- | ----------------------------- |
 | `claude.desktop`        | `global` | `true`  | Also wire Claude Desktop      |
 | `claude.desktop-effort` | `global` | `high`  | Claude Desktop default effort |
+| `claude.enabled`        | `global` | `true`  | Manage Claude Code            |
 | `claude.wire-mcp`       | `global` | `true`  | Direct Claude Code web search |
 
 `claude.wire-mcp` is the opt-out for [web search](../agents/claude.md#web-search-for-claude-code); `claude.desktop` and `claude.desktop-effort` are [Claude Desktop](../agents/claude.md#claude-desktop).
 
 ## antigravity
 
-| Key                  | Scope             | Default | Effect                         |
-| -------------------- | ----------------- | ------- | ------------------------------ |
-| `antigravity.models` | `profile-default` | `auto`  | agy's model list; auto=catalog |
+| Key                   | Scope             | Default | Effect                         |
+| --------------------- | ----------------- | ------- | ------------------------------ |
+| `antigravity.enabled` | `global`          | `true`  | Manage Antigravity (agy)       |
+| `antigravity.models`  | `profile-default` | `auto`  | agy's model list; auto=catalog |
 
 `antigravity.models` is the picker agy shows, the [Antigravity page](../agents/antigravity.md) says why it is rendered at all: `auto` lists Copilot's chat-completions models, a comma list replaces the whole picker.
 
 ## grok
 
-| Key           | Scope             | Default | Effect                        |
-| ------------- | ----------------- | ------- | ----------------------------- |
-| `grok.models` | `profile-default` | `auto`  | grok model list; auto=catalog |
+| Key            | Scope             | Default | Effect                        |
+| -------------- | ----------------- | ------- | ----------------------------- |
+| `grok.enabled` | `global`          | `true`  | Manage grok                   |
+| `grok.models`  | `profile-default` | `auto`  | grok model list; auto=catalog |
 
 `grok.models` is the set of Copilot tables grok's picker gains, the [Grok page](../agents/grok.md#the-model-picker) says why they are rendered at all: `auto` lists the catalog's chat models on a route grok posts, each table on the route the model lists (`chat_completions`, or `responses` for a model on `/responses` alone), a comma list names the tables (grok's built-ins stay in its picker).
 
 ## opencode
 
-| Key               | Scope             | Default | Effect                        |
-| ----------------- | ----------------- | ------- | ----------------------------- |
-| `opencode.models` | `profile-default` | `auto`  | OpenCode models; auto=catalog |
+| Key                | Scope             | Default | Effect                        |
+| ------------------ | ----------------- | ------- | ----------------------------- |
+| `opencode.enabled` | `global`          | `true`  | Manage OpenCode               |
+| `opencode.models`  | `profile-default` | `auto`  | OpenCode models; auto=catalog |
 
 `opencode.models` is the set of Copilot models OpenCode's `copilot-env` provider lists, the [OpenCode page](../agents/opencode.md) says why they are rendered at all: `auto` lists the catalog's chat models on a route OpenCode posts, each on the route the model lists (`/v1/messages`, else `/responses`, else `/chat/completions`), a comma list names the models (OpenCode's own providers stay).
 

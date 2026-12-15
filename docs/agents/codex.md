@@ -23,7 +23,7 @@ How Codex reads it, and the guard:
 
 - **Codex parses that file strictly** and treats it as a replacement for its bundled catalog. A build that requires a field the file lacks fails at startup with `failed to parse model_catalog_json path ...`.
 - **copilot-env guards the installed `codex`:** before writing or referencing a catalog it asks that binary to parse it, and a catalog it rejects is left out of the config.
-- **Other Codex consumers sharing `~/.codex`** (an IDE extension's own codex-core, a desktop app) cannot be probed. If one reports that error, run `agent profile sync --codex` to regenerate from the installed CLI, or `agent config set codex.model-catalog false` to remove the catalog.
+- **Other Codex consumers sharing `~/.codex`** (an IDE extension's own codex-core, a desktop app) cannot be probed. If one reports that error, run `agent profile sync` to regenerate from the installed CLI, or `agent config set codex.model-catalog false` to remove the catalog.
 
 ## Per-host CODEX_HOME
 

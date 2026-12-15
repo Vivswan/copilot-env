@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { directHelperCommand, proxyHelperCommand } from "../../src/harness/claude/config.ts";
 import { must } from "../../src/lib/errors/assert.ts";
@@ -46,6 +53,29 @@ function isolatedProxyEnv(extra: Record<string, string> = {}): {
 
 // Help screens are read-only and deterministic and a cold spawn is expensive, so each argv is spawned once and shared.
 const HELP_CACHE = new Map<string, { exitCode: number | null; stdout: string; output: string }>();
+
+// What would drift silently: a command registration that reads the preference store strictly, so
+// an unreadable state.json kills every command before parsing (seen twice while the launcher list
+// moved into the store: `agent --help` exited 1 with the store's read error).
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "`agent --help` and `agent --version` run with an unreadable state.json: registration reads no store",
+  () => {
+    const home = tempDir("copilot-help-unreadable-");
+    const stateFile = join(home, "state.json");
+    writeFileSync(stateFile, "{}");
+    const env = { ...process.env, CONSOLA_LEVEL: "5", ...agentHomeEnv(home) };
+    chmodSync(stateFile, 0o000);
+    try {
+      for (const args of [["--help"], ["--version"]]) {
+        const proc = runCli(args, { env });
+        expect([proc.exitCode, proc.stderr], args.join(" ")).toEqual([0, ""]);
+      }
+      expect(runCli(["--help"], { env }).stdout).toContain("Usage: agent");
+    } finally {
+      chmodSync(stateFile, 0o600);
+    }
+  },
+);
 
 function helpScreen(...args: string[]): {
   exitCode: number | null;
@@ -536,7 +566,7 @@ test("profile add reconciles the Desktop library after its write; --check report
   expect(check.exitCode).toBe(2);
   expect(check.stdout).toContain("Claude provider mode: none");
   expect(check.stdout).toContain(`"copilot-env: old" orphaned at ${join(library, "old.json")}`);
-  expect(check.stdout).toContain("fix: agent profile sync --claude");
+  expect(check.stdout).toContain("fix: agent profile sync");
 
   // The wiring write logs in first; a stored token satisfies the gate headless.
   expect(runCli(["profile", "auth", "--set", "ghu_test"], { env }).exitCode).toBe(0);

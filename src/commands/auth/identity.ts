@@ -32,14 +32,14 @@ import {
   DirectRefusedError,
   directModels,
 } from "../../harness/direct_models.ts";
-import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
+import type { Harness, HarnessId } from "../../harness/harness.ts";
 import {
   type IdentityView,
   identityView,
   type UnlistedModels,
 } from "../../harness/identity_view.ts";
 import { MANAGED_MODE_DETAIL, providerModeDetail } from "../../harness/provider_mode.ts";
-import { harnessesNamed, harnessFor } from "../../harness/registry.ts";
+import { enabledHarnesses, harnessFor } from "../../harness/registry.ts";
 import {
   type DirectWiring,
   directPairIncomplete,
@@ -159,17 +159,18 @@ async function sentIdentities(
   hostInUse: string,
   token: string,
   mode: ProfileMode | null,
+  harnesses: readonly HarnessId[],
 ): Promise<SentIdentities> {
   const own: Partial<Record<HarnessId, OwnIdentity>> = {};
   if (slot.kind !== "in-use") {
-    const pinnedAlone = HARNESS_IDS.filter((id) => pins[id] !== undefined);
+    const pinnedAlone = harnesses.filter((id) => pins[id] !== undefined);
     return { sent: Object.fromEntries(pinnedAlone.map((id) => [id, pins[id]])), own };
   }
   const profileId = slot.identity === CODEX_IDENTITY_NAME ? null : slot.identity;
   const wiring = directWiring(profileId, hostInUse, pins);
   const names = harnessIdentityNames(wiring, (id) => id ?? CODEX_IDENTITY_NAME);
   const sent: Partial<Record<HarnessId, string>> = {};
-  for (const harness of HARNESS_IDS) {
+  for (const harness of harnesses) {
     const probes =
       pins[harness] === undefined && harnessIdentitySource(harness) === "own-user-agent";
     if (!probes || mode === "proxy") {
@@ -231,6 +232,9 @@ async function identityViewPage(
   const state = new CopilotEnvState();
   const stored = state.readProfileDirectPair(profile);
   const pins = state.readHarnessIdentities(profile);
+  // The view covers the managed harnesses: an agent that is off has no column, and its pin
+  // waits with it.
+  const shown = enabledHarnesses().map((harness) => harness.id);
   const hostInUse = configuredHost ?? stored.host ?? DEFAULT_COPILOT_API_BASE;
   // Rows: the candidates in the one header set every mode sends, plus the pin, the stored
   // identity, and each harness's own pin when they are not candidates, so every identity a
@@ -240,7 +244,7 @@ async function identityViewPage(
     [
       pinned,
       stored.integrationId === undefined ? null : (stored.integrationId ?? CODEX_IDENTITY_NAME),
-      ...HARNESS_IDS.map((id) => pins[id] ?? null),
+      ...shown.map((id) => pins[id] ?? null),
     ],
     (id) => directIdentity(userAgent, id),
   );
@@ -251,12 +255,13 @@ async function identityViewPage(
   const slot = readSlot(pinned, stored, configuredHost, wouldPick);
   const inUseColumn = survey.hosts.find((h) => sameOrigin(h.apiBase, hostInUse));
   const mode = state.readProfileSlot(profile).mode;
-  const { sent, own } = await sentIdentities(slot, pins, hostInUse, token, mode);
+  const { sent, own } = await sentIdentities(slot, pins, hostInUse, token, mode, shown);
   const view = identityView({
+    harnesses: shown,
     survey,
     hostInUse,
     sent,
-    pinned: new Set(HARNESS_IDS.filter((id) => pins[id] !== undefined)),
+    pinned: new Set(shown.filter((id) => pins[id] !== undefined)),
     unlisted: await unlistedModels(profile, slot, inUseColumn, answers),
   });
   return {
@@ -613,23 +618,29 @@ function storeIdentity(profile: Profile, harness: HarnessId | null, id: string |
   state.setHarnessIdentity(profile, harness, id);
 }
 
+/** The harnesses a pin's scope names: every managed one, or the one the flag named. */
+function pinnedHarnesses(harness: HarnessId | null): Harness[] {
+  return harness === null ? enabledHarnesses() : [harnessFor(harness)];
+}
+
 /** A pin that does not land is a stale rendering, so the targeted harnesses' Direct files are
- *  re-rendered now (the same re-render as `sync [--<harness>]`) while the profile is Direct, its
- *  pair renders, and a credential resolves to bake. False otherwise: the proxy applies it at its
- *  next daemon start, an unrendered pair at its next landing (the hint says so). */
+ *  re-rendered now (the same re-render as `sync`, one harness alone under a flag) while the
+ *  profile is Direct, its pair renders, and a credential resolves to bake. False otherwise: the
+ *  proxy applies it at its next daemon start, an unrendered pair at its next landing (the hint says so). */
 async function rerenderIdentity(
   profile: Profile,
-  harness: HarnessId | null,
+  targets: readonly Harness[],
   token: string | null,
 ): Promise<boolean> {
   const mode = new CopilotEnvState().readProfileSlot(profile).mode;
+  // No managed harness: nothing to re-render, so the pin waits for the next wiring (the hint).
+  if (targets.length === 0) return false;
   if (token === null || mode !== "direct" || directPairIncomplete(profile)) return false;
-  const agents = harness === null ? [] : [harness];
-  await resyncProfile(profile, agents);
-  // A named re-render runs quiet (no discovery); this write is explicit, so each selected
+  await resyncProfile(profile, targets);
+  // A named re-render runs quiet (no discovery); this write is explicit, so each targeted
   // harness's derived surface (Claude Desktop's entry) is refreshed under the new identity.
   if (profile !== null) {
-    for (const h of harnessesNamed(agents)) await h.afterNamedSync?.(profile);
+    for (const h of targets) await h.afterNamedSync?.(profile);
   }
   return true;
 }
@@ -665,7 +676,8 @@ async function landIdentity(
   token: string | null,
 ): Promise<void> {
   storeIdentity(profile, harness, id);
-  const rendered = await rerenderIdentity(profile, harness, token);
+  const targets = pinnedHarnesses(harness);
+  const rendered = await rerenderIdentity(profile, targets, token);
   if (dryRunActive()) return;
   const scope = harness === null ? "every harness" : harnessFor(harness).label;
   const restore = `${configSetCommand("identity", "auto", profile)}${harness === null ? "" : ` --${harness}`}`;
@@ -677,7 +689,7 @@ async function landIdentity(
     );
   }
   if (rendered) {
-    const labels = harnessesNamed(harness === null ? [] : [harness]).map((h) => h.label);
+    const labels = targets.map((h) => h.label);
     logger.info(`Re-rendered the Direct files of ${labels.join(", ")}.`);
     return;
   }

@@ -89,8 +89,8 @@ flowchart TD
   user -->|"endpoints.api: the account's designated host"| select
   select -->|"identity on the host in use, then the host under it, then re-select where auto moved"| probe
   probe -->|"directWiringFor() landing for a profile, commitDefaultWiring() for the default: setProfileDirectPair() writes the halves the probe answered, the pair's only writers"| slotout
-  wire -->|"every agent, the same pair"| codexfile
-  wire -->|"every agent, the same pair"| claudefile
+  wire -->|"every managed agent, the same pair"| codexfile
+  wire -->|"every managed agent, the same pair"| claudefile
   state -->|"readProfileDirectPair(): the stored halves"| pair
   config -->|"directOverlay(): the pin and the literal"| pair
   pair -->|"renderDirectPair(): pin ?? identity, literal ?? host; no request"| launch
@@ -116,7 +116,7 @@ flowchart LR
   prefs[("~/.local/share/copilot-env/state.json (global and profiles.<name>: the settings)")]
   slot["src/store/env_state.ts<br>ProfileSlot ProfileMode partialSlotGap() assertProfileSlot()"]
   wire["src/harness/wiring/named.ts<br>wireManagedAgents() wireProfileAgents()"]
-  registry["src/harness/registry.ts<br>managedAgents()"]
+  registry["src/harness/registry.ts<br>enabledAgents()"]
   adapter["src/harness/adapter.ts<br>AgentAdapter"]
   claude["src/harness/claude/harness.ts<br>claudeAdapter()<br>src/harness/claude/config.ts<br>configureClaudeConfig()"]
   codex["src/harness/codex/harness.ts<br>codexAdapter()<br>src/harness/codex/config.ts<br>configureCodexConfig()"]
@@ -126,7 +126,7 @@ flowchart LR
   credfile -->|"reads profiles.{name}: credential + mode"| slot
   prefs -->|"reads claude-desktop"| claude
   slot -->|"one credential + one mode"| wire
-  registry -->|"every harness's adapter"| wire
+  registry -->|"every managed harness's adapter"| wire
   wire -->|"configureProfile on every adapter, even after one throws"| adapter
   adapter --> claude
   adapter --> codex
@@ -137,9 +137,10 @@ flowchart LR
 
 - **No fallback** ([profiles](../use/profiles.md#named-profiles) owns the rule): `Credential.resolveWithReason()` names the profile in its reason, and a launch on a partial slot reports `partialSlotGap()` instead of guessing.
 - **The default is a profile too,** under the reserved `default` key. Its `mode` is the one mode every agent shares.
-- **`commitDefaultWiring()`** in `src/harness/landing.ts` records it (and the probed pair) after EVERY agent's write succeeded, so a failed write leaves the previous record.
-- **A single-agent command re-renders the default** and never moves its record: with a pair stored it renders that pair; with no record, or a Direct record whose pair a credential write took, it lands every agent as `agent profile add` would.
-- **The record has two writers:** the landing after every agent wrote, and `add` with no credential yet, which records the mode alone.
+- **`<id>.enabled` picks the managed set** (`enabledHarnesses()` in `src/harness/registry.ts`): the wiring passes, the launchers, health, and the identity view take it; uninstall and a profile's removal take every harness, so an agent switched off is still cleaned up.
+- **`commitDefaultWiring()`** in `src/harness/landing.ts` records it (and the probed pair) after EVERY managed agent's write succeeded, so a failed write leaves the previous record.
+- **A single-agent command re-renders the default** and never moves its record: with a pair stored it renders that pair; with no record, or a Direct record whose pair a credential write took, it lands every managed agent as `agent profile add` would.
+- **The record has three writers:** the landing after every managed agent wrote, `add` with no credential yet, which records the mode alone, and a settings import with no agent on, which records the bundle's mode alone (`recordUnwiredDefault` in `src/harness/settings_bundle/import.ts`).
 - **A proxy-only agent is a type, not a flag:** `AgentAdapter` is a Direct-capable arm or a proxy-only arm (`directCapable`), so the Direct verdict never consults a proxy-only agent, and the arm's `configureProfile` takes the proxy write alone (`ProxyWrite`).
 
 Demonstrated by: [test/store/profile_isolation.e2e.test.ts](../../test/store/profile_isolation.e2e.test.ts), [test/harness/codex/config_named_profile.e2e.test.ts](../../test/harness/codex/config_named_profile.e2e.test.ts).
@@ -258,7 +259,7 @@ Demonstrated by: [test/install/installer.e2e.test.ts](../../test/install/install
 ```mermaid
 flowchart LR
   ids["src/harness/harness.ts<br>HARNESS_IDS Harness HarnessLaunch UninstallPlan LaunchPlan"]
-  registry["src/harness/registry.ts<br>harnesses() harnessFor() harnessByCli() managedAgents() launchers()"]
+  registry["src/harness/registry.ts<br>harnesses() harnessFor() harnessByCli() allAgents() enabledAgents() launchers()"]
   claude["src/harness/claude/harness.ts<br>claudeHarness()"]
   codex["src/harness/codex/harness.ts<br>codexHarness()"]
   antigravity["src/harness/antigravity/harness.ts<br>antigravityHarness()"]
@@ -279,8 +280,8 @@ flowchart LR
   antigravity --> registry
   grok --> registry
   opencode --> registry
-  registry -->|"every adapter"| wire
-  registry -->|"every adapter"| defaults
+  registry -->|"every managed adapter"| wire
+  registry -->|"every managed adapter"| defaults
   registry -->|"each default route"| wiring
   registry -->|"env directives and launcher letters"| env
   registry -->|"the launch plan by CLI"| launch
@@ -322,9 +323,9 @@ flowchart LR
   bin --> cli
   cli --> launch
   launch -->|"ensureProxy"| token
-  launch -->|"a named launch re-renders every harness from the slot; a harness's launch says whether a failed re-render aborts"| wire
+  launch -->|"a named launch re-renders every managed harness from the slot; a harness's launch says whether a failed re-render aborts"| wire
   token -->|"launchProxy(): spawns it"| daemonproc
-  wire -->|"rewrites every agent's files"| configs
+  wire -->|"rewrites every managed agent's files"| configs
   launch -->|"refreshCodexCatalog: a due Codex refresh"| catalog
   launch -->|"LaunchPlan: command, args, env, scrub"| agentcli
 ```

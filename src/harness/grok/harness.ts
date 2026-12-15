@@ -177,7 +177,6 @@ export function grokHarness(): Harness {
     adapter: grokAdapter(),
     launch: grokLaunch,
     flags: {
-      sync: "Re-render Grok alone: its model tables and the credential they read.",
       check: "Grok's config.toml and rendering: 0 Direct, 2 proxy or none, 1 other.",
     },
     // grok's own family and xAI's, either of which could steer the probe off the throwaway home.

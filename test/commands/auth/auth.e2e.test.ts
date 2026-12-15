@@ -318,7 +318,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     lines: [
       "Authenticated (gh-token).",
       "  for profile 'work'",
-      "  every agent is wired for its proxy mode",
+      "  every managed agent is wired for its proxy mode",
       "Then:",
       "  ag --profile work  launch Antigravity",
       "  cl --profile work  launch Claude",
@@ -423,7 +423,10 @@ const MESSAGE_ROWS: MessageRow[] = [
         runAuth(authAction({ provider: "copilot", profile: "work", dryRun: true })),
       );
     },
-    lines: ["Would wire every agent for the landed token.", "  profile 'work' in proxy mode"],
+    lines: [
+      "Would wire every managed agent for the landed token.",
+      "  profile 'work' in proxy mode",
+    ],
   },
   {
     name: "a wiring command's dry run on no credential",
@@ -536,7 +539,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     lines: [
       "Authenticated (gh-token).",
       `  for profile '${LONGEST}'`,
-      "  every agent is wired for its proxy mode",
+      "  every managed agent is wired for its proxy mode",
       "Then:",
       `  ag --profile ${LONGEST}  launch Antigravity`,
       `  cl --profile ${LONGEST}  launch Claude`,
@@ -551,7 +554,10 @@ const MESSAGE_ROWS: MessageRow[] = [
         runAuth(authAction({ provider: "copilot", profile: LONGEST, dryRun: true })),
       );
     },
-    lines: ["Would wire every agent for the landed token.", `  profile '${LONGEST}' in proxy mode`],
+    lines: [
+      "Would wire every managed agent for the landed token.",
+      `  profile '${LONGEST}' in proxy mode`,
+    ],
   },
   {
     name: "a wiring command's dry run on the longest unauthenticated profile",
@@ -622,6 +628,22 @@ const MESSAGE_ROWS: MessageRow[] = [
       "  Claude's: static-key is claude",
       "Fix:",
       "  agent init  rewrites them",
+    ],
+  },
+  {
+    name: "a baked static-key in an off agent's file is still reported, its switch first",
+    run: () => {
+      storeDefaultToken();
+      new CopilotEnvConfig().setProfile(null, { "static-key": "claude" });
+      new CopilotEnvConfig().set({ "claude.enabled": false });
+      return stderrOf(() => runAuth(authAction({})));
+    },
+    lines: [
+      "A baked credential value stays as it is until the rewire.",
+      "  Claude's: static-key is claude (off: the rewire skips it)",
+      "Fix:",
+      "  agent config set claude.enabled true  manage Claude again",
+      "  agent init                            rewrites them",
     ],
   },
   {
@@ -738,6 +760,32 @@ test("auth messages include their expected lines at 80 columns", async () => {
   } finally {
     process.stdin.isTTY = hadTty;
   }
+});
+
+test("a named sign-in on a recorded mode reports the off holders alone", async () => {
+  isolate();
+  await captureChannels(() => addProfile(LONGEST, { mode: "proxy", noAuth: true }));
+  new CopilotEnvConfig().setProfile(LONGEST, { "static-key": "all" });
+  new CopilotEnvConfig().set({ "claude.enabled": false });
+  const text = await withColumns(80, () =>
+    stderrOf(() => runAuth(authAction({ set: "ghu_x", profile: LONGEST }))),
+  );
+  expect(text).toContain("  every managed agent is wired for its proxy mode");
+  expect(text).toContain(
+    [
+      "A baked credential value stays as it is until the rewire.",
+      "  Claude's: static-key is all (off: the rewire skips it)",
+      "Fix:",
+    ].join("\n"),
+  );
+  // The switch row leads the rewire row; the table pads the commands to the longer one. The
+  // contiguous block above is what keeps the four rewritten holders' lines out.
+  expect(text).toMatch(
+    new RegExp(
+      `  agent config set claude\\.enabled true +manage Claude again\\n` +
+        `  agent profile ${LONGEST} sync +rewrites them`,
+    ),
+  );
 });
 
 test("auth (bare) keys idempotency on the RECORDED provider: recorded, nothing runs; none, the flow runs even when gh works", async () => {

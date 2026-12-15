@@ -28,12 +28,17 @@ import {
   type ProfileSlotData,
   type ProvisionedCredential,
 } from "../../store/env_state.ts";
-import { type Profile, type ProfileName, parseProfileName } from "../../store/profile.ts";
+import {
+  agentProfileVerbCommand,
+  type Profile,
+  type ProfileName,
+  parseProfileName,
+} from "../../store/profile.ts";
 import type { AgentAdapter } from "../adapter.ts";
 import { HARNESS_IDS, type HarnessId } from "../harness.ts";
 import { configureDefaultAgents } from "../landing.ts";
 import type { AgentProviderMode } from "../provider_mode.ts";
-import { harnesses, managedAgents } from "../registry.ts";
+import { allAgents, enabledAgents, enabledHarnesses } from "../registry.ts";
 import { directPairIncomplete } from "../wiring/direct.ts";
 import { wireManagedAgents } from "../wiring/named.ts";
 import { CREDENTIAL_BEARING_PREFS, REDACTED_TOKEN, type SettingsBundle } from "./bundle.ts";
@@ -214,7 +219,7 @@ function planDefaultModes(
   scope: ImportScope,
 ): { modes: ImportPlan["modes"]; skipped: Message[] } {
   const defaultUsable = defaultSlot.action !== "skip";
-  const agents = managedAgents();
+  const agents = allAgents();
   const wirings = byHarness(agents, (agent) =>
     importableMode(bundle.modes[agent.id], agent.label, defaultUsable),
   );
@@ -341,12 +346,17 @@ async function reauthProfile(
   name: ProfileName,
   landing: SlotPlan,
   outcome: ImportOutcome,
+  wire: boolean,
 ): Promise<void> {
   if (landing.action !== "write") return;
   try {
     state.setCredential(name, landing.credential);
     const landed = state.readProfileSlot(name);
     if (landed.kind === "complete" && landed.mode === "direct") {
+      if (!wire) {
+        outcome.skipped.push(unwiredProfileLine(name, "direct"));
+        return;
+      }
       await wireManagedAgents(name, "direct", false, "probe", {
         credentialToken: landing.resolvedToken,
       });
@@ -365,12 +375,16 @@ async function reauthProfile(
  *   a proxy-mode profile -> still needs its OWN resolvable credential, unlike the default slot
  *                           (the rule addNamed enforces in src/commands/wire/add.ts)
  */
-async function importProfiles(plan: ImportPlan, outcome: ImportOutcome): Promise<void> {
+async function importProfiles(
+  plan: ImportPlan,
+  outcome: ImportOutcome,
+  wire: boolean,
+): Promise<void> {
   const state = new CopilotEnvState();
   for (const { name, slot, landing } of plan.profiles) {
     if (landing.action === "skip") continue;
     if (slot.mode === null) {
-      await reauthProfile(state, name, landing, outcome);
+      await reauthProfile(state, name, landing, outcome, wire);
       continue;
     }
     const credential =
@@ -384,6 +398,10 @@ async function importProfiles(plan: ImportPlan, outcome: ImportOutcome): Promise
       // A new credential probes (its stored pair went with the old one); a kept credential renders
       // the slot's pair, or probes through the gap when none was stored.
       state.commitProfile(name, { credential, mode: slot.mode });
+      if (!wire) {
+        outcome.skipped.push(unwiredProfileLine(name, slot.mode));
+        continue;
+      }
       await wireManagedAgents(
         name,
         slot.mode,
@@ -428,7 +446,15 @@ export async function applyImportPlan(
   if (plan.defaultSlot.action === "write") {
     new CopilotEnvState().setCredential(null, plan.defaultSlot.credential);
   }
-  if (Object.values(plan.modes).some((mode) => mode !== null)) {
+  // The managed agents as the bundle's keys, just landed, select them; the modes record still
+  // names every harness, a harness that is off landing `none`. With no agent on, the import is
+  // still a restore: it records what the bundle says and renders nothing (recordUnwiredDefault,
+  // the `wire` flag below), so the backup it printed rolls an all-off store back.
+  const managed = enabledAgents();
+  const defaultMode = Object.values(plan.modes).find((mode) => mode !== null) ?? null;
+  if (defaultMode !== null && managed.length === 0) {
+    recordUnwiredDefault(defaultMode, outcome);
+  } else if (defaultMode !== null) {
     const landed = await configureDefaultAgents(
       {
         ...plan.modes,
@@ -436,14 +462,34 @@ export async function applyImportPlan(
         // without a resolvable slot).
         ghToken: plan.defaultSlot.action === "skip" ? null : plan.defaultSlot.resolvedToken,
       },
-      managedAgents(),
+      managed,
     );
-    outcome.modes = byHarness(managedAgents(), (agent) => landed[agent.id]);
+    outcome.modes = byHarness(allAgents(), (agent) => landed[agent.id]);
     outcome.failures.push(...landed.failures);
   }
-  await importProfiles(plan, outcome);
+  await importProfiles(plan, outcome, managed.length > 0);
   await syncDerivedSurfaces(plan, scope);
   return outcome;
+}
+
+/** The default's record with no agent on: the bundle's one managed mode (its schema admits one)
+ *  is recorded as `add` with no credential records it, nothing rendered, and the skip line names
+ *  the switch and the wiring that follows it. */
+function recordUnwiredDefault(mode: ProfileMode, outcome: ImportOutcome): void {
+  new CopilotEnvState().recordDefaultMode(mode);
+  outcome.modes = byHarness(allAgents(), () => "none");
+  outcome.skipped.push(
+    `default wiring: no agent is on, so the ${mode} mode is recorded and nothing is rendered; ` +
+      "switch an agent on (`agent config set <agent>.enabled true`), then `agent init`",
+  );
+}
+
+/** The skip line of a named slot recorded with no agent on, naming its own re-render. */
+function unwiredProfileLine(name: ProfileName, mode: ProfileMode): string {
+  return (
+    `profile '${name}': no agent is on, so its ${mode} mode is recorded and nothing is rendered; ` +
+    `switch an agent on (\`agent config set <agent>.enabled true\`), then \`${agentProfileVerbCommand(name, "sync")}\``
+  );
 }
 
 /** The import can land a slot or a preference that no adapter write follows (a re-auth with no
@@ -453,12 +499,12 @@ export async function applyImportPlan(
 async function syncDerivedSurfaces(plan: ImportPlan, scope: ImportScope): Promise<void> {
   if (scope.defaultWiring) {
     // The imported `claude.desktop` preference lands even when no wiring was re-derived.
-    for (const harness of harnesses()) await harness.afterDefaultSync?.();
+    for (const harness of enabledHarnesses()) await harness.afterDefaultSync?.();
     return;
   }
   for (const { name, landing } of plan.profiles) {
     if (landing.action === "skip") continue;
-    for (const harness of harnesses()) await harness.afterNamedSync?.(name);
+    for (const harness of enabledHarnesses()) await harness.afterNamedSync?.(name);
   }
 }
 

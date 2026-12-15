@@ -1,4 +1,4 @@
-// `agent profile sync --codex` is proxy-forced here so nothing probes the network, and PATH is an empty dir so the
+// `agent profile sync` is proxy-forced here so nothing probes the network, and PATH is an empty dir so the
 // shared-home prime can never spawn a real codex CLI.
 
 import { afterEach } from "bun:test";
@@ -112,7 +112,7 @@ function configureCodex(): Promise<void> {
   return runHarness("codex", { kind: "configure", mode: "proxy" });
 }
 
-/** What `agent config set codex.host true` followed by `agent profile sync --codex` does. */
+/** What `agent config set codex.host true` followed by `agent profile sync` does. */
 function build(): Promise<void> {
   new CopilotEnvConfig().set({ "codex.host": true });
   return configureCodex();
@@ -990,7 +990,7 @@ skipWin(
   "codexHostDrift and `agent profile check --codex` report every key-vs-disk disagreement",
   async () => {
     const { hostHome } = isolate();
-    const missingLine = `codex.host is on but the per-host CODEX_HOME farm is missing at ${hostHome}; run \`agent profile sync --codex\` to rebuild it`;
+    const missingLine = `codex.host is on but the per-host CODEX_HOME farm is missing at ${hostHome}; run \`agent profile sync\` to rebuild it`;
     const check = () => stdoutLinesDuring(() => runHarness("codex", { kind: "check" }));
 
     new CopilotEnvConfig().set({ "codex.host": true });
@@ -1022,7 +1022,7 @@ skipWin(
     new CopilotEnvConfig().set({ "codex.host": false });
     expect(codexHostDrift()).toEqual({ kind: "disabled", hostHome });
     expect((await check()).at(-1)).toBe(
-      `codex.host is off but a per-host CODEX_HOME farm is still present at ${hostHome}; run \`agent profile sync --codex\` to remove it`,
+      `codex.host is off but a per-host CODEX_HOME farm is still present at ${hostHome}; run \`agent profile sync\` to remove it`,
     );
   },
 );
@@ -1097,7 +1097,7 @@ skipWin(
       { codexHome: root, codexHost: true, home: rootFarm, by: "farm" },
     ] as const;
     // The keys alone decide: the farm rows hold with the farm missing, holding a foreign config, or
-    // ours (the next `agent profile sync --codex` builds or repairs it there).
+    // ours (the next `agent profile sync` builds or repairs it there).
     const farmStates: Record<string, (farm: string) => void> = {
       missing: (farm) => fs.rmSync(farm, { recursive: true, force: true }),
       foreign: (farm) => {

@@ -20,7 +20,7 @@ import {
   profileLabel,
 } from "../../store/profile.ts";
 import type { AgentAdapter, ManagedMode, ProfileRemovalPlan } from "../adapter.ts";
-import { harnesses, managedAgents } from "../registry.ts";
+import { allAgents, enabledAgents, enabledHarnesses, noAgentOnError } from "../registry.ts";
 import { proxyOnlyWrite, resolvedDirectToken } from "./credential.ts";
 import {
   type DirectResolution,
@@ -52,12 +52,14 @@ export function wireManagedAgents(
   direct: DirectResolution,
   options: ProfileWiringOptions = {},
 ): Promise<void> {
-  return wireProfileAgents(name, mode, quiet, direct, managedAgents(), options);
+  const agents = enabledAgents();
+  if (agents.length === 0) throw noAgentOnError();
+  return wireProfileAgents(name, mode, quiet, direct, agents, options);
 }
 
-/** wireManagedAgents over `agents` alone: `agent profile <name> sync --<agent>` re-renders one
- *  agent's files from the same slot the same way. A landing (a credential, a mode) always takes
- *  every agent, so it goes through wireManagedAgents. */
+/** wireManagedAgents over `agents` alone: `agent profile <name> set identity --<agent>` re-renders
+ *  one agent's files from the same slot the same way. A landing (a credential, a mode) always takes
+ *  every managed agent, so it goes through wireManagedAgents. */
 export async function wireProfileAgents(
   name: ProfileName,
   mode: ProfileMode,
@@ -89,7 +91,7 @@ export async function wireProfileAgents(
   // and the files keep the previous pair: a credential refused under every identity works under
   // none, the error names the repair, and the next credential landing probes again. Deleting the
   // files would take the user's own keys in settings-<name>.json and the Desktop entry with them.
-  // A selection of proxy-only agents alone (`sync --<id>`) makes no request.
+  // Proxy-only agents alone (a `set identity --<id>` re-render of one) make no request.
   const needsIdentity = mode === "direct" && agents.some((agent) => agent.directCapable);
   const identity: ManagedMode = needsIdentity
     ? {
@@ -162,7 +164,7 @@ export async function deleteProfileEverywhere(
       `${profileLabel(name)}'s proxy daemon did not stop; retry, or stop it manually ` +
       `(\`${agentStopCommand(name)}\`) before deleting`,
   );
-  if (removals === undefined) for (const agent of managedAgents()) agent.removeProfile(name);
+  if (removals === undefined) for (const agent of allAgents()) agent.removeProfile(name);
   else for (const removal of removals) removal.apply();
   new CopilotEnvState().deleteProfile(name);
   new CopilotEnvConfig().deleteProfile(name);
@@ -200,6 +202,6 @@ export async function syncNamedProfiles(
   }
   // Cleanup only: the profile writes above landed their own entries, and the launcher hot path
   // never probes or discovers. Zero complete profiles still sweep.
-  for (const harness of harnesses()) await harness.afterNamedSweep?.();
+  for (const harness of enabledHarnesses()) await harness.afterNamedSweep?.();
   return { synced, failed };
 }

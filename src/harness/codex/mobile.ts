@@ -233,7 +233,7 @@ export function readPairingConfig(configPath: string): PairingConfig {
     original = fs.readText(configPath);
   } catch {
     throw new Error(
-      `No Codex config at ${configPath}. Run \`agent profile sync --codex\` first, then retry.`,
+      `No Codex config at ${configPath}. Run \`agent profile sync\` first, then retry.`,
     );
   }
   const provider = readTopLevelString(original, "model_provider");
@@ -242,7 +242,7 @@ export function readPairingConfig(configPath: string): PairingConfig {
       headline: "No model_provider is configured in config.toml.",
       evidence: [`config.toml: ${configPath}`],
       lead: "Fix:",
-      actions: [["agent profile sync --codex", "wire it, then retry --mobile"]],
+      actions: [["agent profile sync", "wire it, then retry --mobile"]],
     });
   }
   return { original, provider, catalogPath: readTopLevelString(original, "model_catalog_json") };

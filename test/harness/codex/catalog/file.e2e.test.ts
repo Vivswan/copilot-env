@@ -802,7 +802,7 @@ test("a Codex identity pin reaches the catalog fetch, launch refresh and wiring 
   expect(deferred).toBe(false);
   expect(stub.calls).toBe(0);
   expect(narrated).toContain("codex model catalog kept");
-  expect(narrated).toContain("`agent profile sync --codex` lands it and regenerates");
+  expect(narrated).toContain("`agent profile sync` lands it and regenerates");
   expect(readFileSync(file, "utf8")).toBe(bytes);
 });
 

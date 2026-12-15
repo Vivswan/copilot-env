@@ -9,7 +9,11 @@ import {
   DEFAULT_CLI_COOLDOWN_DAYS,
   installAgentClis,
 } from "../../harness/cli/install.ts";
-import { launcherNames } from "../../harness/registry.ts";
+import {
+  launcherNames,
+  managedLauncherNames,
+  managedRelaxedLauncherNames,
+} from "../../harness/registry.ts";
 import { dryRunActive } from "../../lib/fs/facade.ts";
 import { runShellIntegration } from "../../shell/integration.ts";
 import { CopilotEnvConfig, configSetCommand } from "../../store/env_config.ts";
@@ -92,11 +96,11 @@ async function applyShell(action: ShellAction, deps?: CliInstallDeps): Promise<v
     );
   consola.info(
     new CopilotEnvConfig().launchersEnabled()
-      ? "Launchers: enabled (the shell.launchers config key) - cl / co / cx (+ clx / cox / cxx) load via `agent profile env`."
+      ? `Launchers: enabled (the shell.launchers config key) - ${managedLauncherNames()} (+ ${managedRelaxedLauncherNames()}) load via \`agent profile env\`.`
       : `Launchers: disabled (the shell.launchers config key) - \`${configSetCommand(
           "shell.launchers",
           "true",
-        )}\` defines cl / co / cx.`,
+        )}\` defines ${managedLauncherNames()}.`,
   );
 }
 

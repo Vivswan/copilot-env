@@ -607,7 +607,7 @@ async function fetchCopilotModels(
     if (codex?.kind === "deferred") {
       logger.info(
         "codex model catalog kept: Codex's identity is pinned and the Direct pair is not stored " +
-          `yet; \`${agentProfileVerbCommand(null, "sync")} --codex\` lands it and regenerates.`,
+          `yet; \`${agentProfileVerbCommand(null, "sync")}\` lands it and regenerates.`,
       );
       return null;
     }

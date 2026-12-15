@@ -15,7 +15,7 @@ import { parseJsonRecord } from "../../lib/text/json.ts";
 import { parseLoopbackProxyUrl, proxyLoopbackOrigin } from "../../proxy/port.ts";
 import { modelListIds } from "../../store/config_registry.ts";
 import { configSetCommand } from "../../store/env_config.ts";
-import type { Profile } from "../../store/profile.ts";
+import { agentProfileVerbCommand, type Profile } from "../../store/profile.ts";
 import type { ManagedEnvValue } from "../harness.ts";
 import {
   type PickerReadiness,
@@ -25,7 +25,7 @@ import {
   readRendering,
   writeRendering,
 } from "../wiring/rendering.ts";
-import { antigravityEnvPath, antigravitySyncCommand } from "./paths.ts";
+import { antigravityEnvPath } from "./paths.ts";
 
 /** The gateway base; agy string-appends `/v1/chat/completions` to it, whatever it carries. */
 export const GATEWAY_URL_ENV = "AGY_LLM_GATEWAY_URL";
@@ -167,7 +167,7 @@ export function pickerReadiness(env: GatewayEnv, profile: Profile): PickerReadin
   return readiness(modelListIds(env[GATEWAY_MODELS_ENV]), {
     label: "Antigravity",
     evidence: EMPTY_PICKER_EVIDENCE,
-    repair: antigravitySyncCommand(profile),
+    repair: agentProfileVerbCommand(profile, "sync"),
     alternative: configSetCommand("antigravity.models", "<id,...>", profile),
   });
 }

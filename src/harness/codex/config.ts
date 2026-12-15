@@ -271,7 +271,7 @@ function writeTopLevelKeys(
 /** `model_catalog_json` REPLACES Codex's bundled catalog, and a missing, empty, unparseable, or
  *  schema-rejected file is a Codex STARTUP error: the key is written only when opted in, usable,
  *  and not rejected by the installed codex, re-judged on every write so that after a codex upgrade
- *  `agent profile sync --codex` recovers; otherwise scrubbed, even over a user-pinned path. */
+ *  `agent profile sync` recovers; otherwise scrubbed, even over a user-pinned path. */
 function writeCatalogReference(doc: Doc): CatalogReferenceWrite {
   const catalogFile = new CopilotApiPaths().codexModelCatalogFile;
   const previousRef = doc.model_catalog_json;
@@ -285,7 +285,7 @@ function writeCatalogReference(doc: Doc): CatalogReferenceWrite {
         evidence: ["left out of the config"],
         lead: "Pick one:",
         actions: [
-          ["agent profile sync --codex", "regenerate the catalog"],
+          ["agent profile sync", "regenerate the catalog"],
           [configSetCommand("codex.model-catalog", "false"), "disable the catalog"],
         ],
       }),

@@ -91,7 +91,7 @@ test("the directives: a stored rendering sets its values and clears an absent he
       AGY_LLM_GATEWAY_MODELS: null,
     });
     expect(said.stderr).toContain("the Antigravity picker is empty");
-    expect(said.stderr).toContain("agent profile sync --antigravity");
+    expect(said.stderr).toContain("agent profile sync");
     expect(said.stdout).toBe("");
     process.env[GATEWAY_URL_ENV] = "http://127.0.0.1:4141";
     expect(managedAntigravityEnv(null)[GATEWAY_MODELS_ENV]).toEqual({ unset: true });

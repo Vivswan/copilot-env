@@ -128,7 +128,7 @@ test("readTomlConfig: a non-ENOENT filesystem error throws raw instead of readin
 
 // What would drift silently: a save of the bytes the file already holds reading `rewritten` in
 // the real run while the dry run's plan reads `unchanged` of it (seen live on a second
-// `agent profile sync --grok`), or the equal save skipped under the plan, which then could not
+// `agent profile sync`), or the equal save skipped under the plan, which then could not
 // name the file.
 test("saveTomlConfig: a file already holding the rendered bytes is not written and the ledger says unchanged; other bytes are written and say rewritten; the dry run's plan says unchanged of the equal save", async () => {
   dir = tempDir("toml-save-");

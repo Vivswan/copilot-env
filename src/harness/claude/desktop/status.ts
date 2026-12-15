@@ -207,7 +207,7 @@ function entryVerdict(
       kind: "stale",
       path,
       reason: `${matches.length} owned entries serve this wiring`,
-      fix: "delete the duplicate copilot-env entries in Claude Desktop's config picker, then re-run `agent profile sync --claude`",
+      fix: "delete the duplicate copilot-env entries in Claude Desktop's config picker, then re-run `agent profile sync`",
     };
   }
   const read = readEntryDocument(path);
@@ -217,12 +217,12 @@ function entryVerdict(
   // What a rewire of this target bakes: claudeDirectWiring, the same overlay-over-the-slot every
   // re-render takes, under Claude's own identity. A Direct slot holding no pair is stale by construction: nothing in the entry
   // may vouch for itself, and the reconcile never lands the pair (the repair command does, together
-  // with both agents' files).
+  // with every managed agent's files).
   const rendered = target.mode === "direct" ? claudeDirectWiring(target.profile) : null;
   if (target.mode === "direct" && rendered === null) {
     return stale(
       "the slot holds no Direct pair (a credential landed since the last wiring); the repair " +
-        "lands it together with both agents' files",
+        "lands it together with every managed agent's files",
     );
   }
   const expectedBase =
@@ -250,7 +250,7 @@ function entryVerdict(
   }
   const rows = doc.inferenceModels;
   if (target.mode === "direct" && (!Array.isArray(rows) || rows.length === 0)) {
-    return stale("no model rows (re-run `agent profile sync --claude` online)");
+    return stale("no model rows (re-run `agent profile sync` online)");
   }
   return { kind: "wired", path };
 }
@@ -289,9 +289,9 @@ function expectedCredential(
 }
 
 /** A named profile repairs through its atomic re-add (mode sticky from the store); a flag-less
- *  `agent profile sync --claude` re-renders the default's recorded mode. */
+ *  `agent profile sync` re-renders the default's recorded mode. */
 function desktopEntryFix(profile: Profile): string {
-  return profile === null ? "agent profile sync --claude" : `agent profile ${profile} add`;
+  return profile === null ? "agent profile sync" : `agent profile ${profile} add`;
 }
 
 type InspectedDesktopStatus = Extract<ClaudeDesktopStatus, { kind: "inspected" }>;
@@ -336,10 +336,10 @@ function renderDisabledStatus(
   }
   const total = left.length + unknown.length;
   const fixes: string[] = [];
-  if (left.length > 0) fixes.push("agent profile sync --claude");
+  if (left.length > 0) fixes.push("agent profile sync");
   if (unknown.length > 0) {
     fixes.push(
-      "for the entries of unknown wiring: set claude.desktop true and re-run `agent profile sync --claude` (it removes them as orphans), or `agent uninstall`",
+      "for the entries of unknown wiring: set claude.desktop true and re-run `agent profile sync` (it removes them as orphans), or `agent uninstall`",
     );
   }
   return {
@@ -393,7 +393,7 @@ function renderAppFiles(
     report.lines.push(
       `${status.app.path} is ${status.app.reason}; what the app reads from it is unknown`,
     );
-    report.fixes.add(`repair ${status.app.path}, then re-run \`agent profile sync --claude\``);
+    report.fixes.add(`repair ${status.app.path}, then re-run \`agent profile sync\``);
     return;
   }
   if (!hasExistingEntry) return;
@@ -403,11 +403,11 @@ function renderAppFiles(
         status.app.deploymentMode ?? "unset"
       })`,
     );
-    report.fixes.add("agent profile sync --claude");
+    report.fixes.add("agent profile sync");
   }
   if (!status.app.developerMode) {
     report.lines.push("Developer Mode is off (no Developer menu)");
-    report.fixes.add("agent profile sync --claude");
+    report.fixes.add("agent profile sync");
   }
 }
 
@@ -421,7 +421,7 @@ function renderAppliedSlot(
   if (applied === null) {
     if (hasExistingEntry) {
       report.lines.push("no entry is applied in the app");
-      report.fixes.add("agent profile sync --claude");
+      report.fixes.add("agent profile sync");
     }
     return;
   }
@@ -457,11 +457,11 @@ function renderLeftovers(status: InspectedDesktopStatus, report: StatusReport): 
         fs.entryAbsent(path) ? ", and its file is gone" : ""
       } (an interrupted removal)`,
     );
-    report.fixes.add("agent profile sync --claude");
+    report.fixes.add("agent profile sync");
   }
   for (const o of status.orphans) {
     report.lines.push(`"${o.name}" orphaned at ${o.path} (no current wiring promises it)`);
-    report.fixes.add("agent profile sync --claude");
+    report.fixes.add("agent profile sync");
   }
 }
 
@@ -472,14 +472,14 @@ export function renderClaudeDesktopStatus(status: ClaudeDesktopStatus): {
   if (status.kind === "unreadable") {
     return {
       lines: [`${status.metaPath} has an unexpected shape; the config library is left alone`],
-      fix: `repair ${status.metaPath}, then re-run \`agent profile sync --claude\``,
+      fix: `repair ${status.metaPath}, then re-run \`agent profile sync\``,
     };
   }
   // A failed look is reported before every other verdict: it must never render as clean.
   if (status.kind === "unjudged") {
     return {
       lines: [`${status.reason}; the Desktop entries were not judged`],
-      fix: "fix the cause named above, then re-run `agent profile sync --claude`",
+      fix: "fix the cause named above, then re-run `agent profile sync`",
     };
   }
   if (!status.enabled) return renderDisabledStatus(status);

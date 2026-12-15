@@ -23,7 +23,7 @@ import { dottedKey, type NonEmpty, nonEmpty } from "../../lib/text/json.ts";
 import { isTomlTable, stringifyToml } from "../../lib/text/toml.ts";
 import { copilotApiResolvePort, openaiBaseUrl } from "../../proxy/port.ts";
 import { type OwnedArtifact, OwnershipLedger } from "../../store/ownership.ts";
-import type { Profile, ProfileName } from "../../store/profile.ts";
+import { agentProfileVerbCommand, type Profile, type ProfileName } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, ManagedWriteFor } from "../adapter.ts";
 import { readTomlConfig, saveTomlConfig } from "../toml_config.ts";
 import { reservePlannedPort } from "../wiring/credential.ts";
@@ -61,7 +61,6 @@ import {
   grokEnvPath,
   grokHomeFor,
   grokProfileHome,
-  grokSyncCommand,
 } from "./paths.ts";
 
 // Narration goes to stderr; stdout is the `--check` report's.
@@ -580,7 +579,7 @@ async function passTables(
     onFailure: (message) =>
       logger.warn(
         `Could not refresh grok's picker from Copilot's catalog (${message}); the stored tables ` +
-          `stand in until \`${grokSyncCommand(profile)}\` (a listed id with no table lands on the chat route).`,
+          `stand in until \`${agentProfileVerbCommand(profile, "sync")}\` (a listed id with no table lands on the chat route).`,
       ),
   });
   return models.filter(onGrokWire);
@@ -647,7 +646,7 @@ export async function configureGrokConfig(
   }
   for (const key of foreign) {
     logger.warn(
-      `  ${key} in ${configPath} is yours and names no Copilot table; grok keeps it (set it to ${pass.rendered.join(", ")} or remove it, then \`${grokSyncCommand(profile)}\`)`,
+      `  ${key} in ${configPath} is yours and names no Copilot table; grok keeps it (set it to ${pass.rendered.join(", ")} or remove it, then \`${agentProfileVerbCommand(profile, "sync")}\`)`,
     );
   }
   // Said at every write that could have filled the picker (the fetch, the live-lookup seam, a

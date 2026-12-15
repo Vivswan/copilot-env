@@ -2,7 +2,7 @@
 // harness id so a harness without a health module is a compile error here. The gatherers and
 // evaluators themselves live in <id>.ts; probe.ts and checks.ts iterate this record and name
 // no agent.
-import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
+import type { Harness, HarnessId } from "../../harness/harness.ts";
 import type { Profile } from "../../store/profile.ts";
 import type { HealthFacts, LiveProbeFacts } from "../facts.ts";
 import type { ProbeRun } from "../probe.ts";
@@ -20,10 +20,14 @@ export interface AgentHealth {
   judgeLive?(facts: LiveProbeFacts, profile: Profile): LiveProbeFacts;
 }
 
-/** Every agent's home by harness id, as the wiring predicates take them (HarnessHomes). */
-export function harnessHomes(deps: ProbeDeps): Partial<Record<HarnessId, string>> {
+/** The managed agents' homes by harness id, as the wiring predicates take them (HarnessHomes);
+ *  an agent that is off has its resolver left unrun. */
+export function harnessHomes(
+  deps: ProbeDeps,
+  managed: readonly Harness[],
+): Partial<Record<HarnessId, string>> {
   const homes: Partial<Record<HarnessId, string>> = {};
-  for (const id of HARNESS_IDS) homes[id] = deps.agents[id].home();
+  for (const { id } of managed) homes[id] = deps.agents[id].home();
   return homes;
 }
 

@@ -2,10 +2,10 @@
 // (`agent init`, `agent auth`, `agent identity`, `agent sync`, `start`, `stop`, `models`) are
 // the default profile's verbs. Pinned here: each spelling reaches its command with the right
 // profile and flags (the exit code, the file or value the command owns), an alias is one code
-// path with its verb live, in twin homes, the verbs are reserved names, refused at the CLI, a
-// verb takes one agent flag or any number, and a profile's settings bundle is that profile alone.
+// path with its verb live, in twin homes, the verbs are reserved names, refused at the CLI, an
+// agent flag names one agent, and a profile's settings bundle is that profile alone.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import stringWidth from "string-width";
 import {
   resetIntegrationIdentityCache,
@@ -19,7 +19,7 @@ import { wireManagedAgents } from "../../../src/harness/wiring/named.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { parseProfileName } from "../../../src/store/profile.ts";
-import { changedPaths, plannedPaths } from "../../helpers/dry_run.ts";
+import { plannedPaths } from "../../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
 import { freePort } from "../../helpers/net.ts";
 import { captureChannels } from "../../helpers/output.ts";
@@ -42,17 +42,15 @@ const PORT = await freePort();
 /** The named profile the in-process Direct landing commits. */
 const WORK = parseProfileName("work");
 
-/** The commands that take one agent flag, each with the operands its handler needs. */
+/** The commands that take one agent flag, a target never a selection, with their operands. */
 const ONE_AGENT_COMMANDS: Record<string, string[]> = {
   identity: [],
   models: [],
+  "profile check": [],
   "profile identity": [],
   "profile models": [],
   "profile set": ["identity", "auto"],
 };
-
-/** Where several flags at once are proved accepted: `init` and `profile add` in the placement test, `profile sync` and `profile check` in the planned-paths and per-agent check tests. */
-const ANY_AGENT_COMMANDS = ["init", "profile add", "profile sync", "profile check"];
 
 /** A fresh data home and agent homes, pinned to PORT (test/commands/wire/scratch_home.ts). */
 const scratchHome = () => scratchHomeOf("copilot-profile-", PORT);
@@ -102,21 +100,16 @@ test("the verbs are reserved words, a flag before the verb is refused, and `help
   expect(help.stdout).toContain("Usage: agent profile add");
 }, 90_000);
 
-test("every command that lists an agent flag is placed as one-agent or any-number, and a one-agent verb has Commander refuse a second flag before its handler runs", () => {
+// What would drift silently: an agent flag back on a wiring verb as a selection (`init`, `add`,
+// `sync`), or a one-agent verb taking two.
+test("every command that lists an agent flag names one agent, and Commander refuses a second flag before its handler runs", () => {
   const scratch = scratchHome();
   const fullHelp = observe(["--full-help"], scratch);
   expect(commandsListingAgentFlags(fullHelp.stdout).sort()).toEqual(
-    [...Object.keys(ONE_AGENT_COMMANDS), ...ANY_AGENT_COMMANDS].sort(),
+    Object.keys(ONE_AGENT_COMMANDS).sort(),
   );
 
   const flags = HARNESS_IDS.map((id) => `--${id}`);
-  // `profile sync` and `profile check` take several flags in the tests below.
-  // On an unwired home this tail plans the mode alone, with no credential.
-  for (const command of ["init", "profile add"]) {
-    const argv = [...command.split(" "), ...flags, "--proxy", "--no-auth", "--dry-run"];
-    expect(observe(argv, scratch).exitCode, command).toBe(0);
-  }
-
   const pairs = flags.flatMap((first, at) =>
     flags.slice(at + 1).map((second) => [first, second] as const),
   );
@@ -280,16 +273,6 @@ function dryRunRows(f: ReturnType<typeof wiringFiles>): [string[], string[]][] {
   );
   return [
     [["profile", "sync", "--dry-run"], defaults],
-    [["profile", "sync", "--claude", "--dry-run"], [f.settings]],
-    [["profile", "sync", "--codex", "--dry-run"], [f.config]],
-    [["profile", "sync", "--antigravity", "--dry-run"], [f.rendering]],
-    [["profile", "sync", "--grok", "--dry-run"], grokDefault],
-    [["profile", "sync", "--opencode", "--dry-run"], opencodeDefault],
-    // Several flags select several, one family with `init`'s.
-    [
-      ["profile", "sync", "--claude", "--codex", "--dry-run"],
-      [f.settings, f.config],
-    ],
     [["profile", "work", "sync", "--dry-run"], work],
     [["sync", "--dry-run"], scope(defaults, work)],
     [["profile", "work", "add", "--proxy", "--dry-run"], work],
@@ -297,7 +280,7 @@ function dryRunRows(f: ReturnType<typeof wiringFiles>): [string[], string[]][] {
   ];
 }
 
-test("a wiring verb's dry run names the files its scope would touch and no other, and writes nothing: the agent flags, a name, and the default's two spellings", () => {
+test("a wiring verb's dry run names the files its scope would touch and no other, and writes nothing: a name, and the default's two spellings", () => {
   const scratch = scratchHome();
   seedProxyProfiles(scratch);
   const rows = dryRunRows(wiringFiles(scratch.home));
@@ -316,7 +299,7 @@ test("a wiring verb's dry run names the files its scope would touch and no other
   // Fourteen cold CLI spawns; generous headroom for loaded Windows CI runners.
 }, 260_000);
 
-test("a named profile's verbs read that profile's slot and files, never the default's: check, auth, get, show, and the agent-flag sync", () => {
+test("a named profile's verbs read that profile's slot and files, never the default's: check, auth, get, and show", () => {
   const scratch = scratchHome();
   expect(observe(["auth", "--set", "ghu_test"], scratch).exitCode).toBe(0);
   expect(observe(["profile", "add", "--proxy"], scratch).exitCode).toBe(0);
@@ -332,13 +315,8 @@ test("a named profile's verbs read that profile's slot and files, never the defa
   expect(codexDefault.stdout).toContain(
     `config.toml: ${join(scratch.home, ".codex", "config.toml")}`,
   );
-  // Several flags report each file in turn and exit with the code the files agree on.
-  const pair = observe(["profile", "check", "--claude", "--codex"], scratch);
-  expect(pair.exitCode).toBe(2);
-  expect(pair.stdout).toContain("Claude provider mode: proxy");
-  expect(pair.stdout).toContain("Codex provider mode: proxy");
-  // The control: files that disagree are not one wiring and exit 1, in either order. Claude's
-  // file is moved to Direct by hand (Codex's stays proxy), then put back.
+  // One agent's file read as it stands: Claude's moved to Direct by hand exits 0 (Direct) while
+  // Codex's still reads proxy, then put back. A second flag is refused by the parser.
   const settingsFile = join(scratch.home, ".claude", "settings.json");
   const proxySettings = readFileSync(settingsFile, "utf8");
   const settings = JSON.parse(proxySettings) as {
@@ -349,20 +327,9 @@ test("a named profile's verbs read that profile's slot and files, never the defa
   settings.apiKeyHelper = settings.apiKeyHelper.replace("profile proxy-token --yes", "auth --get");
   writeFileSync(settingsFile, JSON.stringify(settings));
   expect(observe(["profile", "check", "--claude"], scratch).exitCode).toBe(0);
+  expect(observe(["profile", "check", "--codex"], scratch).exitCode).toBe(2);
   expect(observe(["profile", "check", "--claude", "--codex"], scratch).exitCode).toBe(1);
-  expect(observe(["profile", "check", "--codex", "--claude"], scratch).exitCode).toBe(1);
   writeFileSync(settingsFile, proxySettings);
-  // The other order in the result (the registry walks Claude first whatever the flags): Codex's
-  // table moved to Direct by its base_url shape, Claude back on the proxy.
-  const configFile = join(scratch.home, ".codex", "config.toml");
-  const proxyConfig = readFileSync(configFile, "utf8");
-  writeFileSync(
-    configFile,
-    proxyConfig.replace(`http://127.0.0.1:${PORT}/v1`, "https://api.githubcopilot.com"),
-  );
-  expect(observe(["profile", "check", "--codex"], scratch).exitCode).toBe(0);
-  expect(observe(["profile", "check", "--claude", "--codex"], scratch).exitCode).toBe(1);
-  writeFileSync(configFile, proxyConfig);
   // The old one-shot add is two commands now: the mode, then the credential that wires.
   expect(observe(["profile", "work", "add", "--proxy", "--no-auth"], scratch).exitCode).toBe(0);
   expect(observe(["profile", "work", "auth", "--set", "ghu_work"], scratch).exitCode).toBe(0);
@@ -381,22 +348,6 @@ test("a named profile's verbs read that profile's slot and files, never the defa
   const codex = observe(["profile", "work", "check", "--codex"], scratch);
   expect(codex.exitCode).toBe(2);
   expect(codex.stdout).toContain("Codex provider mode: proxy");
-  // A named sync with an agent flag re-renders that agent's files alone: each deleted file comes
-  // back only under its own flag, and nothing else in the home moves.
-  const claudeFile = join(scratch.home, ".claude", "settings-work.json");
-  const codexFile = join(scratch.home, ".codex", "work.config.toml");
-  rmSync(claudeFile);
-  rmSync(codexFile);
-  const bothGone = treeContents(scratch.home);
-  const codexOnly = observe(["profile", "work", "sync", "--codex"], scratch);
-  expect(codexOnly.exitCode).toBe(0);
-  expect(codexOnly.stderr).toContain("Synced profile 'work' (Codex only).");
-  const codexBack = treeContents(scratch.home);
-  expect([...changedPaths(bothGone, codexBack)]).toEqual([relative(scratch.home, codexFile)]);
-  expect(observe(["profile", "work", "sync", "--claude"], scratch).exitCode).toBe(0);
-  expect([...changedPaths(codexBack, treeContents(scratch.home))]).toEqual([
-    relative(scratch.home, claudeFile),
-  ]);
   // Each named read is work's slot: its own token, and the identity nobody pinned reads as the
   // registry's default.
   const token = observe(["profile", "work", "auth", "--get"], scratch);
@@ -478,7 +429,7 @@ test("add and del ask before a change: a script without --yes is refused, --yes 
   expect(ready.stderr).toContain("profile 'work' is ready.\n");
   expect(ready.stderr).toContain(
     [
-      "Launch it with any agent.",
+      "Launch it with any managed agent.",
       "  its proxy daemon starts on demand",
       "Then:",
       "  ag --profile work         launch Antigravity",
@@ -654,12 +605,17 @@ test("`agent sync` exits 1 when a named profile's re-render fails: a foreign set
 // The specimen: at a 20-column stderr this command printed the refusal's recovery command as
 // "agent profile" over "<other-name> add", the wiring collector having joined the Claude writer's
 // thrown message into one string under its own sentence.
-test("`agent profile <name> sync --claude` on a foreign settings-<name>.json lays the refusal out at stderr's width: at 20 columns only its command rows run wider, each one line", () => {
+test("`agent profile <name> sync` on a foreign settings-<name>.json lays the refusal out at stderr's width: at 20 columns only its command rows run wider, each one line", () => {
   const scratch = scratchHome();
   seedProxyProfiles(scratch);
+  // Claude alone is managed, so the Claude writer's refusal is the whole of stderr.
+  for (const id of HARNESS_IDS) {
+    if (id === "claude") continue;
+    expect(observe(["config", "set", `${id}.enabled`, "false"], scratch).exitCode).toBe(0);
+  }
   const foreign = JSON.stringify({ apiKeyHelper: "/opt/x/helper.sh" });
   writeFileSync(join(scratch.home, ".claude", "settings-work.json"), foreign);
-  const sync = runCli(["profile", "work", "sync", "--claude"], {
+  const sync = runCli(["profile", "work", "sync"], {
     env: { ...scratch.env, COLUMNS: "20" },
   });
   expect(sync.exitCode).toBe(1);
@@ -670,8 +626,8 @@ test("`agent profile <name> sync --claude` on a foreign settings-<name>.json lay
   ]);
   expect(sync.stderr.replaceAll(/\s+/g, " ")).toContain("could not wire profile 'work':");
   expect(readFileSync(join(scratch.home, ".claude", "settings-work.json"), "utf8")).toBe(foreign);
-  // Five cold CLI spawns; generous headroom for loaded Windows CI runners.
-}, 150_000);
+  // Nine cold CLI spawns; generous headroom for loaded Windows CI runners.
+}, 240_000);
 
 test("set identity: an unknown named profile is refused like every other key, and --dry-run plans the pin without writing", () => {
   const scratch = scratchHome();
@@ -724,7 +680,7 @@ test.skipIf(process.platform === "win32")(
       0,
       expect.stringContaining(
         [
-          "  Would probe Direct vs the proxy, then wire every agent.",
+          "  Would probe Direct vs the proxy, then wire every managed agent.",
           "    the probe runs as the landed credential",
           "    no verdict planned: the probe reads the store, not the plan",
         ].join("\n"),

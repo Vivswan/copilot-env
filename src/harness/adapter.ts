@@ -1,5 +1,4 @@
-// The AgentAdapter contract behind `agent profile sync --codex` / `agent profile sync --claude` /
-// `agent init`. This module imports NEITHER codex/ nor claude/: each agent file builds its own
+// The AgentAdapter contract behind `agent profile sync` and `agent init`. This module imports NEITHER codex/ nor claude/: each agent file builds its own
 // adapter, and the default profile's writers (landing.ts) drive it, so the dependency edge points
 // one way (agent file -> here <- writers) and cannot cycle.
 

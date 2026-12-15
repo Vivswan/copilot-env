@@ -132,7 +132,7 @@ test("the directives: a wired profile exports its value, turns grok's auto-updat
     });
     expect(directives).toEqual({ [GROK_HOME_ENV]: null, COPILOT_ENV_GROK_API_KEY: null });
     expect(said.stderr).toContain("the Grok picker is empty");
-    expect(said.stderr).toContain("agent profile sync --grok");
+    expect(said.stderr).toContain("agent profile sync");
     expect(said.stdout).toBe("");
   } finally {
     restoreEnv();

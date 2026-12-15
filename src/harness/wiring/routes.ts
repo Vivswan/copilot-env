@@ -4,24 +4,29 @@
 
 import { copilotApiResolvePort } from "../../proxy/port.ts";
 import { profileHomeNames } from "../../store/paths.ts";
-import type { DefaultRoute, HarnessId } from "../harness.ts";
-import { harnesses } from "../registry.ts";
+import type { DefaultRoute, Harness, HarnessId } from "../harness.ts";
+import { enabledHarnesses } from "../registry.ts";
 
 /** A caller's already-resolved agent homes, by harness id (tests, health's seams). */
 export type HarnessHomes = Partial<Record<HarnessId, string>>;
 
-/** Overrides for tests and callers that already resolved the homes/port; the defaults are the
- *  effective ones (each harness's own home, copilotApiResolvePort). */
+/** Overrides for tests and callers that already resolved the homes, port, or harness set; the
+ *  defaults are the effective ones (each harness's own home, copilotApiResolvePort, the managed
+ *  harnesses by `<id>.enabled`). */
 export interface AgentWiringOptions {
   homes?: HarnessHomes;
   expectedPort?: number;
+  harnesses?: readonly Harness[];
 }
 
-/** Every DEFAULT selection's route, read from the effective homes (Harness.defaultRoute). */
-function readDefaultRoutes(opts: AgentWiringOptions = {}): Record<HarnessId, DefaultRoute> {
+/** Every managed DEFAULT selection's route, read from the effective homes (Harness.defaultRoute):
+ *  an agent that is off routes nothing, so its file is not read. */
+function readDefaultRoutes(
+  opts: AgentWiringOptions = {},
+): Partial<Record<HarnessId, DefaultRoute>> {
   const expectedPort = opts.expectedPort ?? Number(copilotApiResolvePort());
-  const routes = {} as Record<HarnessId, DefaultRoute>;
-  for (const harness of harnesses()) {
+  const routes: Partial<Record<HarnessId, DefaultRoute>> = {};
+  for (const harness of opts.harnesses ?? enabledHarnesses()) {
     routes[harness.id] = harness.defaultRoute({ home: opts.homes?.[harness.id], expectedPort });
   }
   return routes;

@@ -112,7 +112,7 @@ test("the live start is a launch only through a wired profile: no rendering is r
     expect(emptyPicker.kind).toBe("refused");
     if (emptyPicker.kind === "refused") {
       expect(emptyPicker.detail).toContain("picker is empty");
-      expect(emptyPicker.detail).toContain("agent profile work sync --antigravity");
+      expect(emptyPicker.detail).toContain("agent profile work sync");
     }
 
     // The seam's spawn skips an absent agy as not installed before any wiring is read.
@@ -231,7 +231,7 @@ test("the wiring row: the identity line names the rendering's id, else the accep
     { ...WIRED, identity: { kind: "judged", baked: null, expected: COPILOT_CLI_INTEGRATION_ID } },
     WORK,
   );
-  expect(stale).toMatchObject({ status: "warn", fix: "agent profile work sync --antigravity" });
+  expect(stale).toMatchObject({ status: "warn", fix: "agent profile work sync" });
   expect(stale.detail).toContain(
     `identity: no integration id, the credential now accepts ${COPILOT_CLI_INTEGRATION_ID} under antigravity's User-Agent (stale rendering)`,
   );
@@ -258,17 +258,17 @@ test("the wiring row: the identity line names the rendering's id, else the accep
   const revoked = checkAntigravity({ ...WIRED, refusal: REVOKED }, WORK);
   expect(revoked).toMatchObject({
     status: "fail",
-    fix: "agent profile work auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile work sync --antigravity",
+    fix: "agent profile work auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile work sync",
   });
   expect(revoked.detail).toContain(REVOKED.reason);
   expect(revoked.detail).not.toContain("proxy");
   expect(checkAntigravity({ ...WIRED, refusal: REVOKED }, null).fix).toBe(
-    "agent auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile sync --antigravity",
+    "agent auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile sync",
   );
   // The store already holds a newer credential (a landing since re-rendered another harness and
   // left this rendering with the old token): the harness's own sync alone re-renders it.
   const renewed = checkAntigravity({ ...WIRED, refusal: REVOKED, bakedCredential: "stale" }, WORK);
-  expect(renewed).toMatchObject({ status: "fail", fix: "agent profile work sync --antigravity" });
+  expect(renewed).toMatchObject({ status: "fail", fix: "agent profile work sync" });
   expect(renewed.detail).toContain(REVOKED.reason);
 
   // No gh verdict in the JSON: agy runs no command slot, so the static shape's unprobed row
@@ -287,7 +287,7 @@ test("the wiring row fails, never warns, on an empty picker, naming the profile'
   const facts = { ...WIRED, models: [], env } satisfies AntigravityFacts;
   const empty = checkAntigravity(facts, WORK);
   expect(empty.status).toBe("fail");
-  expect(empty.fix).toBe("agent profile work sync --antigravity");
+  expect(empty.fix).toBe("agent profile work sync");
   expect(empty.detail).toContain("model not recognized");
   // The row reads the picker off the rendering (pickerReadiness), the one place that decides it.
   const filledEnv = { ...env, AGY_LLM_GATEWAY_MODELS: "claude-haiku-5.5" };
@@ -298,7 +298,7 @@ test("the wiring row fails, never warns, on an empty picker, naming the profile'
     null,
   );
   expect(proxy.status).toBe("fail");
-  expect(proxy.fix).toBe("agent profile sync --antigravity");
+  expect(proxy.fix).toBe("agent profile sync");
   // Mode drift beside the empty picker keeps the row red (drift alone warns): the re-add the
   // drift names renders the picker afresh, so it is the one fix, and the detail says both.
   const drifted = checkAntigravity({ ...facts, expectedMode: "proxy" }, WORK);

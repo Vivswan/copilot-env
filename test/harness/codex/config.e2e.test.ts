@@ -835,7 +835,7 @@ test("the rejected catalog's warning names both ways out, each a command", () =>
       `the installed codex rejects ${catalogFile}.`,
       "  left out of the config",
       "Pick one:",
-      "  agent profile sync --codex                  regenerate the catalog",
+      "  agent profile sync                          regenerate the catalog",
       "  agent config set codex.model-catalog false  disable the catalog",
     ].join("\n"),
   );

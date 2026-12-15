@@ -176,7 +176,6 @@ export function codexHarness(): Harness {
     adapter: codexAdapter(),
     launch: codexLaunch,
     flags: {
-      sync: "Re-render Codex alone.",
       check: "Codex's config: 0 Direct, 2 proxy or none, 1 other.",
     },
     providerEnvPrefixes: ["OPENAI_", "CODEX_"],

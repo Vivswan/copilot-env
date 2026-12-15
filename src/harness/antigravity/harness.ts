@@ -6,7 +6,7 @@ import { consola } from "consola";
 import * as fs from "../../lib/fs/facade.ts";
 import { printKeyValue } from "../../lib/terminal/message.ts";
 import { expectedProxyPort } from "../../proxy/port.ts";
-import type { Profile, ProfileName } from "../../store/profile.ts";
+import { agentProfileVerbCommand, type Profile, type ProfileName } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, DirectCapableAdapterOf } from "../adapter.ts";
 import type {
   DefaultRoute,
@@ -44,12 +44,7 @@ import {
   inspectAntigravityWiring,
 } from "./inspect.ts";
 import { antigravityLaunch, antigravityLiveLaunch } from "./launch.ts";
-import {
-  antigravityEnvPath,
-  antigravityHome,
-  antigravitySettingsPath,
-  antigravitySyncCommand,
-} from "./paths.ts";
+import { antigravityEnvPath, antigravityHome, antigravitySettingsPath } from "./paths.ts";
 
 /** The two files a profile's wiring is read from, three-way each; the settings file only when a
  *  pass has business there (readAntigravitySettings). */
@@ -97,7 +92,7 @@ function antigravityLiveStart(home: string, profile: Profile): LiveStart {
   if (!status.baseUrlMatches) {
     return {
       kind: "refused",
-      detail: `agy's rendering is not this profile's wiring (${status.baseUrl}); re-render it with ${antigravitySyncCommand(profile)}`,
+      detail: `agy's rendering is not this profile's wiring (${status.baseUrl}); re-render it with ${agentProfileVerbCommand(profile, "sync")}`,
     };
   }
   const picker = pickerReadiness(status.env, profile);
@@ -173,7 +168,6 @@ export function antigravityHarness(): Harness {
     adapter: antigravityAdapter(),
     launch: antigravityLaunch,
     flags: {
-      sync: "Re-render Antigravity (agy) alone: the environment it reads, and its settings keys.",
       check: "Antigravity's rendered env and settings keys: 0 Direct, 2 proxy or none, 1 other.",
     },
     // agy's own family and Google's SDK families, any of which could steer the probe off the

@@ -8,6 +8,7 @@ import {
   landClaudeMcpRemoval,
   type McpRegistrationStatus,
 } from "../../harness/claude/mcp_registration.ts";
+import { harnessEnabled, harnessOffError } from "../../harness/registry.ts";
 import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { scannable } from "../../lib/terminal/message.ts";
@@ -159,7 +160,9 @@ export function registerClaudeCommand(program: Command): void {
     )
     .option("--remove", "Unregister the server and opt out (claude.wire-mcp false).")
     .option("--dry-run", "Preview --remove.")
-    .action((opts: Opts) =>
-      runClaudeMcp({ remove: Boolean(opts.remove), dryRun: Boolean(opts.dryRun) }),
-    );
+    .action((opts: Opts) => {
+      // Off, Claude Code's files stay as they are, the registration included.
+      if (!harnessEnabled("claude")) throw harnessOffError("claude");
+      return runClaudeMcp({ remove: Boolean(opts.remove), dryRun: Boolean(opts.dryRun) });
+    });
 }

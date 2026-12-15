@@ -165,7 +165,7 @@ test("codex: a config file the writers refuse gets the repair fix, never the re-
   expect(malformed.detail).toContain("not valid TOML");
   expect(malformed.detail).toContain("provider: other");
   expect(malformed.fix).toBe(
-    `repair ${join("/c", "config.toml")}, then re-run \`agent profile sync --codex\``,
+    `repair ${join("/c", "config.toml")}, then re-run \`agent profile sync\``,
   );
   expect(malformed.value?.otherReason).toBe("malformed");
   const unreadable = checkCodex(
@@ -175,9 +175,9 @@ test("codex: a config file the writers refuse gets the repair fix, never the re-
   expect(unreadable.status).toBe("warn");
   expect(unreadable.detail).toContain("could not be read");
   expect(unreadable.fix).toBe(
-    `repair ${join("/c", "config.toml")}, then re-run \`agent profile sync --codex\``,
+    `repair ${join("/c", "config.toml")}, then re-run \`agent profile sync\``,
   );
-  // A named profile's repair re-runs its atomic re-add instead of `agent profile sync --codex`.
+  // A named profile's repair re-runs its atomic re-add instead of `agent profile sync`.
   const namedMalformed = checkCodex(
     { ...CODEX_FOREIGN, modelProvider: null, otherReason: "malformed" },
     parseProfileName("work"),
@@ -845,7 +845,7 @@ test("checkAgentLive: the probe outcome decides status, fix, detail, and value",
       agent: "codex",
       outcome: { kind: "failed", cli: "/bin/codex", detail: "exit 1" },
       status: "warn",
-      fix: "agent profile sync --codex",
+      fix: "agent profile sync",
     },
     // The captured output is surfaced verbatim (a failed probe ALWAYS carries it).
     {
@@ -871,7 +871,7 @@ test("checkAgentLive: the probe outcome decides status, fix, detail, and value",
       agent: "claude",
       outcome: { kind: "failed", cli: "/bin/claude", detail: "exit 1" },
       status: "warn",
-      fix: "agent profile sync --claude",
+      fix: "agent profile sync",
     },
     {
       agent: "claude",
@@ -896,7 +896,7 @@ test("checkAgentLive: the probe outcome decides status, fix, detail, and value",
 
 // --- codex host farm --------------------------------------------------------
 
-test("checkCodexHost: the codex-host key against the disk, every drift warns with `agent profile sync --codex`", () => {
+test("checkCodexHost: the codex-host key against the disk, every drift warns with `agent profile sync`", () => {
   const hostHome = "/h/.codex/hosts/box";
   const configLine = `config.toml: ${join(hostHome, "config.toml")}`;
   const on: CodexHostFacts = {
@@ -954,7 +954,7 @@ test("checkCodexHost: the codex-host key against the disk, every drift warns wit
   for (const { facts, summary, withConfig } of drifts) {
     const result = checkCodexHost(facts);
     expect(result.status).toBe("warn");
-    expect(result.fix).toBe("agent profile sync --codex");
+    expect(result.fix).toBe("agent profile sync");
     expect(result.detail).toBe(withConfig ? `${summary}\n${configLine}` : summary);
   }
   // Off with something at the path not proven ours NOW (no managed wiring on disk, recorded or

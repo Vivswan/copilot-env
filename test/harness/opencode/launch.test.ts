@@ -127,7 +127,7 @@ test("a start refuses by name: no wiring, an empty picker, a wired config with i
   delete process.env[OPENCODE_DB_ENV];
   try {
     const home = opencodeProfileHome(WORK);
-    const sync = "agent profile work sync --opencode";
+    const sync = "agent profile work sync";
     let message = refusal(WORK);
     expect(message).toContain("profile 'work' has no OpenCode wiring yet.");
     expect(message).toContain(sync);
@@ -260,7 +260,7 @@ test("the chosen model is judged against the profile: a base off this profile's 
       "profile 'work''s OpenCode wiring is out of step with its recorded mode.",
     );
     expect(message).toContain("the managed entry posts direct, the profile records proxy");
-    expect(message).toContain("agent profile work sync --opencode");
+    expect(message).toContain("agent profile work sync");
     expect(launchOpencodeEnv(WORK, { ...PLAIN, recordedMode: "direct" }).model).toBe(
       "claude-haiku-5.5",
     );

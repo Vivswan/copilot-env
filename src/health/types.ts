@@ -116,6 +116,7 @@ type AgentCheckId = `setup.${HarnessId}` | `${HarnessId}.live`;
 
 type RegisteredCheckId = keyof typeof CHECK_DESCRIPTORS | typeof LAUNCHERS_CHECK_ID | AgentCheckId;
 
+/** The descriptor's label, every letter; the check renders the gathered managed ones (checkLaunchers). */
 function launchersLabel(): string {
   return `Launchers (${launcherNames("/")})`;
 }

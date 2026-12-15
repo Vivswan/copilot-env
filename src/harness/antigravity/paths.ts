@@ -5,7 +5,7 @@
 import { join } from "node:path";
 import { userHomeDir } from "../../lib/os/home.ts";
 import { resolveRootHome } from "../../store/paths.ts";
-import { agentProfileVerbCommand, type Profile, profileKey } from "../../store/profile.ts";
+import { type Profile, profileKey } from "../../store/profile.ts";
 
 /** agy's config directory: `.gemini/antigravity-cli` under the user home, which agy has no knob to
  *  move ($HOME on POSIX, %USERPROFILE% on Windows: userHomeDir reads what agy reads). */
@@ -25,11 +25,6 @@ export function antigravityBrainDirs(userHome: string = userHomeDir()): string[]
 /** The settings file agy reads at start, in `home` (antigravityHome). */
 export function antigravitySettingsPath(home: string = antigravityHome()): string {
   return join(home, "settings.json");
-}
-
-/** The re-render that refreshes the rendering and the picker, spelled for the profile. */
-export function antigravitySyncCommand(profile: Profile): string {
-  return `${agentProfileVerbCommand(profile, "sync")} --antigravity`;
 }
 
 /** The environment a wiring rendered for `profile` (env.ts), under copilot-env's own root home:

@@ -18,16 +18,12 @@ import {
   bakedAntigravityToken,
   inspectAntigravityWiring,
 } from "../../harness/antigravity/inspect.ts";
-import {
-  antigravityEnvPath,
-  antigravitySettingsPath,
-  antigravitySyncCommand,
-} from "../../harness/antigravity/paths.ts";
+import { antigravityEnvPath, antigravitySettingsPath } from "../../harness/antigravity/paths.ts";
 import type { PickerReadiness } from "../../harness/wiring/rendering.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
-import { agentStartCommand, type Profile } from "../../store/profile.ts";
+import { agentProfileVerbCommand, agentStartCommand, type Profile } from "../../store/profile.ts";
 import type { BakedCredentialFreshness, DirectAuthFacts, OwnIdentityFacts } from "../facts.ts";
 import { authShapeOf, type HealthFacts, type LiveProbeFacts } from "../facts.ts";
 import type { ProbeRun } from "../probe.ts";
@@ -172,7 +168,7 @@ function antigravityDirectOutcome(
   if (f.refusal !== null) {
     return directRefusalOutcome(detail, f.refusal, {
       profile,
-      sync: antigravitySyncCommand(profile),
+      sync: agentProfileVerbCommand(profile, "sync"),
       bakedCredential: f.bakedCredential,
     });
   }
@@ -233,7 +229,7 @@ function antigravityOtherOutcome(
   f: AntigravityFacts & { providerMode: "other" },
   profile: Profile,
 ): CheckOutcome {
-  const rewire = profile === null ? antigravitySyncCommand(null) : profileAddFix(profile);
+  const rewire = profile === null ? agentProfileVerbCommand(null, "sync") : profileAddFix(profile);
   const detail = [
     "provider: other",
     ...settingsLine(f),
@@ -257,7 +253,7 @@ function antigravityUnconfiguredOutcome(f: AntigravityFacts, profile: Profile): 
   if (profile === null) {
     return {
       status: "ok",
-      detail: `${detail}; run \`${antigravitySyncCommand(null)}\` (or \`agent init --direct|--proxy\`)`,
+      detail: `${detail}; run \`${agentProfileVerbCommand(null, "sync")}\` (or \`agent init --direct|--proxy\`)`,
     };
   }
   return { status: "warn", detail, fix: profileAddFix(profile) };

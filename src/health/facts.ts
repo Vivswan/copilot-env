@@ -261,6 +261,9 @@ export interface ShellFacts {
 
   /** The `shell.launchers` config key, which gates the launchers; no rc marker does. */
   launchersWired: boolean;
+
+  /** The managed launchers' letters, slash-joined: the row's label, gathered with the run. */
+  launcherNames: string;
 }
 
 export interface CliFacts {

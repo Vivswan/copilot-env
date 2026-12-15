@@ -1,5 +1,5 @@
-// `agent profile [<name>] add` and `agent init`: the mode for BOTH agents, then the credential step
-// when the profile has none. The store's profile slot (credential + mode, src/store/env_state.ts) is
+// `agent profile [<name>] add` and `agent init`: the mode for every managed agent, then the
+// credential step when the profile has none. The store's profile slot (credential + mode, src/store/env_state.ts) is
 // the source of truth; the agent files are derived from it. The flags are validated and the
 // questions asked here; the named landing itself is src/harness/wiring/named.ts.
 import { type Command, Option } from "commander";
@@ -15,7 +15,6 @@ import {
   configureDefaultAgents,
   decideDefaultMode,
   everyAgent,
-  initCommand,
   probedVerdict,
 } from "../../harness/landing.ts";
 import {
@@ -24,22 +23,23 @@ import {
   type RequestedMode,
 } from "../../harness/provider_mode.ts";
 import {
+  enabledAgents,
+  enabledHarnesses,
   harnesses,
   harnessLabels,
-  managedAgents,
+  noAgentOnError,
   profileLaunchers,
 } from "../../harness/registry.ts";
 import {
   type DirectWiring,
   directWiringFor,
   heldDirectRefusal,
-  renderDirectWiring,
 } from "../../harness/wiring/direct.ts";
 import { landNamedProfile } from "../../harness/wiring/named.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
-import { bold, colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
+import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
 import { boxLineWidth, createStderrLogger } from "../../lib/terminal/logger.ts";
-import { ScannableError, type ScannableMessage, scannable } from "../../lib/terminal/message.ts";
+import { type ScannableMessage, scannable } from "../../lib/terminal/message.ts";
 import { prompt } from "../../lib/terminal/prompt.ts";
 import { formatTable } from "../../lib/terminal/table.ts";
 import { GAP, wrapLine } from "../../lib/terminal/wrap.ts";
@@ -53,13 +53,11 @@ import {
 import {
   agentAddCommand,
   agentAuthCommand,
-  agentProfileVerbCommand,
   agentStartCommand,
   agentStopCommand,
   isReservedProfileWord,
   type Profile,
   type ProfileName,
-  parseProfileName,
   profileLabel,
 } from "../../store/profile.ts";
 import {
@@ -71,12 +69,7 @@ import {
 } from "../auth/sign_in.ts";
 import { type Narration, runDryRun } from "../dry_run.ts";
 import { confirmOrRefuse, DRY_RUN_HELP, HELP_GROUPS, type Opts } from "../registration.ts";
-import {
-  agentFlags,
-  type ProfileVerbContext,
-  reservedWordError,
-  withCombinableAgentOptions,
-} from "./profile.ts";
+import { type ProfileVerbContext, reservedWordError } from "./profile.ts";
 
 // Narration to stderr, so a verb whose stdout is a payload keeps it clean.
 const logger = createStderrLogger();
@@ -112,68 +105,12 @@ export interface AddArgs {
 
   /** `--gh-user <login|auto>`: the gh account the sign-in step pins, or auto, implying gh-cli. */
   ghUser?: string;
-
-  /** The `--<id>` flags, decided once (selectionOf); absent, every harness. */
-  selection?: Selection;
-}
-
-/** What the `--<id>` flags decided, once, for every consumer below: the harnesses that land, the
- *  ones that stay, and whether a recorded mode may move. Built by selectionOf alone. */
-export interface Selection {
-  /** The harnesses named, in registry order; empty with no flag. */
-  readonly only: readonly HarnessId[];
-
-  /** The harnesses left out: their files stay, their hooks do not run, their line reads unchanged. */
-  readonly unselected: readonly HarnessId[];
-
-  /** Whether a recorded mode may move: asked about with no flag, refused under a selection. */
-  readonly movesMode: boolean;
-
-  /** The adapters the landing takes out of `pool`; a selection resolves on the stored pair. */
-  adapters(pool: readonly AgentAdapter[]): AgentAdapter[];
-
-  /** The landing answer to a probe verdict that differs from the record. */
-  onVerdict(args: AddArgs, recorded: ProfileMode, verdict: ProfileMode): Promise<ProfileMode>;
-}
-
-/** The `--<id>` flags as a hint spells them: "--codex --claude". */
-function flagsOf(only: readonly HarnessId[]): string {
-  return only.map((id) => `--${id}`).join(" ");
-}
-
-/** A selection on a named profile: its slot commits before the writes, so a partial add would
- *  record a whole profile with harnesses never rendered; one harness's re-render is its `sync`. */
-function partialNamedAdd(name: ProfileName, only: readonly HarnessId[]): ScannableError {
-  const sync = agentProfileVerbCommand(name, "sync");
-  return new ScannableError({
-    headline: `${profileLabel(name)} is wired whole: its add takes no agent flag.`,
-    evidence: [`${flagsOf(only)} would leave the other agents unrendered`],
-    lead: "Fix:",
-    actions: only.map((id) => [`${sync} --${id}`, "re-render that agent from the recorded mode"]),
-  });
-}
-
-/** A flag that differs from the record under a selection: the record is the one mode every
- *  harness shares, so a move takes every harness, never a selection. */
-function partialMoveRefused(
-  recorded: ProfileMode,
-  mode: ProfileMode,
-  only: readonly HarnessId[],
-): ScannableError {
-  return new ScannableError({
-    headline: `the default profile records ${recorded} as the one mode for every agent.`,
-    evidence: [
-      `${flagsOf(only)} renders under that record; a ${mode} write of a selection alone would leave the others apart`,
-    ],
-    lead: "Fix:",
-    actions: [[`agent init --${mode}`, "move every agent together"]],
-  });
 }
 
 /** `add`'s question before a recorded mode moves, in one wording: asked at the CLI boundary for a
  *  flag, and by the landing for a probe verdict that differs from the record (followProbe). */
 function modeSwitchQuestion(profile: Profile, recorded: ProfileMode, mode: ProfileMode): string {
-  return `Switch ${whose(profile)} from ${recorded} to ${mode}? Both agents' files are rewritten.`;
+  return `Switch ${whose(profile)} from ${recorded} to ${mode}? Every managed agent's files are rewritten.`;
 }
 
 function whose(profile: Profile): string {
@@ -215,22 +152,6 @@ async function followProbe(
     cancel: "reject",
   });
   return confirmed === true ? verdict : keep("");
-}
-
-/** The landing's answer under a selection: the record stands whatever the verdict (a selection
- *  renders under the one mode every harness shares), so nothing is asked and `--yes` moves
- *  nothing; the hint names the landing that moves every harness. */
-function keepUnderSelection(
-  recorded: ProfileMode,
-  verdict: ProfileMode,
-  only: readonly HarnessId[],
-): Promise<ProfileMode> {
-  logger.log(probeDisagrees(null, recorded, verdict));
-  logger.log(
-    `  Keeping ${recorded} (${flagsOf(only)} renders under the record); ` +
-      `\`agent init --${verdict}\` moves every agent.`,
-  );
-  return Promise.resolve(recorded);
 }
 
 /** The box's word for the mode an agent landed. */
@@ -313,26 +234,18 @@ function statusLines(prefix: string, status: string, bodyWidth: number | null): 
   return [...wrapLine(headline, bodyWidth, prefix, column), ...repair];
 }
 
-/** The box the default's `add` closes with: one row per agent (its launchers, then its mode or
- *  why it cannot run as landed) and the verdict; `repair` is this run's own command, re-run once a
- *  failed write's cause is fixed. */
-function printGuidance(landed: Landed, selection: Selection, repair: string): void {
+/** The box the default's `add` closes with: one row per managed agent (its launchers, then its
+ *  mode or why it cannot run as landed), the agents that are off by name, and the verdict. */
+function printGuidance(landed: Landed): void {
   const modes: Record<HarnessId, AgentProviderMode> = landed;
-  const { failedAgents, failures } = landed;
-  const { unselected } = selection;
-  const all = harnesses();
-  // The verdict on the setup is over the harnesses this run wrote: an unselected agent was neither
-  // written nor read.
-  const judged = all.filter((harness) => !unselected.includes(harness.id));
-  const scope = unselected.length === 0 ? "Every agent" : "Every selected agent";
-  const allDirect = judged.every((harness) => modes[harness.id] === "direct");
-  const anyProxy = judged.some((harness) => modes[harness.id] === "proxy");
+  const { failedAgents } = landed;
+  const managed = enabledHarnesses();
+  const allDirect = managed.every((harness) => modes[harness.id] === "direct");
+  const anyProxy = managed.some((harness) => modes[harness.id] === "proxy");
 
-  // A write that failed left that agent's files as they were: "unchanged", never "not configured";
-  // so did a selection that left the agent out. An agent this run cannot run as landed shows why,
-  // with the repair, in place of its mode.
+  // A write that failed left that agent's files as they were: "unchanged", never "not configured".
+  // An agent this run cannot run as landed shows why, with the repair, in place of its mode.
   const status = (harness: Harness): string => {
-    if (unselected.includes(harness.id)) return "unchanged (not selected)";
     if (failedAgents.includes(harness.id)) {
       return "unchanged (this run's write failed; see the warning above)";
     }
@@ -341,28 +254,35 @@ function printGuidance(landed: Landed, selection: Selection, repair: string): vo
   };
   const launchersOf = (harness: Harness): string =>
     `${harness.launch.letters.plain} / ${harness.launch.letters.relaxed}`;
-  const labelWidth = Math.max(...all.map((harness) => harness.label.length));
-  const launchersWidth = Math.max(...all.map((harness) => launchersOf(harness).length));
+  const labelWidth = Math.max(...managed.map((harness) => harness.label.length));
+  const launchersWidth = Math.max(...managed.map((harness) => launchersOf(harness).length));
   const bodyWidth = boxLineWidth();
-  const lines: string[] = all.flatMap((harness) => {
+  const lines: string[] = managed.flatMap((harness) => {
     const prefix = `${harness.label.padEnd(labelWidth)}  ${launchersOf(harness).padEnd(launchersWidth)}  →  `;
     return statusLines(prefix, status(harness), bodyWidth);
   });
 
-  const failedSelected = judged.filter((harness) => failedAgents.includes(harness.id));
-  if (unselected.length > 0 && failedSelected.length > 0) {
-    // A selection judged nothing about the other agents, so the verdict is the failed write's
-    // alone, never the profile's mix.
-    const names = failedSelected.map((harness) => harness.label).join(" and ");
-    lines.push("", `${names} did not move: this run's write failed.`);
-    lines.push("", bold("Fix the cause, then re-run"));
-    for (const item of [...failures.map(String), `\`${repair}\``]) lines.push(`  • ${item}`);
+  // An agent that is off was neither written nor read; its row would say nothing, so one line
+  // names it with the key that holds it off.
+  const managedIds = new Set(managed.map((harness) => harness.id));
+  const off = harnesses().filter((harness) => !managedIds.has(harness.id));
+  if (off.length > 0) {
+    const labels = off.map((harness) => harness.label).join(", ");
+    const keys = off.map((harness) => `${harness.id}.enabled`).join(", ");
+    lines.push("", `Off: ${labels} (${keys}).`);
+  }
+
+  // A failed write is the verdict: the landing recorded nothing, so no setup verdict holds.
+  const failed = managed.filter((harness) => failedAgents.includes(harness.id));
+  if (failed.length > 0) {
+    const names = failed.map((harness) => harness.label).join(" and ");
+    lines.push("", `${names} did not move: this run's write failed (see the warning above).`);
   } else if (anyProxy) {
     lines.push("", "At least one agent uses the local proxy: `agent start`.");
   } else if (allDirect) {
     const usedToken = new CopilotEnvState().read().githubToken !== null;
     const tail = usedToken ? " (using your GitHub token - no `gh` CLI needed)." : ".";
-    lines.push("", directVerdict(scope, judged, tail));
+    lines.push("", directVerdict("Every managed agent", managed, tail));
   } else {
     lines.push("", "Mixed setup: re-run `agent init` or check `agent health`.");
   }
@@ -427,84 +347,37 @@ function notATerminal(profile: Profile, probing: boolean): Error {
   return new Error(`not a terminal - ${record}, then \`${agentAuthCommand(profile)}\``);
 }
 
-/** The selected adapters, each Direct-capable one resolving to the default's stored Direct pair
- *  when that pair is complete: a selection's probes and writes run on the identity and host the
- *  unselected agents already carry, so one agent's rewire never moves what every agent shares.
- *  Read at resolve time, not here: the credential step between may land a sign-in that clears the
- *  pair. With no complete pair then (a fresh default, a credential landed since the last wiring)
- *  the selection resolves as the all-agent landing does, and its commit initialises the pair. */
-function onStoredPair(adapters: readonly AgentAdapter[]): AgentAdapter[] {
-  return adapters.map((adapter) => {
-    if (!adapter.directCapable) return adapter;
-    const resolveDirectWiring = (ghToken: string | null): Promise<DirectWiring> => {
-      const stored = renderDirectWiring(null);
-      return stored === null ? adapter.resolveDirectWiring(ghToken) : Promise.resolve(stored);
-    };
-    return { ...adapter, resolveDirectWiring };
-  });
-}
-
-/** THE one reading of the `--<id>` flags: every consumer takes the Selection, none the flags. */
-export function selectionOf(only: readonly HarnessId[]): Selection {
-  const every = only.length === 0;
-  return {
-    only,
-    unselected: harnesses()
-      .map((harness) => harness.id)
-      .filter((id) => !every && !only.includes(id)),
-    movesMode: every,
-    adapters: (pool) =>
-      every ? [...pool] : onStoredPair(pool.filter((adapter) => only.includes(adapter.id))),
-    onVerdict: (args, recorded, verdict) =>
-      every
-        ? followProbe(null, recorded, verdict, args)
-        : keepUnderSelection(recorded, verdict, only),
-  };
-}
-
 /** How a named `--auto` signs the profile in: `auth`'s flow for `acquisition` (the test seam). */
 type AcquireNamedCredential = (
   name: ProfileName,
   acquisition: CredentialAcquisition,
 ) => Promise<ProvisionedCredential>;
 
-/** `agent profile [<name>] add` and `agent init`: the mode for BOTH agents, then the credential
- *  step when the profile has none (a profile without a credential records its mode alone; the
- *  credential landing wires both agents). `--auto` on a named profile runs the two in the other
- *  order, since the probe needs the credential. `adapters` is the landing's pair and `acquire` the
- *  sign-in (the test seams). */
+/** `agent profile [<name>] add` and `agent init`: the mode for every managed agent, then the
+ *  credential step when the profile has none (a profile without a credential records its mode
+ *  alone; the credential landing wires every agent). `--auto` on a named profile runs the two in
+ *  the other order, since the probe needs the credential. `adapters` is the landing's pool and
+ *  `acquire` the sign-in (the test seams). */
 export async function addProfile(
   profile: Profile,
   args: AddArgs,
-  adapters: readonly AgentAdapter[] = managedAgents(),
+  adapters: readonly AgentAdapter[] = enabledAgents(),
   acquire: AcquireNamedCredential = (name, acquisition) =>
     acquireCredential(acquisition, name, { rerun: `${agentAddCommand(name)} --auto` }),
 ): Promise<void> {
   if (args.ghUser !== undefined && args.noAuth) {
     throw new Error("--gh-user runs the sign-in step; drop --no-auth");
   }
+  // Before the credential step: a sign-in that a landing over no agent then wastes is refused first.
+  if (adapters.length === 0) throw noAgentOnError();
   // Parsed before anything lands, so a malformed login refuses with nothing half done.
   const acquisition = parseAcquisition(undefined, undefined, args.ghUser);
-  const selection = args.selection ?? selectionOf([]);
   if (profile === null) {
     const flagged: ProfileMode | null =
       args.mode === "auto" || args.mode === "unflagged" ? null : args.mode;
-    // Refused first, ahead of the credential step's own refusals (whose repair, --no-auth, would
-    // only lead here), the mode-alone record, and any write: a selected landing commits the mode
-    // its own adapters landed, which would move the harnesses it never rendered along with it.
-    if (!selection.movesMode && flagged !== null) {
-      const recorded = new CopilotEnvState().readProfileSlot(null).mode;
-      if (recorded !== null && recorded !== flagged) {
-        throw partialMoveRefused(recorded, flagged, selection.only);
-      }
-    }
     const step = credentialStep(null, args, flagged === null, acquisition);
-    // The landing takes the selection's adapters alone, on the pair already stored: its probe, its
-    // writes, and its commit then know nothing of the others, which is what leaves their files as
-    // they were.
-    return addDefault(args, flagged, step, selection.adapters(adapters), selection);
+    return addDefault(args, flagged, step, adapters);
   }
-  if (!selection.movesMode) throw partialNamedAdd(profile, selection.only);
   if (args.mode === "auto") return addNamedProbed(profile, args, adapters, acquire, acquisition);
   const step = credentialStep(profile, args, false, acquisition);
   const requested = args.mode;
@@ -522,7 +395,7 @@ export async function addProfile(
   await step();
 }
 
-/** Before the default's credential step: a flagged mode is recorded, so both agents wait for the
+/** Before the default's credential step: a flagged mode is recorded, so every agent waits for the
  *  credential; a probing default has nothing to record until the step lands one, so --no-auth is
  *  refused. */
 function recordFlaggedDefault(flagged: ProfileMode | null, args: AddArgs): void {
@@ -532,7 +405,9 @@ function recordFlaggedDefault(flagged: ProfileMode | null, args: AddArgs): void 
   }
   new CopilotEnvState().recordDefaultMode(flagged);
   if (args.dryRun) return;
-  logger.success(`the default profile records ${flagged}; every agent waits for its credential.`);
+  logger.success(
+    `the default profile records ${flagged}; every managed agent waits for its credential.`,
+  );
 }
 
 /** `agent init`: the default's landing. `flagged` null (no flag, or --auto) probes EVERY run and
@@ -546,7 +421,6 @@ async function addDefault(
   flagged: ProfileMode | null,
   step: () => Promise<void>,
   adapters: readonly AgentAdapter[],
-  selection: Selection,
 ): Promise<void> {
   const land = async () => {
     // Every mode, proxy included: a failed login throws, so no agent is configured without a
@@ -556,15 +430,13 @@ async function addDefault(
     const outcome = await configureDefaultAgents(
       {
         ...everyAgent(mode),
-        onVerdict: (recorded, verdict) => selection.onVerdict(args, recorded, verdict),
+        onVerdict: (recorded, verdict) => followProbe(null, recorded, verdict, args),
       },
       adapters,
     );
     // configureDefaultAgents wrote only the default's Desktop entry; this covers the named
-    // profiles. An unselected harness's hook would touch files this run left alone.
-    for (const harness of harnesses()) {
-      if (!selection.unselected.includes(harness.id)) await harness.afterDefaultSync?.();
-    }
+    // profiles.
+    for (const harness of enabledHarnesses()) await harness.afterDefaultSync?.();
     return outcome;
   };
   // The record, the step, and the landing in one sequence, so a dry run plans all three on one
@@ -583,9 +455,7 @@ async function addDefault(
         // the step's narration beside it.
         logger.log(
           scannable({
-            headline: `  Would probe Direct vs the proxy, then wire ${
-              selection.movesMode ? "every agent" : "the selected agents"
-            }.`,
+            headline: "  Would probe Direct vs the proxy, then wire every managed agent.",
             evidence: [
               "  the probe runs as the landed credential",
               "  no verdict planned: the probe reads the store, not the plan",
@@ -603,7 +473,7 @@ async function addDefault(
   }
   const outcome = await whole();
   if (outcome === null) return;
-  printGuidance(outcome, selection, initCommand(flagged ?? "auto", adapters));
+  printGuidance(outcome);
 }
 
 /** `agent profile <name> add [--direct|--proxy]`: the flag's mode, or the recorded one with no
@@ -633,7 +503,7 @@ async function addNamed(
       logger.success(
         `${profileLabel(name)} records ${mode}${
           switched === null ? "" : ` (${switched})`
-        }; every agent waits for its credential.`,
+        }; every managed agent waits for its credential.`,
       );
     };
   }
@@ -747,7 +617,7 @@ async function landNamed(
   adapters: readonly AgentAdapter[],
   validated: DirectWiring | null = null,
 ): Promise<Narration> {
-  logger.log(configuringLine(profileLabel(name), mode, " (every agent)"));
+  logger.log(configuringLine(profileLabel(name), mode, " (every managed agent)"));
   await landNamedProfile(name, mode, credential, adapters, validated);
   const switched = switchedFrom(previous, mode);
   const evidence: string[] = [];
@@ -771,7 +641,12 @@ async function landNamed(
     );
     // Its own line at log level, as before: a quieter run (CONSOLA_LEVEL=2) still sees it.
     logger.log(
-      scannable({ headline: "Launch it with any agent.", evidence, lead: "Then:", actions }),
+      scannable({
+        headline: "Launch it with any managed agent.",
+        evidence,
+        lead: "Then:",
+        actions,
+      }),
     );
   };
 }
@@ -787,16 +662,9 @@ function parseAddMode(opts: Opts): AddMode {
 }
 
 /** `add`'s question, asked here only when an explicit flag moves a recorded mode; a probe's
- *  verdict that differs from the record is asked by the landing, after the probe. Under a
- *  selection there is nothing to ask: a move is refused by the landing (partialMoveRefused). */
-async function confirmModeChange(
-  opts: Opts,
-  rawProfile: string | null,
-  selection: Selection,
-): Promise<void> {
-  const mode = parseAddMode(opts);
-  if (mode === "auto" || mode === "unflagged" || !selection.movesMode) return;
-  const profile = rawProfile === null ? null : parseProfileName(rawProfile);
+ *  verdict that differs from the record is asked by the landing, after the probe. */
+async function confirmModeChange(mode: AddMode, profile: Profile, opts: Opts): Promise<void> {
+  if (mode === "auto" || mode === "unflagged") return;
   const recorded = new CopilotEnvState().readProfileSlot(profile).mode;
   if (recorded === null || recorded === mode) return;
   const switching = await confirmOrRefuse(
@@ -807,22 +675,30 @@ async function confirmModeChange(
   if (!switching) throw new Error("switch the mode aborted - nothing was changed");
 }
 
+/** The command boundary `add` and `init` share: the managed pool first (no agent on: nothing to
+ *  switch, nothing to land), the mode-switch question, then the landing on that pool. */
+async function runAdd(opts: Opts, profile: Profile): Promise<void> {
+  const adapters = enabledAgents();
+  if (adapters.length === 0) throw noAgentOnError();
+  const args = addArgs(opts);
+  await confirmModeChange(args.mode, profile, opts);
+  return addProfile(profile, args, adapters);
+}
+
 /** Commander stores a `--no-<x>` flag as `<x>: false`. */
-function addArgs(opts: Opts, selection: Selection): AddArgs {
+function addArgs(opts: Opts): AddArgs {
   return {
     mode: parseAddMode(opts),
     dryRun: Boolean(opts.dryRun),
     noAuth: opts.auth === false,
     yes: Boolean(opts.yes),
     ghUser: opts.ghUser as string | undefined,
-    selection,
   };
 }
 
-/** The flags after the mode flags, in one order on `add` and `init`: the agents, the switch, the
- *  sign-in. */
+/** The flags after the mode flags, in one order on `add` and `init`: the switch, the sign-in. */
 function withAddTail(command: Command): Command {
-  return withCombinableAgentOptions(command, "add")
+  return command
     .option("--yes", "Switch a recorded mode without asking.")
     .option("--no-auth", "Skip the sign-in; with no credential pass --direct or --proxy.")
     .option("--gh-user <login|auto>", GH_USER_HELP)
@@ -839,11 +715,10 @@ export function registerAddVerb({
     verb(
       HELP_GROUPS.wire,
       "add",
-      "Create or re-wire the profile, every agent",
-      `Create or re-wire this profile: one mode for every agent (${harnessLabels()}), plus the sign-in step ` +
+      "Create or re-wire the profile, your agents",
+      `Create or re-wire this profile: one mode for every managed agent (<agent>.enabled picks among ${harnessLabels()}), plus the sign-in step ` +
         "if needed (a mode change asks first). A fresh named profile needs --direct, --proxy, or --auto; " +
-        "with no flag a named profile keeps its recorded mode and the default profile probes. " +
-        "The default profile alone takes the agent flags: those agents re-render under the recorded mode.",
+        "with no flag a named profile keeps its recorded mode and the default profile probes.",
     )
       .addOption(
         new Option("--direct", "Wire to GitHub Copilot Direct.").conflicts(["proxy", "auto"]),
@@ -860,9 +735,7 @@ export function registerAddVerb({
     if (rawProfile !== null && isReservedProfileWord(rawProfile)) {
       throw reservedWordError(rawProfile);
     }
-    const selection = selectionOf(agentFlags(opts));
-    await confirmModeChange(opts, rawProfile, selection);
-    return addProfile(minted(), addArgs(opts, selection));
+    return runAdd(opts, minted());
   });
 }
 
@@ -872,11 +745,10 @@ export function registerInitCommand(program: Command): void {
     program
       .command("init")
       .helpGroup(HELP_GROUPS.wire)
-      .summary("Set up every agent for the default profile")
+      .summary("Set up your agents for the default profile")
       .description(
-        `Set up every agent (${harnessLabels()}) for the default profile: sign in if needed, probe whether Direct ` +
-          "or the local proxy works, and wire every agent (a mode change asks first). " +
-          "The agent flags wire those agents alone, under the recorded mode. " +
+        `Set up every managed agent (<agent>.enabled picks among ${harnessLabels()}) for the default profile: ` +
+          "sign in if needed, probe whether Direct or the local proxy works, and wire them (a mode change asks first). " +
           "Any profile: `agent profile [<name>] add`.",
       )
       .addOption(
@@ -887,9 +759,5 @@ export function registerInitCommand(program: Command): void {
       )
       .addOption(new Option("--proxy", "Wire to the local proxy; no probe.").conflicts(["auto"]))
       .option("--auto", AUTO_HELP),
-  ).action(async (opts: Opts) => {
-    const selection = selectionOf(agentFlags(opts));
-    await confirmModeChange(opts, null, selection);
-    return addProfile(null, addArgs(opts, selection));
-  });
+  ).action((opts: Opts) => runAdd(opts, null));
 }

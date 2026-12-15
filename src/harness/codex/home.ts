@@ -54,7 +54,7 @@ interface CodexHomeResolution {
 /**
  * The ONE precedence, over the folded keys (codexHomePrefsFor). The keys alone decide: neither the
  * run-state record nor the disk steers the home, so a farm not built yet (or hand-edited) is still
- * the home the user asked for, and the next `agent profile sync --codex` builds or repairs it there.
+ * the home the user asked for, and the next `agent profile sync` builds or repairs it there.
  *
  *   codex.host on   -> the farm, <root>/hosts/<hostname>; a differing export is noted, not honoured
  *   codex.home set  -> that path; a differing export is noted, not honoured
@@ -223,7 +223,7 @@ export function knownCodexHomes(): { homes: string[]; complete: boolean } {
 }
 
 /** The same resolution the writer and the launch pin use (resolveCodexHome): with `codex.host` on
- *  the farm is exported built or not (the next `agent profile sync --codex` builds it), so a drift
+ *  the farm is exported built or not (the next `agent profile sync` builds it), so a drift
  *  between the key and the disk is warned about beside it, never hidden by an empty export. A
  *  managed-farm export left in the shell is ours to clear; anything else is the user's. */
 export function managedCodexHome(): ManagedEnvValue {

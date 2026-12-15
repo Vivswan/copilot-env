@@ -140,16 +140,16 @@ export function codexHostDriftFrom(enabled: boolean, farm: CodexHostFarm): Codex
 export function codexHostDriftLine(drift: CodexHostDrift): string {
   switch (drift.kind) {
     case "missing":
-      return `codex.host is on but the per-host CODEX_HOME farm is missing at ${drift.hostHome}; run \`agent profile sync --codex\` to rebuild it`;
+      return `codex.host is on but the per-host CODEX_HOME farm is missing at ${drift.hostHome}; run \`agent profile sync\` to rebuild it`;
     case "inactive":
       // A farm built under another root (or before a rebuild) is wired but unrecorded: `agent
       // uninstall` would not delete it until a pass records it again.
       return (
         `codex.host is on but no completed wiring pass is recorded for the per-host CODEX_HOME ` +
-        `farm at ${drift.hostHome}; run \`agent profile sync --codex\` to record it`
+        `farm at ${drift.hostHome}; run \`agent profile sync\` to record it`
       );
     case "disabled":
-      return `codex.host is off but a per-host CODEX_HOME farm is still present at ${drift.hostHome}; run \`agent profile sync --codex\` to remove it`;
+      return `codex.host is off but a per-host CODEX_HOME farm is still present at ${drift.hostHome}; run \`agent profile sync\` to remove it`;
   }
 }
 

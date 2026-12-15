@@ -176,7 +176,6 @@ export function bakedCredentialClause(
  *  pin that did not land); null while unjudged. */
 export function bakedIdentityLine(
   identity: BakedIdentity,
-  harness: HarnessId,
   profile: Profile,
 ): { line: string; fix: string | null } | null {
   if (identity.kind === "unjudged") return null;
@@ -186,7 +185,7 @@ export function bakedIdentityLine(
   }
   return {
     line: `identity: ${name(identity.baked)}, the slot says ${name(identity.expected)} (stale rendering)`,
-    fix: `${agentProfileVerbCommand(profile, "sync")} --${harness}`,
+    fix: agentProfileVerbCommand(profile, "sync"),
   };
 }
 
@@ -213,7 +212,7 @@ export function ownIdentityLine(
   }
   return {
     line: `identity: ${name(identity.baked)}, the credential now accepts ${name(identity.expected)} under ${harness}'s User-Agent (stale rendering)`,
-    fix: `${agentProfileVerbCommand(profile, "sync")} --${harness}`,
+    fix: agentProfileVerbCommand(profile, "sync"),
   };
 }
 
@@ -227,7 +226,7 @@ interface RefusalRemedy {
   /** The profile the commands are spelled for. */
   profile: Profile;
 
-  /** The harness's own re-render (`agent [profile <name>] sync --<id>`). */
+  /** The harness's re-render (`agent [profile <name>] sync`). */
   sync: string;
 
   /** Whether the file's baked credential is what a rewire would bake now (bakedCredentialFacts); absent for the command shape. */
@@ -334,7 +333,7 @@ export function checkAgentLive(agent: HarnessId, f: LiveProbeFacts, profile: Pro
         ...base,
         status: "warn",
         detail: `read-only prompt failed (${f.cli})\n${f.detail}`,
-        fix: profile === null ? `agent profile sync --${agent}` : profileAddFix(profile),
+        fix: profile === null ? "agent profile sync" : profileAddFix(profile),
       };
     default:
       return assertNever(f);

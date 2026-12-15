@@ -134,7 +134,7 @@ function missingProxyOutcome(f: ProxyFacts): CheckOutcome {
   if (f.floatSkips) {
     return {
       status: "ok",
-      detail: `${PROXY_PACKAGE_NAME} not resolved; not required (Codex + Claude are both direct, so the proxy is unused)`,
+      detail: `${PROXY_PACKAGE_NAME} not resolved; not required (no managed agent routes to the proxy, so it is unused)`,
     };
   }
   return {
@@ -192,7 +192,7 @@ export function checkProxyPackage(f: ProxyFacts): CheckResult {
   if (exempted) {
     outcome = {
       status: "ok",
-      detail: `${outcome.detail}; not enforced (Codex + Claude are both direct, so the proxy float skips)`,
+      detail: `${outcome.detail}; not enforced (no managed agent routes to the proxy, so the float skips)`,
     };
   }
   return {
@@ -219,7 +219,7 @@ export function checkProxyResolved(f: ProxyFacts): CheckResult {
       ...base,
       status: "ok",
       detail: f.floatSkips
-        ? "not floated; Codex + Claude are both direct, so the proxy is unused"
+        ? "not floated; no managed agent routes to the proxy, so it is unused"
         : "not floated yet; `agent start` resolves it",
       value: { resolved: false },
     };
@@ -252,8 +252,8 @@ export function checkRuntimePort(f: RuntimeTarget, p: DaemonProbeFacts): CheckRe
       ...base,
       status: "ok",
       detail: p.reachable
-        ? `port ${f.port} has a listener, but no agent routes to it (Codex + Claude are both direct)`
-        : `proxy not running on port ${f.port}; not required (Codex + Claude are both direct)`,
+        ? `port ${f.port} has a listener, but no managed agent routes to it`
+        : `proxy not running on port ${f.port}; not required (no managed agent routes to it)`,
       value: { port: f.port, reachable: p.reachable, bothDirect: true },
     };
   }
@@ -302,7 +302,7 @@ export function checkRuntimePid(f: RuntimeTarget, p: DaemonProbeFacts): CheckRes
     return {
       ...base,
       status: "ok",
-      detail: `${detail}; not required (Codex + Claude are both direct)`,
+      detail: `${detail}; not required (no managed agent routes to the proxy)`,
       value: { pid: p.trackedPid, tracked, alive: p.pidAlive, bothDirect: true, ...scanNote },
     };
   }
@@ -350,7 +350,7 @@ export function checkRuntimeWatchdog(f: RuntimeTarget): CheckResult {
     // Marks left by an earlier run would render a countdown for a daemon no request will reach.
     return {
       ...base,
-      detail: "not required (Codex + Claude are both direct)",
+      detail: "not required (no managed agent routes to the proxy)",
       value: { bothDirect: true },
     };
   }
@@ -409,7 +409,7 @@ export function checkRuntimeIdentity(f: RuntimeTarget, p: DaemonProbeFacts): Che
     // Nothing reachable (runtime.port owns that verdict) or identity not probed.
     const notProbed = f.proxyExpected
       ? "identity not probed"
-      : `not probed (no agent routes to port ${f.port}; Codex + Claude are both direct)`;
+      : `not probed (no managed agent routes to port ${f.port})`;
     return {
       ...base,
       status: "ok",
@@ -451,13 +451,13 @@ export function checkRuntimeOrphan(f: RuntimeTarget, p: DaemonProbeFacts): Check
         value: { orphan: false },
       };
     case "unrouted":
-      // Something answers, but every agent is direct, so no proxy is required: the all-direct
+      // Something answers, but no managed agent routes to it, so no proxy is required: the all-direct
       // gate, not the facts, is why this is not an orphan warning. Identity is never probed for
       // such a target, so nothing here proves who owns the port either.
       return {
         ...base,
         status: "ok",
-        detail: `a process is on port ${f.port}, but every agent is direct (no proxy required)`,
+        detail: `a process is on port ${f.port}, but no managed agent routes to it (no proxy required)`,
         value: { orphan: false },
       };
     case "tracked":
@@ -608,6 +608,8 @@ export function checkShellIntegration(f: ShellFacts): CheckResult {
 export function checkLaunchers(f: ShellFacts): CheckResult {
   const base = {
     ...meta("setup.launchers"),
+    // The gathered names: the run's managed set, read once with the other facts.
+    label: `Launchers (${f.launcherNames})`,
     profile: null,
     value: { launchersWired: f.launchersWired },
   };

@@ -231,7 +231,7 @@ test("the picker: the `antigravity.models` key outright; else the catalog under 
       configureAntigravityConfig(write, { quiet: false, fetchImpl: failing }),
     );
     expect(all).toContain("Could not refresh agy's picker from Copilot's catalog");
-    expect(all).toContain("agent profile sync --antigravity");
+    expect(all).toContain("agent profile sync");
     expect(all).toContain(
       `Could not verify the Copilot integration identity for antigravity (503); keeping ${COPILOT_CLI_INTEGRATION_ID}, unverified.`,
     );
@@ -275,7 +275,7 @@ test("a fresh rendering with nothing fetched is the empty picker, said, the firs
     );
     expect(blank.all).toContain("Could not refresh agy's picker from Copilot's catalog");
     expect(blank.all).toContain("the Antigravity picker is empty");
-    expect(blank.all).toContain("agent profile sync --antigravity");
+    expect(blank.all).toContain("agent profile sync");
     expect(blank.all).toContain(`using ${COPILOT_CLI_INTEGRATION_ID}, unverified`);
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
     // A start reuses even the empty picker: the quiet path is never a refresh.
@@ -320,7 +320,7 @@ test("under the live-lookup seam a refreshing write with nothing stored says the
     // The identity probe's one request; the catalog is never asked.
     expect(fetches).toBe(1);
     expect(seamed.all).toContain("the Antigravity picker is empty");
-    expect(seamed.all).toContain("agent profile sync --antigravity");
+    expect(seamed.all).toContain("agent profile sync");
     expect(rendering(null)[GATEWAY_MODELS_ENV]).toBe("");
   } finally {
     cleanup();
@@ -409,7 +409,7 @@ test("a Direct write resolves agy's identity under its own User-Agent: no id acc
     expect(() => launchGatewayEnv(null)).toThrow(
       "the default profile's Antigravity picker is empty",
     );
-    expect(() => launchGatewayEnv(null)).toThrow("agent profile sync --antigravity");
+    expect(() => launchGatewayEnv(null)).toThrow("agent profile sync");
   } finally {
     cleanup();
   }
@@ -455,7 +455,7 @@ test("a Direct write under a credential Copilot refuses outright keeps the rende
     // land in this capture through the logger's repeat throttle.
     const line = refusedToken.all.split("\n").find((row) => row.includes("credential refused"));
     expect(line).toContain(
-      "antigravity: credential refused (401); run agent auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile sync --antigravity",
+      "antigravity: credential refused (401); run agent auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile sync",
     );
     expect(line).not.toContain("--proxy");
     expect(refusedToken.all).not.toContain("Could not refresh");

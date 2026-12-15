@@ -250,7 +250,7 @@ test("a named `auth --provider copilot --dry-run` names the wiring it cannot pla
     runAuth(authAction({ provider: "copilot", profile: "work", dryRun: true })),
   );
   expect(stdout).toContain('profiles.work.authProvider  (absent) -> "copilot"');
-  expect(stderr).toContain("Would wire every agent for the landed token");
+  expect(stderr).toContain("Would wire every managed agent for the landed token");
   expect(new CopilotEnvState().readCredential(WORK).kind).toBe("none");
 });
 

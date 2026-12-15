@@ -8,7 +8,7 @@ import { accountSourceLabel, Credential } from "../../copilot/auth/credential.ts
 import { ghTokenEnvVarsLabel } from "../../copilot/auth/gh_cli.ts";
 import { directCapable } from "../../harness/adapter.ts";
 import { HARNESS_IDS, type Harness, type HarnessId } from "../../harness/harness.ts";
-import { managedAgents, profileLaunchers } from "../../harness/registry.ts";
+import { enabledAgents, profileLaunchers } from "../../harness/registry.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { createStderrLogger, withConsolaOnStderr } from "../../lib/terminal/logger.ts";
 import { printWrapped, ScannableError, scannable } from "../../lib/terminal/message.ts";
@@ -389,14 +389,19 @@ async function runAuthenticate(
           headline: `Authenticated (${provider}).`,
           evidence: [`for ${profileLabel(profile)}`],
           lead: "Then:",
-          actions: [[`${agentAddCommand(profile)} --direct|--proxy`, "wire it into every agent"]],
+          actions: [
+            [`${agentAddCommand(profile)} --direct|--proxy`, "wire it into every managed agent"],
+          ],
         }),
       );
     } else {
       logger.success(
         scannable({
           headline: `Authenticated (${provider}).`,
-          evidence: [`for ${profileLabel(profile)}`, `every agent is wired for its ${mode} mode`],
+          evidence: [
+            `for ${profileLabel(profile)}`,
+            `every managed agent is wired for its ${mode} mode`,
+          ],
           lead: "Then:",
           actions: profileLaunchers(profile).map(({ command, label }) => [
             command,
@@ -414,7 +419,7 @@ async function runAuthenticate(
 function bakedCredentialHolders(profile: Profile): string[] {
   const config = new CopilotEnvConfig();
   const holders: string[] = [];
-  for (const adapter of directCapable(managedAgents())) {
+  for (const adapter of directCapable(enabledAgents())) {
     const policy = adapter.credentialPolicy;
     if (policy.kind === "always-static") {
       holders.push(`${adapter.label}'s: it carries the value itself`);

@@ -19,6 +19,7 @@ import {
   type GlobalConfigData,
   type GlobalKey,
   type GlobalMapKey,
+  type HarnessEnabledKey,
   type ProfileConfigData,
   type ProfileMapKey,
   registryEntry,
@@ -165,6 +166,15 @@ export function resolveSettingIn<K extends ConfigKey>(
     value: configDefaultValue(def) as ConfigValueTypes[K] | undefined,
     source: "default",
   };
+}
+
+/** The `<id>.enabled` keys among `keys` that `data` leaves on: the managed set a store would give,
+ *  read pure: the strict and the degraded readers differ in the read alone. */
+function harnessesEnabledIn<K extends HarnessEnabledKey>(
+  data: CopilotEnvConfigData,
+  keys: readonly K[],
+): K[] {
+  return keys.filter((key) => settled(key, resolveSettingIn(data, key, { profile: null }).value));
 }
 
 /** What `unset` can revert. */
@@ -335,6 +345,22 @@ export class CopilotEnvConfig {
 
   launchersEnabled(): boolean {
     return this.setting("shell.launchers");
+  }
+
+  /** Whether the agent behind `key` is managed at all (src/harness/registry.ts answers by harness). */
+  harnessEnabled(key: HarnessEnabledKey): boolean {
+    return this.setting(key);
+  }
+
+  /** The keys among `keys` that are on, in one strict read: the managed set of a wiring pass. */
+  harnessesEnabled<K extends HarnessEnabledKey>(keys: readonly K[]): K[] {
+    return harnessesEnabledIn(this.read(), keys);
+  }
+
+  /** The keys among `keys` that are on, in one degraded read: `agent health`'s harness selection
+   *  degrades on its own (an unreadable store manages every agent), whatever its strict reads do. */
+  harnessesEnabledDegraded<K extends HarnessEnabledKey>(keys: readonly K[]): K[] {
+    return harnessesEnabledIn(this.readDegraded(), keys);
   }
 
   /** The agents in scope get the credential value baked by their writer (src/harness/wiring/credential.ts

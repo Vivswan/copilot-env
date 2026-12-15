@@ -557,7 +557,7 @@ test("agent sync refreshes wiring from the STORE mode and never touches model_pr
 
 test("profile <name> check is store-driven: exit 1 unknown/incomplete, 2 proxy, 0 direct", async () => {
   const proxyHome = tmpProxyHome();
-  await checkProfile(parseProfileName("ghost"), []);
+  await checkProfile(parseProfileName("ghost"), null);
   expect(process.exitCode).toBe(1);
   process.exitCode = 0;
   // Mode without credential is INCOMPLETE under the atomic model: never
@@ -568,20 +568,20 @@ test("profile <name> check is store-driven: exit 1 unknown/incomplete, 2 proxy, 
     new CopilotApiPaths().stateStoreFile,
     `${JSON.stringify({ profiles: { fast: { mode: "proxy" } } })}\n`,
   );
-  await checkProfile(FAST, []);
+  await checkProfile(FAST, null);
   expect(process.exitCode).toBe(1);
   process.exitCode = 0;
   const state = new CopilotEnvState();
   // Re-auth of the (now existing) partial slot completes it.
   new Credential(state, FAST).store("gh-token", "ghp_fast");
-  await checkProfile(FAST, []);
+  await checkProfile(FAST, null);
   expect(process.exitCode).toBe(2);
   process.exitCode = 0;
   state.commitProfile(FAST, {
     credential: { kind: "stored", provider: "gh-token", token: "ghp_fast" },
     mode: "direct",
   });
-  await checkProfile(FAST, []);
+  await checkProfile(FAST, null);
   expect(process.exitCode).toBe(0);
 });
 

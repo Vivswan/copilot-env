@@ -15,8 +15,10 @@ import { runAgentConfig } from "../../harness/landing.ts";
 import {
   COPILOT_LAUNCHER,
   harnessByCli,
+  harnessEnabled,
   harnesses,
   harnessFor,
+  harnessOffError,
   launcherNames,
   relaxedLauncherNames,
 } from "../../harness/registry.ts";
@@ -74,6 +76,8 @@ export function parseLaunchAction(flags: LaunchFlags): LaunchAction {
     }
     return { kind: COPILOT_LAUNCHER.cli, relaxed, args };
   }
+  // Off, the agent is not wired by any pass, so a start through our wiring has nothing to start.
+  if (!harnessEnabled(harness.id)) throw harnessOffError(harness.id);
   // The one-line wrappers cannot split `cl --profile work ...`, so a LEADING pair is hoisted here
   // into the named profile; under a named verb the pair rides through to the agent CLI untouched.
   // co never hoists.

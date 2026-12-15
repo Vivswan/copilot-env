@@ -6,12 +6,7 @@ import { dirname, join } from "node:path";
 import { canonicalPath } from "../../lib/fs/canonical_path.ts";
 import { userHomeDir } from "../../lib/os/home.ts";
 import { resolveRootHome } from "../../store/paths.ts";
-import {
-  agentProfileVerbCommand,
-  type Profile,
-  type ProfileName,
-  profileKey,
-} from "../../store/profile.ts";
+import { type Profile, type ProfileName, profileKey } from "../../store/profile.ts";
 
 /** The knob grok reads its home from (grok 1.0.106); it moves config, sessions, auth, and logs together. */
 export const GROK_HOME_ENV = "GROK_HOME";
@@ -62,9 +57,4 @@ export function grokHomeFor(profile: Profile): string {
  *  table names by `env_key`. Beside the named homes, never inside one: the default has no home of ours. */
 export function grokEnvPath(profile: Profile): string {
   return join(grokRoot(), `${profileKey(profile)}.env.json`);
-}
-
-/** The re-render that refreshes the tables and the picker, spelled for the profile. */
-export function grokSyncCommand(profile: Profile): string {
-  return `${agentProfileVerbCommand(profile, "sync")} --grok`;
 }

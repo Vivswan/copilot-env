@@ -70,7 +70,7 @@ test("the live start is a launch only through a wired profile: no wiring, an emp
     expect(emptyPicker.kind).toBe("refused");
     if (emptyPicker.kind === "refused") {
       expect(emptyPicker.detail).toContain("picker is empty");
-      expect(emptyPicker.detail).toContain("agent profile work sync --grok");
+      expect(emptyPicker.detail).toContain("agent profile work sync");
     }
     // A wired config whose rendering is gone would send no credential.
     writeGrokWiring(grokProfileHome(WORK), WORK, DIRECT, ["claude-haiku-5.5"], "gho_w");
@@ -341,13 +341,13 @@ test(
     // A rendering beside no table: the empty picker, red with the fetch that fills it.
     const empty = checkGrok({ ...UNWIRED, models: [], directUsesToken: false }, WORK);
     expect(empty.status).toBe("fail");
-    expect(empty.fix).toBe("agent profile work sync --grok");
+    expect(empty.fix).toBe("agent profile work sync");
     expect(empty.detail).toContain("grok-4.6");
 
     // Tables with no selection: an unfinished wiring, the sync repairs it.
     const unselected = checkGrok({ ...UNWIRED, directUsesToken: false }, null);
     expect(unselected.status).toBe("warn");
-    expect(unselected.fix).toBe("agent profile sync --grok");
+    expect(unselected.fix).toBe("agent profile sync");
     expect(unselected.detail).toContain("[models] default is unset");
 
     // A wired config whose rendering is gone sends no credential.
@@ -390,7 +390,7 @@ test("the wiring row: the identity line names the id the table sends and, when i
     { ...WIRED, identity: { kind: "judged", baked: null, expected: COPILOT_CLI_INTEGRATION_ID } },
     WORK,
   );
-  expect(stale).toMatchObject({ status: "warn", fix: "agent profile work sync --grok" });
+  expect(stale).toMatchObject({ status: "warn", fix: "agent profile work sync" });
   expect(stale.detail).toContain(
     `identity: no integration id, the credential now accepts ${COPILOT_CLI_INTEGRATION_ID} under grok's User-Agent (stale rendering)`,
   );
@@ -446,7 +446,7 @@ test("the wiring row: a selection that is not ours, or a table carrying api_key,
   expect(custom.detail).toContain(
     '[models] default = "grok-4.6" names a model copilot-env does not manage',
   );
-  expect(custom.fix).toContain("agent profile sync --grok");
+  expect(custom.fix).toContain("agent profile sync");
 
   const table = checkGrok(
     {
@@ -476,7 +476,7 @@ test("the wiring row: a selection that is not ours, or a table carrying api_key,
     },
     null,
   );
-  expect(defaultDrift).toMatchObject({ status: "warn", fix: "agent profile sync --grok" });
+  expect(defaultDrift).toMatchObject({ status: "warn", fix: "agent profile sync" });
 });
 
 // What would drift silently: a title call falling to grok-4.6 reading green, a user's own title
@@ -486,7 +486,7 @@ test("the wiring row: the session-title role warns with the sync only when unset
   // the sync (with no session_summary, grok 1.0.106 sent the title call as grok-4.6); one naming
   // the user's own table is their choice and stays green.
   const untitled = checkGrok({ ...WIRED, sessionSummary: null, sessionSummaryTable: false }, WORK);
-  expect(untitled).toMatchObject({ status: "warn", fix: "agent profile work sync --grok" });
+  expect(untitled).toMatchObject({ status: "warn", fix: "agent profile work sync" });
   expect(untitled.detail).toContain(
     "[models] session_summary is unset: the title call falls to grok's built-in grok-4.6",
   );
@@ -509,7 +509,7 @@ test("the wiring row: the session-title role warns with the sync only when unset
     { ...WIRED, sessionSummary: "gone", sessionSummaryTable: false },
     null,
   );
-  expect(dangling).toMatchObject({ status: "warn", fix: "agent profile sync --grok" });
+  expect(dangling).toMatchObject({ status: "warn", fix: "agent profile sync" });
   expect(dangling.detail).toContain('session_summary = "gone" names no table');
   expect(
     checkGrok({ ...WIRED, sessionSummary: "grok-4.6", sessionSummaryTable: true }, WORK).status,

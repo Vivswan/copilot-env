@@ -4,7 +4,7 @@
 // per Direct-capable harness). A new harness that breaks one fails here, with the harness named,
 // before any command runs.
 import { HARNESS_IDS } from "../../src/harness/harness.ts";
-import { harnesses, harnessFor, launchers, managedAgents } from "../../src/harness/registry.ts";
+import { allAgents, harnesses, harnessFor, launchers } from "../../src/harness/registry.ts";
 import { configKeyDef } from "../../src/store/config_registry.ts";
 import { expect, test } from "../helpers/testing.ts";
 
@@ -42,7 +42,7 @@ test("provider env families are upper-case prefixes ending in an underscore", ()
 test("every Direct-capable harness whose credential follows the `static-key` preference is a scope value naming itself", () => {
   const staticKey = configKeyDef("static-key");
   if (staticKey === undefined) throw new Error("the static-key config key is unregistered");
-  for (const adapter of managedAgents()) {
+  for (const adapter of allAgents()) {
     if (!adapter.directCapable || adapter.credentialPolicy.kind !== "preference") continue;
     expect(adapter.credentialPolicy.agent).toBe(adapter.id);
     expect(staticKey.parse(adapter.id)).toBe(adapter.id);
@@ -52,7 +52,7 @@ test("every Direct-capable harness whose credential follows the `static-key` pre
 test("an always-static harness (its value is baked whatever the preference says) is REJECTED as a `static-key` scope", () => {
   const staticKey = configKeyDef("static-key");
   if (staticKey === undefined) throw new Error("the static-key config key is unregistered");
-  const alwaysStatic = managedAgents().filter(
+  const alwaysStatic = allAgents().filter(
     (adapter) => adapter.directCapable && adapter.credentialPolicy.kind === "always-static",
   );
   for (const adapter of alwaysStatic) {

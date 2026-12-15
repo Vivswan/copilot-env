@@ -201,7 +201,7 @@ function codexDirectOutcome(
     directFix,
     profile,
   );
-  const identity = bakedIdentityLine(f.identity, "codex", profile);
+  const identity = bakedIdentityLine(f.identity, profile);
   const detail = [
     "provider: direct",
     ...fileLines,
@@ -271,7 +271,7 @@ export function checkCodex(f: CodexFacts, profile: Profile): CheckResult {
     fileLines.push(`${basename(profileConfigPath)}: ${profileConfigPath}`);
   }
   // A named profile's whole wiring (both agents, one mode) is rewritten by ONE command, so every
-  // named repair points there instead of `agent profile sync --codex ...`.
+  // named repair points there instead of `agent profile sync ...`.
   const directFix = profile === null ? "agent init --direct" : profileAddFix(profile);
   const proxyFix = profile === null ? "agent init --proxy" : profileAddFix(profile);
   const base = {
@@ -303,7 +303,7 @@ export function checkCodex(f: CodexFacts, profile: Profile): CheckResult {
   const broken =
     f.providerMode === "other" ? codexOtherLine(f.otherReason, configPath, profile) : null;
   if (broken !== null) {
-    const rewire = profile === null ? "agent profile sync --codex" : profileAddFix(profile);
+    const rewire = profile === null ? "agent profile sync" : profileAddFix(profile);
     return {
       ...base,
       status: "warn",
@@ -351,7 +351,7 @@ export function checkCodexHost(f: CodexHostFacts): CheckResult {
     ...base,
     status: "warn",
     detail: detail(summary),
-    fix: "agent profile sync --codex",
+    fix: "agent profile sync",
   });
   if (!f.supported) return { ...base, status: "ok", detail: "not built (unsupported on Windows)" };
   const drift = codexHostDriftFrom(f.enabled, {

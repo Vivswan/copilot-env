@@ -3,10 +3,9 @@
 // 2.5.1 fetches no model list from a custom provider's baseURL ("Custom providers must list
 // models explicitly"); the `opencode.models` key names them outright (configuredPicker).
 import { configSetCommand } from "../../store/env_config.ts";
-import type { Profile } from "../../store/profile.ts";
+import { agentProfileVerbCommand, type Profile } from "../../store/profile.ts";
 import type { PickerWire } from "../wiring/picker.ts";
 import { type PickerReadiness, pickerReadiness } from "../wiring/rendering.ts";
-import { opencodeSyncCommand } from "./paths.ts";
 
 /** The wires OpenCode posts to Copilot, in the precedence OpenCode's own Copilot provider routes a model by (2.5.1): the anthropic messages wire for a model listing `/v1/messages`, else the responses wire, else chat completions. */
 export const OPENCODE_PICKER_WIRES: readonly PickerWire[] = ["messages", "responses", "chat"];
@@ -23,7 +22,7 @@ export function opencodePickerReadiness(
   return pickerReadiness(models, {
     label: "OpenCode",
     evidence: EMPTY_PICKER_EVIDENCE,
-    repair: opencodeSyncCommand(profile),
+    repair: agentProfileVerbCommand(profile, "sync"),
     alternative: configSetCommand("opencode.models", "<id,...>", profile),
   });
 }

@@ -12,7 +12,7 @@ import { displayUrl } from "../../lib/net/display_url.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
 import { isRecord } from "../../lib/text/json.ts";
 import { CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
-import type { Profile } from "../../store/profile.ts";
+import { agentProfileVerbCommand, type Profile } from "../../store/profile.ts";
 import { type HarnessLaunch, jsonEvents, type LaunchPlan, type LiveLaunch } from "../harness.ts";
 import { PROBE_PROMPT } from "../live_probe.ts";
 import {
@@ -34,7 +34,6 @@ import {
   OPENCODE_PROJECT_CONFIG_OFF_ENV,
   opencodeConfigDir,
   opencodeDbPath,
-  opencodeSyncCommand,
 } from "./paths.ts";
 
 /** OpenCode's own permission flag (`opencode --help`, 2.5.1), the `ocx` start's addition. */
@@ -190,7 +189,7 @@ function wiredOrRefused(
   paths: WiringPaths,
   explicit: string | null,
 ): (OpencodeWiringStatus & { wired: true }) | ScannableError {
-  const sync = opencodeSyncCommand(profile);
+  const sync = agentProfileVerbCommand(profile, "sync");
   if (status.providerMode === "other" && status.otherReason !== "custom") {
     if (status.otherReason !== "unlisted" || explicit === null) {
       return refuseOther(who, status, paths.configPath, paths.keyPath, sync);
@@ -283,7 +282,7 @@ function launchEnv(profile: Profile): Record<string, string> {
  *  is read: OpenCode would answer through that provider. */
 function judgeOpencodeLaunch(profile: Profile, choice: LaunchChoice): Verdict {
   const who = profile === null ? "the default profile" : `profile '${profile}'`;
-  const sync = opencodeSyncCommand(profile);
+  const sync = agentProfileVerbCommand(profile, "sync");
   const ref = modelArgument(choice.args);
   const explicit = ref === null ? null : parseModelRef(ref);
   if (ref !== null && explicit?.provider !== PROVIDER_ID) {

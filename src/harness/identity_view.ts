@@ -13,7 +13,7 @@ import {
 import { type ModelListEntry, mergeEntry } from "../copilot/models/model_list.ts";
 import { bareId } from "../copilot/models/models.ts";
 import { byCodeUnit } from "../lib/text/order.ts";
-import { HARNESS_IDS, type HarnessId } from "./harness.ts";
+import type { HarnessId } from "./harness.ts";
 
 /** What is known of a model under an identity on a host: `listed` when its catalog lists it or
  *  discovery verified it servable, `absent` when an answered catalog omits it, `unknown` while
@@ -53,6 +53,9 @@ export interface ViewModel extends ModelListEntry {
 }
 
 export interface IdentityView {
+  /** The harnesses the view covers (its columns), in registry order: the managed ones. */
+  harnesses: readonly HarnessId[];
+
   /** The host in use first, then the other surveyed hosts in survey order. */
   hosts: [ViewHost, ...ViewHost[]];
 
@@ -70,6 +73,9 @@ export interface UnlistedModels {
 }
 
 export interface ViewSources {
+  /** The harnesses the view covers, in registry order: the managed ones. */
+  harnesses: readonly HarnessId[];
+
   /** Every identity's verdict on every host. */
   survey: IdentitySurvey;
 
@@ -117,7 +123,7 @@ function mergedRows(
 }
 
 export function identityView(sources: ViewSources): IdentityView {
-  const { survey, hostInUse, sent, pinned, unlisted } = sources;
+  const { harnesses, survey, hostInUse, sent, pinned, unlisted } = sources;
   const inUse = survey.hosts.find((column) => sameOrigin(column.apiBase, hostInUse));
   if (inUse === undefined) throw new Error(`no surveyed host is the host in use, ${hostInUse}`);
   const others = survey.hosts.filter((column) => column !== inUse);
@@ -151,13 +157,16 @@ export function identityView(sources: ViewSources): IdentityView {
   const hostOf = ({ apiBase, role }: IdentityHostSurvey): ViewHost => ({ apiBase, role });
 
   return {
+    harnesses,
     hosts: [hostOf(inUse), ...others.map(hostOf)],
     identities: names.map((name) => ({
       name,
-      harnesses: HARNESS_IDS.filter((id) => sent[id] === name).map((id) => ({
-        id,
-        pinned: pinned.has(id),
-      })),
+      harnesses: harnesses
+        .filter((id) => sent[id] === name)
+        .map((id) => ({
+          id,
+          pinned: pinned.has(id),
+        })),
       verdicts: columns.map((column) => verdictOf(column, name)),
     })),
     models,

@@ -75,7 +75,7 @@ test("the live start is a launch only through a wired profile: no wiring, an emp
     expect(emptyPicker.kind).toBe("refused");
     if (emptyPicker.kind === "refused") {
       expect(emptyPicker.detail).toContain("picker is empty");
-      expect(emptyPicker.detail).toContain("agent profile work sync --opencode");
+      expect(emptyPicker.detail).toContain("agent profile work sync");
     }
     // A wired config whose key file is gone would send no credential.
     writeOpencodeWiring(opencodeProfileHome(WORK), WORK, DIRECT, ["claude-haiku-5.5"], "gho_w");
@@ -303,13 +303,13 @@ test("the wiring row: green wired and fresh (proxy names its daemon); red on an 
   // A key file beside no entry: the empty picker, red with the fetch that fills it.
   const empty = checkOpencode({ ...UNWIRED, models: [], directUsesToken: false }, WORK);
   expect(empty.status).toBe("fail");
-  expect(empty.fix).toBe("agent profile work sync --opencode");
+  expect(empty.fix).toBe("agent profile work sync");
   expect(empty.detail).toContain("Model unavailable");
 
   // An entry with no selection: an unfinished wiring, the sync repairs it.
   const unselected = checkOpencode({ ...UNWIRED, directUsesToken: false }, null);
   expect(unselected.status).toBe("warn");
-  expect(unselected.fix).toBe("agent profile sync --opencode");
+  expect(unselected.fix).toBe("agent profile sync");
   expect(unselected.detail).toContain("model is unset");
 
   // A wired config whose key file is gone sends no credential.
@@ -353,7 +353,7 @@ test("the wiring row: the identity line names the id the entry sends and, when i
     { ...WIRED, identity: { kind: "judged", baked: null, expected: COPILOT_CLI_INTEGRATION_ID } },
     WORK,
   );
-  expect(stale).toMatchObject({ status: "warn", fix: "agent profile work sync --opencode" });
+  expect(stale).toMatchObject({ status: "warn", fix: "agent profile work sync" });
   expect(stale.detail).toContain(
     `identity: no integration id, the credential now accepts ${COPILOT_CLI_INTEGRATION_ID} under opencode's User-Agent (stale rendering)`,
   );
@@ -411,7 +411,7 @@ test("a live failure is named in OpenCode's terms: a model the managed entry doe
   // The repair is the shared credential-refusal remedy on the profile's own slot: the auth command
   // with its provider choice, then the harness sync; never the default's.
   expect(credential.detail).toContain("run agent profile work auth --provider <");
-  expect(credential.detail).toContain(">, then agent profile work sync --opencode");
+  expect(credential.detail).toContain(">, then agent profile work sync");
   expect(nameOpencodeLiveFailure({ kind: "ok", cli: "opencode" }, null)).toEqual({
     kind: "ok",
     cli: "opencode",

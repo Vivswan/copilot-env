@@ -11,7 +11,7 @@ import {
   type SurveyHostRole,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../copilot/integration_identity.ts";
-import { HARNESS_IDS, type HarnessId } from "../../harness/harness.ts";
+import type { HarnessId } from "../../harness/harness.ts";
 import type {
   IdentityView,
   Listing,
@@ -208,7 +208,7 @@ function slotKey(page: IdentityViewPage): SlotKey {
       .join(""),
     sent,
     senders,
-    complete: HARNESS_IDS.every((id) => senders.has(id) || own[id]?.kind === "none"),
+    complete: view.harnesses.every((id) => senders.has(id) || own[id]?.kind === "none"),
   };
 }
 
@@ -313,7 +313,7 @@ function keyLines(page: IdentityViewPage, paint: ViewPaint, width: number | null
   const rows = view.identities.map((identity, i) => [
     letterCell(i),
     paint.cyan(identity.name),
-    ...HARNESS_IDS.map((harness) => harnessCell(identity, harness, page, key, paint)),
+    ...view.harnesses.map((harness) => harnessCell(identity, harness, page, key, paint)),
     ...identity.verdicts.map((verdict) => verdictCell(verdict, paint)),
   ]);
   const hostHeader = (host: IdentityView["hosts"][number], i: number): string => {
@@ -326,11 +326,11 @@ function keyLines(page: IdentityViewPage, paint: ViewPaint, width: number | null
     header: [
       "",
       "identity",
-      ...HARNESS_IDS.map((harness) => harnessFor(harness).label),
+      ...view.harnesses.map((harness) => harnessFor(harness).label),
       ...view.hosts.map(hostHeader),
     ],
     // A host column wraps, so its header can break between the name and the bracket.
-    wrap: [false, false, ...HARNESS_IDS.map(() => false), ...view.hosts.map(() => true)],
+    wrap: [false, false, ...view.harnesses.map(() => false), ...view.hosts.map(() => true)],
     indent: "",
     width,
     color,
@@ -350,7 +350,7 @@ function unsentPinReasons(page: IdentityViewPage): string[] {
     const verb = labels.length === 1 ? "is" : "are";
     return [`${LABEL_LIST.format(labels)} ${verb} pinned to ${identity.name}`];
   });
-  const probes = HARNESS_IDS.flatMap((harness) => {
+  const probes = view.harnesses.flatMap((harness) => {
     const state = own[harness];
     if (state === undefined) return [];
     const label = harnessFor(harness).label;
@@ -369,22 +369,24 @@ function unsentPinReasons(page: IdentityViewPage): string[] {
  *  so nothing is said. */
 function unsentProfilePin(page: IdentityViewPage): string | null {
   const { pinned, view } = page;
-  if (pinned === null) return null;
+  // No managed harness: nothing sends anything, so there is no pin to explain.
+  if (pinned === null || view.harnesses.length === 0) return null;
   const { senders } = slotKey(page);
   const sent = view.identities.some(
     (identity) => identity.name === pinned && identity.harnesses.length > 0,
   );
-  const followers = HARNESS_IDS.filter((id) => followsProfile(page, id));
+  const followers = view.harnesses.filter((id) => followsProfile(page, id));
   if (sent || !followers.every((id) => senders.has(id))) return null;
-  const reasons = unsentPinReasons(page).join("; ");
-  return `The profile's identity is pinned to ${pinned}, and no harness sends it: ${reasons}.`;
+  const reasons = unsentPinReasons(page);
+  if (reasons.length === 0) return null;
+  return `The profile's identity is pinned to ${pinned}, and no harness sends it: ${reasons.join("; ")}.`;
 }
 
 /** What a harness probing under its own User-Agent says when no cell can, one word each:
  *  `unverified` (Copilot could not verify its id; its rendering keeps the last) or `none` (no id
  *  accepted). Health and the docs carry the sentences, `--json` the resolver's line. */
 function ownIdentityNotes(page: IdentityViewPage): string[] {
-  return HARNESS_IDS.flatMap((harness) => {
+  return page.view.harnesses.flatMap((harness) => {
     const own = page.own[harness];
     if (own === undefined || own.kind === "accepted") return [];
     const label = harnessFor(harness).label;
@@ -459,9 +461,12 @@ function verdictJson(verdict: IdentityVerdict | undefined): unknown {
 }
 
 /** The harnesses sending no identity on this credential, each with the resolver's reason. */
-function sendsNoneJson(own: IdentityViewPage["own"]): Record<string, string> {
+function sendsNoneJson(
+  harnesses: readonly HarnessId[],
+  own: IdentityViewPage["own"],
+): Record<string, string> {
   return Object.fromEntries(
-    HARNESS_IDS.flatMap((id) => {
+    harnesses.flatMap((id) => {
       const probed = own[id];
       return probed?.kind === "none" ? [[id, probed.reason]] : [];
     }),
@@ -484,8 +489,8 @@ export function identityViewJson(page: IdentityViewPage): unknown {
       harnesses: identity.harnesses,
       hosts: identity.verdicts.map(verdictJson),
     })),
-    notVerified: HARNESS_IDS.filter((id) => page.own[id]?.kind === "unverified"),
-    sendsNone: sendsNoneJson(page.own),
+    notVerified: view.harnesses.filter((id) => page.own[id]?.kind === "unverified"),
+    sendsNone: sendsNoneJson(view.harnesses, page.own),
     models: view.models.map(({ listings, ...entry }) => ({
       ...entry,
       identities: listings.map((host) =>

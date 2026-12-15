@@ -22,7 +22,7 @@ import { copilotApiResolvePort } from "../../proxy/port.ts";
 import { modelListIds } from "../../store/config_registry.ts";
 import { loadJsonForUpdate } from "../../store/json_store.ts";
 import { type OwnedArtifact, OwnershipLedger } from "../../store/ownership.ts";
-import type { Profile } from "../../store/profile.ts";
+import { agentProfileVerbCommand, type Profile } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, ManagedWriteFor } from "../adapter.ts";
 import { reservePlannedPort } from "../wiring/credential.ts";
 import {
@@ -48,7 +48,7 @@ import {
   renderGatewayEnv,
   writeGatewayEnv,
 } from "./env.ts";
-import { antigravityEnvPath, antigravitySettingsPath, antigravitySyncCommand } from "./paths.ts";
+import { antigravityEnvPath, antigravitySettingsPath } from "./paths.ts";
 
 // Narration goes to stderr; stdout is the `--check` report's.
 const logger = createStderrLogger();
@@ -218,7 +218,7 @@ async function antigravityModelList(
     onFailure: (message) =>
       logger.warn(
         `Could not refresh agy's picker from Copilot's catalog (${message}); the stored list ` +
-          `stands until \`${antigravitySyncCommand(profile)}\`.`,
+          `stands until \`${agentProfileVerbCommand(profile, "sync")}\`.`,
       ),
   });
   return models.map((model) => model.id);

@@ -1550,6 +1550,55 @@ test("import backs up the previous settings with credentials intact unless --no-
   expect(readdirSync(settingsBackupDir()).length).toBe(1);
 });
 
+// What would drift silently: the rollback the import prints refusing to restore a store that has
+// every agent off with a mode recorded. The import is a restore: it records, and wires nothing.
+test("an import with no agent on records the default's mode and the named slots and renders nothing; with an agent on again the same bundle wires", async () => {
+  const homes = isolate();
+  await seedStores();
+  const config = new CopilotEnvConfig();
+  const off = {
+    "antigravity.enabled": false,
+    "claude.enabled": false,
+    "codex.enabled": false,
+    "grok.enabled": false,
+    "opencode.enabled": false,
+  } as const;
+  config.set(off);
+  const bundle = buildExportBundle({ withCredentials: true });
+  // The store emptied of its records and the files gone, the keys still off: what a rollback meets.
+  const state = new CopilotEnvState();
+  state.recordDefaultMode(null);
+  state.deleteProfile(WORK);
+  rmSync(codexConfigPath(homes.codexHome));
+  rmSync(settingsPathFor(homes.claudeHome));
+  const restored = await applyImportBundle(bundle);
+  expect(restored.failures).toEqual([]);
+  expect(restored.wiredProfiles).toEqual([]);
+  expect(restored.skipped.filter((line) => String(line).includes("no agent is on"))).toHaveLength(
+    2,
+  );
+  expect([state.readProfileSlot(null).mode, state.readProfileSlot(WORK).mode]).toEqual([
+    "proxy",
+    "proxy",
+  ]);
+  expect([
+    existsSync(codexConfigPath(homes.codexHome)),
+    existsSync(settingsPathFor(homes.claudeHome)),
+  ]).toEqual([false, false]);
+  expect(config.harnessEnabled("codex.enabled")).toBe(false);
+  // The control: the same bundle with Codex on in its own keys (a whole-store import lands them)
+  // lands Codex's file and names no skip of the kind.
+  const codexOn = {
+    ...bundle,
+    config: { ...bundle.config, global: { ...bundle.config.global, "codex.enabled": true } },
+  };
+  const wired = await applyImportBundle(codexOn);
+  expect(wired.failures).toEqual([]);
+  expect(wired.skipped.filter((line) => String(line).includes("no agent is on"))).toEqual([]);
+  expect(existsSync(codexConfigPath(homes.codexHome))).toBe(true);
+  expect(existsSync(settingsPathFor(homes.claudeHome))).toBe(false);
+});
+
 test("a mid-import failure still reports the backup and the rollback command", async () => {
   const machine = isolate();
   await seedStores();

@@ -1281,7 +1281,7 @@ test("agent health --live on a DIRECT profile under a single-port range refuses 
     expect(facts.live?.antigravity).toEqual({
       kind: "failed",
       cli: "agy",
-      detail: expect.stringMatching(/http:\/\/127\.0\.0\.1:0.*agent profile p sync --antigravity/),
+      detail: expect.stringMatching(/http:\/\/127\.0\.0\.1:0.*agent profile p sync/),
     });
   } finally {
     restoreEnv();
@@ -1414,7 +1414,7 @@ test("a shell-target discovery failure marks the census UNPROVEN, never 'not wir
         ...agentDeps({ codex: join(home, "no-codex"), claude: join(home, "no-claude") }),
       }),
     );
-    expect(facts.shell).toEqual({
+    expect(facts.shell).toMatchObject({
       files: [],
       integrationWired: false,
       launchersWired: false,

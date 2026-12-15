@@ -87,7 +87,7 @@ function repairActions(): [string, string][] {
   if (!new CopilotEnvConfig().claudeDesktopEnabled()) {
     return [
       [configSetCommand("claude.desktop", "true"), "manages the entries again"],
-      ["agent profile sync --claude", "re-renders the default's entry to the launcher"],
+      ["agent profile sync", "re-renders the default's entry to the launcher"],
     ];
   }
   return [["agent profile check --claude", "names each entry's repair"]];

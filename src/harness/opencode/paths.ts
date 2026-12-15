@@ -7,12 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { canonicalPath } from "../../lib/fs/canonical_path.ts";
 import { userHomeDir } from "../../lib/os/home.ts";
 import { resolveRootHome } from "../../store/paths.ts";
-import {
-  agentProfileVerbCommand,
-  type Profile,
-  type ProfileName,
-  profileKey,
-} from "../../store/profile.ts";
+import { type Profile, type ProfileName, profileKey } from "../../store/profile.ts";
 
 /** The knob OpenCode reads its global config dir from (2.5.1); it moves opencode.json alone. */
 export const OPENCODE_CONFIG_DIR_ENV = "OPENCODE_CONFIG_DIR";
@@ -146,9 +141,4 @@ export function opencodeScratchRoots(home: string): Record<string, string> {
     ...OPENCODE_HEADLESS_ENV,
     ...OPENCODE_PROJECT_CONFIG_OFF_ENV,
   };
-}
-
-/** The re-render that refreshes the managed entry and the picker, spelled for the profile. */
-export function opencodeSyncCommand(profile: Profile): string {
-  return `${agentProfileVerbCommand(profile, "sync")} --opencode`;
 }

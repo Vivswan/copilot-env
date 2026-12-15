@@ -34,10 +34,13 @@ const DESKTOP_EFFORT_DEFAULT: DesktopEffortLevel = "high";
  *  meaning is its registry entry's `describe`; an absent or ill-typed stored field reads back as
  *  `undefined`, which the resolution treats as "apply the next layer". */
 export interface ConfigValueTypes {
+  "antigravity.enabled": boolean;
   "antigravity.models": string;
   "claude.desktop": boolean;
   "claude.desktop-effort": DesktopEffortLevel;
+  "claude.enabled": boolean;
   "claude.wire-mcp": boolean;
+  "codex.enabled": boolean;
   "codex.home": string;
   "codex.host": boolean;
   "codex.model-catalog": boolean;
@@ -53,8 +56,10 @@ export interface ConfigValueTypes {
   "daemon.release-cooldown": number;
   "daemon.strict-port": boolean;
   "daemon.version": string;
+  "grok.enabled": boolean;
   "grok.models": string;
   host: string;
+  "opencode.enabled": boolean;
   "opencode.models": string;
   identity: string;
   passthrough: PassthroughPref;
@@ -78,6 +83,10 @@ export interface ConfigValueTypes {
 }
 
 export type ConfigKey = keyof ConfigValueTypes;
+
+/** The per-agent switches, `<harness id>.enabled`, one per harness: src/harness/registry.ts pins
+ *  the pair, so a harness without its key does not compile there. */
+export type HarnessEnabledKey = Extract<ConfigKey, `${string}.enabled`>;
 export type ConfigValue = boolean | number | string;
 
 /**
@@ -560,6 +569,12 @@ const COPILOT_HOST_DOMAIN: ConfigDomain<string> = domain(
 const WIRING_HINT =
   "Applies at the next wiring: `agent init`, `agent profile <name> add`, or `agent profile [<name>] sync`";
 
+/** The `<id>.enabled` keys: what an agent that is off is left out of, and what brings it back in. */
+const ENABLED_HINT =
+  "Off, the agent is left out of `agent init`, `agent profile [<name>] sync`, `agent health`, and " +
+  "`agent profile env`, its files as they are; on, it joins the next wiring (`agent init`, " +
+  "`agent profile [<name>] sync`).";
+
 /** A re-render of a recorded mode never probes, so only the auto-detect landing reads the key. */
 const PROBE_HINT = "Read by the next Direct probe: `agent init` with neither --direct nor --proxy";
 
@@ -569,6 +584,14 @@ const DESKTOP_HINT =
 
 /** ALPHABETICAL by key: `--help`'s order within a group, pinned by a test, so a new key goes in place. */
 const CONFIG_REGISTRY_LITERAL = [
+  {
+    key: "antigravity.enabled",
+    scope: "global",
+    describe: "Manage Antigravity (agy)",
+    ...BOOL_DOMAIN,
+    defaultValue: true,
+    applyHint: ENABLED_HINT,
+  },
   {
     key: "antigravity.models",
     scope: "profile-default",
@@ -594,12 +617,28 @@ const CONFIG_REGISTRY_LITERAL = [
     applyHint: DESKTOP_HINT,
   },
   {
+    key: "claude.enabled",
+    scope: "global",
+    describe: "Manage Claude Code",
+    ...BOOL_DOMAIN,
+    defaultValue: true,
+    applyHint: ENABLED_HINT,
+  },
+  {
     key: "claude.wire-mcp",
     scope: "global",
     describe: "Direct Claude Code web search",
     ...BOOL_DOMAIN,
     defaultValue: true,
-    applyHint: "Applies at the next `agent profile sync --claude`/`agent init` direct wiring.",
+    applyHint: "Applies at the next `agent profile sync`/`agent init` direct wiring.",
+  },
+  {
+    key: "codex.enabled",
+    scope: "global",
+    describe: "Manage Codex",
+    ...BOOL_DOMAIN,
+    defaultValue: true,
+    applyHint: ENABLED_HINT,
   },
   {
     key: "codex.home",
@@ -608,7 +647,7 @@ const CONFIG_REGISTRY_LITERAL = [
     ...ABSOLUTE_PATH_DOMAIN,
     defaultValue: CODEX_HOME_AUTO,
     applyHint:
-      "Applies at the next `agent profile sync --codex`/`agent init` wiring (the config write lands there) and to the " +
+      "Applies at the next `agent profile sync`/`agent init` wiring (the config write lands there) and to the " +
       "shell on the next `agent` command, whose wrapper re-evals `agent profile env`; a removal reaches new shells only.",
   },
   {
@@ -619,7 +658,7 @@ const CONFIG_REGISTRY_LITERAL = [
     defaultValue: false,
     posixOnly: true,
     applyHint:
-      "Applies at the next `agent profile sync --codex`/`agent init` wiring, which builds or removes the farm.",
+      "Applies at the next `agent profile sync`/`agent init` wiring, which builds or removes the farm.",
   },
   {
     key: "codex.model-catalog",
@@ -628,7 +667,7 @@ const CONFIG_REGISTRY_LITERAL = [
     ...BOOL_DOMAIN,
     defaultValue: false,
     applyHint:
-      "Applies at the next `agent profile sync --codex`/`agent init` wiring or the next default-profile launch " +
+      "Applies at the next `agent profile sync`/`agent init` wiring or the next default-profile launch " +
       "(`cl`/`cx` on a proxy default, or a direct `cx`); `cx --profile <name>` never refreshes it.",
   },
   {
@@ -723,6 +762,14 @@ const CONFIG_REGISTRY_LITERAL = [
     ...PROXY_VERSION_DOMAIN,
   },
   {
+    key: "grok.enabled",
+    scope: "global",
+    describe: "Manage grok",
+    ...BOOL_DOMAIN,
+    defaultValue: true,
+    applyHint: ENABLED_HINT,
+  },
+  {
     key: "grok.models",
     scope: "profile-default",
     describe: "grok model list; auto=catalog",
@@ -737,7 +784,7 @@ const CONFIG_REGISTRY_LITERAL = [
     ...COPILOT_HOST_DOMAIN,
     defaultValue: COPILOT_HOST_AUTO,
     applyHint:
-      "Applies at the next `agent init`/`agent profile sync --codex`/`agent profile sync --claude` wiring and the next proxy start.",
+      "Applies at the next `agent init`/`agent profile sync` wiring and the next proxy start.",
   },
   {
     key: "identity",
@@ -749,6 +796,14 @@ const CONFIG_REGISTRY_LITERAL = [
       "Applies to Direct at the next re-render (`agent profile [<name>] sync`, `agent init`, " +
       "`agent profile <name> add`) and to the profile's proxy at its next daemon launch (a " +
       "running daemon keeps its identity until restarted).",
+  },
+  {
+    key: "opencode.enabled",
+    scope: "global",
+    describe: "Manage OpenCode",
+    ...BOOL_DOMAIN,
+    defaultValue: true,
+    applyHint: ENABLED_HINT,
   },
   {
     key: "opencode.models",

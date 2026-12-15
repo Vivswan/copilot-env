@@ -100,7 +100,7 @@ async function syncOneTarget(resolution: ResolvedDesktopTargets, only: ProfileNa
 }
 
 /** The default is upserted too: a key flipped back on by a config-only import has no adapter write
- *  to ride on. A default already judged wired is skipped: init / `agent profile sync --claude` just
+ *  to ride on. A default already judged wired is skipped: init / `agent profile sync` just
  *  synced it, and re-discovering its models would be a network call for a byte-identical no-op. */
 async function upsertTargets(
   resolution: ResolvedDesktopTargets,
@@ -204,18 +204,20 @@ async function reportClaudeDesktopReady(resolution: DesktopTargetResolution): Pr
 /** Resilient like `agent sync`. The default resolves its credential here for the
  *  catalog fetch; a named profile's wire resolves its own. A Direct slot holding no pair is left
  *  as it is and named: the reconcile writes the Desktop entry alone, and the pair is landed only
- *  together with both agents' files (the repair command). */
+ *  together with every managed agent's files (the repair command). */
 async function syncTarget({ profile, mode }: DesktopTarget): Promise<void> {
   try {
     const rendered = mode === "direct" ? claudeDirectWiring(profile) : null;
     if (mode === "direct" && rendered === null) {
-      const repair = profile === null ? "agent profile sync --claude" : "agent sync";
+      const repair = profile === null ? "agent profile sync" : "agent sync";
       logger.warn(
         scannable({
           headline: `${profileLabel(profile)}'s Direct pair is not stored.`,
           evidence: ["Desktop entry left unchanged"],
           lead: "Fix:",
-          actions: [[repair, "lands the pair together with both agents' files and the entry"]],
+          actions: [
+            [repair, "lands the pair together with every managed agent's files and the entry"],
+          ],
         }),
       );
       return;

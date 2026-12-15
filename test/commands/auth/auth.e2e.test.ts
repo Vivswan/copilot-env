@@ -318,7 +318,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     lines: [
       "Authenticated (gh-token).",
       "  for profile 'work'",
-      "  every agent is wired for its proxy mode",
+      "  every managed agent is wired for its proxy mode",
       "Then:",
       "  ag --profile work  launch Antigravity",
       "  cl --profile work  launch Claude",
@@ -423,7 +423,10 @@ const MESSAGE_ROWS: MessageRow[] = [
         runAuth(authAction({ provider: "copilot", profile: "work", dryRun: true })),
       );
     },
-    lines: ["Would wire every agent for the landed token.", "  profile 'work' in proxy mode"],
+    lines: [
+      "Would wire every managed agent for the landed token.",
+      "  profile 'work' in proxy mode",
+    ],
   },
   {
     name: "a wiring command's dry run on no credential",
@@ -536,7 +539,7 @@ const MESSAGE_ROWS: MessageRow[] = [
     lines: [
       "Authenticated (gh-token).",
       `  for profile '${LONGEST}'`,
-      "  every agent is wired for its proxy mode",
+      "  every managed agent is wired for its proxy mode",
       "Then:",
       `  ag --profile ${LONGEST}  launch Antigravity`,
       `  cl --profile ${LONGEST}  launch Claude`,
@@ -551,7 +554,10 @@ const MESSAGE_ROWS: MessageRow[] = [
         runAuth(authAction({ provider: "copilot", profile: LONGEST, dryRun: true })),
       );
     },
-    lines: ["Would wire every agent for the landed token.", `  profile '${LONGEST}' in proxy mode`],
+    lines: [
+      "Would wire every managed agent for the landed token.",
+      `  profile '${LONGEST}' in proxy mode`,
+    ],
   },
   {
     name: "a wiring command's dry run on the longest unauthenticated profile",

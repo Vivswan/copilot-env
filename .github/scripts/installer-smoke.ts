@@ -41,6 +41,7 @@ import {
   OPENCODE_SHIM_SH,
   VENDORS,
 } from "../../src/harness/cli/vendors.ts";
+import { harnesses } from "../../src/harness/registry.ts";
 import { fileSha256 } from "../../src/install/checksums.ts";
 import { installedBinaryName } from "../../src/install/targets.ts";
 import { isRecord } from "../../src/lib/text/json.ts";
@@ -669,7 +670,8 @@ function verifyLauncherWiring(launcher: string): void {
   const emitted = launcherOutput(launcher, envArgs);
   // The same source constant test/commands/run/env.e2e.test.ts pins verbatim, so the smoke can
   // never assert a spelling the emitter no longer produces.
-  const expected = launcherFunctionLines(isWindows);
+  // A fresh install manages every agent, so every harness's launchers are expected.
+  const expected = launcherFunctionLines(isWindows, harnesses());
   const missing = expected.filter((line) => emitted === null || !emitted.includes(line));
   if (missing.length > 0) {
     console.error(

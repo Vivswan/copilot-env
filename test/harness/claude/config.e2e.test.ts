@@ -1080,7 +1080,7 @@ test("--check: absent settings exit 2 (none); unreadable settings and the helper
 test("syncDefaultWebSearch applies the pair to existing direct wiring (the migration path)", () => {
   const home = tmpHome();
   configureClaudeConfig(home, { mode: "direct", direct: null, credential: COMMAND });
-  directDefault(); // what the `agent profile sync --claude` command records
+  directDefault(); // what the `agent profile sync` command records
   // Simulate a pre-3.5.2 install: wiring exists but the pair does not.
   const doc = readSettings(home);
   delete doc.permissions;

@@ -511,7 +511,7 @@ test("the picker's fallbacks: a failed fetch keeps the stored tables and their i
       configureGrokConfig(WRITE, { quiet: false, fetchImpl: failing }),
     );
     expect(all).toContain("Could not refresh grok's picker from Copilot's catalog");
-    expect(all).toContain("agent profile sync --grok");
+    expect(all).toContain("agent profile sync");
     expect(all).toContain(
       `Could not verify the Copilot integration identity for grok (503); keeping ${VSCODE_CHAT_INTEGRATION_ID}, unverified.`,
     );
@@ -553,7 +553,7 @@ test("the picker's fallbacks: a failed fetch keeps the stored tables and their i
       configureGrokConfig(WRITE, { quiet: false, fetchImpl: failing }),
     );
     expect(blank.all).toContain("the Grok picker is empty");
-    expect(blank.all).toContain("agent profile sync --grok");
+    expect(blank.all).toContain("agent profile sync");
     expect(config().model).toBeUndefined();
     expect(config().models).toBeUndefined();
     expect(token()).toBe("gho_baked");
@@ -653,7 +653,7 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
     const start = grokLaunchable(null);
     if (!("refused" in start)) throw new Error("expected the start refused");
     expect(start.refused).toContain("the default profile's Grok picker is empty");
-    expect(start.refused).toContain("agent profile sync --grok");
+    expect(start.refused).toContain("agent profile sync");
   } finally {
     cleanup();
   }
@@ -695,7 +695,7 @@ test("a Direct write under a credential Copilot refuses outright writes nothing:
     expect(token()).toBe("gho_baked");
     const line = refused.all.split("\n").find((row) => row.includes("credential refused"));
     expect(line).toContain(
-      "grok: credential refused (401); run agent auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile sync --grok",
+      "grok: credential refused (401); run agent auth --provider <copilot|gh-cli|gh-token|gh-env>, then agent profile sync",
     );
     expect(line).not.toContain("--proxy");
     expect(refused.all).not.toContain("Grok config, direct mode");

@@ -198,7 +198,6 @@ export function claudeHarness(): Harness {
     adapter: claudeAdapter(),
     launch: claudeLaunch,
     flags: {
-      sync: "Re-render Claude Code alone.",
       check: "Claude Code's settings file: 0 Direct, 2 proxy or none, 1 other.",
     },
     providerEnvPrefixes: ["ANTHROPIC_", "CLAUDE_"],

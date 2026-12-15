@@ -1242,7 +1242,7 @@ test("inspect + render: nothing wired, both promised entries missing with their 
     `"copilot-env" (direct) missing`,
     `"copilot-env: work" (proxy) missing`,
   ]);
-  expect(rendered.fix).toBe("agent profile sync --claude, then agent profile work add");
+  expect(rendered.fix).toBe("agent profile sync, then agent profile work add");
   // ... yet what a rewire cannot repair is reported even now: a user's own applied config
   // (never displaced) and an unreadable app file (left alone).
   const strangerId = "00000000-0000-4000-8000-000000000009";
@@ -1262,11 +1262,11 @@ test("inspect + render: nothing wired, both promised entries missing with their 
     `the app applies "Theirs" (not a copilot-env entry)`,
   ]);
   expect(rendered.fix).toBe(
-    `agent profile sync --claude, then agent profile work add, then repair ${join(
+    `agent profile sync, then agent profile work add, then repair ${join(
       library,
       "..",
       "claude_desktop_config.json",
-    )}, then re-run \`agent profile sync --claude\`, then after that wire, \`agent profile check --claude\` names the entry to select in Claude Desktop`,
+    )}, then re-run \`agent profile sync\`, then after that wire, \`agent profile check --claude\` names the entry to select in Claude Desktop`,
   );
   // The switch is never named for an entry that does not exist yet: its wire may adopt a
   // same-gateway entry under THAT entry's name (a seed-name prediction would be wrong there).
@@ -1318,12 +1318,12 @@ test("inspect + render: a wired default beside a missing profile, and the app-si
     "Developer Mode is off (no Developer menu)",
     `applied in the app: "copilot-env"`,
   ]);
-  expect(rendered.fix).toBe("agent profile work add, then agent profile sync --claude");
+  expect(rendered.fix).toBe("agent profile work add, then agent profile sync");
   // The rewire heals both files.
   await wireClaudeDesktopEntry(directWire());
   expect(renderClaudeDesktopStatus(inspectTargets(TWO_TARGETS)).lines.length).toBe(3);
   // An app file that cannot be parsed is named, never read as "unset": a rewire leaves it
-  // alone (the user's MCP servers live in it), so `agent profile sync --claude` is not the repair.
+  // alone (the user's MCP servers live in it), so `agent profile sync` is not the repair.
   const appConfig = join(dataDir, "claude_desktop_config.json");
   writeFileSync(appConfig, "{ not json");
   rendered = renderClaudeDesktopStatus(inspectTargets(TWO_TARGETS));
@@ -1331,7 +1331,7 @@ test("inspect + render: a wired default beside a missing profile, and the app-si
     `${appConfig} is not valid JSON; what the app reads from it is unknown`,
   );
   expect(rendered.fix).toBe(
-    `agent profile work add, then repair ${appConfig}, then re-run \`agent profile sync --claude\``,
+    `agent profile work add, then repair ${appConfig}, then re-run \`agent profile sync\``,
   );
   const untouched = await captureAllWrites(() => wireClaudeDesktopEntry(directWire()));
   expect(untouched).toContain(`${appConfig} is not valid JSON; leaving it alone`);
@@ -1353,7 +1353,7 @@ test("inspect + render: stale once the target's mode moved, orphaned once no tar
       `gateway ${DEFAULT_COPILOT_API_BASE}, expected http://127.0.0.1:`,
     );
   }
-  expect(renderClaudeDesktopStatus(status).fix).toBe("agent profile sync --claude");
+  expect(renderClaudeDesktopStatus(status).fix).toBe("agent profile sync");
 
   // Orphaned: the default wiring left our management (no target promises the entry).
   status = inspected(inspectTargets([]));
@@ -1363,7 +1363,7 @@ test("inspect + render: stale once the target's mode moved, orphaned once no tar
   expect(rendered.lines).toEqual([
     `"copilot-env" orphaned at ${configPath} (no current wiring promises it)`,
   ]);
-  expect(rendered.fix).toBe("agent profile sync --claude");
+  expect(rendered.fix).toBe("agent profile sync");
 
   // Unknowable targets outrank nothing but the library's own facts: with the key on and
   // the app present, the entries are simply not judged.
@@ -1374,7 +1374,7 @@ test("inspect + render: stale once the target's mode moved, orphaned once no tar
   expect(unjudged.kind).toBe("unjudged");
   rendered = renderClaudeDesktopStatus(unjudged);
   expect(rendered.lines).toEqual(["settings.json junk; the Desktop entries were not judged"]);
-  expect(rendered.fix).toBe("fix the cause named above, then re-run `agent profile sync --claude`");
+  expect(rendered.fix).toBe("fix the cause named above, then re-run `agent profile sync`");
 });
 
 test("inspect: a drifted managed key is stale, each variant, and wired again once healed or synced", async () => {
@@ -1409,7 +1409,7 @@ test("inspect: a drifted managed key is stale, each variant, and wired again onc
   expect(verdict()).toEqual({
     kind: "stale",
     path: configPath,
-    reason: "no model rows (re-run `agent profile sync --claude` online)",
+    reason: "no model rows (re-run `agent profile sync` online)",
   });
   writeFileSync(configPath, `${JSON.stringify(doc, null, 2)}\n`);
   expect(verdict()?.kind).toBe("wired");
@@ -1485,7 +1485,7 @@ test("inspect + render: key off, the default's entry is unmanaged and never drif
     "disabled (claude.desktop false), but 1 copilot-env leftover remains (files or ownership claims)",
     entryPathNamed(library, "copilot-env: work"),
   ]);
-  expect(rendered.fix).toBe("agent profile sync --claude");
+  expect(rendered.fix).toBe("agent profile sync");
   removeUnmanagedClaudeDesktopWiring();
   expect(renderClaudeDesktopStatus(inspectTargets(TWO_TARGETS))).toEqual({
     lines: [unmanaged, "disabled (claude.desktop false); no copilot-env leftovers present"],
@@ -1526,7 +1526,7 @@ test("an unreadable _meta.json is reported before anything else, the key off inc
     });
     const rendered = renderClaudeDesktopStatus(status);
     expect(rendered.lines[0]).toContain("has an unexpected shape");
-    expect(rendered.fix).toBe(`repair ${metaPath}, then re-run \`agent profile sync --claude\``);
+    expect(rendered.fix).toBe(`repair ${metaPath}, then re-run \`agent profile sync\``);
   }
 });
 
@@ -1651,7 +1651,7 @@ test("an interrupted removal's unlisted claim is reported, listed for the dry ru
   expect(rendered.lines).toEqual([
     `${configPath} is still claimed in the ownership ledger but no longer listed in _meta.json (an interrupted removal)`,
   ]);
-  expect(rendered.fix).toBe("agent profile sync --claude");
+  expect(rendered.fix).toBe("agent profile sync");
   expect(listClaudeDesktopOwnedArtifacts().entries).toEqual([configPath]);
   // The claim of a file already gone is still a leftover, and says so; the dry run lists
   // only files.
@@ -1715,14 +1715,14 @@ test("key off: an unlisted claim is attributed like a listed entry: the default'
   expect(unknown).toContain(`${blankPath} carries no copilot-env wiring`);
   expect(unknown).toContain(`deleted -> ${besideBlank} (Claude Desktop entry)`);
   expect(existsSync(blankPath)).toBe(true);
-  // `--check` names it as a leftover `agent profile sync --claude` cannot clear with the key off, and
+  // `--check` names it as a leftover `agent profile sync` cannot clear with the key off, and
   // says what does.
   const unknownRendered = renderClaudeDesktopStatus(inspectTargets([]));
   expect(unknownRendered.lines).toContain(
     `${blankPath} (wiring unknown: it carries no copilot-env wiring)`,
   );
   expect(unknownRendered.fix).toBe(
-    "for the entries of unknown wiring: set claude.desktop true and re-run `agent profile sync --claude` (it removes them as orphans), or `agent uninstall`",
+    "for the entries of unknown wiring: set claude.desktop true and re-run `agent profile sync` (it removes them as orphans), or `agent uninstall`",
   );
   expect(new OwnershipLedger().ownedPaths(CLAUDE_DESKTOP_CLAIM).sort()).toEqual(
     [configPath, blankPath].sort(),
@@ -1827,7 +1827,7 @@ test("a renamed owned entry is ours by path: judged against its target, rewired 
   const dataDir = join(library, "..");
   rmSync(join(dataDir, "developer_settings.json"));
   expect(renderClaudeDesktopStatus(inspectTargets([target])).fix).toMatch(
-    /^agent profile sync --claude, then in Claude Desktop \(reopened\)/,
+    /^agent profile sync, then in Claude Desktop \(reopened\)/,
   );
 });
 
@@ -2115,7 +2115,7 @@ test("the reconcile re-discovers the default entry only when it is missing or st
     new CopilotEnvState().recordDefaultMode("proxy"); // the default this re-render renders
     await captureAllWrites(() => runHarness("claude", { kind: "configure", mode: "proxy" }));
     expect(names()).toEqual(["copilot-env"]);
-    // Already wired: the reconcile (what init / `agent profile sync --claude` run next) fetches nothing.
+    // Already wired: the reconcile (what init / `agent profile sync` run next) fetches nothing.
     modelFetches = 0;
     await captureAllWrites(() => reconcileClaudeDesktopWiring());
     expect(modelFetches).toBe(0);
@@ -2256,7 +2256,7 @@ test("the Desktop reconcile never lands a Direct default's missing pair: it name
       "default's Direct pair is not stored.",
       "  Desktop entry left unchanged",
       "Fix:",
-      "  agent profile sync --claude  lands the pair together with both agents' files and the entry",
+      "  agent profile sync  lands the pair together with every managed agent's files and the entry",
     ].join("\n"),
   );
   expect(new CopilotEnvState().readProfileDirectPair(null)).toEqual({});
@@ -2274,7 +2274,7 @@ test("the Desktop reconcile never lands a Direct default's missing pair: it name
       "profile 'work''s Direct pair is not stored.",
       "  Desktop entry left unchanged",
       "Fix:",
-      "  agent sync  lands the pair together with both agents' files and the entry",
+      "  agent sync  lands the pair together with every managed agent's files and the entry",
     ].join("\n"),
   );
   expect(readdirSync(library)).toEqual(["_meta.json"]);

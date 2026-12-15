@@ -4,7 +4,7 @@ import { afterEach, beforeEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import { type AddArgs, addProfile, selectionOf } from "../../src/commands/wire/add.ts";
+import { type AddArgs, addProfile } from "../../src/commands/wire/add.ts";
 import { setIntegrationProbeFetch } from "../../src/copilot/integration_identity.ts";
 import type {
   AgentAdapter,
@@ -20,7 +20,7 @@ import type { HarnessId } from "../../src/harness/harness.ts";
 import { configureDefaultAgents, runAgentConfig } from "../../src/harness/landing.ts";
 import { proxyTokenCommand } from "../../src/harness/launcher.ts";
 import { CliTooOldError } from "../../src/harness/live_probe.ts";
-import { harnessFor, managedAgents } from "../../src/harness/registry.ts";
+import { allAgents, harnessFor } from "../../src/harness/registry.ts";
 import { type CredentialWiring, withPlannedWrite } from "../../src/harness/wiring/credential.ts";
 import { type DirectWiring, directWiring } from "../../src/harness/wiring/direct.ts";
 import {
@@ -112,7 +112,7 @@ test("the both-agents write moves a recorded default; a single-agent write onto 
       opencode: null,
       ghToken: "ghu_test",
     },
-    managedAgents(),
+    allAgents(),
   );
   expect(single.failedAgents).toEqual(["codex"]);
   expect(existsSync(join(homes.codexHome, "config.toml"))).toBe(false);
@@ -126,7 +126,7 @@ test("the both-agents write moves a recorded default; a single-agent write onto 
       opencode: "proxy",
       ghToken: "ghu_test",
     },
-    managedAgents(),
+    allAgents(),
   );
   expect(both.failures).toEqual([]);
   expect(existsSync(join(homes.codexHome, "config.toml"))).toBe(true);
@@ -382,7 +382,7 @@ test("a Direct landing with no resolvable credential is refused before any write
       grok: "direct",
       opencode: "direct",
     },
-    managedAgents(),
+    allAgents(),
   );
   expect(direct.failures.map((f) => refusal.test(String(f)))).toEqual([
     true,
@@ -395,7 +395,7 @@ test("a Direct landing with no resolvable credential is refused before any write
   await expect(
     configureDefaultAgents(
       { codex: "auto", claude: "auto", antigravity: "auto", grok: "auto", opencode: "auto" },
-      managedAgents(),
+      allAgents(),
     ),
   ).rejects.toThrow(refusal);
   // The re-render gap takes the same refusal, once per agent beneath the landing's own sentence:
@@ -443,7 +443,7 @@ test("static-key scopes the baked value to the named agent; the other keeps its 
         opencode: "proxy",
         ghToken: "ghu_test",
       },
-      managedAgents(),
+      allAgents(),
     );
     const settings = record(
       JSON.parse(readFileSync(join(homes.claudeHome, "settings.json"), "utf8")),
@@ -551,51 +551,10 @@ test("`agent init` probes every run: an agreeing verdict re-wires, a differing o
   }
 });
 
-// What would drift silently: a selection that still probes or writes an unselected harness, or
-// one that moves the record the unselected harnesses share (a probe verdict under --yes, a flag).
-test("`agent init --<id>` probes and writes the selected harness alone; under a selection a verdict or a flag that differs from the record moves nothing, --yes included", async () => {
-  const homes = isolateAgentHomes("copilot-init-only-", { mkdirs: true });
-  dir = homes.dir;
-  storeCredential();
-  const hadTty = process.stdin.isTTY;
-  process.stdin.isTTY = false;
-  try {
-    // A fresh default under a selection: the selected probe decides, and the record is the profile's.
-    const fresh = await initOn({ mode: "unflagged", selection: selectionOf(["codex"]) }, true);
-    expect([fresh.trace, fresh.recorded]).toEqual([
-      ["probe:codex:command", "write:codex:direct"],
-      "direct",
-    ]);
-    // Recorded direct, Codex's probe says proxy: the record stands with the hint, --yes or not.
-    const kept = await initOn(
-      { mode: "unflagged", selection: selectionOf(["codex"]), yes: true },
-      false,
-    );
-    expect([kept.trace, kept.recorded]).toEqual([
-      ["probe:codex:command", "write:codex:direct"],
-      "direct",
-    ]);
-    expect(kept.said).toContain("The probe says proxy; the default profile records direct.");
-    expect(kept.said).toContain("agent init --proxy");
-    // A flag that differs from the record is refused before any probe or write.
-    const trace: string[] = [];
-    await expect(
-      addProfile(
-        null,
-        { mode: "proxy", selection: selectionOf(["codex"]) },
-        probePair(false, trace),
-      ),
-    ).rejects.toThrow("agent init --proxy");
-    expect([trace, new CopilotEnvState().readProfileSlot(null).mode]).toEqual([[], "direct"]);
-  } finally {
-    process.stdin.isTTY = hadTty;
-  }
-});
-
-// What would drift silently: a selected write that fails printing the all-agent "Mixed setup"
-// verdict over agents this run never judged.
-test("a selected write that fails names the harness, the failure, and the repair, claiming nothing about the profile's mix; the selected control claims the selection alone", async () => {
-  const homes = isolateAgentHomes("copilot-init-only-fail-", { mkdirs: true });
+// What would drift silently: a write that fails printing the "Mixed setup" verdict over agents that
+// never landed (the record stays, so there is no setup to judge).
+test("a write that fails is the closing box's verdict: it names the harness and withholds the setup verdicts", async () => {
+  const homes = isolateAgentHomes("copilot-init-fail-", { mkdirs: true });
   dir = homes.dir;
   storeCredential();
   new CopilotEnvState().recordDefaultMode("direct");
@@ -605,18 +564,22 @@ test("a selected write that fails names the harness, the failure, and the repair
       throw new Error("disk full");
     }),
   ];
-  const said = await captureAllWrites(() =>
-    addProfile(null, { mode: "direct", selection: selectionOf(["codex"]) }, failing),
-  );
-  expect(said).not.toContain("Mixed setup");
-  expect(said).toContain("Codex did not move: this run's write failed.");
+  const said = await captureAllWrites(() => addProfile(null, { mode: "direct" }, failing));
+  expect(said).toContain("Codex did not move: this run's write failed");
   expect(said).toContain("disk full");
-  expect(said).toContain("agent init --codex --direct");
+  expect(said).not.toContain("Mixed setup");
+  expect(said).not.toContain("uses GitHub Copilot Direct");
+  // The control: the pair alone managed, both writes land, and the Direct verdict stands.
+  new CopilotEnvConfig().set({
+    "antigravity.enabled": false,
+    "grok.enabled": false,
+    "opencode.enabled": false,
+  });
   const fine = await captureAllWrites(() =>
-    addProfile(null, { mode: "direct", selection: selectionOf(["codex"]) }, probePair(true, [])),
+    addProfile(null, { mode: "direct" }, probePair(true, [])),
   );
-  expect(fine).toContain("Every selected agent uses GitHub Copilot Direct");
-  expect(fine).not.toContain("Mixed setup");
+  expect(fine).toContain("Every managed agent uses GitHub Copilot Direct");
+  expect(fine).not.toContain("did not move");
 });
 
 test("`agent profile <name> add --auto` probes under the profile's own credential and asks the same way; with no flag a named profile never probes, and with no credential there is nothing to probe with", async () => {
@@ -758,8 +721,7 @@ test("a wiring command with no credential refuses headless and writes nothing", 
   // The re-renders reach the login gate; `init` refuses before its mode lands and names the flag
   // that records the mode alone.
   for (const [argv, refusal] of [
-    [["profile", "sync", "--claude"], "Not authenticated yet"],
-    [["profile", "sync", "--codex"], "Not authenticated yet"],
+    [["profile", "sync"], "Not authenticated yet"],
     [["init", "--proxy"], "pass --no-auth to record the mode alone"],
   ] as const) {
     const run = runCli([...argv], { env });

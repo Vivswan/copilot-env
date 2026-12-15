@@ -2,7 +2,7 @@
 // key/value lines, or every profile's as a table, each read off the store slot and a daemon probe.
 import type { Command } from "commander";
 import { consola } from "consola";
-import { COPILOT_LAUNCHER, launchers } from "../../harness/registry.ts";
+import { COPILOT_LAUNCHER, managedLaunchers } from "../../harness/registry.ts";
 import { colorEnabled, dim, statusPaint } from "../../lib/terminal/ansi.ts";
 import { printKeyValue, printWrapped } from "../../lib/terminal/message.ts";
 import { formatTable } from "../../lib/terminal/table.ts";
@@ -19,10 +19,10 @@ import { DEFAULT_PROFILE_NAME, type Profile, profileLabel } from "../../store/pr
 import { HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "./profile.ts";
 
-/** The plain launchers as a backticked slash list, each with `suffix` after its name; the Copilot
- *  CLI's stays out, since it selects no profile. */
+/** The managed plain launchers as a backticked slash list, each with `suffix` after its name; the
+ *  Copilot CLI's stays out, since it selects no profile. */
 function launcherList(suffix = ""): string {
-  return launchers()
+  return managedLaunchers()
     .filter((launcher) => !launcher.relaxed)
     .filter((launcher) => launcher.cli !== COPILOT_LAUNCHER.cli)
     .map((launcher) => `\`${launcher.name}${suffix}\``)
@@ -101,14 +101,14 @@ export async function listProfiles(): Promise<void> {
         };
       }),
     );
-    // One message, so consola stamps one prefix instead of one per row.
-    const hint = dim(
-      `   Launch one:  ${launcherList(" --profile <name>").replaceAll("`", "").replaceAll(" / ", "  /  ")}`,
-    );
+    // One message, so consola stamps one prefix instead of one per row; no launch hint with no
+    // managed launcher to name.
+    const commands = launcherList(" --profile <name>")
+      .replaceAll("`", "")
+      .replaceAll(" / ", "  /  ");
+    const hint = commands === "" ? "" : `\n\n${dim(`   Launch one:  ${commands}`)}`;
     consola.info(
-      `${rows.length} profile${rows.length === 1 ? "" : "s"}:\n\n${renderProfileTable(
-        rows,
-      )}\n\n${hint}\n`,
+      `${rows.length} profile${rows.length === 1 ? "" : "s"}:\n\n${renderProfileTable(rows)}${hint}\n`,
     );
   }
 }

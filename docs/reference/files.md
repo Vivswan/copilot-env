@@ -157,7 +157,7 @@ When each is written and removed:
 The writers:
 
 - `agent profile [<name>] add` / `sync`, `agent sync`, and `agent profile <name> auth` (the named rendering).
-- `gk` / `gk --profile` (the proxy or unwired default, and every named profile), and a named launch of any other harness (`cl --profile <name>`, say, re-renders every harness's wiring for that profile).
+- `gk` / `gk --profile` (the proxy or unwired default, and every named profile), and a named launch of any other harness (`cl --profile <name>`, say, re-renders every managed harness's wiring for that profile).
 - `agent profile [<name>] set identity` (the Direct resync), `agent settings import`, `agent profile [<name>] settings import`.
 
 The explicit passes name the rendering they wrote, created or rewritten or unchanged; the launchers' reuse of a stored wiring is quiet.
@@ -190,7 +190,7 @@ When each is written and removed:
 The writers:
 
 - `agent profile [<name>] add` / `sync`, `agent sync`, and `agent profile <name> auth` (the named profile's entry and key file).
-- `oc` / `oc --profile` (the proxy or unwired default, and every named profile), and a named launch of any other harness (`cl --profile <name>`, say, re-renders every harness's wiring for that profile).
+- `oc` / `oc --profile` (the proxy or unwired default, and every named profile), and a named launch of any other harness (`cl --profile <name>`, say, re-renders every managed harness's wiring for that profile).
 - `agent profile [<name>] set identity` (the Direct resync), `agent settings import`, `agent profile [<name>] settings import`.
 
 The explicit passes name the entry they wrote, created or rewritten or unchanged; the launchers reuse a stored wiring quietly, except that a default proxy launch (`oc`) re-renders it and may print an `unchanged` line for `opencode.json`.

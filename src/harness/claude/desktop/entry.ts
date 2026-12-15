@@ -302,8 +302,8 @@ function existingEntryDocument(configPath: string): {
 }
 
 /** The launcher hot path (quiet) must NEVER run discovery: its probes are billed requests. It
- *  reuses the recorded rows; `agent init`, `agent profile <name> add`, and `agent profile sync
- *  --claude` refresh live. */
+ *  reuses the recorded rows; `agent init`, `agent profile <name> add`, and `agent profile sync`
+ *  refresh live. */
 async function entryModels(
   opts: DesktopWireOptions,
   owned: boolean,

@@ -11,7 +11,7 @@
 import { displayUrl } from "../../lib/net/display_url.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
 import { CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
-import type { Profile } from "../../store/profile.ts";
+import { agentProfileVerbCommand, type Profile } from "../../store/profile.ts";
 import { type HarnessLaunch, jsonEvents, type LaunchPlan, type LiveLaunch } from "../harness.ts";
 import { PROBE_PROMPT } from "../live_probe.ts";
 import { GROK_API_KEY_ENV, type GrokEnv } from "./env.ts";
@@ -22,7 +22,7 @@ import {
   MODELS_KEY,
 } from "./inspect.ts";
 import { EMPTY_PICKER_EVIDENCE, grokPickerReadiness } from "./models.ts";
-import { GROK_HOME_ENV, grokHomeFor, grokSyncCommand } from "./paths.ts";
+import { GROK_HOME_ENV, grokHomeFor } from "./paths.ts";
 
 /** grok's own auto-approve flag (`grok --help`, grok 1.0.106), the `gkx` start's addition. */
 const GROK_RELAXED_FLAG = "--always-approve";
@@ -191,7 +191,7 @@ function wiredOrRefused(
   paths: WiringPaths,
   explicit: Explicit,
 ): (GrokWiringStatus & { wired: true }) | ScannableError {
-  const sync = grokSyncCommand(profile);
+  const sync = agentProfileVerbCommand(profile, "sync");
   if (status.providerMode === "other" && status.otherReason !== "custom") {
     return refuseOther(who, status, paths.configPath, paths.envPath, sync);
   }
@@ -266,7 +266,7 @@ function refuseTable(
 function judgeGrokLaunch(profile: Profile, choice: LaunchChoice): Verdict {
   const who = profile === null ? "the default profile" : `profile '${profile}'`;
   const home = grokHomeFor(profile);
-  const sync = grokSyncCommand(profile);
+  const sync = agentProfileVerbCommand(profile, "sync");
   const explicit = explicitChoice(choice);
   const { configPath, envPath, status } = inspectGrokProfile(
     home,

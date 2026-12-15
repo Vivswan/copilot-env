@@ -184,7 +184,7 @@ test("caught keeps a thrown scannable's parts inside the catch site's sentence, 
   expect(rest).toEqual(String(scannable(PICK_ONE)).split("\n").slice(1));
 });
 
-// The specimen: `agent profile work sync --claude` at a 20-column stderr printed the refusal's
+// The specimen: `agent profile work sync` at a 20-column stderr printed the refusal's
 // command as "agent profile" over "<other-name> add", because the wiring collector had joined the
 // thrown message into one string under its own sentence.
 test("a collected failure is evidence with parts of its own, laid out beneath the headline one indent deeper, its lead and table with it, and its command rows whole at 20 columns", () => {

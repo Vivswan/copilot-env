@@ -17,14 +17,13 @@ import {
   opencodeDbPath,
   opencodeOverlayPath,
   opencodeProfileHome,
-  opencodeSyncCommand,
 } from "../../harness/opencode/paths.ts";
 import { credentialRefusalRemedy } from "../../harness/wiring/direct.ts";
 import type { PickerReadiness } from "../../harness/wiring/rendering.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { displayUrl } from "../../lib/net/display_url.ts";
 import { type AuthProvider, CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
-import { agentStartCommand, type Profile } from "../../store/profile.ts";
+import { agentProfileVerbCommand, agentStartCommand, type Profile } from "../../store/profile.ts";
 import type { BakedCredentialFreshness, DirectAuthFacts, OwnIdentityFacts } from "../facts.ts";
 import { authShapeOf, type HealthFacts, type LiveProbeFacts } from "../facts.ts";
 import type { ProbeRun } from "../probe.ts";
@@ -126,7 +125,7 @@ function opencodeModeMismatch(
   if (f.expectedMode == null || !f.wired || f.providerMode === f.expectedMode) return null;
   return {
     line: `wired ${f.providerMode}, but the profile's recorded mode is ${f.expectedMode} (out of step with the store slot)`,
-    fix: profile === null ? opencodeSyncCommand(null) : profileAddFix(profile),
+    fix: profile === null ? agentProfileVerbCommand(null, "sync") : profileAddFix(profile),
   };
 }
 
@@ -202,7 +201,7 @@ function opencodeDirectOutcome(
   if (f.refusal !== null) {
     return directRefusalOutcome(detail, f.refusal, {
       profile,
-      sync: opencodeSyncCommand(profile),
+      sync: agentProfileVerbCommand(profile, "sync"),
       bakedCredential: f.bakedCredential,
     });
   }
@@ -247,7 +246,7 @@ function opencodeOtherOutcome(
   f: OpencodeFacts & { providerMode: "other" },
   profile: Profile,
 ): CheckOutcome {
-  const rewire = profile === null ? opencodeSyncCommand(null) : profileAddFix(profile);
+  const rewire = profile === null ? agentProfileVerbCommand(null, "sync") : profileAddFix(profile);
   const { line, repair } = opencodeOtherDetail(f, f.configPath, f.keyPath);
   const detail = ["provider: other", ...fileLines(f), line].join("\n");
   return { status: "warn", detail, fix: `${repair} re-run \`${rewire}\`` };
@@ -262,13 +261,16 @@ function opencodeUnconfiguredOutcome(
   picker: PickerReadiness,
   profile: Profile,
 ): CheckOutcome {
-  const rewire = profile === null ? opencodeSyncCommand(null) : profileAddFix(profile);
+  const rewire = profile === null ? agentProfileVerbCommand(null, "sync") : profileAddFix(profile);
   const base = ["provider: none", ...fileLines(f)];
   if (f.refusal !== null) {
     // No Direct entry to judge the baked credential against here (the freshness fact of this
     // arm compares the GitHub token with the proxy key), so the remedy is the credential landing.
     const detail = [...base, modelsLine(picker)].join("\n");
-    return directRefusalOutcome(detail, f.refusal, { profile, sync: opencodeSyncCommand(profile) });
+    return directRefusalOutcome(detail, f.refusal, {
+      profile,
+      sync: agentProfileVerbCommand(profile, "sync"),
+    });
   }
   if (f.credential === "static" && picker.kind === "empty") {
     return emptyPicker([...base, modelsLine(picker)].join("\n"), picker);
@@ -353,7 +355,7 @@ export function nameOpencodeLiveFailure(facts: LiveProbeFacts, profile: Profile)
   if (refused !== null) {
     return {
       ...facts,
-      detail: `Copilot refused the credential the key file carries (${refused[1]}); run ${credentialRefusalRemedy(profile, opencodeSyncCommand(profile))}\n${facts.detail}`,
+      detail: `Copilot refused the credential the key file carries (${refused[1]}); run ${credentialRefusalRemedy(profile, agentProfileVerbCommand(profile, "sync"))}\n${facts.detail}`,
     };
   }
   return facts;

@@ -24,6 +24,7 @@ import {
   githubDeviceFlowLogin,
   githubLoginLook,
 } from "../../copilot/auth/github_login.ts";
+import { enabledHarnesses, noAgentOnError } from "../../harness/registry.ts";
 import { wireManagedAgents } from "../../harness/wiring/named.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { PLANNED_SECRET } from "../../lib/fs/dry_run.ts";
@@ -40,7 +41,12 @@ import {
   GH_LOGIN_RE,
   type ProvisionedCredential,
 } from "../../store/env_state.ts";
-import { agentAuthCommand, type Profile, profileLabel } from "../../store/profile.ts";
+import {
+  agentAuthCommand,
+  type Profile,
+  type ProfileName,
+  profileLabel,
+} from "../../store/profile.ts";
 
 // Narration to stderr so a caller whose stdout is a contract (`--get`'s token) keeps it clean.
 const logger = createStderrLogger();
@@ -704,6 +710,15 @@ export async function acquireCredential(
   return { kind: "gh-cli", ghUser: loginWithGhCli(account, look, rerun).ghUser };
 }
 
+/** A named profile's gate before the acquisition: its slot must exist (`agent profile <name> add`
+ *  is the only creator), so a typo'd name never costs a device flow; and with a recorded mode the
+ *  landing renders the credential into the managed agents, so no agent on is refused here, before
+ *  the device flow and the record (the dry run's too). */
+function assertNamedAuthLands(profile: ProfileName): void {
+  const recorded = assertProfileSlot(profile).mode;
+  if (recorded !== null && enabledHarnesses().length === 0) throw noAgentOnError();
+}
+
 /** A named profile's slot must already exist (`agent profile <name> add` is the only creator), and the
  *  gate fires BEFORE the acquisition so a typo'd name never costs a device flow. A complete Direct
  *  profile is rebaked here with a fresh selection: the credential write took the previous
@@ -713,7 +728,7 @@ export async function authenticate(
   acquisition: CredentialAcquisition,
   profile: Profile,
 ): Promise<AuthProvider> {
-  if (profile !== null) assertProfileSlot(profile);
+  if (profile !== null) assertNamedAuthLands(profile);
   const credential = await acquireCredential(acquisition, profile);
   new Credential(undefined, profile).record(credential);
   if (profile !== null) {
@@ -725,7 +740,7 @@ export async function authenticate(
       if (isPlannedCredential(credential)) {
         logger.log(
           scannable({
-            headline: "Would wire every agent for the landed token.",
+            headline: "Would wire every managed agent for the landed token.",
             evidence: [
               `${profileLabel(profile)} in ${slot.mode} mode${
                 slot.mode === "direct" ? ", the Direct identity selected with it" : ""

@@ -21,6 +21,7 @@ import {
   writePairingBackup,
 } from "../../harness/codex/mobile.ts";
 import { codexConfigPath } from "../../harness/codex/paths.ts";
+import { harnessEnabled, harnessOffError } from "../../harness/registry.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { ScannableError } from "../../lib/terminal/message.ts";
@@ -158,5 +159,9 @@ export function registerCodexCommand(program: Command): void {
       "Pair the Codex desktop app with its phone remote-control flow, interactively. macOS and " +
         "Windows only.",
     )
-    .action(() => runCodexMobile());
+    .action(() => {
+      // Off, no sync wires Codex, so the pairing's repair could never land.
+      if (!harnessEnabled("codex")) throw harnessOffError("codex");
+      return runCodexMobile();
+    });
 }

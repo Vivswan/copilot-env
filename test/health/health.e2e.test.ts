@@ -2,6 +2,7 @@ import { describe } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { directHelperCommand } from "../../src/harness/claude/config.ts";
+import { defaultSetupNeedsProxy } from "../../src/harness/wiring/routes.ts";
 import { checkClaude } from "../../src/health/agents/claude.ts";
 import type { CodexFacts } from "../../src/health/agents/codex.ts";
 import { checkCodex } from "../../src/health/agents/codex.ts";
@@ -46,6 +47,7 @@ import {
   resetInferenceActivityForTests,
 } from "../../src/proxy/daemon/inference_activity.ts";
 import { CopilotEnvConfig } from "../../src/store/env_config.ts";
+import { CopilotEnvState } from "../../src/store/env_state.ts";
 import { parseProfileName } from "../../src/store/profile.ts";
 import {
   type ClaudeSettingsOptions,
@@ -59,6 +61,7 @@ import {
 } from "../helpers/agent_files.ts";
 import { withColumns } from "../helpers/columns.ts";
 import { envSnapshot, isolateProxyHome } from "../helpers/env.ts";
+import { offlineProbeDeps } from "../helpers/fakes/probe_deps.ts";
 import { captureChannels } from "../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../helpers/testing.ts";
 import { agentDeps, probeOf, runIdentity, runOrphan, runPid, runPort } from "./probe_fixture.ts";
@@ -378,7 +381,9 @@ test("proxy resolved: no record is ok, a record with a missing install fails", (
   expect(none.detail).toContain("not floated");
   expect(none.fix).toBeUndefined();
   // Direct-only says so explicitly rather than implying a pending float.
-  expect(checkProxyResolved(facts(null, true)).detail).toContain("both direct");
+  expect(checkProxyResolved(facts(null, true)).detail).toContain(
+    "no managed agent routes to the proxy",
+  );
 
   // Recorded but the install is gone: the launch runs that exact version from it, so no fallback exists.
   const stale = checkProxyResolved(facts({ version: "1.10.5", resolvedAtMs: 1, installed: false }));
@@ -411,6 +416,62 @@ test("gatherFacts probes the proxy at 127.0.0.1, never localhost (Windows IPv6 s
       },
     );
     expect(probed).toBe("http://127.0.0.1:4141/");
+  } finally {
+    restoreEnv();
+    removeDir(home);
+  }
+});
+
+// What would drift silently: `agent health` gathering, and so failing, the wiring of an agent
+// `<id>.enabled` switched off, or narrating a pin of its on the auth row.
+test("gatherFacts gathers nothing of an agent that is off: the setup scope has no row for it, and its identity pin is no auth fact", async () => {
+  const restoreEnv = envSnapshot();
+  const home = isolateProxyHome("copilot-health-off-");
+  try {
+    // Claude alone managed; grok off with a pin, so the pin's absence is the key's doing.
+    new CopilotEnvConfig().set({
+      "antigravity.enabled": false,
+      "codex.enabled": false,
+      "grok.enabled": false,
+      "opencode.enabled": false,
+    });
+    // A Direct default with a credential: the per-harness pins live on such a slot alone.
+    const state = new CopilotEnvState();
+    state.setCredential(null, { kind: "stored", provider: "gh-token", token: "ghu_test" });
+    state.recordDefaultMode("direct");
+    state.setHarnessIdentity(null, "grok", "copilot-developer-cli");
+    state.setHarnessIdentity(null, "claude", "copilot-developer-cli");
+    const deps = offlineProbeDeps({ shellTargets: (): string[] => [] });
+    const setupFacts = await gatherFacts("setup", {}, deps);
+    // The launcher row names the managed launchers and the Copilot CLI's, never the whole inventory.
+    expect(setupFacts.shell?.launcherNames).toBe("cl/co");
+    const setup = evaluateAll("setup", setupFacts).map((row) => row.id);
+    expect(setup).toContain("setup.claude");
+    expect(setup).toContain("setup.cli.claude");
+    expect(setup).not.toContain("setup.grok");
+    expect(setup).not.toContain("setup.cli.grok");
+    const auth = await gatherFacts("auth", {}, deps);
+    expect(Object.keys(auth.auth?.harnessIntegrationIds ?? {})).toEqual(["claude"]);
+    // The proxy-needed census: a Direct Claude beside a proxy-wired grok that is off needs no
+    // proxy; the control with grok on does.
+    const claudeHome = join(home, "claude-off-grok");
+    writeClaudeSettings(claudeHome, {
+      apiKeyHelper: directHelperCommand(),
+      baseUrl: "https://api.githubcopilot.com",
+    });
+    const grokHome = join(home, "grok-off");
+    writeGrokWiring(
+      grokHome,
+      null,
+      { mode: "proxy", port: "4141" },
+      ["claude-haiku-5.5"],
+      "ghu_test",
+    );
+    const homes = { claude: claudeHome, grok: grokHome };
+    const port = 4141;
+    expect(defaultSetupNeedsProxy({ homes, expectedPort: port })).toBe(false);
+    new CopilotEnvConfig().set({ "grok.enabled": true });
+    expect(defaultSetupNeedsProxy({ homes, expectedPort: port })).toBe(true);
   } finally {
     restoreEnv();
     removeDir(home);
@@ -465,7 +526,7 @@ const RUNTIME_VERDICT_ROWS: RuntimeVerdictRow[] = [
   {
     name: "down while both Codex and Claude are direct",
     target: defaultTarget({ ...DOWN, proxyExpected: false }),
-    port: { status: "ok", detail: "both direct" },
+    port: { status: "ok", detail: "no managed agent routes to it" },
     pid: { status: "ok" },
     exitCode: 0,
   },
@@ -551,22 +612,24 @@ test("runtime: a foreign listener on the port is not a problem when both agents 
   });
   const port = runPort(listener);
   expect(port.status).toBe("ok");
-  expect(port.detail).toContain(`port ${listener.port} has a listener, but no agent routes`);
+  expect(port.detail).toContain(
+    `port ${listener.port} has a listener, but no managed agent routes`,
+  );
   expect(port.fix).toBeUndefined();
   expect((port.value as Record<string, unknown>).bothDirect).toBe(true);
   const identity = runIdentity(listener);
   expect(identity.status).toBe("ok");
   expect(identity.detail).toContain("not probed");
-  expect(identity.detail).toContain("no agent routes");
+  expect(identity.detail).toContain("no managed agent routes");
   const orphan = runOrphan(listener);
   expect(orphan.status).toBe("ok");
-  expect(orphan.detail).toContain("every agent is direct");
+  expect(orphan.detail).toContain("no managed agent routes to it");
   const pid = runPid(listener);
   expect(pid.status).toBe("ok");
   expect((pid.value as Record<string, unknown>).bothDirect).toBe(true);
   // Identity is never probed for a both-direct target, so even a tracked-and-alive pid may not claim the port.
   const trackedListener = defaultTarget({ proxyExpected: false, identityConfirmed: null });
-  expect(runOrphan(trackedListener).detail).toContain("every agent is direct");
+  expect(runOrphan(trackedListener).detail).toContain("no managed agent routes to it");
   const results = evaluateAll("full", { runtimes: [listener] });
   expect(worstStatus(results)).toBe("ok");
   expect(exitCodeFor(results)).toBe(0);
@@ -731,7 +794,7 @@ test("runtime watchdog: both agents direct collapses to one line, no stale count
     }),
   );
   expect(stale.status).toBe("ok");
-  expect(stale.detail).toBe("not required (Codex + Claude are both direct)");
+  expect(stale.detail).toBe("not required (no managed agent routes to the proxy)");
   expect(stale.detail).not.toContain("auto-stops");
   expect(stale.detail).not.toContain("idle for");
   expect(stale.detail).not.toContain("last beat");
@@ -744,14 +807,14 @@ test("runtime watchdog: both agents direct collapses to one line, no stale count
       watchdog: { ...defaultTarget().watchdog, autoStart: false },
     }),
   );
-  expect(offAndDirect.detail).toBe("not required (Codex + Claude are both direct)");
+  expect(offAndDirect.detail).toBe("not required (no managed agent routes to the proxy)");
   const disabledAndDirect = checkRuntimeWatchdog(
     defaultTarget({
       proxyExpected: false,
       watchdog: { ...defaultTarget().watchdog, autoStart: true, idleTimeoutMs: 0 },
     }),
   );
-  expect(disabledAndDirect.detail).toBe("not required (Codex + Claude are both direct)");
+  expect(disabledAndDirect.detail).toBe("not required (no managed agent routes to the proxy)");
 });
 
 test("runtime identity: confirmed ok, foreign warns, down/not-probed stays ok", () => {
@@ -1167,8 +1230,8 @@ test("the runtime is named; node_modules absent fails, stale warns, fresh ok", (
 // --- setup checks -----------------------------------------------------------
 
 test("shell + launcher wiring: missing warns, present ok", () => {
-  const wired = { files: [], integrationWired: true, launchersWired: true };
-  const bare = { files: [], integrationWired: false, launchersWired: false };
+  const wired = { files: [], integrationWired: true, launchersWired: true, launcherNames: "co" };
+  const bare = { files: [], integrationWired: false, launchersWired: false, launcherNames: "co" };
   expect(checkShellIntegration(wired).status).toBe("ok");
   const notWired = checkShellIntegration(bare);
   expect(notWired.status).toBe("warn");
@@ -1455,7 +1518,7 @@ test("the shell census reads each target file for the marker; launchersWired is 
       ...agentDeps({ codex: join(home, "no-codex"), claude: join(home, "no-claude") }),
     };
     const facts = await gatherFacts("setup", {}, deps);
-    expect(facts.shell).toEqual({
+    expect(facts.shell).toMatchObject({
       files: [
         { path: wired, hasIntegration: true },
         { path: bare, hasIntegration: false },
@@ -1514,7 +1577,7 @@ test("evaluateAll: each scope yields its own check ids", () => {
       resolved: null,
       standalone: false,
     },
-    shell: { files: [], integrationWired: true, launchersWired: false },
+    shell: { files: [], integrationWired: true, launchersWired: false, launcherNames: "co" },
     clis: [{ command: "claude", name: "Claude", look: { kind: "absent" } }],
     codex: CODEX_UNCONFIGURED,
     codexHost: CODEX_HOST_UNSUPPORTED,

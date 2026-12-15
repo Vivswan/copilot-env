@@ -764,7 +764,7 @@ skipWin(
     );
     expect(proc.stdout).toBe("after source: unset unset unset unset unset\nag status=1\n");
     expect(proc.stderr).toContain("the default profile's Antigravity picker is empty.");
-    expect(proc.stderr).toContain("agent profile sync --antigravity");
+    expect(proc.stderr).toContain("agent profile sync");
     // The import's own warning (the `the Antigravity picker is empty:` line) is what the startup
     // import silences; only the refusal reaches the user, and the fake agy never ran.
     expect(proc.stderr).not.toContain("the Antigravity picker is empty:");

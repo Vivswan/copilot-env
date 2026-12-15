@@ -156,7 +156,6 @@ export function opencodeHarness(): Harness {
     adapter: opencodeAdapter(),
     launch: opencodeLaunch,
     flags: {
-      sync: "Re-render OpenCode alone: its provider entry and the key file it reads.",
       check: "OpenCode's opencode.json and key file: 0 Direct, 2 proxy or none, 1 other.",
     },
     // OpenCode's own family: a config layered by variable, a home or database moved off the wiring.

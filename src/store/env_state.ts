@@ -692,11 +692,12 @@ export class CopilotEnvState {
     });
   }
 
-  /** The mode both agents share. Its writers: commitDefaultWiring (src/harness/landing.ts)
-   *  after both agents' writes of a landing (`agent init`, an import naming both agents, the first
-   *  write on a fresh default) succeeded, and the default's `add` with no credential to land with,
-   *  which records the mode alone for the landing that follows the credential; a single-agent
-   *  command re-renders it and never moves it. The default Desktop entry's promise
+  /** The mode every managed agent shares. Its writers: commitDefaultWiring (src/harness/landing.ts)
+   *  after every managed agent's write of a landing (`agent init`, an import, the first write on a
+   *  fresh default) succeeded, the default's `add` with no credential to land with,
+   *  which records the mode alone for the landing that follows the credential, and a settings
+   *  import with no agent on, which records the bundle's mode alone; a single-agent command
+   *  re-renders it and never moves it. The default Desktop entry's promise
    *  (resolveClaudeDesktopTargets). Never read back off the agent files. */
   recordDefaultMode(mode: ProfileMode | null): void {
     this.store.update((d) => {

@@ -41,10 +41,12 @@ import {
 } from "../../../src/harness/antigravity/paths.ts";
 import { configureClaudeConfig } from "../../../src/harness/claude/config.ts";
 import { bakedClaudeIntegrationId } from "../../../src/harness/claude/inspect.ts";
+import { HARNESS_IDS } from "../../../src/harness/harness.ts";
 import {
   identityView as buildIdentityView,
   type ViewSources,
 } from "../../../src/harness/identity_view.ts";
+import { enabledHarnesses, harnessFor } from "../../../src/harness/registry.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import {
   ANTIGRAVITY_USER_AGENT,
@@ -867,6 +869,7 @@ function fixtureModel(id: string): ModelListEntry {
 
 /** The painted view's sources: every verdict kind, and the model cases listed above. */
 const PAINTED_SOURCES: ViewSources = {
+  harnesses: HARNESS_IDS,
   survey: {
     hosts: [
       {
@@ -1695,7 +1698,7 @@ async function wireDirectDefault(): Promise<void> {
     host: GENERIC_HOST,
   });
   new CopilotEnvConfig().set({ "antigravity.models": "claude-haiku-5.5" });
-  await captureStderr(() => resyncProfile(null, []));
+  await captureStderr(() => resyncProfile(null, enabledHarnesses()));
 }
 
 /** The `Copilot-Integration-Id` agy's rendering carries, or null for none. */
@@ -1923,7 +1926,7 @@ async function expectHealthReadsTheFilesAgainstTheSlot(): Promise<void> {
   const state = new CopilotEnvState();
   const credential = { kind: "stored", provider: "gh-token", token: "github_pat_x" } as const;
   state.setHarnessIdentity(null, "antigravity", COPILOT_SANDBOX_INTEGRATION_ID);
-  await captureStderr(() => resyncProfile(null, ["antigravity"]));
+  await captureStderr(() => resyncProfile(null, [harnessFor("antigravity")]));
   const agy = await healthRow("antigravity", null, "setup.antigravity");
   expect([agy?.status, agy?.fix]).toEqual(["ok", undefined]);
   expect(agy?.detail).toContain(`identity: ${COPILOT_SANDBOX_INTEGRATION_ID}`);
@@ -1939,7 +1942,7 @@ async function expectHealthReadsTheFilesAgainstTheSlot(): Promise<void> {
     original.replaceAll(COPILOT_CLI_INTEGRATION_ID, VSCODE_CHAT_INTEGRATION_ID),
   );
   const stale = await healthRow("claude", null, "setup.claude");
-  expect([stale?.status, stale?.fix]).toEqual(["warn", "agent profile sync --claude"]);
+  expect([stale?.status, stale?.fix]).toEqual(["warn", "agent profile sync"]);
   expect(stale?.detail).toContain(
     `identity: ${VSCODE_CHAT_INTEGRATION_ID}, the slot says ${COPILOT_CLI_INTEGRATION_ID} (stale rendering)`,
   );

@@ -189,13 +189,13 @@ export function credentialRefusalRemedy(profile: Profile, sync: string): string 
 /** The line a command says for a refusal: the harness, the fact, the command, nothing more (the
  *  explanation is the docs' and health's detail).
  *    <harness>: no identity accepted under its User-Agent; proxy route: agent init --proxy
- *    <harness>: credential refused (401); run agent auth --provider <...>, then agent profile sync --<harness> */
+ *    <harness>: credential refused (401); run agent auth --provider <...>, then agent profile sync */
 export function refusalLine(
   harness: HarnessId,
   refusal: DirectIdentityRefusal,
   profile: Profile,
 ): string {
-  const sync = `${agentProfileVerbCommand(profile, "sync")} --${harness}`;
+  const sync = agentProfileVerbCommand(profile, "sync");
   const command =
     refusal.kind === "identity"
       ? `proxy route: ${agentAddCommand(profile)} --proxy`

@@ -11,7 +11,7 @@ import type {
   UninstallNarration,
   UninstallPlan,
 } from "../../harness/harness.ts";
-import { harnesses, managedAgents } from "../../harness/registry.ts";
+import { allAgents, harnesses } from "../../harness/registry.ts";
 import { deleteProfileEverywhere, stopDaemonOrThrow } from "../../harness/wiring/named.ts";
 import { looksLikeInstallRoot } from "../../install/manifest.ts";
 import * as fs from "../../lib/fs/facade.ts";
@@ -217,7 +217,7 @@ export function resolveUninstallContext(
     targets: {
       profiles: profiles.map((name) => ({
         name,
-        removals: managedAgents().map((adapter) => ({
+        removals: allAgents().map((adapter) => ({
           harness: adapter.id,
           plan: adapter.planProfileRemoval(name),
         })),

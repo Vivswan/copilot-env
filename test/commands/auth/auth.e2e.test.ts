@@ -631,6 +631,22 @@ const MESSAGE_ROWS: MessageRow[] = [
     ],
   },
   {
+    name: "a baked static-key in an off agent's file is still reported, its switch first",
+    run: () => {
+      storeDefaultToken();
+      new CopilotEnvConfig().setProfile(null, { "static-key": "claude" });
+      new CopilotEnvConfig().set({ "claude.enabled": false });
+      return stderrOf(() => runAuth(authAction({})));
+    },
+    lines: [
+      "A baked credential value stays as it is until the rewire.",
+      "  Claude's: static-key is claude (off: the rewire skips it)",
+      "Fix:",
+      "  agent config set claude.enabled true  manage Claude again",
+      "  agent init                            rewrites them",
+    ],
+  },
+  {
     name: "--check on the longest profile name, authenticated",
     run: async () => {
       await captureChannels(() => addProfile(LONGEST, { mode: "proxy", noAuth: true }));
@@ -744,6 +760,32 @@ test("auth messages include their expected lines at 80 columns", async () => {
   } finally {
     process.stdin.isTTY = hadTty;
   }
+});
+
+test("a named sign-in on a recorded mode reports the off holders alone", async () => {
+  isolate();
+  await captureChannels(() => addProfile(LONGEST, { mode: "proxy", noAuth: true }));
+  new CopilotEnvConfig().setProfile(LONGEST, { "static-key": "all" });
+  new CopilotEnvConfig().set({ "claude.enabled": false });
+  const text = await withColumns(80, () =>
+    stderrOf(() => runAuth(authAction({ set: "ghu_x", profile: LONGEST }))),
+  );
+  expect(text).toContain("  every managed agent is wired for its proxy mode");
+  expect(text).toContain(
+    [
+      "A baked credential value stays as it is until the rewire.",
+      "  Claude's: static-key is all (off: the rewire skips it)",
+      "Fix:",
+    ].join("\n"),
+  );
+  // The switch row leads the rewire row; the table pads the commands to the longer one. The
+  // contiguous block above is what keeps the four rewritten holders' lines out.
+  expect(text).toMatch(
+    new RegExp(
+      `  agent config set claude\\.enabled true +manage Claude again\\n` +
+        `  agent profile ${LONGEST} sync +rewrites them`,
+    ),
+  );
 });
 
 test("auth (bare) keys idempotency on the RECORDED provider: recorded, nothing runs; none, the flow runs even when gh works", async () => {

@@ -79,6 +79,7 @@ agent init                                   # wires Claude Code, Codex, and Ope
 
 - **Off:** `agent init`, `agent profile [<name>] add` and `sync`, and `agent sync` skip the agent and leave its files as they are; `agent health` has no rows for it, `agent profile env` defines no launcher for it, and `agent profile identity` has no column for it. A verb that names it (`--grok`, `agent health --scope grok`, `agent profile launch grok`) says it is off.
 - **On again:** `agent config set grok.enabled true`, then `agent init` or `agent profile [<name>] sync` wires it.
+- **A credential baked into an off agent's file stays there:** `agent auth` lists the holders the profile's `static-key` names, with the agent's switch to run before the rewire.
 - **`agent shell clis`** still installs or updates every CLI, on or off: the keys govern the wiring and the commands above, not the installers.
 - **Uninstall and `agent profile <name> del`** still clean up every agent, on or off.
 

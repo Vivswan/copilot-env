@@ -6,9 +6,9 @@
 import { type Command, Option } from "commander";
 import { accountSourceLabel, Credential } from "../../copilot/auth/credential.ts";
 import { ghTokenEnvVarsLabel } from "../../copilot/auth/gh_cli.ts";
-import { directCapable } from "../../harness/adapter.ts";
+import { type DirectCapableAdapter, directCapable } from "../../harness/adapter.ts";
 import { HARNESS_IDS, type Harness, type HarnessId } from "../../harness/harness.ts";
-import { enabledAgents, profileLaunchers } from "../../harness/registry.ts";
+import { allAgents, enabledHarnesses, profileLaunchers } from "../../harness/registry.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import { createStderrLogger, withConsolaOnStderr } from "../../lib/terminal/logger.ts";
 import { printWrapped, ScannableError, scannable } from "../../lib/terminal/message.ts";
@@ -410,21 +410,29 @@ async function runAuthenticate(
         }),
       );
     }
-    if (mode === null) noteStaticKeyStale(profile);
+    // A recorded mode's landing rewired the managed agents' baked values; nothing else did.
+    noteStaticKeyStale(profile, mode !== null);
   };
 }
 
-/** The agents whose files carry the credential VALUE, by their policies: an always-static agent's
- *  always, a preference agent's when the `static-key` scope names it; each with the reason. */
-function bakedCredentialHolders(profile: Profile): string[] {
+/** An agent whose files carry the credential VALUE, with the reason its policy gives. */
+interface BakedHolder {
+  adapter: DirectCapableAdapter;
+  reason: string;
+}
+
+/** EVERY agent whose files carry the credential VALUE, on or off (a value baked while the agent
+ *  was on stays in its file after the switch): an always-static agent's always, a preference
+ *  agent's when the `static-key` scope names it. */
+function bakedCredentialHolders(profile: Profile): BakedHolder[] {
   const config = new CopilotEnvConfig();
-  const holders: string[] = [];
-  for (const adapter of directCapable(enabledAgents())) {
+  const holders: BakedHolder[] = [];
+  for (const adapter of directCapable(allAgents())) {
     const policy = adapter.credentialPolicy;
     if (policy.kind === "always-static") {
-      holders.push(`${adapter.label}'s: it carries the value itself`);
+      holders.push({ adapter, reason: "it carries the value itself" });
     } else if (config.staticKeyFor(policy.agent, profile)) {
-      holders.push(`${adapter.label}'s: static-key is ${config.staticKeyScope(profile)}`);
+      holders.push({ adapter, reason: `static-key is ${config.staticKeyScope(profile)}` });
     }
   }
   return holders;
@@ -441,20 +449,34 @@ function rewireCommand(profile: Profile, mode: ProfileMode | null): string {
 /** A baked value never follows the store, so only the rewire brings it up to date: `agent init` for
  *  the default, a named profile's `sync` when its mode is recorded (every agent from the slot, the
  *  pickers fetched), else its `add`. An always-static agent holds one only once a mode is
- *  recorded, since its files are written by that wiring. */
-function noteStaticKeyStale(profile: Profile): void {
+ *  recorded, since its files are written by that wiring. The rewire skips an agent that is off,
+ *  so its line says so and its switch comes first; when this command's landing just `rewired`
+ *  the managed agents (a named sign-in on a recorded mode), the off holders are the stale ones. */
+function noteStaticKeyStale(profile: Profile, rewired = false): void {
   const mode = new CopilotEnvState().readProfileSlot(profile).mode;
+  const on = new Set<HarnessId>(enabledHarnesses().map((harness) => harness.id));
   const holders = bakedCredentialHolders(profile).filter(
-    (holder) => mode !== null || !holder.includes("carries the value itself"),
+    ({ adapter }) =>
+      (mode !== null || adapter.credentialPolicy.kind !== "always-static") &&
+      !(rewired && on.has(adapter.id)),
   );
   if (holders.length === 0) return;
-  const rewire = rewireCommand(profile, mode);
+  const off = holders.filter(({ adapter }) => !on.has(adapter.id));
   logger.info(
     scannable({
       headline: "A baked credential value stays as it is until the rewire.",
-      evidence: holders,
+      evidence: holders.map(
+        ({ adapter, reason }) =>
+          `${adapter.label}'s: ${reason}${on.has(adapter.id) ? "" : " (off: the rewire skips it)"}`,
+      ),
       lead: "Fix:",
-      actions: [[rewire, "rewrites them"]],
+      actions: [
+        ...off.map(({ adapter }): [string, string] => [
+          configSetCommand(`${adapter.id}.enabled`, "true"),
+          `manage ${adapter.label} again`,
+        ]),
+        [rewireCommand(profile, mode), "rewrites them"],
+      ],
     }),
   );
 }

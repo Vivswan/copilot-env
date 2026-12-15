@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.0.11](https://github.com/Vivswan/copilot-env/compare/v5.0.10...v5.0.11) (2026-12-15)
+
+
+### Features
+
+* **config:** `<agent>.enabled` picks the agents copilot-env manages; the selection flags on init, add, sync, and check go ([#668](https://github.com/Vivswan/copilot-env/issues/668)) ([390ec65](https://github.com/Vivswan/copilot-env/commit/390ec6550f4b56361d5646017c41d0163d4b1c38))
+
 ## [5.0.10](https://github.com/Vivswan/copilot-env/compare/v5.0.9...v5.0.10) (2026-12-14)
 
 

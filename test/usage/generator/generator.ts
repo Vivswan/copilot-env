@@ -588,7 +588,7 @@ interface Generator {
   markerCursor: number;
   needleCursor: number;
   files: GeneratedFile[];
-  written: number;
+  budgetUsed: number;
   startMs: number;
   dayWeights: Record<UsageSource, Record<string, number>>;
   expected: ExpectedUsage;
@@ -648,7 +648,7 @@ function sessionStart(g: Generator, source: UsageSource): number {
 }
 
 function nextFileBytes(g: Generator, source: UsageSource, budget: number): number {
-  const remaining = budget - g.written;
+  const remaining = budget - g.budgetUsed;
   const drawn = sampleQuantile(g.rng, g.profile[source].fileBytes);
   return Math.max(MIN_FILE_BYTES, Math.min(MAX_FILE_BYTES, drawn, remaining));
 }
@@ -657,18 +657,20 @@ function lineGap(g: Generator, source: UsageSource): number {
   return Math.min(MAX_LINE_GAP_MS, sampleQuantile(g.rng, g.profile[source].gapMs));
 }
 
+/** `charged`: what the file costs the byte budget, its own bytes unless the caller says otherwise. */
 function writeBytes(
   g: Generator,
   source: UsageSource,
   file: string,
   body: Uint8Array,
+  charged: number = body.byteLength,
 ): GeneratedFile {
   mkdirSync(path.dirname(file), { recursive: true });
   // Exclusive: the root was empty when generation began, so an existing file is a bug.
   writeFileSync(file, body, { flag: "wx" });
   const entry = { path: file, source, bytes: body.byteLength };
   g.files.push(entry);
-  g.written += entry.bytes;
+  g.budgetUsed += charged;
   return entry;
 }
 
@@ -1289,8 +1291,11 @@ function writeCodexSession(
     body += source.slice(0, Math.max(8, Math.floor(source.length / 2)));
   }
   if (opts.archived === true) {
-    const compressed = zstdCompressSync(Buffer.from(body, "utf8"));
-    return writeBytes(g, "codex", codexRolloutPath(codexHome, session, true), compressed);
+    // Charged to the budget inflated: zstd encoders differ per runtime (the digest inflates a
+    // member for the same reason), and a charge that moved would shift every file after this one.
+    const inflated = Buffer.from(body, "utf8");
+    const file = codexRolloutPath(codexHome, session, true);
+    return writeBytes(g, "codex", file, zstdCompressSync(inflated), inflated.byteLength);
   }
   return writeText(g, "codex", codexRolloutPath(codexHome, session, false), body);
 }
@@ -1379,7 +1384,7 @@ function writeCodexSessionOrFork(
 function generateCodex(g: Generator, codexHome: string, budget: number): void {
   let index = 0;
   let forkParent: CodexSession | undefined;
-  while (g.written < budget - MIN_FILE_BYTES) {
+  while (g.budgetUsed < budget - MIN_FILE_BYTES) {
     const scripted = g.adversarial && index < CODEX_SCRIPTED_SESSIONS ? index : -1;
     const drawn = nextFileBytes(g, "codex", budget);
     const bytes = scripted >= 0 ? Math.min(drawn, SCRIPTED_MAX_BYTES) : drawn;
@@ -1967,7 +1972,7 @@ function generateClaude(g: Generator, claudeHome: string, budget: number): void 
   const slugs: string[] = [];
   let index = 0;
   let lastTopLevel: ClaudeSession | undefined;
-  while (g.written < budget - MIN_FILE_BYTES) {
+  while (g.budgetUsed < budget - MIN_FILE_BYTES) {
     const scripted = g.adversarial && index < CLAUDE_SCRIPTED_SESSIONS ? index : -1;
     const drawn = nextFileBytes(g, "claude", budget);
     const bytes = scripted >= 0 ? Math.min(drawn, SCRIPTED_MAX_BYTES) : drawn;
@@ -2114,8 +2119,8 @@ function generateAntigravity(g: Generator, root: string, budget: number, rng: Rn
   const brain = path.join(root, ...ANTIGRAVITY_BRAIN);
   const profile = g.profile.antigravity;
   let first = true;
-  while (g.written < budget - MIN_FILE_BYTES) {
-    const remaining = budget - g.written;
+  while (g.budgetUsed < budget - MIN_FILE_BYTES) {
+    const remaining = budget - g.budgetUsed;
     const bytes = Math.max(
       MIN_FILE_BYTES,
       Math.min(MAX_FILE_BYTES, sampleQuantile(rng, profile.fileBytes), remaining),
@@ -2299,8 +2304,8 @@ function generateGrok(g: Generator, root: string, budget: number, rng: Rng): voi
   const sessions = path.join(root, ...GROK_SESSIONS);
   const profile = g.profile.grok;
   let first = true;
-  while (g.written < budget - MIN_FILE_BYTES) {
-    const remaining = budget - g.written;
+  while (g.budgetUsed < budget - MIN_FILE_BYTES) {
+    const remaining = budget - g.budgetUsed;
     const bytes = Math.max(
       MIN_FILE_BYTES,
       Math.min(MAX_FILE_BYTES, sampleQuantile(rng, profile.fileBytes), remaining),
@@ -2534,7 +2539,7 @@ function writeOpencodeDatabase(g: Generator, root: string, draft: OpencodeDbDraf
   const file = writeOpencodeDb(path.join(root, ...OPENCODE_DB), draft.messages, draft.sessions);
   const entry = { path: file, source: "opencode" as const, bytes: statSync(file).size };
   g.files.push(entry);
-  g.written += entry.bytes;
+  g.budgetUsed += entry.bytes;
 }
 
 /** Sessions into the home's one database until `budget`, their rows' bytes the measure while the
@@ -2544,8 +2549,8 @@ function generateOpencode(g: Generator, root: string, budget: number, rng: Rng):
   const draft: OpencodeDbDraft = { sessions: [], messages: [] };
   let planned = 0;
   let first = true;
-  while (g.written + planned < budget - MIN_FILE_BYTES) {
-    const remaining = budget - g.written - planned;
+  while (g.budgetUsed + planned < budget - MIN_FILE_BYTES) {
+    const remaining = budget - g.budgetUsed - planned;
     const bytes = Math.max(
       MIN_FILE_BYTES,
       Math.min(MAX_FILE_BYTES, sampleQuantile(rng, profile.fileBytes), remaining),
@@ -2729,7 +2734,7 @@ export async function generateUsageTree(opts: GenerateOptions): Promise<Generate
     markerCursor: 0,
     needleCursor: 0,
     files: [],
-    written: 0,
+    budgetUsed: 0,
     startMs: endMs - days * MILLISECONDS_PER_DAY,
     dayWeights: dayWeights(rngs, profile, days),
     expected: { codex: new Map(), ...perTranscriptSource(() => emptyReport()) },

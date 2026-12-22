@@ -402,7 +402,7 @@ test("a direct Claude profile without its own credential is refused", () => {
   expect(existsSync(settingsPathFor(home, WORK))).toBe(false);
 });
 
-test("a proxy Claude profile bakes ITS reserved port and blanks the direct-only env keys", () => {
+test("a proxy Claude profile bakes ITS reserved port and blanks the direct-only env key", () => {
   tmpProxyHome();
   const home = tmpClaudeHome();
   configureClaudeConfig(home, { credential: COMMAND, mode: "proxy", profile: FAST });
@@ -413,7 +413,6 @@ test("a proxy Claude profile bakes ITS reserved port and blanks the direct-only 
   const env = isRecord(doc.env) ? doc.env : {};
   expect(env.ANTHROPIC_BASE_URL).toBe(`http://127.0.0.1:${copilotApiResolvePort(FAST)}`);
   // Blanked (not deleted): the overlay layers over a possibly-direct default.
-  expect(env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS).toBe("");
   expect(env.ANTHROPIC_CUSTOM_HEADERS).toBe("");
   const helperCommand = String(doc.apiKeyHelper);
   expect(helperCommand).toContain("profile fast proxy-token --yes");

@@ -17,9 +17,6 @@ import { agentAuthGetArgs, proxyTokenArgs } from "../launcher.ts";
 // The host is integration_identity.ts's, so the identity probe judges the one the agents bake.
 export const BASE_URL_ENV = "ANTHROPIC_BASE_URL";
 
-// Copilot serving Claude is undocumented; this knob is proven by test, not by docs.
-export const DISABLE_BETAS_ENV = "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS";
-
 // Newline-separated `Name: Value` pairs, Claude's one header knob; Direct's identity gate needs it.
 export const CUSTOM_HEADERS_ENV = "ANTHROPIC_CUSTOM_HEADERS";
 
@@ -224,7 +221,6 @@ function managedClaudeShape(
   if (
     baseUrl !== null &&
     isDirectBaseUrl(baseUrl) &&
-    env[DISABLE_BETAS_ENV] === "1" &&
     directHeadersShape(readStringField(env, CUSTOM_HEADERS_ENV))
   ) {
     return { providerMode: "direct", shape: { credential: "static", helperPath: null } };

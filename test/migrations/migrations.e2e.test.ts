@@ -78,6 +78,7 @@ import {
   removeRetiredSmallModelKey,
 } from "../../src/migrations/5.0.2.ts";
 import { removeAntigravityGatewayKey } from "../../src/migrations/5.0.5.ts";
+import { removeClaudeBetasKeys } from "../../src/migrations/5.0.12.ts";
 import { dueMigrations, type Migration, runMigrations } from "../../src/migrations/index.ts";
 import {
   foreignHolderWarning,
@@ -2058,6 +2059,73 @@ test("5.0.5 gateway key: the key goes out of every claimed settings.json (the fi
   expect(warned.map((line) => stuck.find((path) => line.includes(path)))).toEqual(stuck);
   expect(ledger.ownedPaths(claim)).toEqual(stuck);
   if (sealedFails) chmodSync(sealed, 0o644);
+});
+
+// Set, CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS keeps Claude Code's MCP tool search off, so an upgraded
+// Direct user loads every MCP tool on every request until the key an older release set goes; the
+// writers no longer touch the key, so only this step removes it.
+test("5.0.12 betas key: the key goes out of every settings file whose wiring is ours (command or static, default or named); a foreign file and a file without the key stay; a malformed or sealed file is named and the others still migrate", () => {
+  const home = tempDir("copilot-mig-claude-betas-");
+  dir = home;
+  const KEY = "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS";
+  const headers = "Openai-Intent: conversation-edits\nUser-Agent: codex_exec/0.1.0";
+  const file = (name: string | null): string =>
+    join(home, name === null ? "settings.json" : `settings-${name}.json`);
+  const CLEAN = parseProfileName("clean");
+  const SEALED = parseProfileName("sealed");
+  const direct = { apiKeyHelper: directHelperCommand(), model: "sonnet" };
+  const directEnv = { ANTHROPIC_BASE_URL: DEFAULT_COPILOT_API_BASE };
+  // A named proxy profile blanked the key instead of setting it.
+  const work = { apiKeyHelper: proxyHelperCommand(WORK) };
+  const workEnv = { ANTHROPIC_BASE_URL: "http://127.0.0.1:4142", ANTHROPIC_CUSTOM_HEADERS: "" };
+  // The static shape has no apiKeyHelper: the step reaches it through the inspector alone.
+  const altEnv = {
+    ANTHROPIC_BASE_URL: DEFAULT_COPILOT_API_BASE,
+    ANTHROPIC_AUTH_TOKEN: "ghu_alt",
+    ANTHROPIC_CUSTOM_HEADERS: headers,
+  };
+  const theirs = { apiKeyHelper: "/opt/company/helper.sh", env: { [KEY]: "1" } };
+  const cleanText = JSON.stringify({ apiKeyHelper: directHelperCommand(CLEAN) });
+  writeStore(file(null), { ...direct, env: { ...directEnv, [KEY]: "1" } });
+  writeStore(file("work"), { ...work, env: { ...workEnv, [KEY]: "" } });
+  writeStore(file("alt"), { env: { ...altEnv, [KEY]: "1" } });
+  writeStore(file("theirs"), theirs);
+  writeFileSync(file("clean"), cleanText);
+  // Named, never skipped as foreign: whose wiring a malformed file holds cannot be read off it.
+  writeFileSync(file("broken"), "{broken");
+  writeStore(file("sealed"), { apiKeyHelper: directHelperCommand(SEALED), env: { [KEY]: "1" } });
+  // A file that reads but refuses the rewrite (chmod is a no-op on Windows, so it migrates there):
+  // named before the healthy files, so they prove the loop went on past the failure.
+  const sealedFails = process.platform !== "win32";
+  if (sealedFails) chmodSync(file("sealed"), 0o444);
+  const stuck = sealedFails ? [file("broken"), file("sealed")] : [file("broken")];
+
+  const failing = (): void => {
+    let message = "";
+    try {
+      removeClaudeBetasKeys(home);
+    } catch (e) {
+      message = errMessage(e);
+    }
+    expect(message).toBe(`${stuck.length} file(s) were not converted: ${stuck.join(", ")}`);
+  };
+  const said = warningsDuring(failing, "info");
+
+  expect(readStore(file(null))).toEqual({ ...direct, env: directEnv });
+  expect(readStore(file("work"))).toEqual({ ...work, env: workEnv });
+  expect(readStore(file("alt"))).toEqual({ env: altEnv });
+  expect(readStore(file("theirs"))).toEqual(theirs);
+  expect(readFileSync(file("clean"), "utf8")).toBe(cleanText);
+  expect(readFileSync(file("broken"), "utf8")).toBe("{broken");
+  expect(said.filter((line) => line.includes(`removed ${KEY}`))).toHaveLength(sealedFails ? 3 : 4);
+
+  // The user's fixes (the broken file gone, the sealed one re-opened) let the re-run finish; a run
+  // after that changes nothing.
+  rmSync(file("broken"));
+  if (sealedFails) chmodSync(file("sealed"), 0o644);
+  removeClaudeBetasKeys(home);
+  expect(readStore(file("sealed"))).toEqual({ apiKeyHelper: directHelperCommand(SEALED) });
+  expect(warningsDuring(() => removeClaudeBetasKeys(home), "info")).toEqual([]);
 });
 
 test("5.0.1 deno leftovers: the sidecar dir, the float's deno files, and OUR .npmrc go; the user's .npmrc and the record stay", () => {

@@ -38,7 +38,6 @@ import {
   AUTH_TOKEN_ENV,
   BASE_URL_ENV,
   CUSTOM_HEADERS_ENV,
-  DISABLE_BETAS_ENV,
   inspectClaudeWiring,
   shToken,
   winQuote,
@@ -85,7 +84,11 @@ export const SETTINGS_SECRETS: readonly string[] = [`env.${AUTH_TOKEN_ENV}`];
 
 /** In place, as Claude Code itself writes it: a user's symlinked settings.json stays a link, and an
  *  unwritable file refuses the write instead of being replaced beside its permissions. */
-function saveSettings(settingsPath: string, doc: Record<string, unknown>, detail?: string): void {
+export function saveSettings(
+  settingsPath: string,
+  doc: Record<string, unknown>,
+  detail?: string,
+): void {
   fs.mkdir(path.dirname(settingsPath));
   fs.writeText(settingsPath, settingsText(doc), {
     atomic: false,
@@ -122,9 +125,11 @@ function envTable(doc: Record<string, unknown>): Record<string, unknown> {
   return env;
 }
 
-/** `claude --settings` layers a named profile's file over settings.json with a shallow env merge,
- *  so a named proxy profile must BLANK the direct-only keys where the default proxy write simply
- *  deletes them: a direct default underneath would otherwise bleed its headers through. */
+/** `claude --settings` layers a named profile's file over settings.json with per-variable precedence
+ *  for `env`, so a named proxy profile must BLANK the direct-only key where the default proxy write
+ *  simply deletes it: a direct default underneath would otherwise bleed its headers through. No betas
+ *  knob rides along: set, CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS keeps Claude Code's MCP tool search
+ *  off. */
 function applyManagedEnv(
   doc: Record<string, unknown>,
   mode: ProfileMode,
@@ -135,13 +140,10 @@ function applyManagedEnv(
   const env = envTable(doc);
   env[BASE_URL_ENV] = baseUrl;
   if (mode === "direct") {
-    env[DISABLE_BETAS_ENV] = "1";
     env[CUSTOM_HEADERS_ENV] = directCustomHeaders(directIntegrationId);
   } else if (profile === null) {
-    delete env[DISABLE_BETAS_ENV];
     delete env[CUSTOM_HEADERS_ENV];
   } else {
-    env[DISABLE_BETAS_ENV] = "";
     env[CUSTOM_HEADERS_ENV] = "";
   }
 }
@@ -150,7 +152,7 @@ function applyManagedEnv(
  *  `env.ANTHROPIC_AUTH_TOKEN` for the value. Claude prefers the variable over the helper, so the
  *  command shape must take it out of the layered result:
  *    default file  -> deleted
- *    named file    -> blanked to "", like the direct-only keys: `claude --settings` merges env per
+ *    named file    -> blanked to "", like the direct-only key: `claude --settings` merges env per
  *                     key, so a static default underneath would otherwise hand its token to the
  *                     profile session, over the profile's own helper
  *  Follows applyManagedEnv, which owns `env`. */
@@ -346,7 +348,6 @@ export function removeClaudeDefaultWiring(claudeHome: string): ClaudeDefaultWiri
     delete doc.apiKeyHelper;
     const env = isRecord(doc.env) ? doc.env : {};
     delete env[BASE_URL_ENV];
-    delete env[DISABLE_BETAS_ENV];
     delete env[CUSTOM_HEADERS_ENV];
     delete env[AUTH_TOKEN_ENV];
     if (Object.keys(env).length === 0) delete doc.env;

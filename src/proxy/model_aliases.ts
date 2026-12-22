@@ -115,6 +115,6 @@ export async function syncCatalogAfterStart(
 
   const view = catalogViewOf(raw);
   const landed = applyDefaultConfig(ctx.profile, ctx.paths, ctx.envConfig, view);
-  reportCatalogLandings(landed);
+  reportCatalogLandings(landed, ctx.profile);
   await syncModelAliases(admin, view.aliases);
 }

@@ -1352,36 +1352,40 @@ test("applyDefaultConfig with the daemon's catalog lands each model default's al
 });
 
 // A clean alias resolution is silent (the alias table that follows shows it); the two outcomes a
-// user must hear about are said once each, with the repair, and nothing else is printed.
-test("reportCatalogLandings prints one line for a fallback and one for a miss, each with the key's set command, and nothing for an alias target or a plain entry", () => {
+// user must hear about are said once each, with the repair for the daemon's own profile (a shared
+// `agent config set` would move every profile's key), and nothing else is printed.
+test("reportCatalogLandings prints one line for a fallback and one for a miss, each with the profile's set command, and nothing for an alias target or a plain entry", () => {
   const out = captureChannelsSync(() =>
-    reportCatalogLandings([
-      { key: "proxy.messages-api", path: ["useMessagesApi"], value: true },
-      {
-        key: "proxy.message-websearch-model",
-        path: ["messageApiWebSearchModel"],
-        value: "gpt-6-luna",
-        landing: { alias: "gpt-small", source: "alias" },
-      },
-      {
-        key: "proxy.small-model",
-        path: ["smallModels", "copilot"],
-        value: "claude-haiku-5.5",
-        landing: { alias: "gpt-small", source: "fallback" },
-      },
-      {
-        key: "proxy.alpha-search.model",
-        path: ["alphaSearchModel"],
-        value: undefined,
-        landing: { alias: "gpt-small", source: "none" },
-      },
-    ]),
+    reportCatalogLandings(
+      [
+        { key: "proxy.messages-api", path: ["useMessagesApi"], value: true },
+        {
+          key: "proxy.message-websearch-model",
+          path: ["messageApiWebSearchModel"],
+          value: "gpt-6-luna",
+          landing: { alias: "gpt-small", source: "alias" },
+        },
+        {
+          key: "proxy.small-model",
+          path: ["smallModels", "copilot"],
+          value: "claude-haiku-5.5",
+          landing: { alias: "gpt-small", source: "fallback" },
+        },
+        {
+          key: "proxy.alpha-search.model",
+          path: ["alphaSearchModel"],
+          value: undefined,
+          landing: { alias: "gpt-small", source: "none" },
+        },
+      ],
+      parseProfileName("work"),
+    ),
   );
   expect(out.all.split("\n").filter((l) => l.trim() !== "")).toEqual([
     "[info] proxy.small-model: gpt-small has no match this key can use in this daemon's catalog; " +
-      "using claude-haiku-5.5 (the cheapest this key can use) until `agent config set proxy.small-model <model>` names one.",
+      "using claude-haiku-5.5 (the cheapest this key can use) until `agent profile work set proxy.small-model <model>` names one.",
     "[info] proxy.alpha-search.model: gpt-small has no match this key can use in this daemon's catalog, " +
-      "and nothing it lists fits; the proxy's own default stands until `agent config set proxy.alpha-search.model <model>` names one.",
+      "and nothing it lists fits; the proxy's own default stands until `agent profile work set proxy.alpha-search.model <model>` names one.",
   ]);
 });
 

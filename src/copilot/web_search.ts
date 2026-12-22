@@ -33,8 +33,11 @@ const WEB_SEARCH_TIMEOUT_MS = 120_000;
 const SEARCH_INSTRUCTIONS =
   "Search the web to answer the user's query. Answer concisely from the search results and cite the source URLs.";
 
-/** The repair every "cannot pick a model" failure names: a stored id is sent as it is, catalog or not. */
-const SEARCH_MODEL_REPAIR = `${configSetCommand("proxy.message-websearch-model", "<model>")} names a model to search with instead`;
+/** The repair every "cannot pick a model" failure names, for the profile whose key it is: a stored
+ *  id is sent as it is, catalog or not. */
+function searchModelRepair(profile: Profile): string {
+  return `${configSetCommand("proxy.message-websearch-model", "<model>", profile)} names a model to search with instead`;
+}
 
 /** Rejects on abort WITHOUT cancelling the work (abortable only races): the identity probe's
  *  memoized result is worth keeping even when this call stops waiting for it. An MCP cancellation
@@ -134,7 +137,7 @@ async function resolveWebSearchModel(
     const frame = (message: string) =>
       `could not resolve '${requested}' against the live catalog (${message})`;
     if (configured === null) {
-      throw rethrown(e, (message) => `${frame(message)}; ${SEARCH_MODEL_REPAIR}`);
+      throw rethrown(e, (message) => `${frame(message)}; ${searchModelRepair(profile)}`);
     }
     logger.warn(caught(e, (message) => `${frame(message)}; sending it as-is`));
     return configured;
@@ -146,7 +149,7 @@ async function resolveWebSearchModel(
   if (pick === null) {
     throw new Error(
       `${GPT_SMALL_ALIAS} has no match a Responses search can use in this credential's catalog, ` +
-        `and nothing it lists fits; ${SEARCH_MODEL_REPAIR}`,
+        `and nothing it lists fits; ${searchModelRepair(profile)}`,
     );
   }
   if (pick.source === "fallback") {

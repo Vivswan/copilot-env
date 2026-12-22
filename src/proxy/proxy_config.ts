@@ -261,14 +261,18 @@ export function applyDefaultConfig(
 
 /** Each model key whose alias did not land its own target, said once per start: the key itself
  *  stays as it is (so `agent config` still shows the alias), and this line is where the daemon's
- *  actual model is told. A clean resolution is silent: the alias table that follows shows it. */
-export function reportCatalogLandings(entries: readonly ProjectedProxyEntry[]): void {
+ *  actual model is told, with the set command for `profile`'s own key. A clean resolution is
+ *  silent: the alias table that follows shows it. */
+export function reportCatalogLandings(
+  entries: readonly ProjectedProxyEntry[],
+  profile: Profile,
+): void {
   for (const entry of entries) {
     if (entry.landing === undefined || entry.landing.source === "alias") continue;
 
     const { key, landing } = entry;
     const miss = `${key}: ${landing.alias} has no match this key can use in this daemon's catalog`;
-    const repair = `until \`${configSetCommand(key, "<model>")}\` names one.`;
+    const repair = `until \`${configSetCommand(key, "<model>", profile)}\` names one.`;
     if (landing.source === "fallback") {
       consola.info(`${miss}; using ${entry.value} (the cheapest this key can use) ${repair}`);
     } else {

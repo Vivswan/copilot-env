@@ -387,7 +387,13 @@ test("webSearch model resolution: the flag beats the stored key, aliases resolve
 test("webSearch with nothing configured: the catalog's newest lightweight GPT, else its cheapest Responses model (never one off that wire, never picker-disabled); nothing usable or a failed fetch errors with the repair", async () => {
   const REPAIR =
     "agent config set proxy.message-websearch-model <model> names a model to search with instead";
-  const cases: { name: string; catalog: () => Response; model?: string; error?: string }[] = [
+  const cases: {
+    name: string;
+    profile?: string;
+    catalog: () => Response;
+    model?: string;
+    error?: string;
+  }[] = [
     {
       name: "a lightweight GPT is listed: gpt-small's target",
       catalog: () =>
@@ -436,29 +442,50 @@ test("webSearch with nothing configured: the catalog's newest lightweight GPT, e
       catalog: () => new Response("nope", { status: 500, statusText: "Internal Server Error" }),
       error: `could not resolve 'gpt-small' against the live catalog (GET ${MODELS_URL} returned 500 Internal Server Error); ${REPAIR}`,
     },
+    {
+      // A shared `agent config set` would move every profile's key: the repair names work's own.
+      name: "a failed catalog fetch on a named profile names that profile's set command",
+      profile: "work",
+      catalog: () => new Response("nope", { status: 500, statusText: "Internal Server Error" }),
+      error: `could not resolve 'gpt-small' against the live catalog (GET ${MODELS_URL} returned 500 Internal Server Error); agent profile work set proxy.message-websearch-model <model> names a model to search with instead`,
+    },
   ];
   for (const c of cases) {
     dir = removeDir(dir);
     tmpHome();
     new Credential(undefined, null).store("gh-token", "gho_stored");
-    const stub = fetchStub([hostProbeOk(), hostProbeOk(), c.catalog(), okJson(responsesFixture())]);
+    // A named profile carries its own credential and stored pair, so no probe precedes the catalog read.
+    const profile = c.profile === undefined ? undefined : parseProfileName(c.profile);
+    if (profile !== undefined) {
+      const state = new CopilotEnvState();
+      state.commitProfile(profile, {
+        credential: { kind: "stored", provider: "gh-token", token: "ghp_work" },
+        mode: "direct",
+      });
+      state.setProfileDirectPair(profile, { integrationId: null, host: GENERIC_HOST });
+    }
+    const probes = profile === undefined ? [hostProbeOk(), hostProbeOk()] : [];
+    const stub = fetchStub([...probes, c.catalog(), okJson(responsesFixture())]);
+    const reads = [...probes.map(() => MODELS_URL), MODELS_URL];
 
     if (c.error !== undefined) {
-      await expect(webSearch("q", { fetchImpl: stub.fetchImpl }), c.name).rejects.toThrow(c.error);
+      await expect(webSearch("q", { profile, fetchImpl: stub.fetchImpl }), c.name).rejects.toThrow(
+        c.error,
+      );
       expect(
         stub.calls.map((call) => call.url),
         c.name,
-      ).toEqual([MODELS_URL, MODELS_URL, MODELS_URL]);
+      ).toEqual(reads);
       continue;
     }
-    const answer = await webSearch("q", { fetchImpl: stub.fetchImpl });
+    const answer = await webSearch("q", { profile, fetchImpl: stub.fetchImpl });
 
     expect(answer, c.name).toContain("Bun 1.3 shipped.");
     expect(
       stub.calls.map((call) => call.url),
       c.name,
-    ).toEqual([MODELS_URL, MODELS_URL, MODELS_URL, RESPONSES_URL]);
-    expect(JSON.parse(String(stub.calls[3]?.init.body)).model, c.name).toBe(c.model);
+    ).toEqual([...reads, RESPONSES_URL]);
+    expect(JSON.parse(String(stub.calls.at(-1)?.init.body)).model, c.name).toBe(c.model);
   }
 });
 

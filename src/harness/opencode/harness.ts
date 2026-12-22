@@ -22,15 +22,18 @@ import { directWiringFor } from "../wiring/direct.ts";
 import { pickerCallable } from "../wiring/picker.ts";
 import {
   configureOpencodeConfig,
+  loadOpencodeConfig,
   OPENCODE_ENTRY_CLAIM,
   OPENCODE_MODEL_CLAIM,
   opencodeProfileArtifacts,
   removeOpencodeDefaultWiring,
   removeOpencodeProfile,
+  saveOpencodeConfig,
 } from "./config.ts";
 import { detectOpencodeDirect } from "./direct_probe.ts";
 import { inspectOpencodeProfile, MODEL_KEY, opencodeRouteExpectation } from "./inspect.ts";
 import { opencodeLaunch, opencodeLaunchable, opencodeLiveLaunch } from "./launch.ts";
+import { opencodeMcpRegistrar } from "./mcp_registration.ts";
 import { OPENCODE_PICKER_WIRES, opencodePickerReadiness } from "./models.ts";
 import {
   isManagedOpencodeDb,
@@ -161,6 +164,7 @@ export function opencodeHarness(): Harness {
     // OpenCode's own family: a config layered by variable, a home or database moved off the wiring.
     providerEnvPrefixes: ["OPENCODE_"],
     claims: [OPENCODE_ENTRY_CLAIM, OPENCODE_MODEL_CLAIM],
+    mcp: opencodeMcpRegistrar({ load: loadOpencodeConfig, save: saveOpencodeConfig }),
     health: { home: () => opencodeConfigDir(null), liveStart: opencodeLiveStart },
     uninstall: opencodeUninstall,
     env: managedOpencodeEnv,

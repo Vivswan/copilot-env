@@ -155,13 +155,13 @@ test("the command listings fit 80 columns one row each, and the root help lists 
   expect(stray.stderr).not.toContain("Did you mean");
 });
 
-test("profile mcp is the server alone (--serve required, no --remove); claude mcp owns the machine-wide wiring", () => {
+test("profile mcp is the server alone (--serve required, no --remove); agent mcp owns the registrations", () => {
   const serve = helpScreen("profile", "mcp", "--help");
   expect(serve.exitCode).toBe(0);
   expect(serve.output).toContain("--serve");
   expect(serve.output).toContain("--model");
   expect(serve.output).not.toContain("--remove");
-  const wiring = helpScreen("claude", "mcp", "--help");
+  const wiring = helpScreen("mcp", "--help");
   expect(wiring.exitCode).toBe(0);
   expect(wiring.output).toContain("--remove");
   // The description names the server's command; the flag is not an option of this screen.
@@ -237,16 +237,33 @@ test("cli.ts config --help renders the store's CURRENT values: the rules once, t
   expect(help.stdout).toContain("  Profile keys     host, identity, passthrough, static-key: ");
 });
 
-test("cli.ts claude mcp (bare) prints the wiring status and exits 0", () => {
+// What would drift silently: the status leaving an agent out, or listing one that is off.
+test("cli.ts mcp (bare) prints one block per managed agent, its file and its key, leaves an agent that is off out, and exits 0", () => {
   const claudeDir = tempDir("copilot-mcp-status-");
-  const status = runCli(["claude", "mcp"], { env: isolatedEnv({ CLAUDE_CONFIG_DIR: claudeDir }) });
+  const env = isolatedEnv({ CLAUDE_CONFIG_DIR: claudeDir });
+  const status = runCli(["mcp"], { env });
   const output = status.stderr;
   expect(status.exitCode).toBe(0);
-  expect(output).toContain("not registered");
-  expect(output).toContain("wire-mcp: true (default)");
+  for (const [label, key] of [
+    ["Claude", "claude.wire-mcp"],
+    ["Codex", "codex.wire-mcp"],
+    ["Antigravity", "antigravity.wire-mcp"],
+    ["Grok", "grok.wire-mcp"],
+    ["OpenCode", "opencode.wire-mcp"],
+  ]) {
+    expect(output, label).toContain(`${label} registration: not registered`);
+    expect(output, label).toContain(`${key}: true (default)`);
+  }
   expect(output).toContain("--serve");
   // Read-only: the status must not create .claude.json.
   expect(existsSync(join(claudeDir, ".claude.json"))).toBe(false);
+
+  // An agent that is off has no row: its file is never read.
+  expect(runCli(["config", "set", "grok.enabled", "false"], { env }).exitCode).toBe(0);
+  const narrowed = runCli(["mcp"], { env });
+  expect(narrowed.exitCode).toBe(0);
+  expect(narrowed.stderr).not.toContain("Grok registration");
+  expect(narrowed.stderr).toContain("OpenCode registration: not registered");
 });
 
 // Commander folds --verify/--no-verify into ONE optional boolean, proven at the CLI boundary: each
@@ -296,7 +313,7 @@ const HELP_SURFACES: { cmd: string; needles: string[]; absent?: string[] }[] = [
   { cmd: "settings import", needles: ["<file>", "--force", "--no-backup", "--dry-run"] },
   { cmd: "profile settings export", needles: ["[file]", "--with-credentials"] },
   { cmd: "profile settings import", needles: ["<file>", "--force"] },
-  { cmd: "claude mcp", needles: ["--remove", "--dry-run"] },
+  { cmd: "mcp", needles: ["--remove", "--dry-run"] },
   { cmd: "codex mobile", needles: ["phone"] },
 ];
 
@@ -833,17 +850,14 @@ test("the merged commands are gone; the agent commands hold their subcommands; -
   for (const stale of ["setup-clis", "setup-shell", "setup-launchers", "codex-mobile"]) {
     expect(rootOut, stale).not.toMatch(new RegExp(`^\\s{2}${stale}\\s`, "m"));
   }
-  // `claude` and `codex` are the agents' own commands, each a tree of what copilot-env manages
-  // machine-wide for that app: their rows are on the root help and their subcommands on theirs.
-  for (const [cmd, sub] of [
-    ["claude", "mcp"],
-    ["codex", "mobile"],
-  ] as const) {
-    expect(rootOut, cmd).toMatch(new RegExp(`^\\s{2}${cmd}\\s`, "m"));
-    const help = helpScreen(cmd, "--help");
-    expect(help.exitCode, cmd).toBe(0);
-    expect(help.output, cmd).toMatch(new RegExp(`^\\s{2}${sub}\\s`, "m"));
-  }
+  // `codex` is the agent's own command, a tree of what copilot-env manages machine-wide for that
+  // app: its row is on the root help and its subcommand on its own; `mcp` is every agent's, a
+  // root command of its own.
+  expect(rootOut, "codex").toMatch(/^\s{2}codex\s/m);
+  const codexHelp = helpScreen("codex", "--help");
+  expect(codexHelp.exitCode, "codex").toBe(0);
+  expect(codexHelp.output, "codex").toMatch(/^\s{2}mobile\s/m);
+  expect(rootOut, "mcp").toMatch(/^\s{2}mcp\s/m);
 
   for (const args of [["init"], ["profile", "add"], ["profile", "sync"]]) {
     const help = helpScreen(...args, "--help");
@@ -863,7 +877,7 @@ test("--full-help prints the overview plus every subcommand's help, the profile 
     "agent profile check",
     "agent profile settings export\n",
     "agent codex mobile\n",
-    "agent claude mcp\n",
+    "agent mcp\n",
     "agent shell\n",
     "agent shell clis\n",
     "agent start",

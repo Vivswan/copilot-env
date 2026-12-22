@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { classifyMcpEntry } from "../../src/harness/claude/mcp_registration.ts";
+import { CLAUDE_MCP_CLIENT } from "../../src/harness/claude/mcp_registration.ts";
+import { classifyMcpEntry } from "../../src/harness/wiring/mcp_entry.ts";
 import { PROJECT_ROOT } from "../../src/lib/self/root.ts";
 import { expect, test } from "../helpers/testing.ts";
 
@@ -42,7 +43,8 @@ test(".claude-plugin manifests parse and list skills that exist", () => {
           command: String(declared.command).replaceAll("${CLAUDE_PLUGIN_ROOT}", PROJECT_ROOT),
         };
   expect(existsSync(entry?.command ?? ""), "the plugin's launcher").toBe(true);
-  if (process.platform !== "win32") expect(classifyMcpEntry(entry, null)).toBe("ours-current");
+  if (process.platform !== "win32")
+    expect(classifyMcpEntry(entry, CLAUDE_MCP_CLIENT, null)).toBe("ours-current");
 
   // The skill's example registration is what a user pastes into a project .mcp.json: it must
   // parse, and it must spawn the same `agent profile mcp --serve` the plugin does.

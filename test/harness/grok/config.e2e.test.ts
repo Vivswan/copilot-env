@@ -46,10 +46,15 @@ import {
 import { pinGrokVersion } from "../../../src/harness/grok/version.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import { grokUserAgentFor } from "../../../src/harness/wiring/direct_user_agent.ts";
+import {
+  DOLLAR_BRACE_PATH,
+  managedMcpEntry,
+  resolveExecutablePath,
+} from "../../../src/harness/wiring/mcp_entry.ts";
 import { withDryRun } from "../../../src/lib/fs/dry_run.ts";
 import { renderDryRun } from "../../../src/lib/fs/dry_run_report.ts";
 import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
-import { parseToml } from "../../../src/lib/text/toml.ts";
+import { parseToml, stringifyToml } from "../../../src/lib/text/toml.ts";
 import { copilotApiResolvePort } from "../../../src/proxy/port.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { OwnershipLedger } from "../../../src/store/ownership.ts";
@@ -603,7 +608,13 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
       () => configureGrokConfig(write, { quiet: false, fetchImpl: refusing }),
       { writeReports: true },
     );
-    expect(config()).toEqual({});
+    // No table, yet the web-search server: it serves with the credential alone, no identity of grok's.
+    const serverAlone = {
+      mcp_servers: {
+        "copilot-env": managedMcpEntry(resolveExecutablePath("gh"), DOLLAR_BRACE_PATH),
+      },
+    };
+    expect(config()).toEqual(serverAlone);
     expect(refused.all.split(reason).length - 1).toBe(1);
     expect(refused.all).not.toContain("the Grok picker is empty");
     expect(refused.all).toContain(
@@ -634,10 +645,10 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
 
     // The seat refusing again: the tables and the roles we wrote go, with a pinned list or without.
     await configureGrokConfig(write, { quiet: false, fetchImpl: refusing });
-    expect(config()).toEqual({});
+    expect(config()).toEqual(serverAlone);
     setPicker("claude-haiku-5.5,gpt-4o-mini");
     await configureGrokConfig(write, { quiet: false, fetchImpl: refusing });
-    expect(config()).toEqual({});
+    expect(config()).toEqual(serverAlone);
 
     // A launch's quiet re-render after that, the list still pinned: no request, no table (it never
     // creates what the explicit pass refused, which would launch into the 400), so the start meets
@@ -649,7 +660,7 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
     };
     await configureGrokConfig(write, { quiet: true, fetchImpl: counting });
     expect(fetches).toBe(0);
-    expect(config()).toEqual({});
+    expect(config()).toEqual(serverAlone);
     const start = grokLaunchable(null);
     if (!("refused" in start)) throw new Error("expected the start refused");
     expect(start.refused).toContain("the default profile's Grok picker is empty");
@@ -1049,6 +1060,63 @@ test("a dry run's change row shows a base_url by host and path alone on both sid
     expect(rendered).toContain("base_url  <unparseable base_url> -> http://127.0.0.1:4141/v1");
     expect(rendered).not.toContain("SECRET-VALUE");
     expect(rendered).not.toContain("api-key");
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: the Direct default's web-search server missing from grok's own MCP
+// list, or landing on a proxy default, under a named profile, or with the key off.
+test("a Direct default write registers the MCP server while grok.wire-mcp is on; a proxy write, the key off, and a named write leave none of ours", async () => {
+  isolate();
+  try {
+    const servers = (profile: Profile = null): unknown => config(profile).mcp_servers;
+    const ours = managedMcpEntry(resolveExecutablePath("gh"), DOLLAR_BRACE_PATH);
+    await configureGrokConfig(WRITE, LOUD);
+    expect(servers()).toEqual({ "copilot-env": ours });
+
+    await configureGrokConfig({ mode: "proxy", credential: STATIC }, LOUD);
+    expect(servers()).toBeUndefined();
+
+    await configureGrokConfig(WRITE, LOUD);
+    expect(servers()).toEqual({ "copilot-env": ours });
+
+    new CopilotEnvConfig().set({ "grok.wire-mcp": false });
+    await configureGrokConfig(WRITE, LOUD);
+    expect(servers()).toBeUndefined();
+
+    new CopilotEnvConfig().set({ "grok.wire-mcp": true });
+    await configureGrokConfig({ ...WRITE, profile: WORK }, LOUD);
+    expect(servers(WORK)).toBeUndefined();
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: the uninstall strip, saving for the MCP table alone, persisting the
+// deletion of a `models` that was not a table (a hand-edit) or an empty table of the user's own:
+// a value gone for a save the strip never made before.
+test("the uninstall strip taking the MCP table alone leaves a `models` or `model` that is not a table, or an empty one, as it is", () => {
+  isolate();
+  try {
+    const home = defaultGrokHome();
+    mkdirSync(home, { recursive: true });
+    const server = {
+      "copilot-env": managedMcpEntry(resolveExecutablePath("gh"), DOLLAR_BRACE_PATH),
+    };
+    writeFileSync(
+      grokConfigPath(home),
+      stringifyToml({ models: ["mine"], model: ["theirs"], mcp_servers: server }),
+    );
+    removeGrokDefaultWiring();
+    expect(config()).toEqual({ models: ["mine"], model: ["theirs"] });
+
+    writeFileSync(
+      grokConfigPath(home),
+      stringifyToml({ models: {}, model: {}, mcp_servers: server }),
+    );
+    removeGrokDefaultWiring();
+    expect(config()).toEqual({ models: {}, model: {} });
   } finally {
     cleanup();
   }

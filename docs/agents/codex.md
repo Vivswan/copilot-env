@@ -36,3 +36,10 @@ agent config set codex.host true    # false removes the farm again
 - **What builds the farm, what it holds, and what removes it** are on the [files page](../reference/files.md#codex).
 - **`agent profile env` exports `CODEX_HOME`** whenever `codex.host` is on (the farm path, built or not) or `codex.home` is set (the path itself); the next wiring pass creates what is missing.
 - **`agent profile check --codex` / `agent health`** report any drift between the key and the disk.
+
+## Web search
+
+Codex's own web search (`web_search = "live"`) rides the Responses API it speaks natively. The copilot-env web-search MCP server, the one every managed agent gets ([Claude](claude.md#web-search-for-claude-code)), is registered beside it:
+
+- **A Direct default registers `[mcp_servers.copilot-env]` in `config.toml`** while `codex.wire-mcp` is on; a proxy default, or the key off, removes it at the next pass. Your other `[mcp_servers.*]` tables stay.
+- **No PATH is added for the server:** Codex starts a server with its own PATH, so a `gh-cli` credential needs `gh` on the PATH Codex runs with.

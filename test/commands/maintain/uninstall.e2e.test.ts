@@ -20,6 +20,10 @@ import {
   runUninstall,
 } from "../../../src/commands/maintain/uninstall.ts";
 import { Credential } from "../../../src/copilot/auth/credential.ts";
+import {
+  ANTIGRAVITY_MCP_FILE,
+  antigravityMcpConfigPath,
+} from "../../../src/harness/antigravity/mcp_registration.ts";
 import { configureClaudeConfig } from "../../../src/harness/claude/config.ts";
 import type { ClaudeDesktopOwnedArtifacts } from "../../../src/harness/claude/desktop/entry.ts";
 import { CLAUDE_DESKTOP_CLAIM } from "../../../src/harness/claude/desktop/entry.ts";
@@ -27,16 +31,14 @@ import {
   CLAUDE_DESKTOP_DIR_ENV,
   desktopLibraryDirUnder,
 } from "../../../src/harness/claude/desktop/library.ts";
-import {
-  claudeJsonPath,
-  registerClaudeMcpServer,
-} from "../../../src/harness/claude/mcp_registration.ts";
+import { CLAUDE_MCP_FILE, claudeJsonPath } from "../../../src/harness/claude/mcp_registration.ts";
 import { settingsPathFor } from "../../../src/harness/claude/paths.ts";
 import { WEBSEARCH_DENY_RULE } from "../../../src/harness/claude/web_search.ts";
 import { AGENT_CLIS } from "../../../src/harness/cli/clis.ts";
 import { configureCodexConfig } from "../../../src/harness/codex/config.ts";
 import { codexConfigPath, codexProfileConfigPath } from "../../../src/harness/codex/paths.ts";
 import type { HarnessId } from "../../../src/harness/harness.ts";
+import { registerMcpJsonServer } from "../../../src/harness/wiring/mcp_json_file.ts";
 import { pointCurrentAt } from "../../../src/install/installer.ts";
 import { INSTALL_MANIFEST_FILE } from "../../../src/install/manifest.ts";
 import type { FileChange } from "../../../src/lib/fs/dry_run.ts";
@@ -398,7 +400,7 @@ test("uninstall never touches a user's own deny on a foreign config (registratio
     permissions: { deny: [WEBSEARCH_DENY_RULE] }, // the user's own rule, never claimed
   });
   writeFileSync(settingsPathFor(claudeHome), settingsText);
-  expect(registerClaudeMcpServer()).toBe(true); // a leftover registration
+  expect(registerMcpJsonServer(CLAUDE_MCP_FILE)).toBe(true); // a leftover registration
 
   await runUninstall({ yes: true }, sandboxRoot());
 
@@ -609,7 +611,8 @@ function desktopEntry(): string {
 function plantPlanFixture(proxyHome: string, claudeHome: string, codexHome: string): PlanFixture {
   mkdirSync(claudeHome, { recursive: true });
   configureClaudeConfig(claudeHome, { credential: COMMAND, mode: "direct", direct: null });
-  expect(registerClaudeMcpServer()).toBe(true); // our MCP entry is in .claude.json
+  expect(registerMcpJsonServer(CLAUDE_MCP_FILE)).toBe(true); // our MCP entry is in .claude.json
+  expect(registerMcpJsonServer(ANTIGRAVITY_MCP_FILE)).toBe(true); // and in agy's mcp_config.json
   new CopilotEnvState().commitProfile(WORK, {
     credential: { kind: "stored", provider: "gh-token", token: "ghp_work" },
     mode: "direct",
@@ -667,6 +670,7 @@ function expectPlanNamesFixture(ctx: UninstallCtx, fx: PlanFixture, claudeHome: 
   expect(ctx.targets.shellFiles).toEqual([fx.rc]);
   expect(claudeJsonPath()).toBe(join(claudeHome, ".claude.json"));
   expect(harnessTargets(ctx, "claude").mcpRegistration).toBe(claudeJsonPath());
+  expect(harnessTargets(ctx, "antigravity").mcpRegistration).toBe(antigravityMcpConfigPath());
   expect(plannedDesktopArtifacts(ctx).metaRewrite).toBe(join(fx.library, "_meta.json"));
   expect(ctx.targets.profiles.map((p) => p.name)).toEqual([WORK]);
   expect(plannedClaudeArtifacts(ctx, WORK)).toEqual([settingsPathFor(claudeHome, WORK)]);

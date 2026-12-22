@@ -393,7 +393,6 @@ graph TD
   cli --> commands
   cli --> lib
   commands --> autoupdate
-  commands --> claude
   commands --> codex
   commands --> copilot
   commands --> harness
@@ -411,8 +410,9 @@ graph TD
   harness --> codex
   harness --> copilot
   harness --> grok
-  harness --> opencode
   harness --> install
+  harness --> mcp
+  harness --> opencode
   harness --> proxy
   harness --> store
   harness --> lib

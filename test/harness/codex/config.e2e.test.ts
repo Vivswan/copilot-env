@@ -25,6 +25,7 @@ import { runHarness } from "../../../src/harness/landing.ts";
 import { agentLauncherCommand, proxyTokenCommand } from "../../../src/harness/launcher.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import { FALLBACK_CODEX_UA_VERSION } from "../../../src/harness/wiring/direct_user_agent.ts";
+import { managedMcpEntry, resolveExecutablePath } from "../../../src/harness/wiring/mcp_entry.ts";
 import type { CommandLook } from "../../../src/lib/os/command.ts";
 import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
 import { asRecord } from "../../../src/lib/text/json.ts";
@@ -1531,4 +1532,46 @@ test("agent profile check --codex reports a Direct config's service_tier line an
     });
     expect(asRecord(parse(readFileSync(configPath, "utf8"))).service_tier).toBe(tier);
   }
+});
+
+// What would drift silently: the Direct default's web-search server missing from Codex's own MCP
+// list, or landing on a proxy default (the daemon serves web search), under a named profile, or
+// with the key off, or taking a user's own server table with it.
+test("a Direct default write registers the MCP server while codex.wire-mcp is on; a proxy write, the key off, and a named write leave none of ours, a user's table standing throughout", () => {
+  isolate();
+  const codexHome = join(dir, ".codex");
+  const configPath = join(codexHome, "config.toml");
+  const servers = (): Record<string, unknown> =>
+    asRecord(asRecord(parse(readFileSync(configPath, "utf8"))).mcp_servers);
+  const other = { command: "npx", args: ["-y", "other-server"] };
+  const ours = managedMcpEntry(resolveExecutablePath("gh"), null);
+
+  configureCodexConfig(codexHome, { mode: "direct", direct: DIRECT_NONE, credential: COMMAND });
+  expect(servers()).toEqual({ "copilot-env": ours });
+
+  const doc = asRecord(parse(readFileSync(configPath, "utf8")));
+  asRecord(doc.mcp_servers).other = other;
+  writeFileSync(configPath, stringify(doc));
+  configureCodexConfig(codexHome, {
+    mode: "proxy",
+    baseUrl: "http://localhost:4141/v1",
+    credential: COMMAND,
+  });
+  expect(servers()).toEqual({ other });
+
+  configureCodexConfig(codexHome, { mode: "direct", direct: DIRECT_NONE, credential: COMMAND });
+  expect(servers()).toEqual({ other, "copilot-env": ours });
+
+  new CopilotEnvConfig().set({ "codex.wire-mcp": false });
+  configureCodexConfig(codexHome, { mode: "direct", direct: DIRECT_NONE, credential: COMMAND });
+  expect(servers()).toEqual({ other });
+
+  new CopilotEnvConfig().set({ "codex.wire-mcp": true });
+  configureCodexConfig(codexHome, {
+    mode: "direct",
+    direct: DIRECT_NONE,
+    credential: COMMAND,
+    profile: parseProfileName("work"),
+  });
+  expect(servers()).toEqual({ other });
 });

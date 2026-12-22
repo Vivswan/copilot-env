@@ -34,7 +34,7 @@ Claude-3p/, Claude/
 
 What each holds:
 
-- **`config.toml`:** the `copilot-env` model provider for the default and each profile, and the `model_catalog_json` reference.
+- **`config.toml`:** the `copilot-env` model provider for the default and each profile, the `model_catalog_json` reference, and the `[mcp_servers.copilot-env]` web-search server on a Direct default while `codex.wire-mcp` is on ([web search](../agents/codex.md#web-search)).
 - **`<name>.config.toml`:** the named profile's Codex selector, the top-level `model_provider` that `codex --profile <name>` layers over `config.toml` ([profiles](../use/profiles.md#named-profiles)).
 - **`config.toml.copilot-env-mobile.bak`:** a backup of the Codex config for the pairing. `agent codex mobile` removes it on a clean finish.
 - **`.env`:** rewritten without the `COPILOT_ENV_GH_TOKEN` line an older release baked in. The 4.0.0 migration does it through `agent update`, in every known Codex home.
@@ -52,7 +52,7 @@ The `config.toml` writers:
 The `config.toml` removers:
 
 - **`agent profile <name> del`** strips that profile's provider.
-- **`agent uninstall`** strips the copilot-env wiring in every known Codex home.
+- **`agent uninstall`** strips the copilot-env wiring in every known Codex home, the MCP server table included; `agent mcp --remove` and a proxy or opted-out default pass take the table alone.
 
 The `<name>.config.toml` writers and removers:
 
@@ -79,8 +79,8 @@ What each holds:
 The `settings.json` writers and removers:
 
 - **The default Claude wiring passes:** `agent profile add` / `sync`, `agent profile launch` (`cl`) when the default is proxy or unwired, `agent settings import`, `agent profile settings import`.
-- **`agent claude mcp --remove`** drops the deny; **the 4.0.0 migration** inlines the helper.
-- **Removed:** `agent uninstall` strips the wiring; it and `agent claude mcp --remove` remove the file when nothing else is in it.
+- **`agent mcp --remove`** drops the deny; **the 4.0.0 migration** inlines the helper.
+- **Removed:** `agent uninstall` strips the wiring; it and `agent mcp --remove` remove the file when nothing else is in it.
 
 The `settings-<name>.json` writers: `agent profile <name> add` / `sync`, `agent sync`, `cl --profile` / `cx --profile`, `agent settings import`, `agent profile <name> settings import`, the 4.0.0 migration.
 
@@ -88,7 +88,7 @@ The `~/.claude.json` registration:
 
 - **Added by** direct Claude wiring while `claude.wire-mcp` is on: `agent profile add`, `agent profile sync`, `agent settings import`, `agent profile settings import`.
 - **Removed by** proxy wiring (`agent profile add`, `agent profile sync`, `cl` rewiring a proxy default, `agent settings import`, `agent profile settings import`).
-- **Removed too by** direct wiring with `claude.wire-mcp` off, `agent claude mcp --remove`, and `agent uninstall`.
+- **Removed too by** direct wiring with `claude.wire-mcp` off, `agent mcp --remove`, and `agent uninstall`.
 
 ## Claude Desktop
 
@@ -115,19 +115,23 @@ What removes an entry:
 
 ## Antigravity
 
-| File                                             | Written by           | Removed by        |
-| ------------------------------------------------ | -------------------- | ----------------- |
-| `~/.gemini/antigravity-cli/settings.json`        | a wiring pass, below | `agent uninstall` |
-| `<copilot-env home>/antigravity/<name>.env.json` | every wiring pass    | below             |
+| File                                             | Written by                   | Removed by        |
+| ------------------------------------------------ | ---------------------------- | ----------------- |
+| `~/.gemini/antigravity-cli/settings.json`        | a wiring pass, below         | `agent uninstall` |
+| `~/.gemini/config/mcp_config.json`               | a Direct default pass, below | below             |
+| `<copilot-env home>/antigravity/<name>.env.json` | every wiring pass            | below             |
 
 What each holds:
 
 - **`settings.json`:** the keys copilot-env manages in agy's settings, each claimed when set; none today (agy 1.5.25 takes the whole wiring from its environment), so no pass creates, reads, or touches the file. A key the table drops goes at the next pass, the file with it when emptied.
+- **`mcp_config.json`:** agy's own MCP server list (what `agy mcp add` writes; the Antigravity IDE reads it too), with the `copilot-env` web-search server in it ([how agy is wired](../agents/antigravity.md#how-agy-is-wired)). Your other servers stay.
 - **`<name>.env.json`:** the rendering `agent profile env` exports and `ag` composes ([Antigravity](../agents/antigravity.md#how-agy-is-wired)): the gateway URL, the credential value, the wire, the headers, the picker.
 
 When each is written and removed:
 
 - **`settings.json`:** written by an Antigravity wiring pass, only while copilot-env manages a key there. `agent uninstall` removes the keys it set, and the file when emptied.
+- **`mcp_config.json`:** the `copilot-env` entry is written by a Direct default pass while `antigravity.wire-mcp` is on, and removed by a proxy or opted-out default pass, `agent mcp --remove`, and `agent uninstall`, the file with it when nothing else is in it.
+- **A symlinked `mcp_config.json`** keeps its link: the last entry's take-back empties the file behind it instead of deleting the link.
 - **`<name>.env.json`:** written by every Antigravity wiring pass, one rendering per profile. `agent profile <name> del` and `agent uninstall` remove it.
 
 The writers: `agent profile [<name>] add` / `sync`, `agent sync`, `ag` / `ag --profile` (the proxy or unwired default, and every named profile), `agent settings import`, `agent profile [<name>] settings import`. The explicit passes name the rendering they wrote, created or rewritten or unchanged; the launchers' reuse of a stored rendering is quiet.
@@ -143,6 +147,7 @@ The writers: `agent profile [<name>] add` / `sync`, `agent sync`, `ag` / `ag --p
 What each holds:
 
 - **`config.toml`:** the default profile's `[model.<id>]` tables, one per picker model, and the `[models]` roles that select the first ([Grok](../agents/grok.md#how-grok-is-wired)). Your own tables and keys stay; grok's own additions too. Two signals mark what copilot-env wrote: the entry in its own `state.json` (`ownership`) and the table's `env_key = "COPILOT_ENV_GROK_API_KEY"`; a later pass removes exactly those tables and roles.
+- **`config.toml` holds the `[mcp_servers.copilot-env]` web-search server too,** on a Direct default while `grok.wire-mcp` is on; the table is known by its shape, the launcher it runs.
 - **`<name>/`:** a named profile's whole `GROK_HOME`: its `config.toml` with that profile's tables, and what grok writes there (sessions, logs, `auth.json`). A shell `GROK_HOME` naming one of these never redirects the default profile's wiring: the default keeps `~/.grok`.
 - **`<name>.env.json`:** the rendering `agent profile env` exports and `gk` composes: the credential value the tables read; `default.env.json` for the default credential.
 - **Who reads them:** `gk` / `gk --profile <name>`, `agent profile [<name>] env`, `agent profile [<name>] check --grok`, and `agent health`.
@@ -150,7 +155,7 @@ What each holds:
 
 When each is written and removed:
 
-- **`config.toml`:** written by every default Grok wiring pass. `agent uninstall` removes the tables and roles copilot-env set, nothing else; the file is written back from its parsed values, so a comment in it does not survive the strip (nor a wiring pass).
+- **`config.toml`:** written by every default Grok wiring pass. `agent uninstall` removes the tables, roles, and MCP server table copilot-env set, nothing else (`agent mcp --remove` and a proxy or opted-out default pass take the MCP server table alone); the file is written back from its parsed values, so a comment in it does not survive the strip (nor a wiring pass).
 - **`<name>/`:** written by every named Grok wiring pass. `agent profile <name> del` and `agent uninstall` remove it whole.
 - **`<name>.env.json`:** written by every Grok wiring pass, one rendering per profile. `agent profile <name> del` and `agent uninstall` remove it.
 
@@ -174,6 +179,7 @@ The explicit passes name the rendering they wrote, created or rewritten or uncha
 What each holds:
 
 - **`opencode.json`:** the default profile's `copilot-env` provider entry, one model per picker model on the route Copilot lists for it, its key file named as `{file:<path>}`, and the `model` selection that picks the first ([OpenCode](../agents/opencode.md)). A sync rewrites the entry's name, package, base URL, key reference, Direct headers, and whole model map; every other provider and key stays, `providers.github-copilot` and a `model` of your own included.
+- **`opencode.json` holds the `mcp.servers.copilot-env` web-search server too,** on a Direct default while `opencode.wire-mcp` is on ([how OpenCode is wired](../agents/opencode.md#how-opencode-is-wired)); the entry is known by its shape, the launcher it runs.
 - **`opencode.jsonc`** beside it is yours: never written, never read for the wiring. `agent health` names it in one row; of the global pair OpenCode reads it last, so a key it sets wins over `opencode.json` (a project config overrides both).
 - **`<name>/`:** a named profile's whole `OPENCODE_CONFIG_DIR`: its `opencode.json` with that profile's entry, and the `opencode.db` OpenCode writes there as its `OPENCODE_DB` (the log stays in OpenCode's data dir, `$XDG_DATA_HOME/opencode/log/`, default `~/.local/share/opencode/log/`). A shell `OPENCODE_CONFIG_DIR` or `OPENCODE_DB` naming one of these never redirects the default profile's wiring: the default keeps OpenCode's own dirs.
 - **`<name>.key`:** the credential value the entry reads through `{file:...}`: the GitHub token on Direct, the daemon's key on the proxy; `default.key` for the default profile. Nothing of it is written into `opencode.json`.
@@ -183,7 +189,7 @@ What each holds:
 
 When each is written and removed:
 
-- **`opencode.json`:** written by every default OpenCode wiring pass. `agent uninstall` removes the managed fields of the `copilot-env` entry and leaves your own keys inside it (the entry goes once nothing remains); `model` goes only while it still holds the exact string copilot-env wrote.
+- **`opencode.json`:** written by every default OpenCode wiring pass. `agent uninstall` removes the managed fields of the `copilot-env` entry and leaves your own keys inside it (the entry goes once nothing remains), the MCP server too; `model` goes only while it still holds the exact string copilot-env wrote. `agent mcp --remove` and a proxy or opted-out default pass take the MCP server alone.
 - **`<name>/`:** written by every named OpenCode wiring pass. `agent profile <name> del` and `agent uninstall` remove it whole, the database inside included.
 - **`<name>.key`:** written by every OpenCode wiring pass, one per profile. `agent profile <name> del` and `agent uninstall` remove it.
 

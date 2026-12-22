@@ -5,6 +5,7 @@ import { isDirectBaseUrl } from "../../copilot/integration_identity.ts";
 import { isClaudeModelId } from "../../copilot/models/model_ids.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import * as fs from "../../lib/fs/facade.ts";
+import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { caught, printKeyValue, scannable } from "../../lib/terminal/message.ts";
 import { copilotApiResolvePort, expectedProxyPort } from "../../proxy/port.ts";
 import type { ProfileName } from "../../store/profile.ts";
@@ -24,12 +25,14 @@ import {
 } from "../provider_mode.ts";
 import { resolvedDirectToken, withPlannedWrite } from "../wiring/credential.ts";
 import { directWiringFor } from "../wiring/direct.ts";
+import { plannedMcpJsonRemoval, removeMcpJsonRegistration } from "../wiring/mcp_json_file.ts";
 import {
   CLAUDE_CREDENTIAL_POLICY,
   claudeProfileArtifacts,
   configureClaudeConfig,
   removeClaudeDefaultWiring,
   removeClaudeProfile,
+  syncDefaultWebSearch,
 } from "./config.ts";
 import {
   CLAUDE_DESKTOP_CLAIM,
@@ -42,13 +45,12 @@ import { printClaudeDesktopCheck, reconcileClaudeDesktopWiring } from "./desktop
 import { detectClaudeDirect } from "./direct_probe.ts";
 import { AUTH_TOKEN_ENV, BASE_URL_ENV, inspectClaudeWiring } from "./inspect.ts";
 import { claudeLaunch, claudeLiveLaunch, managedClaudeBaseUrl } from "./launch.ts";
-import {
-  claudeJsonPath,
-  plannedClaudeMcpRemoval,
-  removeClaudeMcpRegistration,
-} from "./mcp_registration.ts";
+import { CLAUDE_MCP_FILE, claudeJsonPath, claudeMcpRegistrar } from "./mcp_registration.ts";
 import { resolveClaudeHome, settingsPathFor } from "./paths.ts";
 import { WEB_SEARCH_DENY_CLAIM } from "./web_search.ts";
+
+/** The take-back's notice, on stderr with the rest of `agent mcp --remove`'s report. */
+const logger = createStderrLogger();
 
 /** An exact-path OWNED WebSearch deny is stripped even from a foreign-edited config, ownership
  *  being the proof; the MCP registration is the deny's web-search replacement, so it goes only once
@@ -56,7 +58,7 @@ import { WEB_SEARCH_DENY_CLAIM } from "./web_search.ts";
  *  sweep takes exactly what the dry run named. The profiles' files went with their profiles. */
 function claudeUninstall(): UninstallPlan {
   const claudeHome = resolveClaudeHome();
-  const mcpRegistration = plannedClaudeMcpRemoval();
+  const mcpRegistration = plannedMcpJsonRemoval(CLAUDE_MCP_FILE);
   const desktop = listClaudeDesktopOwnedArtifacts();
   return {
     targets: { claudeHome, mcpRegistration, desktop },
@@ -79,7 +81,7 @@ function claudeUninstall(): UninstallPlan {
         );
       } else if (mcpRegistration !== null) {
         try {
-          removeClaudeMcpRegistration();
+          removeMcpJsonRegistration(CLAUDE_MCP_FILE);
         } catch (e) {
           consola.warn(
             caught(e, (message) => `could not remove the copilot-env MCP registration: ${message}`),
@@ -202,6 +204,15 @@ export function claudeHarness(): Harness {
     },
     providerEnvPrefixes: ["ANTHROPIC_", "CLAUDE_"],
     claims: [WEB_SEARCH_DENY_CLAIM, CLAUDE_DESKTOP_CLAIM],
+    // The pair applied in place of a take-back (the key still on) is a registration not removed.
+    mcp: claudeMcpRegistrar(() => {
+      const home = resolveClaudeHome();
+      const { denyRemoved, registration } = syncDefaultWebSearch(home);
+      if (denyRemoved && !fs.dryRunActive()) {
+        logger.info(`  managed WebSearch deny removed from ${settingsPathFor(home)}`);
+      }
+      return registration ?? "failed";
+    }),
     health: {
       home: () => resolveClaudeHome(),
       liveStart: (home, profile) => ({ kind: "launch", launch: claudeLiveLaunch(home, profile) }),

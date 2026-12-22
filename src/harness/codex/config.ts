@@ -24,6 +24,7 @@ import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../la
 import { readTomlConfig, type TomlConfigRead } from "../toml_config.ts";
 import { type CredentialWiring, reservePlannedPort } from "../wiring/credential.ts";
 import { codexUserAgent } from "../wiring/direct_user_agent.ts";
+import { settleTomlMcpServers } from "../wiring/mcp_toml_file.ts";
 import {
   type CatalogFileVerdict,
   generateCodexModelCatalog,
@@ -37,6 +38,7 @@ import {
 } from "./catalog/reference.ts";
 import { knownCodexHomes } from "./home.ts";
 import { AUTHORIZATION_HEADER } from "./inspect.ts";
+import { CODEX_MCP_FILE } from "./mcp_registration.ts";
 import {
   CODEX_PROVIDER_ID,
   codexConfigPath,
@@ -361,6 +363,12 @@ export function configureCodexConfig(codexHome: string, request: CodexWriteReque
   writeTopLevelKeys(doc, request, profile, current === null);
   const catalog = profile === null ? writeCatalogReference(doc) : null;
   writeProviderTable(doc, request, profile);
+  // The web-search MCP server is the Direct default's alone: the proxy serves web search itself.
+  if (profile === null) {
+    const wire =
+      request.mode === "direct" && new CopilotEnvConfig().wireMcpEnabled("codex.wire-mcp");
+    settleTomlMcpServers(doc, wire, CODEX_MCP_FILE, hostConfig);
+  }
   // `codex --profile <name>` flips ONLY the provider; the user's own keys in the profile file
   // (model pins etc.) survive.
   if (profileFile !== null) profileFile.doc.model_provider = providerId;
@@ -464,6 +472,7 @@ export function removeCodexProfile(codexHome: string, name: ProfileName): void {
  *   model_catalog_json             -> only when it denotes the generated catalog the caller is
  *                                     about to delete (a dangling reference is a startup error)
  *   web_search                     -> only the managed "live", and only when the selector was ours
+ *   [mcp_servers.copilot-env]      -> ours by shape (the shared judge)
  */
 export function removeCodexDefaultWiring(codexHome: string): void {
   const configPath = codexConfigPath(codexHome);
@@ -500,6 +509,7 @@ export function removeCodexDefaultWiring(codexHome: string): void {
     delete doc.web_search;
     changed = true;
   }
+  if (settleTomlMcpServers(doc, false, CODEX_MCP_FILE, configPath).changed) changed = true;
   if (changed) saveCodexToml(configPath, doc);
   // Never claim-drop before the artifact write actually landed.
   if (catalogWasReferenced) new OwnershipLedger().release(CODEX_CATALOG_CLAIM, configPath);

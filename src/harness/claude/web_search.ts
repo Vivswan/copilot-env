@@ -6,11 +6,9 @@ import { isRecord } from "../../lib/text/json.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
 import type { ProfileMode } from "../../store/env_state.ts";
 import { type OwnedArtifact, OwnershipLedger } from "../../store/ownership.ts";
-import {
-  claudeJsonPath,
-  prepareClaudeMcpRemoval,
-  registerClaudeMcpServer,
-} from "./mcp_registration.ts";
+import type { McpRemovalOutcome } from "../wiring/mcp_entry.ts";
+import { prepareMcpJsonRemoval, registerMcpJsonServer } from "../wiring/mcp_json_file.ts";
+import { CLAUDE_MCP_FILE, claudeJsonPath } from "./mcp_registration.ts";
 
 // Warnings go to stderr.
 const logger = createStderrLogger();
@@ -21,6 +19,12 @@ export const WEBSEARCH_DENY_RULE = "WebSearch";
 /** The settings.json files whose `permissions.deny` WE gave the WebSearch entry (the ledger's JSON key: never rename). */
 export const WEB_SEARCH_DENY_CLAIM: OwnedArtifact = { key: "webSearchDenyPaths" };
 
+/** A step of the pair, run for its effect alone. */
+type WebSearchPairStep = () => void;
+
+/** `after` answers what the registration's take-back found, null where the pair took nothing back. */
+type WebSearchAfterStep = () => McpRemovalOutcome | null;
+
 /**
  * The web-search pair around the settings save: `before` runs once the home exists and before the
  * save (the registration, whose answer the deny depends on), `after` a file write the save must
@@ -28,14 +32,20 @@ export const WEB_SEARCH_DENY_CLAIM: OwnedArtifact = { key: "webSearchDenyPaths" 
  * bookkeeping). `after` and `commit` run only after a successful save, so a failed write leaves
  * ledger and files consistent and a retry can still recover.
  */
-type WebSearchPairStep = () => void;
-const NO_STEP: WebSearchPairStep = () => {};
 export interface WebSearchPair {
   before: WebSearchPairStep;
   commit: WebSearchPairStep;
-  after: WebSearchPairStep;
+  after: WebSearchAfterStep;
 }
-export const NO_PAIR: WebSearchPair = { before: NO_STEP, commit: NO_STEP, after: NO_STEP };
+
+/** A half with nothing to do. */
+const NO_STEP: WebSearchPairStep = () => {};
+
+/** An `after` that took nothing back. */
+const NO_AFTER: WebSearchAfterStep = () => null;
+
+/** The pair of a write with no web-search work. */
+export const NO_PAIR: WebSearchPair = { before: NO_STEP, commit: NO_STEP, after: NO_AFTER };
 
 /**
  * Ownership is the exact settings PATH the entry was added to: a deny the user already had, or one
@@ -67,8 +77,18 @@ function applyManagedWebSearchDeny(
     // ours to delete. The inverse (saved, record failed) merely orphans our one line: the
     // acceptable direction.
     commit: () => new OwnershipLedger().record(WEB_SEARCH_DENY_CLAIM, settingsPath),
-    after: NO_STEP,
+    after: NO_AFTER,
   };
+}
+
+/** Whether the document denies the builtin (ours or the user's). */
+export function hasWebSearchDeny(doc: Record<string, unknown>): boolean {
+  const permissions = isRecord(doc.permissions) ? doc.permissions : null;
+  return (
+    permissions !== null &&
+    Array.isArray(permissions.deny) &&
+    permissions.deny.includes(WEBSEARCH_DENY_RULE)
+  );
 }
 
 export function stripManagedWebSearchDeny(
@@ -88,7 +108,7 @@ export function stripManagedWebSearchDeny(
   return {
     before: NO_STEP,
     commit: () => ledger.release(WEB_SEARCH_DENY_CLAIM, settingsPath),
-    after: NO_STEP,
+    after: NO_AFTER,
   };
 }
 
@@ -105,11 +125,11 @@ export function prepareWebSearchPair(
   mode: ProfileMode,
   settingsPath: string,
 ): WebSearchPair {
-  if (mode === "direct" && new CopilotEnvConfig().wireMcpEnabled()) {
+  if (mode === "direct" && new CopilotEnvConfig().wireMcpEnabled("claude.wire-mcp")) {
     let landed: WebSearchPair = NO_PAIR;
     return {
       before() {
-        if (registerClaudeMcpServer()) {
+        if (registerMcpJsonServer(CLAUDE_MCP_FILE)) {
           landed = applyManagedWebSearchDeny(doc, settingsPath);
           return;
         }
@@ -132,6 +152,6 @@ export function prepareWebSearchPair(
     };
   }
   const strip = stripManagedWebSearchDeny(doc, settingsPath);
-  const remove = prepareClaudeMcpRemoval();
-  return { before: NO_STEP, commit: strip.commit, after: () => void remove() };
+  const remove = prepareMcpJsonRemoval(CLAUDE_MCP_FILE);
+  return { before: NO_STEP, commit: strip.commit, after: remove };
 }

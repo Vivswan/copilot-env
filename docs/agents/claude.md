@@ -19,13 +19,16 @@ Proxy:   Claude Code -> the builtin WebSearch, as shipped
 ```
 
 - **Wiring Claude direct sets this up by itself,** in Claude Code's user scope. The [files page](../reference/files.md#claude-code) names the commands that add the pair and the ones that take it back.
-- **`agent claude mcp`** prints the wiring status.
+- **`agent mcp`** prints every managed agent's registration and its key.
 - **The pair is opt-out:**
 
 ```bash
-agent claude mcp --remove          # unregister + restore the builtin + remember the opt-out
-agent config set claude.wire-mcp true    # opt back in (applies on the next direct wiring)
+agent mcp --remove                       # unregister from every managed agent + restore the builtin + remember the opt-out
+agent config set claude.wire-mcp true    # opt Claude back in (applies on the next direct wiring)
 ```
+
+- **Every managed agent gets the same server on a Direct default,** in its own config file under its own `<agent>.wire-mcp` key: the [Codex](codex.md#web-search), [Antigravity](antigravity.md#how-agy-is-wired), [Grok](grok.md#how-grok-is-wired), and [OpenCode](opencode.md#how-opencode-is-wired) pages name the file. A proxy default removes it: the proxy serves web search itself.
+- **A server you provide another way** (an MCP client's own server list, say) wants the key off for that agent. For Claude the deny goes with it, so the builtin WebSearch stays reachable and 400s on Direct until you add `"WebSearch"` to `permissions.deny` in `settings.json` yourself.
 
 - **The search model** follows the [`proxy.message-websearch-model`](../reference/configuration.md#proxy) key, shared with the proxy; when a change applies to each is on that page.
 - **With nothing stored,** the tool searches with `gpt-small`: the newest lightweight GPT the credential's catalog lists, else the cheapest Responses model it does list, said on stderr. The [model aliases](../reference/configuration.md#model-aliases) it and the proxy accept are on the configuration page.

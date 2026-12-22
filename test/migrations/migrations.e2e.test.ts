@@ -20,17 +20,15 @@ import {
 import { directHelperCommand, proxyHelperCommand } from "../../src/harness/claude/config.ts";
 import { CLAUDE_DESKTOP_CLAIM } from "../../src/harness/claude/desktop/entry.ts";
 import { CLAUDE_DESKTOP_DIR_ENV, META_FILENAME } from "../../src/harness/claude/desktop/library.ts";
-import { mcpServeArgs } from "../../src/harness/claude/desktop/payload.ts";
-import {
-  claudeJsonPath,
-  inspectMcpRegistration,
-} from "../../src/harness/claude/mcp_registration.ts";
+import { CLAUDE_MCP_FILE, claudeJsonPath } from "../../src/harness/claude/mcp_registration.ts";
 import { managedProxyProvider } from "../../src/harness/codex/config.ts";
 import {
   agentAuthGetArgs,
   agentLauncherCommand,
   proxyTokenCommand,
 } from "../../src/harness/launcher.ts";
+import { mcpServeArgs } from "../../src/harness/wiring/mcp_entry.ts";
+import { inspectMcpJsonRegistration } from "../../src/harness/wiring/mcp_json_file.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import { errMessage } from "../../src/lib/errors/error.ts";
 import { renderDryRun } from "../../src/lib/fs/dry_run_report.ts";
@@ -1508,7 +1506,7 @@ test("4.0.9 profile verb tree: the default's MCP registration moves to `agent pr
   );
   const run = await captureChannels(() => moveProfilesToVerbTree());
   expect(run.all).toContain("default has no complete wiring to re-render");
-  expect(inspectMcpRegistration().status).toBe("ours-current");
+  expect(inspectMcpJsonRegistration(CLAUDE_MCP_FILE).status).toBe("ours-current");
   const doc = JSON.parse(readFileSync(claudeJsonPath(), "utf8")) as {
     mcpServers: Record<string, { args: string[] }>;
   };
@@ -1782,7 +1780,7 @@ function expectVerbTreeClaudeRetargeted(homes: AgentHomes): void {
   const settingsDefault = JSON.parse(readFileSync(join(homes.claudeHome, "settings.json"), "utf8"));
   expect(settingsDefault.apiKeyHelper).toBe(proxyHelperCommand());
   expect(settingsDefault.hand).toBe("kept");
-  expect(inspectMcpRegistration().status).toBe("absent");
+  expect(inspectMcpJsonRegistration(CLAUDE_MCP_FILE).status).toBe("absent");
   const settingsWork = JSON.parse(
     readFileSync(join(homes.claudeHome, "settings-work.json"), "utf8"),
   );

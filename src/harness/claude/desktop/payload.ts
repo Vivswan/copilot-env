@@ -18,6 +18,7 @@ import {
 import type { ManagedMode } from "../../adapter.ts";
 import { agentAuthGetArgs, agentLauncherCommand, proxyTokenArgs } from "../../launcher.ts";
 import { codexUserAgent } from "../../wiring/direct_user_agent.ts";
+import { mcpServeArgs } from "../../wiring/mcp_entry.ts";
 import { readFileUnlessAbsent } from "./library.ts";
 
 /** A leaf in the way is replaced, as the writers always did. */
@@ -56,13 +57,6 @@ export function desktopModelLabel(id: string): string {
 
 /** The provider label Desktop shows (sidebar footer / user menu). */
 export const DESKTOP_DISPLAY_NAME = "GitHub Copilot";
-
-/** The `agent` subcommand a profile's entry spawns, `agent profile [<name>] mcp --serve`: one
- *  spelling for the writer, the two readers below, and the 4.0.9 migration's rewrite of the old
- *  shape. */
-export function mcpServeArgs(profile: Profile): string[] {
-  return ["profile", ...(profile === null ? [] : [profile]), "mcp", "--serve"];
-}
 
 /** The profile selector rides along so a named profile's web search resolves ITS credential (a
  *  named profile never falls back to the default). Rows are Desktop's documented managedMcpServers

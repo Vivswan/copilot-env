@@ -20,6 +20,7 @@ import {
   type GlobalKey,
   type GlobalMapKey,
   type HarnessEnabledKey,
+  type HarnessWireMcpKey,
   type ProfileConfigData,
   type ProfileMapKey,
   registryEntry,
@@ -375,15 +376,17 @@ export class CopilotEnvConfig {
     return scope === "all" || scope === agent;
   }
 
-  wireMcpEnabled(): boolean {
-    return this.wireMcpResolved().value;
+  /** Whether the agent behind `key` registers the web-search MCP server on its Direct default
+   *  (src/harness/<id>/mcp_registration.ts); read only for an agent that is on. */
+  wireMcpEnabled(key: HarnessWireMcpKey): boolean {
+    return this.wireMcpResolved(key).value;
   }
 
-  /** Value and source from ONE snapshot, so `agent claude mcp` never prints a torn pair. */
-  wireMcpResolved(): { value: boolean; source: "stored" | "default" } {
-    const resolved = this.resolve("claude.wire-mcp", { profile: null });
+  /** Value and source from ONE snapshot, so `agent mcp` never prints a torn pair. */
+  wireMcpResolved(key: HarnessWireMcpKey): { value: boolean; source: "stored" | "default" } {
+    const resolved = this.resolve(key, { profile: null });
     return {
-      value: settled("claude.wire-mcp", resolved.value),
+      value: settled(key, resolved.value),
       source: isStoredSource(resolved.source) ? "stored" : "default",
     };
   }

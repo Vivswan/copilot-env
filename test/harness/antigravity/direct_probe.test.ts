@@ -15,7 +15,6 @@ import { parseProfileName } from "../../../src/store/profile.ts";
 import { captureChannels } from "../../helpers/output.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
-/** A named subject: its token baked, its own rendering kept if any. */
 const NAMED = parseProfileName("named");
 
 const DIRECT = directWiring("vscode-chat", DEFAULT_COPILOT_API_BASE);

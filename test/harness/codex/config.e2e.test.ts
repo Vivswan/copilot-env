@@ -59,6 +59,7 @@ let dir = "";
 // The default credential shape: the config names a copilot-env command that prints the credential.
 const COMMAND = { kind: "command" } as const;
 
+// The named subject: the probe runs as it, so its own probe.codex-model override applies.
 const WORK = parseProfileName("work");
 
 afterEach(() => {

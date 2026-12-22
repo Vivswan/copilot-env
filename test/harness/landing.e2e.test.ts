@@ -507,8 +507,7 @@ async function initOn(
 /** The default's probe runs against the resolver command; a named profile's against its token. */
 const PROBED = ["probe:claude:command", "probe:codex:command"];
 
-/** A named profile's probe events: its baked token and itself as the subject, in each (adapter
- *  order: claude, then codex). */
+/** A named profile's probe events, its baked token and itself as the subject in each: claude, then codex. */
 const PROBED_AS = (token: string, name: string) => [
   `probe:claude:static:${token}:as:${name}`,
   `probe:codex:static:${token}:as:${name}`,

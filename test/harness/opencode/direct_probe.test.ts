@@ -14,7 +14,6 @@ import { OPENCODE_PACKAGE_SPECIFIERS } from "../../helpers/agent_files.ts";
 import { captureChannels } from "../../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../../helpers/testing.ts";
 
-/** A named subject: its token baked, its own rendering kept if any. */
 const NAMED = parseProfileName("named");
 
 const HOST = "https://copilot.example";

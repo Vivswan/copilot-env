@@ -3,7 +3,14 @@
 // Aliases are derived from the live catalog so they track new models without hand edits. The proxy's
 // own normalizer already maps `claude-opus-4-8` -> `claude-opus-4.8`, so aliases cover only what it
 // cannot parse: the `[1m]` suffix, reasoning-effort qualifiers, and the friendly shorthands.
-import { bareId, type CatalogModel, ONE_M_SUFFIX } from "./models.ts";
+import type { ModelListEntry } from "./model_list.ts";
+import {
+  bareId,
+  type CatalogModel,
+  catalogModelOf,
+  ONE_M_SUFFIX,
+  parseCatalogModels,
+} from "./models.ts";
 
 interface ParsedModel {
   id: string;
@@ -225,6 +232,51 @@ function parseClaudeModels(catalog: CatalogModel[]): ParsedModel[] {
  *  id alone decides, so a model no catalog lists can be asked about. */
 export function isClaudeModelId(id: string): boolean {
   return parseClaudeModels([{ id: bareId(id), is1m: false }]).length > 0;
+}
+
+/** The aliases of a map (generateAliases) that name a pick: `gpt-latest`, `claude-latest`,
+ *  `<family>`, their `[1m]` twins; the spelling aliases, which respell a catalog id, are left out.
+ *  The listings show these beside the model each resolves to. */
+export function pickAliases(aliases: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(aliases).filter(([alias]) => !isClaudeModelId(alias)));
+}
+
+/** The picks over the catalog rows a listing shows, matched on the VERBATIM id, so a `[1m]` twin
+ *  the listing leaves out casts no vote for its bare sibling; in catalog order, so a tie falls as
+ *  the daemon's own map falls. A row no catalog entry carries (a verified unlisted one) names none. */
+export function pickAliasesOver(
+  catalog: unknown,
+  rows: readonly ModelListEntry[],
+): Record<string, string> {
+  const shown = new Set(rows.map((row) => row.id));
+  return pickAliases(generateAliases(parseCatalogModels(catalog, (id) => shown.has(id))));
+}
+
+/** The pick names copilot-env pushes for these rows, each at the target the daemon's LIVE map
+ *  holds: what the daemon resolves today, whatever the last sync landed. A name the daemon never
+ *  received, or whose target it does not list, is left out; the daemon's own default mappings
+ *  (`codex-auto-review`) are no pick names, so they never show. */
+export function listedAliases(
+  live: Readonly<Record<string, string>>,
+  rows: readonly ModelListEntry[],
+): Record<string, string> {
+  const listed = new Set(rows.map((row) => bareId(row.id)));
+  const names = Object.keys(pickAliases(generateAliases(rows.map(catalogModelOf))));
+  const held: [string, string][] = [];
+  for (const alias of names) {
+    const target = live[alias];
+    if (target !== undefined && listed.has(target)) held.push([alias, target]);
+  }
+  return Object.fromEntries(held);
+}
+
+/** The alias names per model they resolve to, each list in the map's order. */
+export function aliasesByTarget(aliases: Readonly<Record<string, string>>): Map<string, string[]> {
+  const byTarget = new Map<string, string[]>();
+  for (const [alias, target] of Object.entries(aliases)) {
+    byTarget.getOrInsertComputed(target, () => []).push(alias);
+  }
+  return byTarget;
 }
 
 /** One row of the Claude picker list; `familyDefault` marks the same pick the `<family>` alias makes. */

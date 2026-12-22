@@ -323,6 +323,7 @@ async function expectHarnessJsonIsOneDocument(): Promise<void> {
     source: "direct",
     harness: "codex",
     identity: COPILOT_CLI_INTEGRATION_ID,
+    aliases: {},
     models: ["m0", "m1", "m2", "m3", "m4"],
   });
 }
@@ -980,6 +981,60 @@ const PAINTED_LINES = [
   SWITCH_HINT,
 ];
 
+/** PAINTED_SOURCES with two Claude rows (a `[1m]` twin among them) in the CLI identity's catalog on
+ *  the host in use: the one view whose rows a family alias names. */
+function paintedWithClaudeRows(): IdentityViewPage {
+  const claudeRows = [
+    fixtureModel("claude-zeta-5"),
+    fixtureModel("claude-zeta-5[1m]"),
+    fixtureModel("shared"),
+  ];
+  const hosts = PAINTED_SOURCES.survey.hosts.map((host, i) =>
+    i === 0
+      ? {
+          ...host,
+          verdicts: host.verdicts.map((row) =>
+            row.name === COPILOT_CLI_INTEGRATION_ID
+              ? { ...row, verdict: { kind: "accepted" as const, models: claudeRows } }
+              : row,
+          ),
+        }
+      : host,
+  );
+  return {
+    ...PAINTED_VIEW,
+    view: buildIdentityView({ ...PAINTED_SOURCES, survey: { ...PAINTED_SOURCES.survey, hosts } }),
+  };
+}
+
+// What would drift silently: the view's alias column missing while the harness lists carry it
+// (`agent models` with no flag is this view), a `[1m]` row losing the name its bare twin shows, a
+// column widening a view with no alias (PAINTED_LINES above has none), or the document's map
+// naming a spelling alias.
+test("identityViewLines and identityViewJson: a family alias sits beside the model it resolves to and its [1m] twin under an `alias` header, and the document carries the map", async () => {
+  const page = paintedWithClaudeRows();
+  await withColumns(160, () => {
+    const lines = identityViewLines(page);
+    expect(lines.slice(lines.indexOf("") + 1, lines.lastIndexOf(""))).toEqual([
+      "  model              name  1     2     alias  details",
+      "  -----------------  ----  ----  ----  -----  --------",
+      "Acme",
+      "  claude-zeta-5            .d.?  ..??  zeta",
+      "  claude-zeta-5[1m]        .d.?  ..??  zeta",
+      "  extra                    .d.?               unlisted",
+      "  extra[1m]                .d.?               unlisted",
+      "  hidden                   .d.?  ..??         unlisted",
+      "  shared                   .d.?",
+      "  alone                    ..s?",
+      "  wide                     ...?  .d??",
+    ]);
+  });
+  expect((identityViewJson(page) as { aliases: unknown }).aliases).toEqual({
+    zeta: "claude-zeta-5",
+    "zeta[1m]": "claude-zeta-5",
+  });
+});
+
 // What would drift silently: an escape sequence widening a cell so the painted table no longer
 // lines up with the plain one, a color landing on the wrong meaning (green on an identity nobody
 // sends, no yellow on the slot a host differs on), or `unlisted` marking one spelling of a
@@ -1249,6 +1304,7 @@ test("identityViewJson: each model's identities are grouped per host in the host
   const sandbox = COPILOT_SANDBOX_INTEGRATION_ID;
   const rejected = { kind: "rejected", detail: PAT_REJECTION };
   expect(identityViewJson(PAINTED_VIEW)).toEqual({
+    aliases: {},
     source: "direct",
     identity: "auto",
     host: "auto",

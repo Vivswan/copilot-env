@@ -41,18 +41,25 @@ export function modelRows(body: unknown): ModelRow[] | null {
   return body.data.filter((row): row is ModelRow => v.is(MODEL_ROW, row));
 }
 
+/** A listing row as the alias grammar reads it (generateAliases): the bare id, and `is1m` from
+ *  the display suffix or a 1M window. The one fold, for a raw body and for merged rows alike. */
+export function catalogModelOf(entry: ModelListEntry): CatalogModel {
+  return {
+    id: bareId(entry.id),
+    is1m: entry.id.endsWith(ONE_M_SUFFIX) || entry.contextWindow === ONE_M_TOKENS,
+  };
+}
+
 /** Malformed entries and bodies are skipped, never thrown on. Catalog order and duplicates are
- *  kept: a `[1m]` sibling arrives as a second entry under the bare id. */
-export function parseCatalogModels(body: unknown): CatalogModel[] {
-  const out: CatalogModel[] = [];
-  for (const entry of modelRows(body) ?? []) {
-    const suffixed = entry.id.endsWith(ONE_M_SUFFIX);
-    out.push({
-      id: bareId(entry.id),
-      is1m: suffixed || toEntry(entry, entry.id).contextWindow === ONE_M_TOKENS,
-    });
-  }
-  return out;
+ *  kept: a `[1m]` sibling arrives as a second entry under the bare id. `keep` selects entries by
+ *  their verbatim id before the fold, so a `[1m]` twin can be left out on its own. */
+export function parseCatalogModels(
+  body: unknown,
+  keep: (id: string) => boolean = () => true,
+): CatalogModel[] {
+  return (modelRows(body) ?? [])
+    .filter((entry) => keep(entry.id))
+    .map((entry) => catalogModelOf(toEntry(entry, entry.id)));
 }
 
 /** A chat model the credential can pick, in catalog order. */

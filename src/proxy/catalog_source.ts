@@ -3,6 +3,7 @@
 //   direct -> copilot/models/catalog.ts, under the identity the consumer names
 
 import { type DirectRawModelsOptions, fetchDirectRawModels } from "../copilot/models/catalog.ts";
+import type { Profile } from "../store/profile.ts";
 import { CopilotAdminClient } from "./admin.ts";
 import { copilotApiResolvePort } from "./port.ts";
 import { ProxyConfig } from "./proxy_config.ts";
@@ -14,19 +15,21 @@ export interface FetchRawModelsOptions extends DirectRawModelsOptions {
   port?: number;
 }
 
+/** The running daemon's admin client for `profile`, on the port the caller just probed when it has one. */
+export function proxyAdmin(profile: Profile, port?: number): CopilotAdminClient {
+  const config = ProxyConfig.forProfile(profile);
+  return new CopilotAdminClient({
+    port: port ?? Number(copilotApiResolvePort(profile)),
+    apiKey: config.ensureApiKey(),
+    adminKey: config.ensureAdminApiKey(),
+  });
+}
+
 export async function fetchRawModels(
   source: CatalogSource,
   opts: FetchRawModelsOptions = {},
 ): Promise<unknown> {
   const profile = opts.profile ?? null;
-  if (source === "proxy") {
-    const config = ProxyConfig.forProfile(profile);
-    const admin = new CopilotAdminClient({
-      port: opts.port ?? Number(copilotApiResolvePort(profile)),
-      apiKey: config.ensureApiKey(),
-      adminKey: config.ensureAdminApiKey(),
-    });
-    return admin.getRawModels();
-  }
+  if (source === "proxy") return proxyAdmin(profile, opts.port).getRawModels();
   return fetchDirectRawModels(opts);
 }

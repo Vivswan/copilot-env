@@ -1,5 +1,7 @@
 import { afterEach, mock, spyOn } from "bun:test";
 import { writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { printHarnessModels, printProxyModels } from "../../../src/commands/auth/identity.ts";
 import { modelTableLines } from "../../../src/commands/auth/model_table.ts";
@@ -307,7 +309,7 @@ afterEach(() => {
 });
 
 // The specimen: with the proxy up, a default config.json that is not JSON reaches the store's
-// refusal through fetchRawModels() and ensureApiKey(), and the command's rethrow had made it one
+// refusal through proxyAdmin() and ensureApiKey(), and the command's rethrow had made it one
 // string, so at a 12-column stderr the recovery row printed as "  fix the" over "    file".
 test("models --proxy on a config.json that is not JSON rethrows the store's refusal with its parts: at 12 columns its recovery rows are the only lines wider, each one line", async () => {
   dir = isolateProxyHome("copilot-models-refusal-");
@@ -570,13 +572,16 @@ function heading(count: number, harness: HarnessId, identity: string, mode: stri
   ];
 }
 
-/** The rows of AGENT_CATALOG each agent can call, and VERIFIED_MODEL for the one whose rule reads the id alone. */
+/** The rows of AGENT_CATALOG each agent can call, and VERIFIED_MODEL for the one whose rule reads
+ *  the id alone. The family aliases (`alpha`, `beta`) sit in a column beside their rows. The
+ *  verified unlisted row sits in the own catalog nowhere and names none, and the GPT ids here
+ *  carry no version the grammar reads, so Codex's list has no column. */
 const CALLABLE_LISTS: Record<HarnessId, string[]> = {
   claude: [
     "Anthropic",
-    "  claude-alpha-5",
-    "  claude-beta-5",
-    `  ${VERIFIED_MODEL}      400K context, unlisted`,
+    "  claude-alpha-5    alpha",
+    "  claude-beta-5     beta",
+    `  ${VERIFIED_MODEL}             400K context, unlisted`,
   ],
   codex: [
     "OpenAI",
@@ -588,45 +593,105 @@ const CALLABLE_LISTS: Record<HarnessId, string[]> = {
   ],
   antigravity: [
     "Anthropic",
-    "  claude-alpha-5",
+    "  claude-alpha-5    alpha",
     "Google",
     "  gemini-zeta-4",
     "OpenAI",
-    "  gpt-delta-6       400K context",
-    "  gpt-kappa-6       400K context",
-    "  gpt-theta-6       400K context",
+    "  gpt-delta-6              400K context",
+    "  gpt-kappa-6              400K context",
+    "  gpt-theta-6              400K context",
   ],
   // grok posts on the chat-completions route and the responses route, so its callable rows are
   // agy's plus the responses-only ids, limits or not (its picker reads none).
   grok: [
     "Anthropic",
-    "  claude-alpha-5",
+    "  claude-alpha-5     alpha",
     "Google",
     "  gemini-zeta-4",
     "OpenAI",
-    "  gpt-delta-6        400K context",
-    "  gpt-gamma-6        400K context",
+    "  gpt-delta-6               400K context",
+    "  gpt-gamma-6               400K context",
     "  gpt-iota-6",
-    "  gpt-kappa-6        400K context",
-    "  gpt-kappa-6[1m]    1M context",
-    "  gpt-theta-6        400K context",
+    "  gpt-kappa-6               400K context",
+    "  gpt-kappa-6[1m]           1M context",
+    "  gpt-theta-6               400K context",
   ],
   // OpenCode posts on the messages route too, so its rows are grok's plus the messages-only id.
   opencode: [
     "Anthropic",
-    "  claude-alpha-5",
-    "  claude-beta-5",
+    "  claude-alpha-5     alpha",
+    "  claude-beta-5      beta",
     "Google",
     "  gemini-zeta-4",
     "OpenAI",
-    "  gpt-delta-6        400K context",
-    "  gpt-gamma-6        400K context",
+    "  gpt-delta-6               400K context",
+    "  gpt-gamma-6               400K context",
     "  gpt-iota-6",
-    "  gpt-kappa-6        400K context",
-    "  gpt-kappa-6[1m]    1M context",
-    "  gpt-theta-6        400K context",
+    "  gpt-kappa-6               400K context",
+    "  gpt-kappa-6[1m]           1M context",
+    "  gpt-theta-6               400K context",
   ],
 };
+
+// What would drift silently: the proxy document dropping `aliases`, carrying a map recomputed
+// from the catalog in place of the daemon's live one (a failed mapping sync leaves the daemon on
+// its previous map, so the two can differ), or the column missing from the proxy's table.
+test("models --proxy lists the daemon's catalog with the picks of its LIVE map beside their rows, and --json carries that map under `aliases`", async () => {
+  dir = isolateProxyHome("copilot-models-proxy-");
+  const home = defaultHomeDir();
+  // The live map says luna, where a recomputation over this catalog would say sol; the daemon's
+  // own default rides along, its target listed as the Codex provider lists it, and must not show.
+  const daemon = createServer((req, res) => {
+    const body =
+      (req.url ?? "").split("?")[0] === "/models"
+        ? {
+            data: [
+              catalogRow("gpt-6-sol", "OpenAI", ["/responses"]),
+              catalogRow("gpt-6-luna", "OpenAI", ["/responses"]),
+              catalogRow("codex/codex-auto-review", "OpenAI", ["/responses"]),
+            ],
+          }
+        : {
+            modelMappings: {
+              "gpt-latest": "gpt-6-luna",
+              "codex-auto-review": "codex/codex-auto-review",
+            },
+          };
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  });
+  await new Promise<void>((resolve) => daemon.listen(0, "127.0.0.1", () => resolve()));
+  const port = (daemon.address() as AddressInfo).port;
+  try {
+    expect(acquireDaemonLockForLife(home, { waitMs: 0 })).toBe(true);
+    try {
+      writeRunState({ pid: process.pid, port });
+      const json = JSON.parse(
+        (await captureChannels(() => printProxyModels(null, true))).stdout,
+      ) as { source: string; aliases: unknown; models: { id: string }[] };
+      expect({ ...json, models: json.models.map((model) => model.id) }).toEqual({
+        source: "proxy",
+        aliases: { "gpt-latest": "gpt-6-luna" },
+        models: ["codex/codex-auto-review", "gpt-6-luna", "gpt-6-sol"],
+      });
+      const text = await withColumns(120, () =>
+        captureChannels(() => printProxyModels(null, false)),
+      );
+      expect(text.stdout.trimEnd().split("\n")).toEqual([
+        `3 models via the local proxy (port ${port}):`,
+        "OpenAI",
+        "  codex/codex-auto-review",
+        "  gpt-6-luna                 gpt-latest",
+        "  gpt-6-sol",
+      ]);
+    } finally {
+      releaseFileLock(daemonLockPath(home));
+    }
+  } finally {
+    daemon.closeAllConnections();
+    await closeServer(daemon);
+  }
+});
 
 // What would drift silently: a list offering a model its agent's requests are refused for (a
 // route its wire never posts to, a model in no picker, an embeddings model, a model only another
@@ -635,18 +700,20 @@ const CALLABLE_LISTS: Record<HarnessId, string[]> = {
 // A model the agent can call does not borrow the 1M row only another identity's catalog lists.
 // The heading on a proxy profile once read "via GitHub Copilot Direct", the read's route as the
 // profile's: it names the read and the profile's own mode apart.
-test("models --<agent> lists only the rows that agent can call, the verified unlisted one among them, and its heading counts those rows under the read and the profile's mode", async () => {
+test("models --<agent> lists only the rows that agent can call, the verified unlisted one among them, each family alias beside its row, and its heading counts those rows under the read and the profile's mode", async () => {
   stubDirectCopilot();
+  const listed: Partial<Record<HarnessId, string[]>> = {};
+  const expected: Partial<Record<HarnessId, string[]>> = {};
   for (const harness of HARNESS_IDS) {
     const rows = CALLABLE_LISTS[harness];
     const count = rows.filter((line) => line.startsWith("  ")).length;
-    const expected = [
+    expected[harness] = [
       ...heading(count, harness, COPILOT_CLI_INTEGRATION_ID, "proxy (local copilot-api proxy)"),
       ...rows,
     ];
-    const listed = (await harnessList(harness, false)).trimEnd().split("\n");
-    expect({ harness, listed }).toEqual({ harness, listed: expected });
+    listed[harness] = (await harnessList(harness, false)).trimEnd().split("\n");
   }
+  expect(listed).toEqual(expected);
 });
 
 // What would drift silently: the route line following where the catalog was read (every mode
@@ -677,19 +744,28 @@ function expectedIds(harness: HarnessId): string[] {
     .sort();
 }
 
-// What would drift silently: the JSON listing other rows than the text, a row growing a field, or
-// the efforts an entry lists failing to reach stdout in the entry's order.
-test("models --<agent> --json names the rows the text lists, and a row keeps the fields the listing has always printed", async () => {
+// What would drift silently: the JSON listing other rows than the text, a row growing a field,
+// the efforts an entry lists failing to reach stdout in the entry's order, or the `aliases` map
+// (what a script resolving a model pin reads) naming a model the agent cannot call or the verified
+// unlisted row the own catalog lacks.
+test("models --<agent> --json names the rows the text lists, the aliases over those rows alone, and a row keeps the fields the listing has always printed", async () => {
   stubDirectCopilot();
-  const lists = {} as Record<HarnessId, { models: { id: string }[] }>;
+  const lists = {} as Record<HarnessId, { aliases: unknown; models: { id: string }[] }>;
   for (const harness of HARNESS_IDS) lists[harness] = JSON.parse(await harnessList(harness, true));
   const ids = (harness: HarnessId): string[] => lists[harness].models.map((model) => model.id);
 
+  expect(lists.claude.aliases).toEqual({
+    alpha: "claude-alpha-5",
+    "alpha[1m]": "claude-alpha-5",
+    beta: "claude-beta-5",
+    "beta[1m]": "claude-beta-5",
+  });
   // The second identity lists the first row's bare id too, through the 1M twin.
   expect({ ...lists.codex, models: lists.codex.models.slice(0, 1) }).toEqual({
     source: "direct",
     harness: "codex",
     identity: COPILOT_CLI_INTEGRATION_ID,
+    aliases: {},
     models: [
       {
         id: "gpt-delta-6",

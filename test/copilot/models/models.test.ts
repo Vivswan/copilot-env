@@ -1,9 +1,11 @@
 import {
   claudeCatalogRows,
   generateAliases,
+  listedAliases,
   newestClaudeModel,
+  pickAliasesOver,
 } from "../../../src/copilot/models/model_ids.ts";
-import { mergeDiscoveredModels } from "../../../src/copilot/models/model_list.ts";
+import { mergeDiscoveredModels, parseModelList } from "../../../src/copilot/models/model_list.ts";
 import {
   type AvailableModel,
   type CatalogModel,
@@ -477,6 +479,56 @@ test("generateAliases: every catalog shape maps to exactly its alias set", () =>
       aliases: row.aliases,
     });
   }
+});
+
+// What would drift silently: a harness alias cast by a `[1m]` twin the listing leaves out (the
+// bare id shown, its twin on a route the agent never posts to), moving the pick from the
+// first-listed id to its sibling, as a review reproduced on an Antigravity listing.
+test("pickAliasesOver: the picks over the catalog rows a listing shows, matched on the verbatim id, in catalog order", () => {
+  const catalog = {
+    data: [
+      { id: "claude-opus-5-high" },
+      { id: "claude-opus-5-low" },
+      { id: "claude-opus-5-low[1m]" },
+    ],
+  };
+  const rows = parseModelList(catalog).filter((row) => row.id !== "claude-opus-5-low[1m]");
+  expect(pickAliasesOver(catalog, rows)).toEqual({
+    opus: "claude-opus-5-high",
+    "opus[1m]": "claude-opus-5-high",
+    "claude-latest": "claude-opus-5-high",
+    "claude-latest[1m]": "claude-opus-5-high",
+  });
+  // With the twin shown, its 1M sibling wins the family, as the daemon's map has it.
+  expect(pickAliasesOver(catalog, parseModelList(catalog)).opus).toBe("claude-opus-5-low");
+});
+
+// What would drift silently: `agent models --proxy --json` naming a target the daemon does not
+// resolve (a failed mapping sync leaves it on its previous map), a pick the daemon never received,
+// or one of the daemon's own defaults, whose targets its catalog lists once the Codex provider is
+// on (a review reproduced `codex-auto-review` in the map).
+test("listedAliases: the pick names for the rows at the live map's targets; a stale target stands, a name the daemon lacks, a spelling, and the daemon's own defaults are left out", () => {
+  const live = {
+    "gpt-latest": "gpt-5",
+    "claude-latest": "claude-opus-4.8",
+    "claude-opus-4-8": "claude-opus-4.8",
+    "codex-auto-review": "codex/codex-auto-review",
+    "gpt-reserve": "codex/gpt-reserve",
+  };
+  const rows = parseModelList({
+    data: [
+      { id: "gpt-5" },
+      { id: "gpt-6" },
+      { id: "claude-opus-4.8[1m]" },
+      { id: "codex/codex-auto-review" },
+      { id: "codex/gpt-reserve" },
+    ],
+  });
+  // `opus` is a pick for these rows and absent from the live map: left out, never recomputed.
+  expect(listedAliases(live, rows)).toEqual({
+    "gpt-latest": "gpt-5",
+    "claude-latest": "claude-opus-4.8",
+  });
 });
 
 test("newestClaudeModel: the highest version across families, a dated snapshot over its undated twin, first listed on a full tie, null without a claude model", () => {

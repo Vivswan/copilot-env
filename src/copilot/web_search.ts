@@ -112,13 +112,12 @@ function memoizedCatalogView(
 /**
  * The model the POST names, from the one `proxy.message-websearch-model` value the proxy reads
  * too (start.ts):
- *   a configured value       -> resolved through the catalog's alias map here, as `agent start`
- *                               lands it for the proxy; sent as it is when the catalog cannot be read
- *   nothing configured       -> the `gpt-small` alias over the credential's catalog, the same pick
- *                               `agent start` lands (catalogModelPick); a fallback is said on stderr
- *                               as `agent start` says its own (reportCatalogLandings), and with no
- *                               catalog or nothing usable there is no model to send: an error names
- *                               the repair
+ *   a configured value  -> resolved through the catalog's alias map here, as `agent start` lands
+ *                          it for the proxy; sent as it is when the catalog cannot be read
+ *   nothing configured  -> the `gpt-small` alias over the credential's catalog, the same pick
+ *                          `agent start` lands (catalogModelPick); a fallback is said on stderr as
+ *                          reportCatalogLandings says its own; no catalog or nothing usable is an
+ *                          error naming the repair
  */
 async function resolveWebSearchModel(
   configured: string | null,

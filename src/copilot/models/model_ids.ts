@@ -117,12 +117,10 @@ function claudeLatestAliases(parsed: ParsedModel[]): Record<string, string> {
  *   claude-opus-4-7-high            -> claude-opus-4.7-high
  *   claude-opus-4-7[1m]             -> the family+version's 1m sibling, else the base id
  *   <family>, <family>[1m]          -> newest of that family, preferring its 1m sibling
- *   claude-latest                   -> newest of the most capable frontier family present (CLAUDE_FAMILY_RANK);
- *                                      reduced families (sonnet, haiku) never qualify, so with no frontier
- *                                      family there is no `claude-latest`
+ *   claude-latest                   -> newest of the most capable frontier family present (CLAUDE_FAMILY_RANK); none without one
  *   claude-small                    -> the cheapest family's newest (cheapestClaudeModel)
  *   gpt-latest                      -> newest non-reduced GPT; bare beats qualified on ties
- * The `gpt-small` alias reads Copilot's tier field, which this list lacks: smallGptAlias adds it.
+ * gpt-small reads Copilot's tier field, which this list lacks: smallGptAlias adds it.
  */
 export function generateAliases(catalog: CatalogModel[]): Record<string, string> {
   const parsed = parseClaudeModels(catalog);

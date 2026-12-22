@@ -1362,14 +1362,14 @@ test("projectedProxyConfig(): force keys always project (built-in default or sto
   expect(new Set(allProjectedPaths).size).toBe(allProjectedPaths.length);
 });
 
-/** The daemon's catalog as the post-launch pass reads it: a lightweight Responses GPT, a powerful
- *  one, and a lightweight Claude model that serves no Responses call. */
+/** The daemon's catalog at the post-launch pass: a lightweight Responses GPT, a powerful one, and a lightweight Claude model off the Responses wire. */
 const DAEMON_MODELS: AvailableModel[] = [
   { id: "claude-haiku-5.5", category: "lightweight", endpoints: ["/v1/messages"] },
   { id: "gpt-6-sol", category: "powerful", endpoints: [RESPONSES_ENDPOINT] },
   { id: "gpt-6-luna", category: "lightweight", endpoints: [RESPONSES_ENDPOINT] },
 ];
 
+/** That catalog as the landing reads it: the luna is gpt-small, the sol gpt-latest, the haiku claude-small. */
 const DAEMON_CATALOG: CatalogView = {
   models: DAEMON_MODELS,
   aliases: {
@@ -1379,6 +1379,7 @@ const DAEMON_CATALOG: CatalogView = {
   },
 };
 
+/** The proxy's config.json path for proxy.small-model. */
 const SMALL_PATH = ["smallModels", "copilot"];
 
 // The post-launch pass renders the same projection with the daemon's own catalog view, so a model

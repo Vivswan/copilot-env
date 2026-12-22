@@ -130,13 +130,11 @@ const MODELS_URL = `${GENERIC_HOST}/models`;
 const RESPONSES_URL = `${GENERIC_HOST}/responses`;
 const ENTERPRISE = "https://api.enterprise.githubcopilot.com";
 const QUERY = "bun release";
-
-/** What the default (`gpt-small`) resolves to over catalogFixture: its one lightweight GPT. */
 const SMALL_TARGET = "gpt-6-luna";
 
 /** A raw direct-catalog body for the alias-resolution tests: bare ids the alias map reads
- *  (`gpt-latest` -> gpt-6, `claude-latest` -> claude-fable-5) and one pickable lightweight GPT, so
- *  the default path has a `gpt-small` target to land. */
+ *  (`gpt-latest` -> gpt-6, `claude-latest` -> claude-fable-5) and one pickable lightweight GPT,
+ *  SMALL_TARGET, so the default path has a `gpt-small` target to land. */
 function catalogFixture(): unknown {
   return {
     data: [
@@ -386,7 +384,7 @@ test("webSearch model resolution: the flag beats the stored key, aliases resolve
 
 // The default is the `gpt-small` alias: a word Copilot cannot serve, so the search must land what
 // the credential's catalog resolves for it, or say why it cannot, never post the word.
-test("webSearch with nothing configured: the newest lightweight GPT the credential's catalog lists, else the cheapest Responses model it does (never a Claude one, never a picker-disabled one); nothing usable or a failed catalog fetch is an error naming the repair", async () => {
+test("webSearch with nothing configured: the catalog's newest lightweight GPT, else its cheapest Responses model (never one off that wire, never picker-disabled); nothing usable or a failed fetch errors with the repair", async () => {
   const REPAIR =
     "agent config set proxy.message-websearch-model <model> names a model to search with instead";
   const cases: { name: string; catalog: () => Response; model?: string; error?: string }[] = [

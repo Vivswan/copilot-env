@@ -20,9 +20,7 @@ import {
 } from "../../../src/copilot/models/models.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
-// Each row pins the WHOLE alias map for its catalog, so an alias that must be absent is proven
-// absent. `gpt-small` reads the picker fields this list lacks, so it never appears here
-// (smallGptAlias has its own table below).
+// Each row pins the WHOLE alias map for its catalog, so an absent alias is proven absent; gpt-small needs the picker fields this list lacks (its own table is below).
 const ALIAS_ROWS: {
   name: string;
   catalog: CatalogModel[];

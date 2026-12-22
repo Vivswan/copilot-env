@@ -159,9 +159,7 @@ export const SHA256_HEX_SCHEMA = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
 /** Direct's default identity (copilot/integration_identity.ts): Codex CLI impersonation with NO id header. */
 export const CODEX_IDENTITY_NAME = "codex";
 
-/** The small-tier GPT alias the catalog resolves (smallGptAlias in copilot/models/model_ids.ts):
- *  the newest GPT in Copilot's lightweight tier. Named here, where the three catalog defaults
- *  below name it, for the same closure reason as CODEX_IDENTITY_NAME. */
+/** The small-tier GPT alias (smallGptAlias in copilot/models/model_ids.ts); here, where the catalog defaults name it, for CODEX_IDENTITY_NAME's closure reason. */
 export const GPT_SMALL_ALIAS = "gpt-small";
 
 /** A key path into the proxy config.json document, e.g. `["contextManagement", "responses"]`. */

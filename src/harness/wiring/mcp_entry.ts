@@ -8,10 +8,11 @@ import * as v from "valibot";
 import { resolveCommand } from "../../lib/os/command.ts";
 import { dottedKey, isRecord, sameStrings } from "../../lib/text/json.ts";
 import { MCP_SERVER_NAME } from "../../mcp/server.ts";
+import type { Profile } from "../../store/profile.ts";
 import { agentLauncherCommand } from "../launcher.ts";
 
-/** The `agent` subcommand every registration spawns: the DEFAULT credential's server. */
-export const MCP_SERVE_SUBARGS: readonly string[] = ["profile", "mcp", "--serve"];
+/** What every managed agent's registration spawns: the DEFAULT credential's server. */
+export const MCP_SERVE_SUBARGS: readonly string[] = mcpServeArgs(null);
 
 /** The inherited-PATH spelling Claude Code and grok expand inside an env value. */
 export const DOLLAR_BRACE_PATH = `\${PATH}`;
@@ -71,6 +72,13 @@ export interface McpClient {
 
   /** The record as the client's file spells it. */
   render(record: McpEntryRecord): Record<string, unknown>;
+}
+
+/** The `agent` subcommand a profile's server is spawned with, `agent profile [<name>] mcp --serve`:
+ *  one spelling for every registration writer and reader, Claude Desktop's rows, and the 4.0.9
+ *  migration's rewrite of the old shape. */
+export function mcpServeArgs(profile: Profile): string[] {
+  return ["profile", ...(profile === null ? [] : [profile]), "mcp", "--serve"];
 }
 
 /** The entry under our name in a client's server table. */

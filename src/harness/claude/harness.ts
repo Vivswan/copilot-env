@@ -5,6 +5,7 @@ import { isDirectBaseUrl } from "../../copilot/integration_identity.ts";
 import { isClaudeModelId } from "../../copilot/models/model_ids.ts";
 import { assertNever } from "../../lib/errors/assert.ts";
 import * as fs from "../../lib/fs/facade.ts";
+import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { caught, printKeyValue, scannable } from "../../lib/terminal/message.ts";
 import { copilotApiResolvePort, expectedProxyPort } from "../../proxy/port.ts";
 import type { ProfileName } from "../../store/profile.ts";
@@ -47,6 +48,9 @@ import { claudeLaunch, claudeLiveLaunch, managedClaudeBaseUrl } from "./launch.t
 import { CLAUDE_MCP_FILE, claudeJsonPath, claudeMcpRegistrar } from "./mcp_registration.ts";
 import { resolveClaudeHome, settingsPathFor } from "./paths.ts";
 import { WEB_SEARCH_DENY_CLAIM } from "./web_search.ts";
+
+/** The take-back's notice, on stderr with the rest of `agent mcp --remove`'s report. */
+const logger = createStderrLogger();
 
 /** An exact-path OWNED WebSearch deny is stripped even from a foreign-edited config, ownership
  *  being the proof; the MCP registration is the deny's web-search replacement, so it goes only once
@@ -205,7 +209,7 @@ export function claudeHarness(): Harness {
       const home = resolveClaudeHome();
       const { denyRemoved, registration } = syncDefaultWebSearch(home);
       if (denyRemoved && !fs.dryRunActive()) {
-        consola.info(`  managed WebSearch deny removed from ${settingsPathFor(home)}`);
+        logger.info(`  managed WebSearch deny removed from ${settingsPathFor(home)}`);
       }
       return registration ?? "failed";
     }),

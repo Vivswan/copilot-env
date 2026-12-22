@@ -20,7 +20,6 @@ import {
 import { directHelperCommand, proxyHelperCommand } from "../../src/harness/claude/config.ts";
 import { CLAUDE_DESKTOP_CLAIM } from "../../src/harness/claude/desktop/entry.ts";
 import { CLAUDE_DESKTOP_DIR_ENV, META_FILENAME } from "../../src/harness/claude/desktop/library.ts";
-import { mcpServeArgs } from "../../src/harness/claude/desktop/payload.ts";
 import { CLAUDE_MCP_FILE, claudeJsonPath } from "../../src/harness/claude/mcp_registration.ts";
 import { managedProxyProvider } from "../../src/harness/codex/config.ts";
 import {
@@ -28,6 +27,7 @@ import {
   agentLauncherCommand,
   proxyTokenCommand,
 } from "../../src/harness/launcher.ts";
+import { mcpServeArgs } from "../../src/harness/wiring/mcp_entry.ts";
 import { inspectMcpJsonRegistration } from "../../src/harness/wiring/mcp_json_file.ts";
 import { must } from "../../src/lib/errors/assert.ts";
 import { errMessage } from "../../src/lib/errors/error.ts";

@@ -16,7 +16,7 @@ import { runDryRun } from "../dry_run.ts";
 import { HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 
-/** The status and removal report, on stderr like every copilot-env report. */
+/** The status and the removal report go to stderr, so stdout stays empty. */
 const logger = createStderrLogger();
 
 /** The line every removal report ends on: the keys went first. */
@@ -154,13 +154,13 @@ function reportRemoval(removal: McpRemoval): void {
       }),
     );
   }
-  // A failure's own line above names the file and why (it may be a file beside the registration:
-  // Claude's settings.json), so the row names the agent.
+  // A failure's diagnostic was warned during the pass, before the headline and other agents' rows,
+  // by the registrar or the catch above; the row names the agent so the two meet.
   for (const harness of failed) {
     logger.warn(
       scannable({
         headline: `${harness.label}: the copilot-env MCP registration was not taken back.`,
-        evidence: ["the line above names the file and why", "`<agent>.wire-mcp false` stored"],
+        evidence: ["its warning above names the file and why", "`<agent>.wire-mcp false` stored"],
         lead: "Fix:",
         actions: [["repair that file", "then run `agent mcp --remove` again"]],
       }),

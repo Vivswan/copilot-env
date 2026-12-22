@@ -28,7 +28,7 @@ export interface RemovalFixture {
   /** A foreign entry under our name, as a whole document. */
   foreign: Record<string, unknown>;
 
-  /** A text the client's own parser refuses. */
+  /** A text the registrar's reader refuses: a TOML syntax error, or JSONC for OpenCode, which copilot-env never rewrites. */
   broken: string;
 
   /** A document whose server container is not a table (a hand-edit): read as unreadable, left as it is. */
@@ -40,10 +40,10 @@ export interface RemovalFixture {
   /** The dotted leaf the preview prints for that key. */
   secretLeaf: string;
 
-  /** The document in the client's own serialization. */
+  /** The document as the fixture writes the file. */
   serialize(doc: Record<string, unknown>): string;
 
-  /** The client's own parse of a text. */
+  /** The fixture's own parse of the file text, to compare documents. */
   parse(text: string): Record<string, unknown>;
 }
 

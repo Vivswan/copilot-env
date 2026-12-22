@@ -1143,8 +1143,8 @@ test("agent mcp --remove takes back the pair, stores a durable wire-mcp opt-out 
   expect(removed.all).toMatch(
     / {2}`?<agent>\.wire-mcp false`? stored for every agent, direct rewires opted out/,
   );
-  // Claude's take-back names the deny it took with the registration.
-  expect(removed.all).toContain(
+  // Claude's take-back names the deny it took with the registration, on the report's channel.
+  expect(removed.stderr).toContain(
     `managed WebSearch deny removed from ${join(home, "settings.json")}`,
   );
 

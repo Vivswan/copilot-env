@@ -30,7 +30,6 @@ import {
 import {
   entryProfileAt,
   launcherSubcommandArgs,
-  mcpServeArgs,
   ownMcpRow,
   retargetEntryProfile,
 } from "../harness/claude/desktop/payload.ts";
@@ -53,6 +52,7 @@ import {
 } from "../harness/launcher.ts";
 import { harnesses } from "../harness/registry.ts";
 import { readTomlConfig } from "../harness/toml_config.ts";
+import { mcpServeArgs } from "../harness/wiring/mcp_entry.ts";
 import { wireManagedAgents } from "../harness/wiring/named.ts";
 import { assertNever } from "../lib/errors/assert.ts";
 import { isEnoentOrNotdir } from "../lib/fs/errno.ts";

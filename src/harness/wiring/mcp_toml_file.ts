@@ -25,7 +25,7 @@ const MCP_SERVERS_KEY = "mcp_servers";
 /** Our table's header, for a write ledger's line. */
 export const MCP_SERVER_TABLE = `[${MCP_SERVERS_KEY}.${MCP_SERVER_NAME}]`;
 
-/** The leaves of a user's env keys on our table, for a client's saver to print redacted. */
+/** The leaves of every server's env keys but PATH in the table, for a client's saver to print redacted. */
 export function mcpTomlEnvSecretLeaves(doc: Record<string, unknown>): string[] {
   return mcpEnvSecretLeaves(doc, [MCP_SERVERS_KEY], "env");
 }
@@ -128,6 +128,6 @@ export function tomlMcpRegistrar(file: McpTomlFile, save: TomlSaver): McpRegistr
   return {
     path: file.path,
     inspect: () => inspectTomlMcpRegistration(file),
-    remove: () => removeTomlMcpRegistration(file, save),
+    remove: () => ({ outcome: removeTomlMcpRegistration(file, save), path: file.path() }),
   };
 }

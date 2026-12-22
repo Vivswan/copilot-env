@@ -4,7 +4,11 @@
 import type { Command } from "commander";
 import { HARNESS_IDS, type Harness, wireMcpKey } from "../../harness/harness.ts";
 import { enabledHarnesses, noAgentOnError } from "../../harness/registry.ts";
-import type { McpRegistrationStatus, McpRemovalOutcome } from "../../harness/wiring/mcp_entry.ts";
+import type {
+  McpRegistrationStatus,
+  McpRemoval,
+  McpRemovalOutcome,
+} from "../../harness/wiring/mcp_entry.ts";
 import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { caught, scannable } from "../../lib/terminal/message.ts";
@@ -95,36 +99,42 @@ function printStatus(): void {
   logger.log("rewire: `agent init --direct` or `agent init`");
 }
 
+/** One agent's take-back and the file it was judged at. */
+interface HarnessRemoval {
+  harness: Harness;
+  path: string;
+}
+
 /** The managed agents by what their take-back found. */
-type McpRemoval = Record<McpRemovalOutcome, Harness[]>;
+type RemovalsByOutcome = Record<McpRemovalOutcome, HarnessRemoval[]>;
 
 /** The keys go first, then each managed agent's registrar takes ours out (Claude's carries the
  *  WebSearch deny with it). One agent's refusal (a file that cannot be read) is its own row, never
  *  the end of the pass. With every agent off the keys are stored all the same. */
-function landMcpRemoval(): McpRemoval {
+function landMcpRemoval(): RemovalsByOutcome {
   storeWireMcpOff();
-  const removal: McpRemoval = { removed: [], absent: [], foreign: [], failed: [] };
+  const removals: RemovalsByOutcome = { removed: [], absent: [], foreign: [], failed: [] };
   for (const harness of enabledHarnesses()) {
-    let outcome: McpRemovalOutcome;
+    let removal: McpRemoval;
     try {
-      outcome = harness.mcp.remove();
+      removal = harness.mcp.remove();
     } catch (e) {
       logger.warn(caught(e, (message) => `${harness.label}: ${message}`));
-      outcome = "failed";
+      removal = { outcome: "failed", path: harness.mcp.path() };
     }
-    removal[outcome].push(harness);
+    removals[removal.outcome].push({ harness, path: removal.path });
   }
-  return removal;
+  return removals;
 }
 
-function labels(harnesses: readonly Harness[]): string {
-  return harnesses.map((harness) => harness.label).join(", ");
+function labels(rows: readonly HarnessRemoval[]): string {
+  return rows.map((row) => row.harness.label).join(", ");
 }
 
 /** What stands after the pass, the fact first: the agents it took ours out of, the agents that held
  *  nothing of ours, then one warning per agent whose entry stayed. */
-function reportRemoval(removal: McpRemoval): void {
-  const { removed, absent, foreign, failed } = removal;
+function reportRemoval(removals: RemovalsByOutcome): void {
+  const { removed, absent, foreign, failed } = removals;
   if (removed.length === 0 && absent.length === 0 && foreign.length === 0 && failed.length === 0) {
     logger.log(scannable({ headline: "Every agent is off.", evidence: [OPT_OUT_STORED] }));
     return;
@@ -144,10 +154,10 @@ function reportRemoval(removal: McpRemoval): void {
     }),
   );
   const { cyan } = paintFor(colorEnabled());
-  for (const harness of foreign) {
+  for (const { path } of foreign) {
     logger.warn(
       scannable({
-        headline: `the '${cyan("copilot-env")}' entry in ${cyan(harness.mcp.path())} was not removed.`,
+        headline: `the '${cyan("copilot-env")}' entry in ${cyan(path)} was not removed.`,
         evidence: ["not ours; left alone", "`<agent>.wire-mcp false` stored"],
         lead: "Fix:",
         actions: [["remove the entry by hand", "if it is not wanted"]],
@@ -156,7 +166,7 @@ function reportRemoval(removal: McpRemoval): void {
   }
   // A failure's diagnostic was warned during the pass, before the headline and other agents' rows,
   // by the registrar or the catch above; the row names the agent so the two meet.
-  for (const harness of failed) {
+  for (const { harness } of failed) {
     logger.warn(
       scannable({
         headline: `${harness.label}: the copilot-env MCP registration was not taken back.`,

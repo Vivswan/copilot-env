@@ -102,7 +102,7 @@ export function expectRemovalRows(fx: RemovalFixture): void {
       state: row.state,
       status: row.status,
     });
-    expect({ state: row.state, outcome: registrar.remove() }).toEqual({
+    expect({ state: row.state, outcome: registrar.remove().outcome }).toEqual({
       state: row.state,
       outcome: row.outcome,
     });
@@ -112,11 +112,11 @@ export function expectRemovalRows(fx: RemovalFixture): void {
 
   fx.fresh();
   const registrar = fx.registrar();
-  expect(registrar.remove()).toBe("absent");
+  expect(registrar.remove()).toEqual({ outcome: "absent", path: registrar.path() });
   expect(existsSync(registrar.path())).toBe(false);
   mkdirSync(dirname(registrar.path()), { recursive: true });
   writeFileSync(registrar.path(), fx.serialize(fx.theirsAlone));
-  expect(registrar.remove()).toBe("absent");
+  expect(registrar.remove().outcome).toBe("absent");
   expect(fx.parse(readFileSync(registrar.path(), "utf8"))).toEqual(fx.theirsAlone);
 }
 

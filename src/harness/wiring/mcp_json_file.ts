@@ -79,7 +79,7 @@ function mcpJsonText(loaded: McpJsonDoc, doc: Record<string, unknown>): string {
 /** In place, as the clients rewrite their own files: a user's symlinked file stays a link and
  *  keeps its mode. A byte-identical result is not rewritten; a document emptied by a removal goes
  *  with its file where the file is ours to drop, but a link is the user's and gets the emptied
- *  document through it. A user's env keys on our entry print redacted in a dry run. False (after
+ *  document through it. Every server's env keys but PATH print redacted in a dry run. False (after
  *  warning) when the write failed. */
 export function writeMcpJson(
   file: McpJsonFile,

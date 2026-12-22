@@ -86,6 +86,6 @@ export function claudeMcpRegistrar(takeBackPair: () => McpRemovalOutcome): McpRe
   return {
     path: claudeJsonPath,
     inspect: () => inspectMcpJsonRegistration(CLAUDE_MCP_FILE),
-    remove: takeBackPair,
+    remove: () => ({ outcome: takeBackPair(), path: claudeJsonPath() }),
   };
 }

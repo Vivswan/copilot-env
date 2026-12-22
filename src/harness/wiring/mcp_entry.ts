@@ -37,6 +37,15 @@ export interface McpRegistrationInspection {
  *  file that refused the read or the write. */
 export type McpRemovalOutcome = "removed" | "absent" | "foreign" | "failed";
 
+/** What a take-back did, and where. */
+export interface McpRemoval {
+  /** The verdict, an McpRemovalOutcome. */
+  outcome: McpRemovalOutcome;
+
+  /** The file the outcome was judged at: a sweep over several files names the decisive one. */
+  path: string;
+}
+
 /** What every harness answers about its registration (Harness.mcp): the file, its verdict, and the
  *  take-back `agent mcp --remove` runs. */
 export interface McpRegistrar {
@@ -46,8 +55,8 @@ export interface McpRegistrar {
   /** The registration as the file holds it; never creates the file. */
   inspect(): McpRegistrationInspection;
 
-  /** Takes ours out of the file. */
-  remove(): McpRemovalOutcome;
+  /** Takes ours out of the file, or the files, and says where it was judged. */
+  remove(): McpRemoval;
 }
 
 /** The record as copilot-env writes it. */

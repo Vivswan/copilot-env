@@ -1,15 +1,20 @@
 // The copilot-env MCP server in Codex's config.toml. What would drift silently: the table landing
 // with a PATH env Codex would take literally, the take-back rewriting a user's other
 // `[mcp_servers.*]` tables or an unparseable file, or an emptied table left behind.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { getHostLocalCodexHome } from "../../../src/harness/codex/host_farm.ts";
 import { CODEX_MCP_FILE, codexMcpRegistrar } from "../../../src/harness/codex/mcp_registration.ts";
-import { managedMcpEntry, resolveExecutablePath } from "../../../src/harness/wiring/mcp_entry.ts";
+import {
+  type McpRemoval,
+  managedMcpEntry,
+  resolveExecutablePath,
+} from "../../../src/harness/wiring/mcp_entry.ts";
 import { settleTomlMcpServers } from "../../../src/harness/wiring/mcp_toml_file.ts";
 import { parseToml, stringifyToml } from "../../../src/lib/text/toml.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
+import { captureChannelsSync } from "../../helpers/output.ts";
 import { expect, removeDir, test } from "../../helpers/testing.ts";
 import {
   expectRedactedRemovalPreview,
@@ -78,7 +83,7 @@ test("remove sweeps every known Codex home: the plain home and a host-farm copy 
     writeFileSync(join(home, "config.toml"), stringifyToml(before));
   }
 
-  expect(codexMcpRegistrar().remove()).toBe("removed");
+  expect(codexMcpRegistrar().remove().outcome).toBe("removed");
 
   for (const home of homes) {
     expect(parseToml(readFileSync(join(home, "config.toml"), "utf8"))).toEqual({
@@ -86,8 +91,46 @@ test("remove sweeps every known Codex home: the plain home and a host-farm copy 
       mcp_servers: { other: OTHER },
     });
   }
-  expect(codexMcpRegistrar().remove()).toBe("absent");
+  expect(codexMcpRegistrar().remove()).toEqual({
+    outcome: "absent",
+    path: join(getHostLocalCodexHome(), "config.toml"),
+  });
+
+  // A foreign entry in the plain home alone: the outcome names THAT file, not the effective home's.
+  const plain = join(dir, ".codex", "config.toml");
+  writeFileSync(
+    plain,
+    stringifyToml({ mcp_servers: { "copilot-env": { command: "someone-else", args: [] } } }),
+  );
+  expect(codexMcpRegistrar().remove()).toEqual({ outcome: "foreign", path: plain });
 });
+
+// What would drift silently: a hosts directory the sweep cannot list reported as "nothing of ours
+// in Codex" while the table stands in a home behind it. uninstall warns in that state too.
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "a sweep that cannot list the hosts directory fails and says so",
+  () => {
+    fresh();
+    new CopilotEnvConfig().set({ "codex.host": true });
+    const hostsDir = dirname(getHostLocalCodexHome());
+    const hidden = join(hostsDir, "old-host");
+    mkdirSync(hidden, { recursive: true });
+    const raw = stringifyToml({ mcp_servers: { "copilot-env": ours() } });
+    writeFileSync(join(hidden, "config.toml"), raw);
+    chmodSync(hostsDir, 0o000);
+    try {
+      const seen: McpRemoval[] = [];
+      const { stderr } = captureChannelsSync(() => {
+        seen.push(codexMcpRegistrar().remove());
+      });
+      expect(seen[0]?.outcome).toBe("failed");
+      expect(stderr).toContain("not every Codex home could be listed");
+    } finally {
+      chmodSync(hostsDir, 0o755);
+    }
+    expect(readFileSync(join(hidden, "config.toml"), "utf8")).toBe(raw);
+  },
+);
 
 /** The rows every registrar passes alike, in Codex's spelling. */
 function fixture() {

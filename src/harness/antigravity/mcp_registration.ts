@@ -29,6 +29,9 @@ export function antigravityMcpRegistrar(): McpRegistrar {
   return {
     path: antigravityMcpConfigPath,
     inspect: () => inspectMcpJsonRegistration(ANTIGRAVITY_MCP_FILE),
-    remove: () => removeMcpJsonRegistration(ANTIGRAVITY_MCP_FILE),
+    remove: () => ({
+      outcome: removeMcpJsonRegistration(ANTIGRAVITY_MCP_FILE),
+      path: antigravityMcpConfigPath(),
+    }),
   };
 }

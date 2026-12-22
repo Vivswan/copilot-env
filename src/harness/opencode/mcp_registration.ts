@@ -31,7 +31,7 @@ const SERVERS_KEY = "servers";
 /** Our entry's dotted place, for a write ledger's line. */
 export const OPENCODE_MCP_SERVER_LABEL = mcpServerLabel([MCP_KEY, SERVERS_KEY]);
 
-/** The leaves of a user's env keys on our entry, for the saver to print redacted. */
+/** The leaves of every server's env keys but PATH, for the saver to print redacted. */
 export function opencodeMcpEnvSecretLeaves(doc: Record<string, unknown>): string[] {
   return mcpEnvSecretLeaves(doc, [MCP_KEY, SERVERS_KEY], "environment");
 }
@@ -158,6 +158,6 @@ export function opencodeMcpRegistrar(io: OpencodeConfigIo): McpRegistrar {
   return {
     path: opencodeMcpConfigPath,
     inspect: () => inspectOpencodeMcpRegistration(io),
-    remove: () => removeOpencodeMcpRegistration(io),
+    remove: () => ({ outcome: removeOpencodeMcpRegistration(io), path: opencodeMcpConfigPath() }),
   };
 }

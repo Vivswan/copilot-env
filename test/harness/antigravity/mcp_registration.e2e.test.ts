@@ -96,7 +96,7 @@ test("register and remove act only on an entry that is ours: foreign and malform
       registered: false,
     });
     expect({ state, status: registrar.inspect().status }).toEqual({ state, status });
-    expect({ state, outcome: registrar.remove() }).toEqual({ state, outcome });
+    expect({ state, outcome: registrar.remove().outcome }).toEqual({ state, outcome });
     expect({ state, raw: readFileSync(documentedPath(), "utf8") }).toEqual({ state, raw });
   }
 });
@@ -124,7 +124,7 @@ test("remove takes only ours out: the file goes when nothing else was in it, sta
     fresh();
     setup();
     const registrar = antigravityMcpRegistrar();
-    expect(registrar.remove()).toBe(outcome);
+    expect(registrar.remove().outcome).toBe(outcome);
     expect(existsSync(documentedPath()) ? readDoc() : null).toEqual(after);
     expect(registrar.inspect().status).toBe("absent");
   }
@@ -140,7 +140,7 @@ test.skipIf(process.platform === "win32")(
     writeFileSync(target, `${JSON.stringify({ mcpServers: { "copilot-env": ours() } })}\n`);
     mkdirSync(dirname(documentedPath()), { recursive: true });
     symlinkSync(target, documentedPath());
-    expect(antigravityMcpRegistrar().remove()).toBe("removed");
+    expect(antigravityMcpRegistrar().remove().outcome).toBe("removed");
     expect(lstatSync(documentedPath()).isSymbolicLink()).toBe(true);
     expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({});
   },
@@ -154,6 +154,6 @@ test("a mcpServers that is not an object reads as unreadable, is never registere
   const registrar = antigravityMcpRegistrar();
   expect(registrar.inspect().status).toBe("unreadable");
   expect(registerMcpJsonServer(ANTIGRAVITY_MCP_FILE)).toBe(false);
-  expect(registrar.remove()).toBe("failed");
+  expect(registrar.remove().outcome).toBe("failed");
   expect(readFileSync(documentedPath(), "utf8")).toBe(raw);
 });

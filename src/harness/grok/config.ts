@@ -194,7 +194,7 @@ const MANAGED_TABLE_KEYS: ReadonlySet<string> = new Set([
 /** The dotted leaves of a config a dry run prints redacted: a table's inline `api_key`, every
  *  value under `extra_headers` or `env_http_headers` but the header names copilot-env writes itself
  *  (a credential can sit under any name: `X-Tenant-Token`), per model table and under the global
- *  `[models] extra_headers`, ours or the user's, and a user's env keys on our MCP server table;
+ *  `[models] extra_headers`, ours or the user's, and every MCP server's env keys but PATH;
  *  the saver takes the file's current leaves too, so a table a pass removes leaves its secret as
  *  a row that goes. */
 export function grokSecretLeaves(doc: Record<string, unknown>): string[] {

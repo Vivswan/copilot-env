@@ -1010,20 +1010,20 @@ function paintedWithClaudeRows(): IdentityViewPage {
 // What would drift silently: the view's alias column missing while the harness lists carry it
 // (`agent models` with no flag is this view), a `[1m]` row losing the name its bare twin shows, a
 // column widening a view with no alias (PAINTED_LINES above has none), or the document's map
-// naming a spelling alias.
+// naming a spelling alias or a small pick, which the merged rows (no picker fields) cannot derive.
 test("identityViewLines and identityViewJson: a family alias sits beside the model it resolves to and its [1m] twin under an `alias` header, and the document carries the map", async () => {
   const page = paintedWithClaudeRows();
   await withColumns(160, () => {
     const lines = identityViewLines(page);
     expect(lines.slice(lines.indexOf("") + 1, lines.lastIndexOf(""))).toEqual([
-      "  model              name  1     2     alias               details",
-      "  -----------------  ----  ----  ----  ------------------  --------",
+      "  model              name  1     2     alias  details",
+      "  -----------------  ----  ----  ----  -----  --------",
       "Acme",
-      "  claude-zeta-5            .d.?  ..??  zeta, claude-small",
-      "  claude-zeta-5[1m]        .d.?  ..??  zeta, claude-small",
-      "  extra                    .d.?                            unlisted",
-      "  extra[1m]                .d.?                            unlisted",
-      "  hidden                   .d.?  ..??                      unlisted",
+      "  claude-zeta-5            .d.?  ..??  zeta",
+      "  claude-zeta-5[1m]        .d.?  ..??  zeta",
+      "  extra                    .d.?               unlisted",
+      "  extra[1m]                .d.?               unlisted",
+      "  hidden                   .d.?  ..??         unlisted",
       "  shared                   .d.?",
       "  alone                    ..s?",
       "  wide                     ...?  .d??",
@@ -1032,7 +1032,6 @@ test("identityViewLines and identityViewJson: a family alias sits beside the mod
   expect((identityViewJson(page) as { aliases: unknown }).aliases).toEqual({
     zeta: "claude-zeta-5",
     "zeta[1m]": "claude-zeta-5",
-    "claude-small": "claude-zeta-5",
   });
 });
 

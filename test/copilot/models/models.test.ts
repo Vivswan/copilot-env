@@ -1,5 +1,6 @@
 import {
   catalogViewOf,
+  cheapestClaudeModel,
   claudeCatalogRows,
   generateAliases,
   listedAliases,
@@ -20,7 +21,7 @@ import {
 } from "../../../src/copilot/models/models.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
-// Each row pins the WHOLE alias map for its catalog, so an absent alias is proven absent; gpt-small needs the picker fields this list lacks (its own table is below).
+// Each row pins the WHOLE alias map for its catalog, so an absent alias is proven absent; the small picks need the picker fields this list lacks (their own tests are below).
 const ALIAS_ROWS: {
   name: string;
   catalog: CatalogModel[];
@@ -37,7 +38,6 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4.8",
       "claude-latest": "claude-opus-4.8",
       "claude-latest[1m]": "claude-opus-4.8",
-      "claude-small": "claude-opus-4.8",
     },
   },
   {
@@ -55,7 +55,6 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4.8-1m",
       "claude-latest": "claude-opus-4.8-1m",
       "claude-latest[1m]": "claude-opus-4.8-1m",
-      "claude-small": "claude-opus-4.8",
     },
   },
   {
@@ -73,7 +72,6 @@ const ALIAS_ROWS: {
       "claude-sonnet-4.6[1m]": "claude-sonnet-4.6",
       sonnet: "claude-sonnet-4.6",
       "sonnet[1m]": "claude-sonnet-4.6",
-      "claude-small": "claude-sonnet-4.6",
     },
   },
   {
@@ -85,7 +83,6 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4.7-high",
       "claude-latest": "claude-opus-4.7-high",
       "claude-latest[1m]": "claude-opus-4.7-high",
-      "claude-small": "claude-opus-4.7-high",
     },
   },
   {
@@ -156,7 +153,6 @@ const ALIAS_ROWS: {
       "sonnet[1m]": "claude-sonnet-4-6",
       "claude-latest": "claude-opus-4-8",
       "claude-latest[1m]": "claude-opus-4-8",
-      "claude-small": "claude-haiku-4-5",
     },
   },
   {
@@ -169,7 +165,6 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4-7-high",
       "claude-latest": "claude-opus-4-7-high",
       "claude-latest[1m]": "claude-opus-4-7-high",
-      "claude-small": "claude-opus-4-7-high",
     },
   },
   {
@@ -185,7 +180,6 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4-8-1m",
       "claude-latest": "claude-opus-4-8-1m",
       "claude-latest[1m]": "claude-opus-4-8-1m",
-      "claude-small": "claude-opus-4-8",
     },
   },
   {
@@ -203,7 +197,6 @@ const ALIAS_ROWS: {
       "claude-sonnet-5[1m]": "claude-sonnet-5",
       sonnet: "claude-sonnet-5",
       "sonnet[1m]": "claude-sonnet-5",
-      "claude-small": "claude-sonnet-5",
     },
   },
   {
@@ -219,7 +212,6 @@ const ALIAS_ROWS: {
       "fable[1m]": "claude-fable-5-1m",
       "claude-latest": "claude-fable-5-1m",
       "claude-latest[1m]": "claude-fable-5-1m",
-      "claude-small": "claude-fable-5",
     },
   },
   {
@@ -231,7 +223,6 @@ const ALIAS_ROWS: {
       "fable[1m]": "claude-fable-5",
       "claude-latest": "claude-fable-5",
       "claude-latest[1m]": "claude-fable-5",
-      "claude-small": "claude-fable-5",
     },
   },
   {
@@ -244,7 +235,6 @@ const ALIAS_ROWS: {
       "claude-haiku-4.5[1m]": "claude-haiku-4-5",
       haiku: "claude-haiku-4-5",
       "haiku[1m]": "claude-haiku-4-5",
-      "claude-small": "claude-haiku-4-5",
     },
   },
   {
@@ -269,7 +259,6 @@ const ALIAS_ROWS: {
       "sonnet[1m]": "claude-sonnet-4-6",
       "claude-latest": "claude-fable-5",
       "claude-latest[1m]": "claude-fable-5",
-      "claude-small": "claude-sonnet-4-6",
     },
   },
   {
@@ -289,7 +278,6 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4-8",
       "claude-latest": "claude-fable-5-1m",
       "claude-latest[1m]": "claude-fable-5-1m",
-      "claude-small": "claude-opus-4-8",
     },
   },
   {
@@ -311,7 +299,6 @@ const ALIAS_ROWS: {
       "sonnet[1m]": "claude-sonnet-5",
       "claude-latest": "claude-opus-4-8",
       "claude-latest[1m]": "claude-opus-4-8",
-      "claude-small": "claude-sonnet-5",
     },
   },
   {
@@ -329,7 +316,6 @@ const ALIAS_ROWS: {
       "haiku[1m]": "claude-haiku-4-5",
       sonnet: "claude-sonnet-5",
       "sonnet[1m]": "claude-sonnet-5",
-      "claude-small": "claude-haiku-4-5",
     },
   },
   {
@@ -453,7 +439,6 @@ const ALIAS_ROWS: {
       "fable[1m]": "claude-fable-5",
       "claude-latest": "claude-fable-5",
       "claude-latest[1m]": "claude-fable-5",
-      "claude-small": "claude-fable-5",
     },
   },
   {
@@ -470,7 +455,6 @@ const ALIAS_ROWS: {
       "fable[1m]": "claude-fable-5",
       "claude-latest": "claude-fable-5",
       "claude-latest[1m]": "claude-fable-5",
-      "claude-small": "claude-fable-5",
     },
   },
   {
@@ -504,12 +488,12 @@ test("generateAliases: every catalog shape maps to exactly its alias set", () =>
 // What would drift silently: a harness alias cast by a `[1m]` twin the listing leaves out (the
 // bare id shown, its twin on a route the agent never posts to), moving the pick from the
 // first-listed id to its sibling, as a review reproduced on an Antigravity listing.
-test("pickAliasesOver: the picks over the catalog rows a listing shows, matched on the verbatim id, in catalog order, gpt-small among them", () => {
+test("pickAliasesOver: the picks over the catalog rows a listing shows, matched on the verbatim id, in catalog order, the small picks among them", () => {
   const catalog = {
     data: [
-      { id: "claude-opus-5-high" },
-      { id: "claude-opus-5-low" },
-      { id: "claude-opus-5-low[1m]" },
+      pickerEntry("claude-opus-5-high", "powerful", ["/v1/messages"]),
+      pickerEntry("claude-opus-5-low", "powerful", ["/v1/messages"]),
+      pickerEntry("claude-opus-5-low[1m]", "powerful", ["/v1/messages"]),
       pickerEntry("gpt-6-luna", "lightweight", [RESPONSES_ENDPOINT]),
     ],
   };
@@ -537,11 +521,12 @@ test("pickAliasesOver: the picks over the catalog rows a listing shows, matched 
 // resolve (a failed mapping sync leaves it on its previous map), a pick the daemon never received,
 // or one of the daemon's own defaults, whose targets its catalog lists once the Codex provider is
 // on (a review reproduced `codex-auto-review` in the map).
-test("listedAliases: the pick names for the rows at the live map's targets, gpt-small among them; a stale target stands, a name the daemon lacks, a spelling, and the daemon's own defaults are left out", () => {
+test("listedAliases: the pick names for the rows at the live map's targets, the small picks among them; a stale target stands, a name the daemon lacks, a spelling, and the daemon's own defaults are left out", () => {
   const live = {
     "gpt-latest": "gpt-5",
     "gpt-small": "gpt-6",
     "claude-latest": "claude-opus-4.8",
+    "claude-small": "claude-opus-4.8",
     "claude-opus-4-8": "claude-opus-4.8",
     "codex-auto-review": "codex/codex-auto-review",
     "gpt-reserve": "codex/gpt-reserve",
@@ -560,7 +545,73 @@ test("listedAliases: the pick names for the rows at the live map's targets, gpt-
     "gpt-latest": "gpt-5",
     "claude-latest": "claude-opus-4.8",
     "gpt-small": "gpt-6",
+    "claude-small": "claude-opus-4.8",
   });
+});
+
+// What would drift silently: the Direct probe and `claude-small` landing on a gated frontier family
+// (the picker order read forwards, or two of its families swapped), or moving off the first-listed
+// id of a version tie to its 1M sibling or back.
+test("cheapestClaudeModel: the cheapest family present (haiku, sonnet, opus, fable), the newest within it, the first listed of a version tie whether or not a 1m sibling; null without a claude model", () => {
+  const cases: { name: string; catalog: CatalogModel[]; pick: string | null }[] = [
+    {
+      name: "haiku over every other family",
+      catalog: [
+        { id: "claude-fable-5", is1m: true },
+        { id: "claude-opus-4-8", is1m: false },
+        { id: "claude-sonnet-5", is1m: false },
+        { id: "claude-haiku-4-5", is1m: false },
+      ],
+      pick: "claude-haiku-4-5",
+    },
+    {
+      name: "sonnet over opus and fable",
+      catalog: [
+        { id: "claude-fable-5", is1m: false },
+        { id: "claude-opus-4-8", is1m: false },
+        { id: "claude-sonnet-5", is1m: false },
+      ],
+      pick: "claude-sonnet-5",
+    },
+    {
+      name: "opus over fable",
+      catalog: [
+        { id: "claude-fable-5", is1m: false },
+        { id: "claude-opus-4-8", is1m: false },
+      ],
+      pick: "claude-opus-4-8",
+    },
+    {
+      name: "the newest of the family, the base id listed first",
+      catalog: [
+        { id: "claude-opus-4.7", is1m: false },
+        { id: "claude-opus-4.8", is1m: false },
+        { id: "claude-opus-4.8-1m", is1m: true },
+      ],
+      pick: "claude-opus-4.8",
+    },
+    {
+      name: "the newest of the family, the 1m sibling listed first",
+      catalog: [
+        { id: "claude-opus-4.7", is1m: false },
+        { id: "claude-opus-4.8-1m", is1m: true },
+        { id: "claude-opus-4.8", is1m: false },
+      ],
+      pick: "claude-opus-4.8-1m",
+    },
+    {
+      name: "a family outside the picker order loses to one inside it",
+      catalog: [
+        { id: "claude-zeta-5", is1m: false },
+        { id: "claude-opus-4-8", is1m: false },
+      ],
+      pick: "claude-opus-4-8",
+    },
+    { name: "null without a claude model", catalog: [{ id: "gpt-6", is1m: false }], pick: null },
+  ];
+  for (const c of cases) {
+    expect(cheapestClaudeModel(c.catalog), c.name).toBe(c.pick);
+  }
 });
 
 test("newestClaudeModel: the highest version across families, a dated snapshot over its undated twin, first listed on a full tie, null without a claude model", () => {
@@ -930,23 +981,21 @@ test("smallGptAlias: the newest lightweight GPT by Copilot's tier, fewer qualifi
   }
 });
 
-test("catalogViewOf: gpt-small is read over the pickable rows alone, while the alias map still covers every catalog row", () => {
-  // A picker-disabled lightweight GPT is in the catalog's alias input (gpt-latest skips it as a
-  // reduced tier) and out of the pickable rows, so gpt-small never names it; a picker-disabled
-  // frontier Claude model still gets its family alias and claude-latest, as the proxy's map has it.
+// What would drift silently: a hidden (picker-disabled) haiku becoming `claude-small`.
+test("catalogViewOf: the small picks are read over the pickable rows alone, while the alias map still covers every catalog row", () => {
+  // A picker-disabled lightweight GPT and a picker-disabled newer haiku are in the catalog's alias
+  // input (gpt-latest skips the GPT as a reduced tier; the haiku takes the family alias) and out
+  // of the pickable rows, so neither small pick names them; a picker-disabled frontier Claude
+  // model still gets its family alias and claude-latest.
+  const hidden = (entry: Record<string, unknown>) => ({ ...entry, model_picker_enabled: false });
   const body = {
     data: [
       pickerEntry("gpt-6-luna", "lightweight", [RESPONSES_ENDPOINT]),
-      {
-        ...pickerEntry("gpt-7-luna", "lightweight", [RESPONSES_ENDPOINT]),
-        model_picker_enabled: false,
-      },
+      hidden(pickerEntry("gpt-7-luna", "lightweight", [RESPONSES_ENDPOINT])),
       pickerEntry("gpt-6-sol", "powerful", [RESPONSES_ENDPOINT]),
       pickerEntry("claude-haiku-5.5", "lightweight", ["/v1/messages"]),
-      {
-        ...pickerEntry("claude-fable-5", "powerful", ["/v1/messages"]),
-        model_picker_enabled: false,
-      },
+      hidden(pickerEntry("claude-haiku-6", "lightweight", ["/v1/messages"])),
+      hidden(pickerEntry("claude-fable-5", "powerful", ["/v1/messages"])),
     ],
   };
   const view = catalogViewOf(body);
@@ -957,7 +1006,23 @@ test("catalogViewOf: gpt-small is read over the pickable rows alone, while the a
     "claude-small": "claude-haiku-5.5",
     "claude-latest": "claude-fable-5",
     fable: "claude-fable-5",
-    haiku: "claude-haiku-5.5",
+    haiku: "claude-haiku-6",
+  });
+  // Hidden rows alone still alias and name no small pick.
+  expect(
+    catalogViewOf({
+      data: [
+        hidden(pickerEntry("gpt-7-luna", "lightweight", [RESPONSES_ENDPOINT])),
+        hidden(pickerEntry("claude-haiku-6", "lightweight", ["/v1/messages"])),
+      ],
+    }),
+  ).toEqual({
+    models: [],
+    aliases: {
+      "claude-haiku-6[1m]": "claude-haiku-6",
+      haiku: "claude-haiku-6",
+      "haiku[1m]": "claude-haiku-6",
+    },
   });
   expect(catalogViewOf({}).aliases).toEqual({});
 });

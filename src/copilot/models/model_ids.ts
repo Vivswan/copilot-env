@@ -40,6 +40,9 @@ const CLAUDE_PICKER_ORDER = [...CLAUDE_FAMILY_RANK, "sonnet", "haiku"];
 // Whole qualifier tokens, so `terra-preview` is reduced but a token merely containing `mini` is not; upstream ids.
 const REDUCED_GPT_TIERS = new Set(["mini", "nano", "luna", "terra"]);
 
+// The small Claude pick's name. No catalog default names it, unlike GPT_SMALL_ALIAS in the config registry.
+const CLAUDE_SMALL_ALIAS = "claude-small";
+
 function compareVersion(a: string, b: string): number {
   const pa = a.split(".").map(Number);
   const pb = b.split(".").map(Number);
@@ -118,9 +121,8 @@ function claudeLatestAliases(parsed: ParsedModel[]): Record<string, string> {
  *   claude-opus-4-7[1m]             -> the family+version's 1m sibling, else the base id
  *   <family>, <family>[1m]          -> newest of that family, preferring its 1m sibling
  *   claude-latest                   -> newest of the most capable frontier family present (CLAUDE_FAMILY_RANK); none without one
- *   claude-small                    -> the cheapest family's newest (cheapestClaudeModel)
  *   gpt-latest                      -> newest non-reduced GPT; bare beats qualified on ties
- * gpt-small reads Copilot's tier field, which this list lacks: smallGptAlias adds it.
+ * The small picks need the picker flag, which this list lacks: smallAliases adds them.
  */
 export function generateAliases(catalog: CatalogModel[]): Record<string, string> {
   const parsed = parseClaudeModels(catalog);
@@ -129,11 +131,6 @@ export function generateAliases(catalog: CatalogModel[]): Record<string, string>
     ...familyAliases(parsed),
     ...claudeLatestAliases(parsed),
   };
-
-  const claudeSmall = cheapestClaudeModel(catalog);
-  if (claudeSmall) {
-    aliases["claude-small"] = claudeSmall;
-  }
 
   const gptLatest = newestGpt(catalog);
   if (gptLatest) {
@@ -184,20 +181,33 @@ export function smallGptAlias(available: readonly AvailableModel[]): Record<stri
   return best === undefined ? {} : { [GPT_SMALL_ALIAS]: best.id };
 }
 
+/** `gpt-small` and `claude-small` over the models the credential can pick, so a hidden
+ *  (picker-disabled) row names neither. The GPT follows Copilot's tier (smallGptAlias). The Claude
+ *  one is the Direct probe's pick (cheapestClaudeModel) over the same rows, in their order. */
+function smallAliases(available: readonly AvailableModel[]): Record<string, string> {
+  const aliases = smallGptAlias(available);
+
+  const claudeSmall = cheapestClaudeModel(available.map(catalogModelOf));
+  if (claudeSmall !== null) aliases[CLAUDE_SMALL_ALIAS] = claudeSmall;
+
+  return aliases;
+}
+
 /** One `/models` body as the two consumers of a catalog read it (the post-start landing in
  *  proxy/model_aliases.ts, the MCP web search in copilot/web_search.ts): the pickable models and
- *  the whole alias map, `gpt-small` included. */
+ *  the whole alias map, the small picks included. */
 export function catalogViewOf(raw: unknown): CatalogView {
   const models = parseAvailableModels(raw);
   return {
     models,
-    aliases: { ...generateAliases(parseCatalogModels(raw)), ...smallGptAlias(models) },
+    aliases: { ...generateAliases(parseCatalogModels(raw)), ...smallAliases(models) },
   };
 }
 
-/** The Direct smoke's pick: the cheapest family present, newest version within it. A 1-token probe
- *  needs any model the account can drive, and the reduced families are the ones least often gated
- *  per plan, so this is the pick most likely to answer when Direct works at all. */
+/** The Direct smoke's pick, and `claude-small`'s target (smallAliases): the cheapest family present,
+ *  newest version within it. A 1-token probe needs any model the account can drive. The reduced
+ *  families are the ones least often gated per plan, so this is the pick most likely to answer when
+ *  Direct works at all. */
 export function cheapestClaudeModel(catalog: CatalogModel[]): string | null {
   const parsed = parseClaudeModels(catalog);
   const present = new Set(parsed.map((p) => p.family));
@@ -306,24 +316,24 @@ export function pickAliases(aliases: Readonly<Record<string, string>>): Record<s
 /** The picks over the catalog rows a listing shows, matched on the VERBATIM id, so a `[1m]` twin
  *  the listing leaves out casts no vote for its bare sibling; in catalog order, so a tie falls as
  *  the daemon's own map falls. A row no catalog entry carries (a verified unlisted one) names none.
- *  `gpt-small` reads the picker fields of the shown rows the same way (smallGptAlias). */
+ *  The small picks read the picker fields of the shown rows the same way (smallAliases). */
 export function pickAliasesOver(
   catalog: unknown,
   rows: readonly ModelListEntry[],
 ): Record<string, string> {
   const shown = new Set(rows.map((row) => row.id));
-  const small = smallGptAlias(parseAvailableModels(catalog).filter((model) => shown.has(model.id)));
+  const available = parseAvailableModels(catalog).filter((model) => shown.has(model.id));
   return pickAliases({
     ...generateAliases(parseCatalogModels(catalog, (id) => shown.has(id))),
-    ...small,
+    ...smallAliases(available),
   });
 }
 
 /** The pick names copilot-env pushes for these rows, each at the target the daemon's LIVE map
  *  holds: what the daemon resolves today, whatever the last sync landed. A name the daemon never
  *  received, or whose target it does not list, is left out; the daemon's own default mappings
- *  (`codex-auto-review`) are no pick names, so they never show. `gpt-small` is a pick name the
- *  rows cannot derive (no picker tier on them), so it is read off the live map alone. */
+ *  (`codex-auto-review`) are no pick names, so they never show. The small picks are names the
+ *  rows cannot derive (no picker fields on them), so they are read off the live map alone. */
 export function listedAliases(
   live: Readonly<Record<string, string>>,
   rows: readonly ModelListEntry[],
@@ -332,6 +342,7 @@ export function listedAliases(
   const names = [
     ...Object.keys(pickAliases(generateAliases(rows.map(catalogModelOf)))),
     GPT_SMALL_ALIAS,
+    CLAUDE_SMALL_ALIAS,
   ];
   const held: [string, string][] = [];
   for (const alias of names) {

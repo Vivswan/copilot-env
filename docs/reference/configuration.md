@@ -158,12 +158,13 @@ The proxy's four model keys (`proxy.small-model`, `proxy.alpha-search.model`, `p
 | `gpt-latest`                 | the newest GPT outside the reduced tiers                         |
 | `gpt-small`                  | the newest GPT in Copilot's `lightweight` tier                   |
 | `claude-latest`              | the newest `fable`, else the newest `opus`; absent with neither  |
-| `claude-small`               | the newest model of the cheapest Claude family listed            |
+| `claude-small`               | the newest model of the cheapest Claude family you can pick      |
 | `<family>` (`opus`, `haiku`) | the newest model of that Claude family, its `[1m]` sibling first |
 
+- **The two small aliases** pick only among the models Copilot lets you pick. The other aliases read the whole catalog.
 - **The proxy** resolves an alias on a request; the model keys above land the resolved id at `agent start`, which prints the daemon's alias table.
 - **The MCP `web_search` tool** reads the key on every call and resolves an alias over the credential's own catalog, read once per server run.
-- **What an alias resolves to today:** `agent models --<harness>` shows each alias beside the model the catalog picks for it, `agent models --proxy` the running daemon's own mappings, and `--json` carries the map under `aliases`. Plain `agent models`, the merged view, leaves `gpt-small` out.
+- **What an alias resolves to today:** `agent models --<harness>` shows each alias beside the model the catalog picks for it, `agent models --proxy` the running daemon's own mappings, and `--json` carries the map under `aliases`. Plain `agent models`, the merged view, leaves `gpt-small` and `claude-small` out.
 
 ## codex
 

@@ -44,9 +44,10 @@ export function modelRows(body: unknown): ModelRow[] | null {
   return body.data.filter((row): row is ModelRow => v.is(MODEL_ROW, row));
 }
 
-/** A listing row as the alias grammar reads it (generateAliases): the bare id, and `is1m` from
- *  the display suffix or a 1M window. The one fold, for a raw body and for merged rows alike. */
-export function catalogModelOf(entry: ModelListEntry): CatalogModel {
+/** A row as the alias grammar reads it (generateAliases): the bare id, and `is1m` from the display
+ *  suffix or a 1M window. The one fold, for a raw body, for merged rows, and for the pickable rows
+ *  (AvailableModel, which carries no window) alike. */
+export function catalogModelOf(entry: { id: string; contextWindow?: number | null }): CatalogModel {
   return {
     id: bareId(entry.id),
     is1m: entry.id.endsWith(ONE_M_SUFFIX) || entry.contextWindow === ONE_M_TOKENS,
@@ -136,7 +137,8 @@ export function cheapestAvailableModel(
 }
 
 /** One `/models` body read two ways (catalogViewOf in model_ids.ts builds it): the models a
- *  credential can pick, and the alias map derived over the whole catalog. */
+ *  credential can pick, and the alias map, derived over the whole catalog but for the small picks,
+ *  which read the pickable models alone. */
 export interface CatalogView {
   models: readonly AvailableModel[];
   aliases: Readonly<Record<string, string>>;

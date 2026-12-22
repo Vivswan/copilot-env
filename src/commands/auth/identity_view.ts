@@ -242,7 +242,8 @@ function otherGroup(model: ViewModel, host: number, key: SlotKey, paint: ViewPai
 }
 
 /** The pick aliases over the view's rows (every identity's, id-sorted, so a same-version tie falls
- *  to the first id): the column beside a row, and the document's `aliases` key. */
+ *  to the first id): the column beside a row, and the document's `aliases` key. The small picks
+ *  read picker fields the merged rows lack, so they are absent here. */
 function viewAliases(view: IdentityView): Record<string, string> {
   return pickAliases(generateAliases(view.models.map(catalogModelOf)));
 }

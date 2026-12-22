@@ -469,6 +469,8 @@ test("a Codex profile writes <name>.config.toml + its provider table, leaving th
   expect(doc.profiles).toBeUndefined();
   expect(readToml(codexProfileConfigPath(codexHome, WORK))).toEqual({
     model_provider: codexProviderId(WORK),
+    analytics: { enabled: false },
+    feedback: { enabled: false },
   });
   const providers = doc.model_providers as Record<string, Record<string, unknown>>;
   const table = providers[codexProviderId(WORK)];

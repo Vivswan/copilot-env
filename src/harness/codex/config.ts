@@ -24,7 +24,6 @@ import {
   readTomlConfig,
   stripTomlTableKeys,
   type TomlConfigRead,
-  type TomlTableKeys,
   tomlTableAt,
   writeTomlTableKeys,
 } from "../toml_config.ts";
@@ -47,6 +46,7 @@ import { AUTHORIZATION_HEADER } from "./inspect.ts";
 import { CODEX_MCP_FILE } from "./mcp_registration.ts";
 import {
   CODEX_PROVIDER_ID,
+  CODEX_TELEMETRY_OFF,
   codexConfigPath,
   codexProfileConfigPath,
   codexProviderId,
@@ -58,12 +58,6 @@ const logger = createStderrLogger();
 
 /** Codex's wait on one `agent auth --get` (the gh look, the token print); GH_AUTH_TIMEOUT_MS stays far under it. */
 const DIRECT_AUTH_TIMEOUT_MS = 30000;
-
-/** [otel] needs nothing: log and trace export ship as none, metrics follows analytics.enabled. */
-export const CODEX_TELEMETRY_OFF: TomlTableKeys = {
-  analytics: { enabled: false },
-  feedback: { enabled: false },
-};
 
 /** Proxy ALWAYS carries a base URL: a proxy write without one is unrepresentable, so nothing
  *  downstream re-checks for it. `plannedPort` is the port the base URL was computed from

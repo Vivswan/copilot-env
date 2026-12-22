@@ -71,6 +71,7 @@ Every grok wiring pass turns grok's own telemetry off in the profile's `config.t
 - **Off:** product analytics and usage metrics, crash reports, session-trace uploads, and the feedback system (`/feedback`, with the `send_feedback` tool that follows it).
 - **A switch you set on** is turned off again at the next pass. One you had set off already in the default's `config.toml` (`telemetry = "off"` included) stays yours, `agent uninstall` included; a named profile's home goes whole with the profile.
 - **Yours:** `/privacy` (coding-data retention and training), a setting of your xAI account; and an OpenTelemetry stream to your own collector, an opt-in grok never turns on by itself.
+- **A `GROK_TELEMETRY_*`, `GROK_ERROR_REPORTING`, or `GROK_FEEDBACK_ENABLED` export in your shell** wins over the file; the launchers leave it alone.
 - **The keys are grok's own,** named in the user guide grok 1.0.116 ships (`~/.grok/docs/user-guide/05-configuration.md`, Telemetry); the live docs site did not list them (2026-12-22).
 
 ## Health

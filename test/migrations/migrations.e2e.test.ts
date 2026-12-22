@@ -1827,6 +1827,8 @@ function expectVerbTreeCodexRetargeted(homes: AgentHomes): void {
   expect(parse(readFileSync(join(homes.codexHome, "sync-2.config.toml"), "utf8"))).toEqual({
     model_provider: "copilot-env-sync-2",
     model: "gpt-5.4",
+    analytics: { enabled: false },
+    feedback: { enabled: false },
   });
   expect(parse(readFileSync(join(homes.codexHome, "sync-1.config.toml"), "utf8"))).toEqual({
     model: "theirs",

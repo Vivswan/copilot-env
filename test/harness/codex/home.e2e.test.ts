@@ -458,7 +458,10 @@ skipWin(
         expect(lexists(marker), name).toBe(false);
         expect(lexists(join(sharedRoot, "primed.json")), name).toBe(false);
       } else {
-        expect(fs.readFileSync(marker, "utf8"), name).toBe("exec\n");
+        // The prime carries the telemetry switches: no config exists in the home it creates.
+        expect(fs.readFileSync(marker, "utf8"), name).toBe(
+          "exec -c analytics.enabled=false -c feedback.enabled=false\n",
+        );
         // The paths codex made on our request are named as ours.
         expect(reported, name).toContain(`created -> ${sharedRoot}`);
         expect(reported, name).toContain(`created -> ${join(sharedRoot, "primed.json")}`);

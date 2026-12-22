@@ -235,7 +235,7 @@ function expectFetchedTables(fetched: Record<string, Record<string, unknown>>): 
   });
 }
 
-test("a proxy write renders one table per picker id on the daemon's /v1 base reading our env var, selects the first for the turn and the title, turns grok's telemetry off, keeps the user's keys, and renders the daemon's key into an owner-only file it names", async () => {
+test("a proxy write renders one table per picker id on the daemon's /v1 base reading our env var, selects the first for the turn and title, turns telemetry off, keeps the user's keys, and renders the daemon's key to an owner-only file", async () => {
   isolate();
   try {
     const home = defaultGrokHome();
@@ -907,7 +907,7 @@ test("a user's table under a picker id is left as parsed and out of our picker; 
   }
 });
 
-test("the take-back: the uninstall strip removes every table and role we wrote, the telemetry switches beside them, and the tables when emptied, releases the claims, removes the rendering, and refuses a config it cannot parse without quoting a credential", async () => {
+test("the take-back: the uninstall strip removes every table, role, and switch we wrote and the tables when emptied, releases the claims, removes the rendering, and refuses a config it cannot parse without quoting a credential", async () => {
   isolate();
   try {
     const home = defaultGrokHome();

@@ -8,8 +8,8 @@ import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "..
 import type { CredentialWiring } from "../wiring/credential.ts";
 import type { DirectWiring } from "../wiring/direct.ts";
 import { parseCopilotModels } from "./catalog/file.ts";
-import { CODEX_TELEMETRY_OFF, managedDirectProvider } from "./config.ts";
-import { CODEX_PROVIDER_ID, codexConfigPath } from "./paths.ts";
+import { managedDirectProvider } from "./config.ts";
+import { CODEX_PROVIDER_ID, CODEX_TELEMETRY_OFF, codexConfigPath } from "./paths.ts";
 import { saveCodexToml } from "./toml_io.ts";
 
 /** The Codex start: a read-only sandboxed `exec`, trusted outside any git repo. */
@@ -48,16 +48,15 @@ export const CODEX_ENDPOINT_SMOKE: EndpointSmoke = {
 const CODEX_PROBE_PROVIDER_ID = `${CODEX_PROVIDER_ID}-probe`;
 
 /** The detect probe's throwaway config: the Direct provider table, its selector, and the telemetry
- *  switches, nothing else.
- *  The real write's top-level extras (`web_search`, the generated `model_catalog_json`) belong to
- *  the user's wiring, not to Direct, and a catalog file produced under another credential would
- *  colour the verdict. Shares managedDirectProvider, so the table is byte-identical to the real one;
- *  `credential` is the probe subject's (the resolver command, or a named profile's token baked).
- *  The table's `auth.command` runs `agent auth --get` in the child, which prints the token and
- *  writes nothing. The distinct selector keeps the reference sync (a wiring write or a launch run
- *  with $CODEX_HOME pointing here) from adding `model_catalog_json` to, and ledgering, a config
- *  removeScratchDir deletes: the sync touches only configs that select the managed provider, by its
- *  own contract. */
+ *  switches, nothing else. The real write's top-level extras (`web_search`, the generated
+ *  `model_catalog_json`) belong to the user's wiring, not to Direct, and a catalog file produced
+ *  under another credential would colour the verdict. Shares managedDirectProvider, so the table
+ *  is byte-identical to the real one; `credential` is the probe subject's (the resolver command,
+ *  or a named profile's token baked). The table's `auth.command` runs `agent auth --get` in the
+ *  child, which prints the token and writes nothing. The distinct selector keeps the reference
+ *  sync (a wiring write or a launch run with $CODEX_HOME pointing here) from adding
+ *  `model_catalog_json` to, and ledgering, a config removeScratchDir deletes: the sync touches
+ *  only configs that select the managed provider, by its own contract. */
 function writeCodexProbeConfig(
   tmpHome: string,
   direct: DirectWiring,

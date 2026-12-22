@@ -135,7 +135,9 @@ test("direct mode writes the inline apiKeyHelper command + env, preserving user 
   expect(doc.apiKeyHelper).toBe(directHelperCommand());
   const env = doc.env as Record<string, unknown>;
   expect(env.ANTHROPIC_BASE_URL).toBe(DEFAULT_COPILOT_API_BASE);
-  expect(env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS).toBe("1");
+  // Never set: set, it keeps Claude Code's MCP tool search off and every MCP tool loads on every
+  // request (an older release baked "1").
+  expect(env).not.toHaveProperty("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS");
   // The codex_exec User-Agent derives from the installed codex binary; the suite's live-lookup
   // seam turns that spawn off, so here it carries FALLBACK_CODEX_UA_VERSION.
   const headers = env[CUSTOM_HEADERS_ENV] as string;
@@ -188,9 +190,7 @@ test("proxy mode writes proxy wiring (127.0.0.1 base URL + a token helper), pres
   expect(doc.apiKeyHelper).toBe(proxyHelperCommand());
   const env = doc.env as Record<string, unknown>;
   expect(env.ANTHROPIC_BASE_URL).toBe(`http://127.0.0.1:${copilotApiResolvePort()}`);
-  // Disable-betas is a direct-only knob; switching to proxy drops it.
-  expect(env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS).toBeUndefined();
-  // The editor-client headers are likewise direct-only; proxy mode scrubs them.
+  // The editor-client headers are direct-only; proxy mode scrubs them.
   expect(env[CUSTOM_HEADERS_ENV]).toBeUndefined();
   expect(doc.model).toBe("sonnet"); // unrelated user key survives
 
@@ -223,7 +223,6 @@ test("a static write bakes ANTHROPIC_AUTH_TOKEN under the mode's base URL and dr
       helper: directHelperCommand(),
       env: () => ({
         ANTHROPIC_BASE_URL: DEFAULT_COPILOT_API_BASE,
-        CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
         [CUSTOM_HEADERS_ENV]: expect.stringMatching(/(^|\n)User-Agent: codex_exec/),
       }),
       report: "static key",
@@ -428,17 +427,10 @@ test("runClaude direct/proxy round-trip cleans the other mode", async () => {
   directDefault();
   await runHarness("claude", { kind: "configure", mode: "direct" });
   expect(read().providerMode).toBe("direct");
-  expect(
-    (readSettings(home).env as Record<string, unknown>).CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS,
-  ).toBe("1");
 
   new CopilotEnvState().recordDefaultMode("proxy");
   await runHarness("claude", { kind: "configure", mode: "proxy" });
   expect(read().providerMode).toBe("proxy");
-  // Switching to proxy drops the direct-only disable-betas knob.
-  expect(
-    (readSettings(home).env as Record<string, unknown>).CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS,
-  ).toBeUndefined();
 
   directDefault();
   await runHarness("claude", { kind: "configure", mode: "direct" });

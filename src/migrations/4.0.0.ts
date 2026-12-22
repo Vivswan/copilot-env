@@ -362,7 +362,7 @@ function releasedHelperBodies(mode: "direct" | "proxy", profile: Profile): RegEx
 
 /** The profiles a Claude home carries settings for: the default (settings.json)
  *  plus every `settings-<name>.json` whose name is a valid profile name. */
-function claudeSettingsProfiles(claudeHome: string): Profile[] {
+export function claudeSettingsProfiles(claudeHome: string): Profile[] {
   const names: ProfileName[] = [];
   try {
     for (const entry of fs.readdir(claudeHome)) {

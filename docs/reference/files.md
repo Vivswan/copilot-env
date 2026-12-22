@@ -80,9 +80,10 @@ The `settings.json` writers and removers:
 
 - **The default Claude wiring passes:** `agent profile add` / `sync`, `agent profile launch` (`cl`) when the default is proxy or unwired, `agent settings import`, `agent profile settings import`.
 - **`agent mcp --remove`** drops the deny; **the 4.0.0 migration** inlines the helper.
+- **The 5.0.12 migration** removes the `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` key an older release set, from this file and from `settings-<name>.json`. Unset, Claude Code's MCP tool search is on by default.
 - **Removed:** `agent uninstall` strips the wiring; it and `agent mcp --remove` remove the file when nothing else is in it.
 
-The `settings-<name>.json` writers: `agent profile <name> add` / `sync`, `agent sync`, `cl --profile` / `cx --profile`, `agent settings import`, `agent profile <name> settings import`, the 4.0.0 migration.
+The `settings-<name>.json` writers: `agent profile <name> add` / `sync`, `agent sync`, `cl --profile` / `cx --profile`, `agent settings import`, `agent profile <name> settings import`, the 4.0.0 and 5.0.12 migrations.
 
 The `~/.claude.json` registration:
 

@@ -24,7 +24,9 @@ export function registerModelsVerb({
       "models",
       "List the models its credential can use",
       "List the models GitHub Copilot serves this profile's credential under each client " +
-        "identity: what `agent profile [<name>] identity` shows, without its pin flags.",
+        "identity, each alias (`gpt-latest`, `claude-latest`, a family name such as `opus`) " +
+        "beside the model it resolves to: what `agent profile [<name>] identity` shows, " +
+        "without its pin flags.",
     ),
   ).action((opts: Opts, cmd: Command) => {
     refuseStrayWords(cmd, "models");
@@ -41,8 +43,9 @@ export function registerModelsCommand(program: Command): void {
       .summary("List the models the default profile can use")
       .description(
         "List the models GitHub Copilot serves the default profile's credential under each " +
-          "client identity: what `agent identity` shows, without its pin flags. Named " +
-          "profile: `agent profile <name> models`.",
+          "client identity, each alias (`gpt-latest`, `claude-latest`, a family name such as " +
+          "`opus`) beside the model it resolves to: what `agent identity` shows, without its " +
+          "pin flags. Named profile: `agent profile <name> models`.",
       ),
   ).action((opts: Opts) => listingAction(opts, null));
 }

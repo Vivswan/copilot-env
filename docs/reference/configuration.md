@@ -132,6 +132,7 @@ agent init                                   # wires Claude Code, Codex, and Ope
 - **One exception:** the MCP `web_search` tool reads `proxy.message-websearch-model` fresh on every call ([web search](../agents/claude.md#web-search-for-claude-code)).
 - **The three model keys at their default** follow the daemon's catalog. When it does not list `gpt-5-mini`, `agent start` lands the cheapest model it does list and says so: Copilot's `lightweight` tier first, the first listed on a tie, a Responses model for the two search keys.
 - **A stored value** lands as stored, listed or not.
+- **What an alias resolves to today:** `agent models` and `agent models --<harness>` show each alias (`gpt-latest`, `claude-latest`, a family name such as `opus`) beside the model the catalog picks for it; `agent models --proxy` shows the running daemon's own mappings; `--json` carries the map under `aliases`.
 
 ## codex
 

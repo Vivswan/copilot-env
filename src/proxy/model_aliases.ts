@@ -2,7 +2,7 @@
 // and the aliases the proxy's own normalizer cannot derive. String literals here are external
 // contracts (copilot-api model ids, admin routes): never change them in a refactor.
 import { consola } from "consola";
-import { generateAliases } from "../copilot/models/model_ids.ts";
+import { aliasesByTarget, generateAliases } from "../copilot/models/model_ids.ts";
 import {
   type CatalogModel,
   parseAvailableModels,
@@ -66,16 +66,7 @@ export function renderModelAliases(
   color = colorEnabled(),
 ): string {
   const sources = Object.keys(mappings);
-  const byTarget = new Map<string, string[]>();
-  for (const source of sources) {
-    const target = mappings[source];
-    if (target === undefined) {
-      continue;
-    }
-    const list = byTarget.get(target) ?? [];
-    list.push(source);
-    byTarget.set(target, list);
-  }
+  const byTarget = aliasesByTarget(mappings);
   const targets = [...byTarget.keys()].sort();
   const rows = formatTable(
     targets.map((target) => [target, "<-", (byTarget.get(target) ?? []).sort().join(", ")]),

@@ -26,6 +26,7 @@ import {
   verdictOf,
   withExtraCandidates,
 } from "../../copilot/integration_identity.ts";
+import { listedAliases, pickAliasesOver } from "../../copilot/models/model_ids.ts";
 import { type ModelListEntry, parseModelList } from "../../copilot/models/model_list.ts";
 import {
   type DirectModelListing,
@@ -60,7 +61,7 @@ import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { caught, rethrown, ScannableError } from "../../lib/terminal/message.ts";
 import { prompt } from "../../lib/terminal/prompt.ts";
 import { terminalWidth, wrapLine } from "../../lib/terminal/wrap.ts";
-import { fetchRawModels } from "../../proxy/catalog_source.ts";
+import { proxyAdmin } from "../../proxy/catalog_source.ts";
 import { proxyStatus } from "../../proxy/daemon.ts";
 import {
   CODEX_IDENTITY_NAME,
@@ -293,10 +294,14 @@ export async function runIdentities(profile: Profile, token: string, json: boole
   printView(page);
 }
 
-function printModelTable(heading: readonly string[], models: ModelListEntry[]): void {
+function printModelTable(
+  heading: readonly string[],
+  models: ModelListEntry[],
+  aliases: Readonly<Record<string, string>>,
+): void {
   const width = terminalWidth();
   for (const line of heading) for (const wrapped of wrapLine(line, width)) console.log(wrapped);
-  for (const line of modelTableLines(models, { width })) console.log(line);
+  for (const line of modelTableLines(models, { width, aliases })) console.log(line);
 }
 
 /** `--<harness>`: the Direct listing read under that harness's own header set (its User-Agent and
@@ -327,8 +332,9 @@ export async function printHarnessModels(
   const models = listing.models.filter(
     (row) => (own.has(row.id) || row.unlisted === true) && callable(row.id),
   );
+  const aliases = pickAliasesOver(listing.catalog, models);
   if (json) {
-    console.log(JSON.stringify({ source: "direct", harness, identity, models }, null, 2));
+    console.log(JSON.stringify({ source: "direct", harness, identity, aliases, models }, null, 2));
     return;
   }
 
@@ -349,6 +355,7 @@ export async function printHarnessModels(
       `read from ${MANAGED_MODE_DETAIL.direct}; profile mode: ${providerModeDetail(mode)}:`,
     ],
     models,
+    aliases,
   );
 }
 
@@ -368,14 +375,19 @@ export async function printProxyModels(profile: Profile, json: boolean): Promise
       ? `via the local proxy (port ${port})`
       : `via profile '${profile}' local proxy (port ${port})`;
   let models: ModelListEntry[];
+  let aliases: Record<string, string>;
   try {
-    models = parseModelList(await fetchRawModels("proxy", { profile, port }));
+    const admin = proxyAdmin(profile, port);
+    models = parseModelList(await admin.getRawModels());
+    // The daemon's live map, never a recomputation: what it resolves today, whatever the last
+    // sync landed.
+    aliases = listedAliases(await admin.getModelMappings(), models);
   } catch (e) {
     const check = profile === null ? "agent health" : `${agentStartCommand(profile)} --check`;
     throw rethrown(e, (message) => `could not list models ${via}: ${message}; check \`${check}\``);
   }
   if (json) {
-    console.log(JSON.stringify({ source: "proxy", models }, null, 2));
+    console.log(JSON.stringify({ source: "proxy", aliases, models }, null, 2));
     return;
   }
 
@@ -383,7 +395,7 @@ export async function printProxyModels(profile: Profile, json: boolean): Promise
     consola.warn(`No models in the catalog ${via}.`);
     return;
   }
-  printModelTable([`${modelCount(models.length)} ${via}:`], models);
+  printModelTable([`${modelCount(models.length)} ${via}:`], models, aliases);
 }
 
 /** The interactive pick, in a terminal: the view shows the rows, then the picker offers every

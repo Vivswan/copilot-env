@@ -11,6 +11,8 @@ import {
   type SurveyHostRole,
   VSCODE_CHAT_INTEGRATION_ID,
 } from "../../copilot/integration_identity.ts";
+import { generateAliases, pickAliases } from "../../copilot/models/model_ids.ts";
+import { catalogModelOf } from "../../copilot/models/models.ts";
 import type { HarnessId } from "../../harness/harness.ts";
 import type {
   IdentityView,
@@ -239,6 +241,12 @@ function otherGroup(model: ViewModel, host: number, key: SlotKey, paint: ViewPai
     .join("");
 }
 
+/** The pick aliases over the view's rows (every identity's, id-sorted, so a same-version tie falls
+ *  to the first id): the column beside a row, and the document's `aliases` key. */
+function viewAliases(view: IdentityView): Record<string, string> {
+  return pickAliases(generateAliases(view.models.map(catalogModelOf)));
+}
+
 /** The model rows; none when no catalog answered. */
 function modelLines(page: IdentityViewPage, paint: ViewPaint, width: number | null): string[] {
   const { view, color } = page;
@@ -259,6 +267,7 @@ function modelLines(page: IdentityViewPage, paint: ViewPaint, width: number | nu
           host === 0 ? inUseGroup(model, key, paint) : otherGroup(model, host, key, paint),
         ),
     },
+    aliases: viewAliases(view),
     unrunnable,
     width,
     color,
@@ -491,6 +500,7 @@ export function identityViewJson(page: IdentityViewPage): unknown {
     })),
     notVerified: view.harnesses.filter((id) => page.own[id]?.kind === "unverified"),
     sendsNone: sendsNoneJson(view.harnesses, page.own),
+    aliases: viewAliases(view),
     models: view.models.map(({ listings, ...entry }) => ({
       ...entry,
       identities: listings.map((host) =>

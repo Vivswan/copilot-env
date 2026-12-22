@@ -19,6 +19,7 @@ import {
 } from "../../../src/harness/wiring/mcp_entry.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
+/** Windows spells the launcher and gh differently, so the fixtures follow the platform. */
 const WIN = process.platform === "win32";
 
 /** A gh the judge is told about, so no case depends on the machine's PATH. */
@@ -29,8 +30,10 @@ const LAUNCHER = (({ command, args }) => ({ command, args }))(
   agentLauncherCommand(MCP_SERVE_SUBARGS),
 );
 
-/** The clients whose entry is the record alone, with and without a PATH expansion. */
+/** A client whose entry is the record alone and expands no PATH. */
 const PLAIN = recordClient(null);
+
+/** A client whose entry is the record alone with the brace PATH expansion. */
 const BRACE = recordClient(DOLLAR_BRACE_PATH);
 
 /** A user's own env key beside ours. */

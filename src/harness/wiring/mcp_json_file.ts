@@ -30,8 +30,7 @@ export interface McpJsonFile {
   /** How the client spells the entry. */
   client: McpClient;
 
-  /** Whether a document a removal empties is deleted (a file copilot-env made for the client) or
-   *  kept (the client's own file, which it rewrites constantly). */
+  /** Delete a document a removal empties (a file copilot-env made), or keep it (the client's own file). */
   removeWhenEmpty: boolean;
 
   /** The warnings' logger tag. */

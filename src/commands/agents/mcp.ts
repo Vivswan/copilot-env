@@ -16,11 +16,13 @@ import { runDryRun } from "../dry_run.ts";
 import { HELP_GROUPS, type Opts } from "../registration.ts";
 import type { ProfileVerbContext } from "../wire/profile.ts";
 
+/** The status and removal report, on stderr like every copilot-env report. */
 const logger = createStderrLogger();
 
 /** The line every removal report ends on: the keys went first. */
 const OPT_OUT_STORED = "`<agent>.wire-mcp false` stored for every agent, direct rewires opted out";
 
+/** The status line per verdict, one spelling for every agent's row. */
 const STATUS_LINES: Record<McpRegistrationStatus, string> = {
   absent: "not registered",
   "ours-current": "registered (current)",

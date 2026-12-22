@@ -75,11 +75,16 @@ function managedEntry(): Record<string, unknown> {
   return { type: "stdio", command: command, args: args, ...(env ? { env } : {}) };
 }
 
+/** A user's own server beside ours. */
 const OTHER_SERVER = { type: "stdio", command: "x", args: [] };
 
-/** The Claude file's registrar steps, under this checkout's launcher. */
+/** Registers ours in the Claude file under this checkout's launcher, told about gh or not. */
 const register = (gh?: string | null): boolean => registerMcpJsonServer(CLAUDE_MCP_FILE, gh);
+
+/** Takes ours out of the Claude file. */
 const remove = (): McpRemovalOutcome => removeMcpJsonRegistration(CLAUDE_MCP_FILE);
+
+/** Reads the Claude file's verdict without writing. */
 const inspect = () => inspectMcpJsonRegistration(CLAUDE_MCP_FILE);
 
 // Whether this pass can see gh decides what happens to the entry's PATH env: a pass that cannot

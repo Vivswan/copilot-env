@@ -16,10 +16,13 @@ export interface RemovalFixture {
   /** A fresh home, so each row starts from nothing; the registrar's `path()` names the file in it. */
   fresh(): void;
 
+  /** The registrar under test, over the fresh home. */
   registrar(): McpRegistrar;
 
-  /** Ours beside a user's own server, and the same document without ours. */
+  /** Ours beside a user's own server. */
   oursBesideTheirs: Record<string, unknown>;
+
+  /** The same document without ours. */
   theirsAlone: Record<string, unknown>;
 
   /** A foreign entry under our name, as a whole document. */
@@ -31,12 +34,16 @@ export interface RemovalFixture {
   /** A document whose server container is not a table (a hand-edit): read as unreadable, left as it is. */
   containerNotTable: Record<string, unknown>;
 
-  /** Ours with `HTTPS_PROXY: SECRET_ENV_VALUE` on it in the client's env spelling, beside a user's
-   *  server, and the dotted leaf the preview prints for that key. */
+  /** Ours with `HTTPS_PROXY: SECRET_ENV_VALUE` in the client's env spelling, beside a user's server. */
   oursWithSecretEnv: Record<string, unknown>;
+
+  /** The dotted leaf the preview prints for that key. */
   secretLeaf: string;
 
+  /** The document in the client's own serialization. */
   serialize(doc: Record<string, unknown>): string;
+
+  /** The client's own parse of a text. */
   parse(text: string): Record<string, unknown>;
 }
 

@@ -62,9 +62,7 @@ type McpEntryFields = Record<string, unknown>;
 
 /** How one client spells the record in its file. */
 export interface McpClient {
-  /** The PATH spelling the client expands inside an env value (DOLLAR_BRACE_PATH, OpenCode's
-   *  `{env:PATH}`), or null for a client that expands nothing: then no PATH is written, since a
-   *  literal would replace the client's PATH whole. */
+  /** The PATH spelling the client expands in env values. Null writes no PATH: a literal would replace it. */
   pathExpansion: string | null;
 
   /** The stored entry's fields; undefined for none, "foreign" for a transport that is not a
@@ -218,8 +216,7 @@ export function classifyMcpEntry(
 
 /** What a pass did to the client's server table. */
 export interface McpSettlement {
-  /** The entry's verdict BEFORE the pass; a `foreign` one is the caller's to name, and
-   *  `unreadable` is a server table that is not a table (a hand-edit), left as it is. */
+  /** The entry's verdict before the pass. `unreadable` is a server table that is not a table, left as it is. */
   status: McpRegistrationStatus | "unreadable";
 
   /** Whether the table changed: ours written over an absent or stale slot, or taken out. */

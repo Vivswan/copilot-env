@@ -26,8 +26,7 @@ import {
 } from "../wiring/mcp_json_file.ts";
 import { claudeConfigDirOverride } from "./paths.ts";
 
-/** Claude's entry: the record under `type: "stdio"`. A missing type is stdio (Claude's own
- *  default); any other transport is foreign. */
+/** Claude's entry: a stdio record. No `type` means stdio (Claude's default), any other is foreign. */
 export const CLAUDE_MCP_CLIENT: McpClient = {
   pathExpansion: DOLLAR_BRACE_PATH,
   fields(entry) {

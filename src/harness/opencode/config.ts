@@ -934,7 +934,9 @@ function usersJsoncAlone(
   throw new Error(
     seen === null
       ? `${configPath} could not be parsed as JSON or JSONC: fix the file by hand, then run the uninstall again (copilot-env's claims on it are kept)`
-      : `${configPath} holds copilot-env's OpenCode entry, selection, or MCP server but is not strict JSON (a comment or a trailing comma): take the comment or copilot-env's fields out by hand, then run the uninstall again (its claims on the file are kept)`,
+      : `${configPath} holds copilot-env's OpenCode entry, selection, or MCP server but is not strict JSON ` +
+          "(a comment or a trailing comma): take the comment or copilot-env's fields out by hand, " +
+          "then run the uninstall again (its claims on the file are kept)",
   );
 }
 

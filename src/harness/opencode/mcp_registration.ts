@@ -19,10 +19,13 @@ import {
 } from "../wiring/mcp_entry.ts";
 import { opencodeConfigDir, opencodeConfigPath } from "./paths.ts";
 
+/** The warnings' logger, tagged for the OpenCode file. */
 const logger = taggedLogger("opencode.mcp");
 
-/** The two keys the servers sit under (OpenCode's own spelling, V2). */
+/** The top-level key OpenCode's servers sit under (the V2 spelling). */
 const MCP_KEY = "mcp";
+
+/** The key under `mcp` that holds the server table. */
 const SERVERS_KEY = "servers";
 
 /** Our entry's dotted place, for a write ledger's line. */
@@ -33,8 +36,7 @@ export function opencodeMcpEnvSecretLeaves(doc: Record<string, unknown>): string
   return mcpEnvSecretLeaves(doc, [MCP_KEY, SERVERS_KEY], "environment");
 }
 
-/** OpenCode's entry: `type: "local"`, the command and its arguments in one array, the env under
- *  `environment`. Any other type, or a command that is not a non-empty array, is foreign. */
+/** OpenCode's entry: `type: "local"`, command and args in one array, the env under `environment`. */
 export const OPENCODE_MCP_CLIENT: McpClient = {
   pathExpansion: "{env:PATH}",
   fields(entry) {

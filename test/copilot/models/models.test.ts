@@ -1,14 +1,17 @@
 import {
+  catalogViewOf,
   claudeCatalogRows,
   generateAliases,
   listedAliases,
   newestClaudeModel,
   pickAliasesOver,
+  smallGptAlias,
 } from "../../../src/copilot/models/model_ids.ts";
 import { mergeDiscoveredModels, parseModelList } from "../../../src/copilot/models/model_list.ts";
 import {
   type AvailableModel,
   type CatalogModel,
+  type CatalogView,
   catalogModelPick,
   cheapestAvailableModel,
   parseAvailableModels,
@@ -17,7 +20,7 @@ import {
 } from "../../../src/copilot/models/models.ts";
 import { expect, test } from "../../helpers/testing.ts";
 
-// Each row pins the WHOLE alias map for its catalog, so an alias that must be absent is proven absent.
+// Each row pins the WHOLE alias map for its catalog, so an absent alias is proven absent; gpt-small needs the picker fields this list lacks (its own table is below).
 const ALIAS_ROWS: {
   name: string;
   catalog: CatalogModel[];
@@ -34,6 +37,7 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4.8",
       "claude-latest": "claude-opus-4.8",
       "claude-latest[1m]": "claude-opus-4.8",
+      "claude-small": "claude-opus-4.8",
     },
   },
   {
@@ -51,6 +55,7 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4.8-1m",
       "claude-latest": "claude-opus-4.8-1m",
       "claude-latest[1m]": "claude-opus-4.8-1m",
+      "claude-small": "claude-opus-4.8",
     },
   },
   {
@@ -68,6 +73,7 @@ const ALIAS_ROWS: {
       "claude-sonnet-4.6[1m]": "claude-sonnet-4.6",
       sonnet: "claude-sonnet-4.6",
       "sonnet[1m]": "claude-sonnet-4.6",
+      "claude-small": "claude-sonnet-4.6",
     },
   },
   {
@@ -79,6 +85,7 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4.7-high",
       "claude-latest": "claude-opus-4.7-high",
       "claude-latest[1m]": "claude-opus-4.7-high",
+      "claude-small": "claude-opus-4.7-high",
     },
   },
   {
@@ -149,6 +156,7 @@ const ALIAS_ROWS: {
       "sonnet[1m]": "claude-sonnet-4-6",
       "claude-latest": "claude-opus-4-8",
       "claude-latest[1m]": "claude-opus-4-8",
+      "claude-small": "claude-haiku-4-5",
     },
   },
   {
@@ -161,6 +169,7 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4-7-high",
       "claude-latest": "claude-opus-4-7-high",
       "claude-latest[1m]": "claude-opus-4-7-high",
+      "claude-small": "claude-opus-4-7-high",
     },
   },
   {
@@ -176,6 +185,7 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4-8-1m",
       "claude-latest": "claude-opus-4-8-1m",
       "claude-latest[1m]": "claude-opus-4-8-1m",
+      "claude-small": "claude-opus-4-8",
     },
   },
   {
@@ -193,6 +203,7 @@ const ALIAS_ROWS: {
       "claude-sonnet-5[1m]": "claude-sonnet-5",
       sonnet: "claude-sonnet-5",
       "sonnet[1m]": "claude-sonnet-5",
+      "claude-small": "claude-sonnet-5",
     },
   },
   {
@@ -208,6 +219,7 @@ const ALIAS_ROWS: {
       "fable[1m]": "claude-fable-5-1m",
       "claude-latest": "claude-fable-5-1m",
       "claude-latest[1m]": "claude-fable-5-1m",
+      "claude-small": "claude-fable-5",
     },
   },
   {
@@ -219,6 +231,7 @@ const ALIAS_ROWS: {
       "fable[1m]": "claude-fable-5",
       "claude-latest": "claude-fable-5",
       "claude-latest[1m]": "claude-fable-5",
+      "claude-small": "claude-fable-5",
     },
   },
   {
@@ -231,6 +244,7 @@ const ALIAS_ROWS: {
       "claude-haiku-4.5[1m]": "claude-haiku-4-5",
       haiku: "claude-haiku-4-5",
       "haiku[1m]": "claude-haiku-4-5",
+      "claude-small": "claude-haiku-4-5",
     },
   },
   {
@@ -255,6 +269,7 @@ const ALIAS_ROWS: {
       "sonnet[1m]": "claude-sonnet-4-6",
       "claude-latest": "claude-fable-5",
       "claude-latest[1m]": "claude-fable-5",
+      "claude-small": "claude-sonnet-4-6",
     },
   },
   {
@@ -274,6 +289,7 @@ const ALIAS_ROWS: {
       "opus[1m]": "claude-opus-4-8",
       "claude-latest": "claude-fable-5-1m",
       "claude-latest[1m]": "claude-fable-5-1m",
+      "claude-small": "claude-opus-4-8",
     },
   },
   {
@@ -295,6 +311,7 @@ const ALIAS_ROWS: {
       "sonnet[1m]": "claude-sonnet-5",
       "claude-latest": "claude-opus-4-8",
       "claude-latest[1m]": "claude-opus-4-8",
+      "claude-small": "claude-sonnet-5",
     },
   },
   {
@@ -312,6 +329,7 @@ const ALIAS_ROWS: {
       "haiku[1m]": "claude-haiku-4-5",
       sonnet: "claude-sonnet-5",
       "sonnet[1m]": "claude-sonnet-5",
+      "claude-small": "claude-haiku-4-5",
     },
   },
   {
@@ -435,6 +453,7 @@ const ALIAS_ROWS: {
       "fable[1m]": "claude-fable-5",
       "claude-latest": "claude-fable-5",
       "claude-latest[1m]": "claude-fable-5",
+      "claude-small": "claude-fable-5",
     },
   },
   {
@@ -451,6 +470,7 @@ const ALIAS_ROWS: {
       "fable[1m]": "claude-fable-5",
       "claude-latest": "claude-fable-5",
       "claude-latest[1m]": "claude-fable-5",
+      "claude-small": "claude-fable-5",
     },
   },
   {
@@ -484,12 +504,13 @@ test("generateAliases: every catalog shape maps to exactly its alias set", () =>
 // What would drift silently: a harness alias cast by a `[1m]` twin the listing leaves out (the
 // bare id shown, its twin on a route the agent never posts to), moving the pick from the
 // first-listed id to its sibling, as a review reproduced on an Antigravity listing.
-test("pickAliasesOver: the picks over the catalog rows a listing shows, matched on the verbatim id, in catalog order", () => {
+test("pickAliasesOver: the picks over the catalog rows a listing shows, matched on the verbatim id, in catalog order, gpt-small among them", () => {
   const catalog = {
     data: [
       { id: "claude-opus-5-high" },
       { id: "claude-opus-5-low" },
       { id: "claude-opus-5-low[1m]" },
+      pickerEntry("gpt-6-luna", "lightweight", [RESPONSES_ENDPOINT]),
     ],
   };
   const rows = parseModelList(catalog).filter((row) => row.id !== "claude-opus-5-low[1m]");
@@ -498,18 +519,28 @@ test("pickAliasesOver: the picks over the catalog rows a listing shows, matched 
     "opus[1m]": "claude-opus-5-high",
     "claude-latest": "claude-opus-5-high",
     "claude-latest[1m]": "claude-opus-5-high",
+    "claude-small": "claude-opus-5-high",
+    "gpt-small": "gpt-6-luna",
   });
-  // With the twin shown, its 1M sibling wins the family, as the daemon's map has it.
+  // With the twin shown, its 1M sibling wins the family, as the daemon's map has it; a listing
+  // that leaves the lightweight GPT out names no gpt-small.
   expect(pickAliasesOver(catalog, parseModelList(catalog)).opus).toBe("claude-opus-5-low");
+  expect(
+    pickAliasesOver(
+      catalog,
+      rows.filter((row) => row.id !== "gpt-6-luna"),
+    ),
+  ).not.toHaveProperty("gpt-small");
 });
 
 // What would drift silently: `agent models --proxy --json` naming a target the daemon does not
 // resolve (a failed mapping sync leaves it on its previous map), a pick the daemon never received,
 // or one of the daemon's own defaults, whose targets its catalog lists once the Codex provider is
 // on (a review reproduced `codex-auto-review` in the map).
-test("listedAliases: the pick names for the rows at the live map's targets; a stale target stands, a name the daemon lacks, a spelling, and the daemon's own defaults are left out", () => {
+test("listedAliases: the pick names for the rows at the live map's targets, gpt-small among them; a stale target stands, a name the daemon lacks, a spelling, and the daemon's own defaults are left out", () => {
   const live = {
     "gpt-latest": "gpt-5",
+    "gpt-small": "gpt-6",
     "claude-latest": "claude-opus-4.8",
     "claude-opus-4-8": "claude-opus-4.8",
     "codex-auto-review": "codex/codex-auto-review",
@@ -528,6 +559,7 @@ test("listedAliases: the pick names for the rows at the live map's targets; a st
   expect(listedAliases(live, rows)).toEqual({
     "gpt-latest": "gpt-5",
     "claude-latest": "claude-opus-4.8",
+    "gpt-small": "gpt-6",
   });
 });
 
@@ -813,10 +845,119 @@ test("parseAvailableModels keeps the picker-enabled chat models in catalog order
   ).toBe("tiered");
   expect(cheapestAvailableModel([], "any")).toBeNull();
 
-  expect(catalogModelPick(models, "gpt-6-sol", "responses")).toBe("gpt-6-sol");
-  expect(catalogModelPick(models, "gpt-5-mini", "responses")).toBe("gpt-5-mini");
-  expect(catalogModelPick(models, "gpt-4o", "responses")).toBe("gpt-5.6-luna");
-  expect(catalogModelPick(models, "gpt-4o", "any")).toBe("claude-haiku-5.5");
-  expect(catalogModelPick([], "gpt-5-mini", "responses")).toBe("gpt-5-mini");
-  expect(catalogModelPick(models.slice(0, 2), "gpt-5-mini", "responses")).toBe("gpt-5-mini");
+  // The pick over a view: an alias's target when the catalog lists it and it serves the wire;
+  // else the cheapest serving the wire; null when nothing does.
+  const view: CatalogView = {
+    models,
+    aliases: { "gpt-small": "gpt-6-luna", "claude-small": "claude-haiku-5.5" },
+  };
+  expect(catalogModelPick(view, "gpt-small", "responses")).toEqual({
+    model: "gpt-6-luna",
+    source: "alias",
+  });
+  expect(catalogModelPick(view, "claude-small", "any")).toEqual({
+    model: "claude-haiku-5.5",
+    source: "alias",
+  });
+  // The haiku serves no Responses call: the alias falls to the cheapest Responses model.
+  expect(catalogModelPick(view, "claude-small", "responses")).toEqual({
+    model: "gpt-5.6-luna",
+    source: "fallback",
+  });
+  // An alias the map lacks, or whose target no pickable row carries, falls back the same way.
+  expect(catalogModelPick(view, "gpt-latest", "any")).toEqual({
+    model: "claude-haiku-5.5",
+    source: "fallback",
+  });
+  expect(
+    catalogModelPick({ models, aliases: { "gpt-small": "gpt-4o" } }, "gpt-small", "responses"),
+  ).toEqual({ model: "gpt-5.6-luna", source: "fallback" });
+  expect(catalogModelPick({ models: [], aliases: {} }, "gpt-small", "responses")).toBeNull();
+  expect(
+    catalogModelPick(
+      { models: models.slice(0, 2), aliases: view.aliases },
+      "gpt-small",
+      "responses",
+    ),
+  ).toBeNull();
+});
+
+// GitHub's models-and-pricing page files Luna under Lightweight and Terra under Versatile
+// (https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing), so the id
+// grammar's reduced tiers (isReducedGpt) would pick the mid tier for "small"; Copilot's tier field
+// is what the alias reads.
+test("smallGptAlias: the newest lightweight GPT by Copilot's tier, fewer qualifier tokens on a version tie, the first listed on a full tie; absent without a lightweight GPT", () => {
+  const row = (id: string, category: string | null): AvailableModel => ({
+    id,
+    category,
+    endpoints: [RESPONSES_ENDPOINT],
+  });
+  const cases: { name: string; available: AvailableModel[]; alias?: string }[] = [
+    {
+      name: "the newest lightweight over newer versatile and powerful ids",
+      available: [
+        row("gpt-6.3-astra", "powerful"),
+        row("gpt-6.1-terra", "versatile"),
+        row("gpt-5.6-luna", "lightweight"),
+        row("gpt-6-luna", "lightweight"),
+        row("gpt-5.4-nano", "lightweight"),
+      ],
+      alias: "gpt-6-luna",
+    },
+    {
+      name: "fewer qualifier tokens win a version tie, whichever is listed first",
+      available: [row("gpt-6-luna-utility", "lightweight"), row("gpt-6-luna", "lightweight")],
+      alias: "gpt-6-luna",
+    },
+    {
+      name: "the first listed wins a full tie",
+      available: [row("gpt-6-nano", "lightweight"), row("gpt-6-luna", "lightweight")],
+      alias: "gpt-6-nano",
+    },
+    {
+      name: "a lightweight model of another vendor never qualifies",
+      available: [row("claude-haiku-5.5", "lightweight"), row("gpt-6-sol", "powerful")],
+    },
+    {
+      name: "a GPT without a tier never qualifies",
+      available: [row("gpt-6-luna", null)],
+    },
+  ];
+  for (const c of cases) {
+    expect(smallGptAlias(c.available), c.name).toEqual(
+      c.alias === undefined ? {} : { "gpt-small": c.alias },
+    );
+  }
+});
+
+test("catalogViewOf: gpt-small is read over the pickable rows alone, while the alias map still covers every catalog row", () => {
+  // A picker-disabled lightweight GPT is in the catalog's alias input (gpt-latest skips it as a
+  // reduced tier) and out of the pickable rows, so gpt-small never names it; a picker-disabled
+  // frontier Claude model still gets its family alias and claude-latest, as the proxy's map has it.
+  const body = {
+    data: [
+      pickerEntry("gpt-6-luna", "lightweight", [RESPONSES_ENDPOINT]),
+      {
+        ...pickerEntry("gpt-7-luna", "lightweight", [RESPONSES_ENDPOINT]),
+        model_picker_enabled: false,
+      },
+      pickerEntry("gpt-6-sol", "powerful", [RESPONSES_ENDPOINT]),
+      pickerEntry("claude-haiku-5.5", "lightweight", ["/v1/messages"]),
+      {
+        ...pickerEntry("claude-fable-5", "powerful", ["/v1/messages"]),
+        model_picker_enabled: false,
+      },
+    ],
+  };
+  const view = catalogViewOf(body);
+  expect(view.models.map((m) => m.id)).toEqual(["gpt-6-luna", "gpt-6-sol", "claude-haiku-5.5"]);
+  expect(view.aliases).toMatchObject({
+    "gpt-small": "gpt-6-luna",
+    "gpt-latest": "gpt-6-sol",
+    "claude-small": "claude-haiku-5.5",
+    "claude-latest": "claude-fable-5",
+    fable: "claude-fable-5",
+    haiku: "claude-haiku-5.5",
+  });
+  expect(catalogViewOf({}).aliases).toEqual({});
 });

@@ -6,9 +6,10 @@
 import { abortable } from "@std/async/abortable";
 import { defaultFetch, type Fetch } from "../lib/net/fetch.ts";
 import { createStderrLogger } from "../lib/terminal/logger.ts";
-import { caught } from "../lib/terminal/message.ts";
+import { caught, rethrown } from "../lib/terminal/message.ts";
 import { isRecord } from "../lib/text/json.ts";
-import { CopilotEnvConfig } from "../store/env_config.ts";
+import { GPT_SMALL_ALIAS } from "../store/config_registry.ts";
+import { CopilotEnvConfig, configSetCommand } from "../store/env_config.ts";
 import type { Profile } from "../store/profile.ts";
 import { Credential } from "./auth/credential.ts";
 import { ghTokenEnvVarsList, ghTokenFromEnv } from "./auth/gh_cli.ts";
@@ -19,19 +20,11 @@ import {
   type IdentityAndHost,
 } from "./integration_identity.ts";
 import { fetchDirectRawModels } from "./models/catalog.ts";
-import { generateAliases } from "./models/model_ids.ts";
-import {
-  type AvailableModel,
-  catalogModelPick,
-  parseAvailableModels,
-  parseCatalogModels,
-} from "./models/models.ts";
+import { catalogViewOf } from "./models/model_ids.ts";
+import { type CatalogView, catalogModelPick } from "./models/models.ts";
 
 /** stderr: over the MCP stdio transport, stdout is the wire. */
 const logger = createStderrLogger();
-
-/** The registry's proxy.message-websearch-model default too (a test pins it); a RAW catalog id, never an alias. */
-export const DEFAULT_WEB_SEARCH_MODEL = "gpt-5-mini";
 
 /** The POST's own budget; a caller's `signal` races it rather than replacing it. */
 const WEB_SEARCH_TIMEOUT_MS = 120_000;
@@ -39,6 +32,12 @@ const WEB_SEARCH_TIMEOUT_MS = 120_000;
 /** Every search call's system instructions: the tool's contract is an answer from the live results. */
 const SEARCH_INSTRUCTIONS =
   "Search the web to answer the user's query. Answer concisely from the search results and cite the source URLs.";
+
+/** The repair every "cannot pick a model" failure names, for the profile whose key it is: a stored
+ *  id is sent as it is, catalog or not. */
+function searchModelRepair(profile: Profile): string {
+  return `${configSetCommand("proxy.message-websearch-model", "<model>", profile)} names a model to search with instead`;
+}
 
 /** Rejects on abort WITHOUT cancelling the work (abortable only races): the identity probe's
  *  memoized result is worth keeping even when this call stops waiting for it. An MCP cancellation
@@ -71,16 +70,6 @@ interface WebSearchOptions {
   signal?: AbortSignal;
 }
 
-/** One catalog fetch, read two ways: the alias map a configured value resolves through, and the
- *  model the default lands. */
-interface CatalogView {
-  /** generateAliases over the catalog: what a configured value resolves through, as the proxy does. */
-  aliases: Record<string, string>;
-
-  /** DEFAULT_WEB_SEARCH_MODEL while the catalog lists it, else the cheapest Responses model it does. */
-  defaultModel: string;
-}
-
 // Per host and token, so a long-lived MCP server pays the catalog fetch once; an injected fetchImpl bypasses it.
 const catalogMemo = new Map<string, Promise<CatalogView>>();
 
@@ -88,17 +77,9 @@ export function resetWebSearchCatalogCache(): void {
   catalogMemo.clear();
 }
 
-function viewOf(raw: unknown): CatalogView {
-  const available: AvailableModel[] = parseAvailableModels(raw);
-  return {
-    aliases: generateAliases(parseCatalogModels(raw)),
-    defaultModel: catalogModelPick(available, DEFAULT_WEB_SEARCH_MODEL, "responses"),
-  };
-}
-
 /** An injected fetchImpl bypasses the memo (the memo discipline of integration_identity.ts): test
  *  stubs sharing a token must not collide. */
-function catalogView(
+function memoizedCatalogView(
   profile: Profile,
   token: string,
   pair: IdentityAndHost,
@@ -106,7 +87,7 @@ function catalogView(
 ): Promise<CatalogView> {
   const { apiBase, integrationId } = pair;
   const build = async () =>
-    viewOf(
+    catalogViewOf(
       await fetchDirectRawModels({
         profile,
         directToken: token,
@@ -134,12 +115,12 @@ function catalogView(
 /**
  * The model the POST names, from the one `proxy.message-websearch-model` value the proxy reads
  * too (start.ts):
- *   a configured value       -> resolved through the catalog's alias map here; the proxy's Messages
- *                               web search resolves provider-qualified aliases alone and sends a plain
- *                               model as the Responses model, once `proxy.responses.websearch` is on
- *                               and the request carries web-search tools alone
- *   nothing configured       -> the catalog view's default; a substitute for DEFAULT_WEB_SEARCH_MODEL
- *                               is said on stderr as `agent start` says its own (reportCatalogStandIns)
+ *   a configured value  -> resolved through the catalog's alias map here, as `agent start` lands
+ *                          it for the proxy; sent as it is when the catalog cannot be read
+ *   nothing configured  -> the `gpt-small` alias over the credential's catalog, the same pick
+ *                          `agent start` lands (catalogModelPick); a fallback is said on stderr as
+ *                          reportCatalogLandings says its own; no catalog or nothing usable is an
+ *                          error naming the repair
  */
 async function resolveWebSearchModel(
   configured: string | null,
@@ -148,28 +129,35 @@ async function resolveWebSearchModel(
   pair: IdentityAndHost,
   fetchImpl?: Fetch,
 ): Promise<string> {
-  const requested = configured ?? DEFAULT_WEB_SEARCH_MODEL;
+  const requested = configured ?? GPT_SMALL_ALIAS;
   let view: CatalogView;
   try {
-    view = await catalogView(profile, token, pair, fetchImpl);
+    view = await memoizedCatalogView(profile, token, pair, fetchImpl);
   } catch (e) {
-    logger.warn(
-      caught(
-        e,
-        (message) =>
-          `could not resolve '${requested}' against the live catalog (${message}); sending it as-is`,
-      ),
-    );
-    return requested;
+    const frame = (message: string) =>
+      `could not resolve '${requested}' against the live catalog (${message})`;
+    if (configured === null) {
+      throw rethrown(e, (message) => `${frame(message)}; ${searchModelRepair(profile)}`);
+    }
+    logger.warn(caught(e, (message) => `${frame(message)}; sending it as-is`));
+    return configured;
   }
 
   if (configured !== null) return view.aliases[configured] ?? configured;
-  if (view.defaultModel !== DEFAULT_WEB_SEARCH_MODEL) {
-    logger.info(
-      `${DEFAULT_WEB_SEARCH_MODEL} is not in this credential's catalog; searching with ${view.defaultModel} (the cheapest Responses model it lists)`,
+
+  const pick = catalogModelPick(view, GPT_SMALL_ALIAS, "responses");
+  if (pick === null) {
+    throw new Error(
+      `${GPT_SMALL_ALIAS} has no match a Responses search can use in this credential's catalog, ` +
+        `and nothing it lists fits; ${searchModelRepair(profile)}`,
     );
   }
-  return view.defaultModel;
+  if (pick.source === "fallback") {
+    logger.info(
+      `${GPT_SMALL_ALIAS} has no match a Responses search can use in this credential's catalog; searching with ${pick.model} (the cheapest Responses model it lists)`,
+    );
+  }
+  return pick.model;
 }
 
 /**

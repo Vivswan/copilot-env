@@ -470,10 +470,10 @@ export class CopilotEnvConfig {
     return this.value("update.cooldown") ?? null;
   }
 
-  /** The stored value alone: the default belongs to the read site, DEFAULT_WEB_SEARCH_MODEL in
-   *  web_search.ts (that module imports this one, so the registry cannot reference it), where it
-   *  gives way to the catalog's pick; the proxy path lands the registry's proxyDefault the same way
-   *  through the launch pipeline's projectedProxyConfig. */
+  /** The stored value alone: at its default the key is the `gpt-small` alias (the registry's
+   *  catalogDefault), which each read site resolves over the catalog it has: the MCP tool in
+   *  web_search.ts over the credential's, the launch pipeline's projectedProxyConfig over the
+   *  daemon's. */
   messageApiWebSearchModel(profile: Profile): string | null {
     const resolved = this.resolve("proxy.message-websearch-model", { profile });
     return isStoredSource(resolved.source) ? (resolved.value ?? null) : null;

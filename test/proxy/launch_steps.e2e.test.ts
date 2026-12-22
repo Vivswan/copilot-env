@@ -12,7 +12,11 @@ import {
   type selectDirectIdentityAndHost,
   setIntegrationProbeFetch,
 } from "../../src/copilot/integration_identity.ts";
-import { type AvailableModel, RESPONSES_ENDPOINT } from "../../src/copilot/models/models.ts";
+import {
+  type AvailableModel,
+  type CatalogView,
+  RESPONSES_ENDPOINT,
+} from "../../src/copilot/models/models.ts";
 import { errMessage } from "../../src/lib/errors/error.ts";
 import { releaseFileLock } from "../../src/lib/fs/file_lock.ts";
 import type { Fetch } from "../../src/lib/net/fetch.ts";
@@ -37,7 +41,11 @@ import {
 import { daemonClientHeaders } from "../../src/proxy/launch_credential.ts";
 import { syncCatalogAfterStart } from "../../src/proxy/model_aliases.ts";
 import { classifyOwnedDaemonPid, isCopilotApiPid } from "../../src/proxy/process_scan.ts";
-import { applyDefaultConfig, ProxyConfig } from "../../src/proxy/proxy_config.ts";
+import {
+  applyDefaultConfig,
+  ProxyConfig,
+  reportCatalogLandings,
+} from "../../src/proxy/proxy_config.ts";
 import { CopilotEnvRunState } from "../../src/proxy/run_state.ts";
 import type { GlobalMapKey } from "../../src/store/config_registry.ts";
 import { CopilotEnvConfig, type GlobalPatch } from "../../src/store/env_config.ts";
@@ -57,7 +65,7 @@ import {
 } from "../helpers/fakes/daemon.ts";
 import { requestUrl } from "../helpers/fetch_input.ts";
 import { closeServer, freePort } from "../helpers/net.ts";
-import { captureAllWrites, captureChannels } from "../helpers/output.ts";
+import { captureAllWrites, captureChannels, captureChannelsSync } from "../helpers/output.ts";
 import {
   bunRunArgs,
   CHILD_VALUES,
@@ -1294,23 +1302,28 @@ test("applyDefaultConfig: a non-record in a nested path's way is replaced, not c
   expect(config.load().contextManagement).toEqual({ responses: false });
 });
 
-/** The daemon's catalog at the post-launch pass: no gpt-5-mini, a lightweight Responses model behind a powerful one. */
-const DAEMON_CATALOG: AvailableModel[] = [
+/** The daemon's catalog at the post-launch pass: a lightweight Responses model behind a powerful one. */
+const DAEMON_MODELS: AvailableModel[] = [
   { id: "gpt-6-sol", category: "powerful", endpoints: [RESPONSES_ENDPOINT] },
   { id: "gpt-6-luna", category: "lightweight", endpoints: [RESPONSES_ENDPOINT] },
 ];
 
-// The post-launch pass is the SAME projection with the daemon's catalog: the model defaults it
-// lacks land their pick in config.json while the stored keys stay at their defaults, and the
-// entries returned carry what was replaced for `agent start` to tell.
-test("applyDefaultConfig with the daemon's catalog re-renders the model defaults it lacks to the cheapest pick and returns them as replaced; a stored value and the daemon's own sibling under smallModels are untouched", () => {
+/** That catalog as the landing reads it: the luna is `gpt-small`, the sol `gpt-latest`. */
+const DAEMON_CATALOG: CatalogView = {
+  models: DAEMON_MODELS,
+  aliases: { "gpt-latest": "gpt-6-sol", "gpt-small": "gpt-6-luna" },
+};
+
+// The post-launch pass is the SAME projection with the daemon's catalog: each model key lands
+// its alias's target in config.json while the keys stay at their defaults, and the entries
+// returned carry how each landed for `agent start` to tell.
+test("applyDefaultConfig with the daemon's catalog lands each model default's alias target and returns the landing; before launch the paths are cleared; a stored value and the daemon's own sibling under smallModels are untouched", () => {
   const { paths, config } = projectionFixture();
   applyDefaultConfig(null, paths);
-  expect(config.load()).toMatchObject({
-    smallModels: { copilot: "gpt-5-mini" },
-    alphaSearchModel: "gpt-5-mini",
-    messageApiWebSearchModel: "gpt-5-mini",
-  });
+  const before = config.load();
+  expect(before).not.toHaveProperty("alphaSearchModel");
+  expect(before).not.toHaveProperty("messageApiWebSearchModel");
+  expect(before).not.toHaveProperty("smallModels");
 
   const landed = applyDefaultConfig(null, paths, new CopilotEnvConfig(), DAEMON_CATALOG);
 
@@ -1320,11 +1333,13 @@ test("applyDefaultConfig with the daemon's catalog re-renders the model defaults
     messageApiWebSearchModel: "gpt-6-luna",
   });
   expect(
-    landed.filter((e) => e.replaced !== undefined).map((e) => [e.key, e.value, e.replaced]),
+    landed
+      .filter((e) => e.landing !== undefined)
+      .map((e) => [e.key, e.value, e.landing?.alias, e.landing?.source]),
   ).toEqual([
-    ["proxy.alpha-search.model", "gpt-6-luna", "gpt-5-mini"],
-    ["proxy.message-websearch-model", "gpt-6-luna", "gpt-5-mini"],
-    ["proxy.small-model", "gpt-6-luna", "gpt-5-mini"],
+    ["proxy.alpha-search.model", "gpt-6-luna", "gpt-small", "alias"],
+    ["proxy.message-websearch-model", "gpt-6-luna", "gpt-small", "alias"],
+    ["proxy.small-model", "gpt-6-luna", "gpt-small", "alias"],
   ]);
 
   new CopilotEnvConfig().set({ "proxy.small-model": "gpt-5-mini" });
@@ -1333,12 +1348,50 @@ test("applyDefaultConfig with the daemon's catalog re-renders the model defaults
   });
   const stored = applyDefaultConfig(null, paths, new CopilotEnvConfig(), DAEMON_CATALOG);
   expect(config.load().smallModels).toEqual({ copilot: "gpt-5-mini", codex: "theirs" });
-  expect(stored.find((e) => e.key === "proxy.small-model")?.replaced).toBeUndefined();
+  expect(stored.find((e) => e.key === "proxy.small-model")?.landing).toBeUndefined();
 });
 
-// The daemon reloads its config on the model-mappings POST and on nothing else, so the picks
+// A clean alias resolution is silent (the alias table that follows shows it); the two outcomes a
+// user must hear about are said once each, with the repair for the daemon's own profile (a shared
+// `agent config set` would move every profile's key), and nothing else is printed.
+test("reportCatalogLandings prints one line for a fallback and one for a miss, each with the profile's set command, and nothing for an alias target or a plain entry", () => {
+  const out = captureChannelsSync(() =>
+    reportCatalogLandings(
+      [
+        { key: "proxy.messages-api", path: ["useMessagesApi"], value: true },
+        {
+          key: "proxy.message-websearch-model",
+          path: ["messageApiWebSearchModel"],
+          value: "gpt-6-luna",
+          landing: { alias: "gpt-small", source: "alias" },
+        },
+        {
+          key: "proxy.small-model",
+          path: ["smallModels", "copilot"],
+          value: "claude-haiku-5.5",
+          landing: { alias: "gpt-small", source: "fallback" },
+        },
+        {
+          key: "proxy.alpha-search.model",
+          path: ["alphaSearchModel"],
+          value: undefined,
+          landing: { alias: "gpt-small", source: "none" },
+        },
+      ],
+      parseProfileName("work"),
+    ),
+  );
+  expect(out.all.split("\n").filter((l) => l.trim() !== "")).toEqual([
+    "[info] proxy.small-model: gpt-small has no match this key can use in this daemon's catalog; " +
+      "using claude-haiku-5.5 (the cheapest this key can use) until `agent profile work set proxy.small-model <model>` names one.",
+    "[info] proxy.alpha-search.model: gpt-small has no match this key can use in this daemon's catalog, " +
+      "and nothing it lists fits; the proxy's own default stands until `agent profile work set proxy.alpha-search.model <model>` names one.",
+  ]);
+});
+
+// The daemon reloads its config on the model-mappings POST and on nothing else, so the landings
 // must be in config.json when that POST arrives: the fake daemon reads the file as the POST lands.
-test("syncCatalogAfterStart: one catalog read lands the model picks in config.json BEFORE the model-mappings POST that reloads the daemon, says each replacement once, and syncs the aliases from the same read", async () => {
+test("syncCatalogAfterStart: one catalog read lands the model keys' alias targets in config.json BEFORE the model-mappings POST that reloads the daemon, says nothing for a clean resolution, and syncs the aliases from the same read", async () => {
   const { paths, config } = projectionFixture();
   applyDefaultConfig(null, paths);
   const atPost: { config: Record<string, unknown>; body: unknown }[] = [];
@@ -1352,7 +1405,7 @@ test("syncCatalogAfterStart: one catalog read lands the model picks in config.js
     if (path === "/models") {
       catalogReads.push(req.method ?? "");
       json({
-        data: DAEMON_CATALOG.map((m) => ({
+        data: DAEMON_MODELS.map((m) => ({
           id: m.id,
           model_picker_enabled: true,
           model_picker_category: m.category,
@@ -1394,21 +1447,14 @@ test("syncCatalogAfterStart: one catalog read lands the model picks in config.js
       alphaSearchModel: "gpt-6-luna",
       messageApiWebSearchModel: "gpt-6-luna",
     });
-    for (const key of [
-      "proxy.small-model",
-      "proxy.alpha-search.model",
-      "proxy.message-websearch-model",
-    ]) {
-      expect(
-        out.all.split(`${key}: gpt-5-mini is not in this daemon's catalog; using gpt-6-luna`),
-        key,
-      ).toHaveLength(2);
-    }
-    expect(out.all).toContain(`until \`agent config set proxy.small-model <model>\` names one.`);
-    // The aliases come from the same read: gpt-latest is the newest non-reduced GPT (sol); luna
-    // is a reduced tier.
-    expect(atPost[0]?.body).toEqual({ modelMappings: { "gpt-latest": "gpt-6-sol" } });
-    expect(out.all).toContain("Synced 1 model aliases from catalog.");
+    // Every key landed its alias's own target: nothing to tell beyond the alias table.
+    expect(out.all).not.toContain("has no match");
+    // The aliases come from the same read: gpt-latest is the newest non-reduced GPT (sol),
+    // gpt-small the newest lightweight one (luna).
+    expect(atPost[0]?.body).toEqual({
+      modelMappings: { "gpt-latest": "gpt-6-sol", "gpt-small": "gpt-6-luna" },
+    });
+    expect(out.all).toContain("Synced 2 model aliases from catalog.");
   } finally {
     daemon.closeAllConnections();
     await closeServer(daemon);

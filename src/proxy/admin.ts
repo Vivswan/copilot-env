@@ -54,7 +54,7 @@ export class CopilotAdminClient {
     return out;
   }
 
-  async setModelMappings(mappings: Record<string, string>): Promise<void> {
+  async setModelMappings(mappings: Readonly<Record<string, string>>): Promise<void> {
     await this.request("/admin/config/model-mappings", {
       admin: true,
       method: "POST",

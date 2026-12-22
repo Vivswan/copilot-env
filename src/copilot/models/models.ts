@@ -20,8 +20,11 @@ export function bareId(id: string): string {
   return id.endsWith(ONE_M_SUFFIX) ? id.slice(0, -ONE_M_SUFFIX.length) : id;
 }
 
+/** Copilot's cheapest `model_picker_category`, the tier the `gpt-small` alias reads; upstream string. */
+export const LIGHTWEIGHT_TIER = "lightweight";
+
 /** Copilot's `model_picker_category` tiers, cheapest first; an absent or unknown tier sorts last. Upstream strings. */
-const PICKER_CATEGORY_RANK = ["lightweight", "versatile", "powerful"];
+const PICKER_CATEGORY_RANK = [LIGHTWEIGHT_TIER, "versatile", "powerful"];
 
 /** `id` has the display-only `[1m]` suffix stripped. */
 export interface CatalogModel {
@@ -113,31 +116,56 @@ function wireEndpoint(wire: CatalogWire): string | null {
   return wire === "responses" ? RESPONSES_ENDPOINT : null;
 }
 
+function servesWire(model: AvailableModel, wire: CatalogWire): boolean {
+  const endpoint = wireEndpoint(wire);
+  return endpoint === null || model.endpoints.includes(endpoint);
+}
+
 /** The cheapest available model serving `wire`: Copilot's tiers decide, the first listed wins a
  *  tie, null when nothing serves it. */
 export function cheapestAvailableModel(
   models: readonly AvailableModel[],
   wire: CatalogWire,
 ): string | null {
-  const endpoint = wireEndpoint(wire);
   let best: AvailableModel | undefined;
   for (const model of models) {
-    if (endpoint !== null && !model.endpoints.includes(endpoint)) continue;
+    if (!servesWire(model, wire)) continue;
     if (best === undefined || pickerCategoryRank(model) < pickerCategoryRank(best)) best = model;
   }
   return best?.id ?? null;
 }
 
-/** The model a built-in default lands: `preferred` while the catalog lists it, else the cheapest
- *  listed model serving `wire`, and `preferred` again when nothing does (nothing better is
- *  known). A stored value never comes here: it is the user's choice. */
+/** One `/models` body read two ways (catalogViewOf in model_ids.ts builds it): the models a
+ *  credential can pick, and the alias map derived over the whole catalog. */
+export interface CatalogView {
+  models: readonly AvailableModel[];
+  aliases: Readonly<Record<string, string>>;
+}
+
+/** What a built-in default lands and how: `alias` is the alias's own target, `fallback` the
+ *  cheapest model serving the wire when the target is not listed or does not serve it. */
+export interface CatalogPick {
+  model: string;
+  source: "alias" | "fallback";
+}
+
+/** The model a built-in default lands over `view`: the target of `alias` when the catalog lists it
+ *  and it serves `wire`, else the cheapest listed model serving `wire`; null when nothing does. A
+ *  stored value never comes here: it is the user's choice. */
 export function catalogModelPick(
-  models: readonly AvailableModel[],
-  preferred: string,
+  view: CatalogView,
+  alias: string,
   wire: CatalogWire,
-): string {
-  if (models.some((m) => m.id === preferred)) return preferred;
-  return cheapestAvailableModel(models, wire) ?? preferred;
+): CatalogPick | null {
+  // An alias the map lacks finds nothing: no id equals undefined.
+  const target = view.aliases[alias];
+  const listed = view.models.find((m) => m.id === target);
+  if (listed !== undefined && servesWire(listed, wire)) {
+    return { model: listed.id, source: "alias" };
+  }
+
+  const cheapest = cheapestAvailableModel(view.models, wire);
+  return cheapest === null ? null : { model: cheapest, source: "fallback" };
 }
 
 function nonEmptyString(value: unknown): string | null {

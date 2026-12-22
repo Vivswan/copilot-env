@@ -114,25 +114,41 @@ agent init                                   # wires Claude Code, Codex, and Ope
 
 ## proxy
 
-| Key                                  | Scope             | Default      | Effect                         |
-| ------------------------------------ | ----------------- | ------------ | ------------------------------ |
-| `proxy.alpha-search.codex-priority`  | `profile-default` | `true`       | Prefer Codex for /alpha/search |
-| `proxy.alpha-search.model`           | `profile-default` | `gpt-5-mini` | /alpha/search fallback model   |
-| `proxy.claude-auto-model`            | `profile-default` | unset        | Claude security-monitor model  |
-| `proxy.claude-token-multiplier`      | `profile-default` | `1.15`       | Claude token count multiplier  |
-| `proxy.message-websearch-model`      | `profile-default` | `gpt-5-mini` | Web-search model, Messages+MCP |
-| `proxy.messages-api`                 | `profile-default` | `true`       | Prefer the native Messages API |
-| `proxy.responses.context-management` | `profile-default` | `false`      | Responses context management   |
-| `proxy.responses.websearch`          | `profile-default` | `true`       | Responses API web search       |
-| `proxy.responses.websocket`          | `profile-default` | `true`       | Responses API over WebSocket   |
-| `proxy.small-model`                  | `profile-default` | `gpt-5-mini` | The proxy's small/fast model   |
+| Key                                  | Scope             | Default     | Effect                         |
+| ------------------------------------ | ----------------- | ----------- | ------------------------------ |
+| `proxy.alpha-search.codex-priority`  | `profile-default` | `true`      | Prefer Codex for /alpha/search |
+| `proxy.alpha-search.model`           | `profile-default` | `gpt-small` | /alpha/search fallback model   |
+| `proxy.claude-auto-model`            | `profile-default` | unset       | Claude security-monitor model  |
+| `proxy.claude-token-multiplier`      | `profile-default` | `1.15`      | Claude token count multiplier  |
+| `proxy.message-websearch-model`      | `profile-default` | `gpt-small` | Web-search model, Messages+MCP |
+| `proxy.messages-api`                 | `profile-default` | `true`      | Prefer the native Messages API |
+| `proxy.responses.context-management` | `profile-default` | `false`     | Responses context management   |
+| `proxy.responses.websearch`          | `profile-default` | `true`      | Responses API web search       |
+| `proxy.responses.websocket`          | `profile-default` | `true`      | Responses API over WebSocket   |
+| `proxy.small-model`                  | `profile-default` | `gpt-small` | The proxy's small/fast model   |
 
 - **When a change applies:** at `agent start`. The keys are projected into the proxy's own `config.json`, resolved for the daemon's profile, so changing one needs that daemon restarted.
 - **Where:** the daemon's profile home, `~/.local/share/copilot-env/profiles/<name>/config.json`, with `default` as the default profile's name.
 - **One exception:** the MCP `web_search` tool reads `proxy.message-websearch-model` fresh on every call ([web search](../agents/claude.md#web-search-for-claude-code)).
-- **The three model keys at their default** follow the daemon's catalog. When it does not list `gpt-5-mini`, `agent start` lands the cheapest model it does list and says so: Copilot's `lightweight` tier first, the first listed on a tie, a Responses model for the two search keys.
-- **A stored value** lands as stored, listed or not.
-- **What an alias resolves to today:** `agent models` and `agent models --<harness>` show each alias (`gpt-latest`, `claude-latest`, a family name such as `opus`) beside the model the catalog picks for it; `agent models --proxy` shows the running daemon's own mappings; `--json` carries the map under `aliases`.
+- **The three model keys at their default** name the `gpt-small` alias, which `agent start` resolves over the daemon's catalog once it is up: the newest lightweight GPT it lists. Until that pass, and when the catalog cannot be read, the proxy's own defaults stand.
+- **With no lightweight GPT listed,** the cheapest model that fits the key lands instead and `agent start` says so: a Responses model for the two search keys, any chat model for the small model. With nothing that fits, the path is cleared and the proxy's own default stands.
+- **A stored value** lands as stored, listed or not. A stored alias lands what it resolves to once the catalog is read; one the catalog cannot resolve lands as the word.
+
+### Model aliases
+
+The proxy's four model keys (`proxy.small-model`, `proxy.alpha-search.model`, `proxy.message-websearch-model`, `proxy.claude-auto-model`) and the MCP `web_search` tool take an alias beside a catalog id; the probe keys take an id alone. Each alias resolves over the catalog read at the time (the daemon's at `agent start`, the credential's once per MCP server run), so it follows the catalog as models come and go.
+
+| Alias                        | Resolves to                                                      |
+| ---------------------------- | ---------------------------------------------------------------- |
+| `gpt-latest`                 | the newest GPT outside the reduced tiers                         |
+| `gpt-small`                  | the newest GPT in Copilot's `lightweight` tier                   |
+| `claude-latest`              | the newest `fable`, else the newest `opus`; absent with neither  |
+| `claude-small`               | the newest model of the cheapest Claude family listed            |
+| `<family>` (`opus`, `haiku`) | the newest model of that Claude family, its `[1m]` sibling first |
+
+- **The proxy** resolves an alias on a request; the model keys above land the resolved id at `agent start`, which prints the daemon's alias table.
+- **The MCP `web_search` tool** reads the key on every call and resolves an alias over the credential's own catalog, read once per server run.
+- **What an alias resolves to today:** `agent models --<harness>` shows each alias beside the model the catalog picks for it, `agent models --proxy` the running daemon's own mappings, and `--json` carries the map under `aliases`. Plain `agent models`, the merged view, leaves `gpt-small` out.
 
 ## codex
 

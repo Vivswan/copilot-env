@@ -5,10 +5,7 @@ import {
   directClientHeaders,
   resetIntegrationIdentityCache,
 } from "../../src/copilot/integration_identity.ts";
-import { generateAliases } from "../../src/copilot/models/model_ids.ts";
-import { parseCatalogModels } from "../../src/copilot/models/models.ts";
 import {
-  DEFAULT_WEB_SEARCH_MODEL,
   parseResponsesOutput,
   resetWebSearchCatalogCache,
   resolveWebSearchCredential,
@@ -133,12 +130,19 @@ const MODELS_URL = `${GENERIC_HOST}/models`;
 const RESPONSES_URL = `${GENERIC_HOST}/responses`;
 const ENTERPRISE = "https://api.enterprise.githubcopilot.com";
 const QUERY = "bun release";
+const SMALL_TARGET = "gpt-6-luna";
 
-/** A raw direct-catalog body for the alias-resolution tests: bare ids, so no entry is pickable and
- *  the default path lands DEFAULT_WEB_SEARCH_MODEL as it is. */
+/** A raw direct-catalog body for the alias-resolution tests: bare ids the alias map reads
+ *  (`gpt-latest` -> gpt-6, `claude-latest` -> claude-fable-5) and one pickable lightweight GPT,
+ *  SMALL_TARGET, so the default path has a `gpt-small` target to land. */
 function catalogFixture(): unknown {
   return {
-    data: [{ id: "gpt-6" }, { id: "gpt-6-mini" }, { id: "claude-fable-5" }],
+    data: [
+      { id: "gpt-6" },
+      { id: "gpt-6-mini" },
+      { id: "claude-fable-5" },
+      pickerEntry(SMALL_TARGET, "lightweight", ["/responses"]),
+    ],
   };
 }
 
@@ -190,7 +194,7 @@ const PAIR_SOURCES: {
       [MODELS_URL, null, "Bearer gho_stored"],
       [RESPONSES_URL, null, "Bearer gho_stored"],
     ],
-    model: DEFAULT_WEB_SEARCH_MODEL,
+    model: SMALL_TARGET,
   },
   {
     name: "a pinned integration id skips the identity probe",
@@ -205,7 +209,7 @@ const PAIR_SOURCES: {
       [MODELS_URL, "copilot-developer-cli", "Bearer gho_stored"],
       [RESPONSES_URL, "copilot-developer-cli", "Bearer gho_stored"],
     ],
-    model: DEFAULT_WEB_SEARCH_MODEL,
+    model: SMALL_TARGET,
   },
   {
     name: "a named profile reads THAT slot's stored pair and probes nothing",
@@ -295,7 +299,7 @@ test("webSearch: a host `auto` moved to re-selects the identity there before the
         return Promise.resolve(new Response("PATs not supported", { status: 400 }));
       }
       return Promise.resolve(
-        init?.method === "POST" ? okJson(responsesFixture()) : okJson({ data: [] }),
+        init?.method === "POST" ? okJson(responsesFixture()) : okJson(catalogFixture()),
       );
     },
   });
@@ -378,26 +382,23 @@ test("webSearch model resolution: the flag beats the stored key, aliases resolve
   }
 });
 
-// A credential whose catalog lacks gpt-5-mini: without the pick every default search would 400.
-test("webSearch with nothing configured: the default while the credential's catalog lists it, else the cheapest Responses model it does (never a Claude one, never a picker-disabled one), and the default as it is when the catalog fetch fails", async () => {
-  const cases: { name: string; catalog: () => Response; model: string }[] = [
+// The default is the `gpt-small` alias: a word Copilot cannot serve, so the search must land what
+// the credential's catalog resolves for it, or say why it cannot, never post the word.
+test("webSearch with nothing configured: the catalog's newest lightweight GPT, else its cheapest Responses model (never one off that wire, never picker-disabled); nothing usable or a failed fetch errors with the repair", async () => {
+  const REPAIR =
+    "agent config set proxy.message-websearch-model <model> names a model to search with instead";
+  const cases: {
+    name: string;
+    profile?: string;
+    catalog: () => Response;
+    model?: string;
+    error?: string;
+  }[] = [
     {
-      name: "the default is listed",
+      name: "a lightweight GPT is listed: gpt-small's target",
       catalog: () =>
         okJson({
           data: [
-            pickerEntry("gpt-6-sol", "powerful", ["/responses"]),
-            pickerEntry(DEFAULT_WEB_SEARCH_MODEL, "lightweight", ["/responses"]),
-          ],
-        }),
-      model: DEFAULT_WEB_SEARCH_MODEL,
-    },
-    {
-      name: "the default is missing: the cheapest Responses model",
-      catalog: () =>
-        okJson({
-          data: [
-            pickerEntry("claude-haiku-5.5", "lightweight", ["/v1/messages"]),
             pickerEntry("gpt-6-sol", "powerful", ["/responses"]),
             pickerEntry("gpt-6-luna", "lightweight", ["/responses"]),
           ],
@@ -405,12 +406,24 @@ test("webSearch with nothing configured: the default while the credential's cata
       model: "gpt-6-luna",
     },
     {
-      name: "the default is listed for no picker: not this credential's",
+      name: "no lightweight GPT: the cheapest Responses model",
+      catalog: () =>
+        okJson({
+          data: [
+            pickerEntry("claude-haiku-5.5", "lightweight", ["/v1/messages"]),
+            pickerEntry("gpt-6-sol", "powerful", ["/responses"]),
+            pickerEntry("gpt-6.1-terra", "versatile", ["/responses"]),
+          ],
+        }),
+      model: "gpt-6.1-terra",
+    },
+    {
+      name: "a lightweight GPT listed for no picker is not this credential's",
       catalog: () =>
         okJson({
           data: [
             {
-              ...pickerEntry(DEFAULT_WEB_SEARCH_MODEL, "lightweight", ["/responses"]),
+              ...pickerEntry("gpt-6-luna", "lightweight", ["/responses"]),
               model_picker_enabled: false,
             },
             pickerEntry("gpt-6-sol", "powerful", ["/responses"]),
@@ -419,25 +432,60 @@ test("webSearch with nothing configured: the default while the credential's cata
       model: "gpt-6-sol",
     },
     {
-      name: "a failed catalog fetch sends the default as it is",
+      name: "nothing serves the Responses wire",
+      catalog: () =>
+        okJson({ data: [pickerEntry("claude-haiku-5.5", "lightweight", ["/v1/messages"])] }),
+      error: `gpt-small has no match a Responses search can use in this credential's catalog, and nothing it lists fits; ${REPAIR}`,
+    },
+    {
+      name: "a failed catalog fetch",
       catalog: () => new Response("nope", { status: 500, statusText: "Internal Server Error" }),
-      model: DEFAULT_WEB_SEARCH_MODEL,
+      error: `could not resolve 'gpt-small' against the live catalog (GET ${MODELS_URL} returned 500 Internal Server Error); ${REPAIR}`,
+    },
+    {
+      // A shared `agent config set` would move every profile's key: the repair names work's own.
+      name: "a failed catalog fetch on a named profile names that profile's set command",
+      profile: "work",
+      catalog: () => new Response("nope", { status: 500, statusText: "Internal Server Error" }),
+      error: `could not resolve 'gpt-small' against the live catalog (GET ${MODELS_URL} returned 500 Internal Server Error); agent profile work set proxy.message-websearch-model <model> names a model to search with instead`,
     },
   ];
   for (const c of cases) {
     dir = removeDir(dir);
     tmpHome();
     new Credential(undefined, null).store("gh-token", "gho_stored");
-    const stub = fetchStub([hostProbeOk(), hostProbeOk(), c.catalog(), okJson(responsesFixture())]);
+    // A named profile carries its own credential and stored pair, so no probe precedes the catalog read.
+    const profile = c.profile === undefined ? undefined : parseProfileName(c.profile);
+    if (profile !== undefined) {
+      const state = new CopilotEnvState();
+      state.commitProfile(profile, {
+        credential: { kind: "stored", provider: "gh-token", token: "ghp_work" },
+        mode: "direct",
+      });
+      state.setProfileDirectPair(profile, { integrationId: null, host: GENERIC_HOST });
+    }
+    const probes = profile === undefined ? [hostProbeOk(), hostProbeOk()] : [];
+    const stub = fetchStub([...probes, c.catalog(), okJson(responsesFixture())]);
+    const reads = [...probes.map(() => MODELS_URL), MODELS_URL];
 
-    const answer = await webSearch("q", { fetchImpl: stub.fetchImpl });
+    if (c.error !== undefined) {
+      await expect(webSearch("q", { profile, fetchImpl: stub.fetchImpl }), c.name).rejects.toThrow(
+        c.error,
+      );
+      expect(
+        stub.calls.map((call) => call.url),
+        c.name,
+      ).toEqual(reads);
+      continue;
+    }
+    const answer = await webSearch("q", { profile, fetchImpl: stub.fetchImpl });
 
     expect(answer, c.name).toContain("Bun 1.3 shipped.");
     expect(
       stub.calls.map((call) => call.url),
       c.name,
-    ).toEqual([MODELS_URL, MODELS_URL, MODELS_URL, RESPONSES_URL]);
-    expect(JSON.parse(String(stub.calls[3]?.init.body)).model, c.name).toBe(c.model);
+    ).toEqual([...reads, RESPONSES_URL]);
+    expect(JSON.parse(String(stub.calls.at(-1)?.init.body)).model, c.name).toBe(c.model);
   }
 });
 
@@ -601,21 +649,4 @@ test("a cancelled call stops waiting for a hanging fetch instead of sitting it o
       c.name,
     ).rejects.toThrow("web_search was cancelled: client went away");
   }
-});
-
-test("DEFAULT_WEB_SEARCH_MODEL is a raw catalog id, never an alias", () => {
-  // The default is looked up in the catalog as it is (no alias resolution), so it must be an id a
-  // catalog can list, never a value only the alias map knows (e.g. `gpt-latest`).
-  const aliases = generateAliases(
-    parseCatalogModels({
-      data: [
-        { id: DEFAULT_WEB_SEARCH_MODEL },
-        { id: "gpt-6" },
-        { id: "gpt-6-mini" },
-        { id: "claude-fable-5" },
-        { id: "claude-opus-4.8" },
-      ],
-    }),
-  );
-  expect(aliases[DEFAULT_WEB_SEARCH_MODEL]).toBeUndefined();
 });

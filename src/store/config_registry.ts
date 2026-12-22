@@ -159,6 +159,9 @@ export const SHA256_HEX_SCHEMA = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
 /** Direct's default identity (copilot/integration_identity.ts): Codex CLI impersonation with NO id header. */
 export const CODEX_IDENTITY_NAME = "codex";
 
+/** The small-tier GPT alias (smallGptAlias in copilot/models/model_ids.ts); here, where the catalog defaults name it, for CODEX_IDENTITY_NAME's closure reason. */
+export const GPT_SMALL_ALIAS = "gpt-small";
+
 /** A key path into the proxy config.json document, e.g. `["contextManagement", "responses"]`. */
 export type ProxyConfigPath = readonly [string, ...string[]];
 
@@ -221,11 +224,14 @@ interface ProjectedKeyFields {
  *  this module sits in the daemon shims' import closure and models.ts does not. */
 export type CatalogWire = "responses" | "any";
 
-/** A model-id key whose built-in default gives way, on a daemon whose catalog lacks it, to the
- *  cheapest listed model serving `wire`; a stored value is the user's and never replaced. Applied
- *  by the projection with a catalog (projectedProxyConfig in proxy/proxy_config.ts) and by the MCP web-search tool over
- *  the same pick (catalogModelPick in models.ts). */
-export interface CatalogFallback {
+/** A model-id key whose built-in default is an ALIAS the daemon's catalog resolves (GPT_SMALL_ALIAS):
+ *  its target lands when it serves `wire`, else the cheapest listed model that does. A stored id
+ *  lands as stored; a stored alias lands its target once the catalog is read, as on every
+ *  projected model-id key (storedModelEntry in proxy/proxy_config.ts). Applied by the projection
+ *  with a catalog (projectedProxyConfig there) and by the MCP web-search tool over the same pick
+ *  (catalogModelPick in models.ts). */
+export interface CatalogDefault {
+  alias: string;
   wire: CatalogWire;
 }
 
@@ -236,11 +242,10 @@ type InternalConfigKeyDef<K extends ConfigKey = ConfigKey> = ConfigKeyDefCore<K>
     proxyDefault?: undefined;
     proxyProjected?: undefined;
     proxyPath?: undefined;
-    catalogFallback?: undefined;
+    catalogDefault?: undefined;
   };
 
-/** Always written at `agent start` as `resolved ?? proxyDefault`, for keys copilot-env has an opinion on.
- *  Only a model-id key can fall back over the catalog (`catalogFallback`). */
+/** Always written at `agent start` as `resolved ?? proxyDefault`, for keys copilot-env has an opinion on. */
 type ForceProjectedConfigKeyDef<K extends ConfigKey = ConfigKey> = ConfigKeyDefCore<K> &
   ApplySpec &
   ProjectedKeyFields & {
@@ -250,7 +255,7 @@ type ForceProjectedConfigKeyDef<K extends ConfigKey = ConfigKey> = ConfigKeyDefC
 
     proxyProjected?: undefined;
 
-    catalogFallback?: ConfigValueTypes[K] extends string ? CatalogFallback : undefined;
+    catalogDefault?: undefined;
   };
 
 /** Written only while a value is stored for the daemon's profile, so the proxy's own default stands
@@ -261,32 +266,60 @@ type OptInProjectedConfigKeyDef<K extends ConfigKey = ConfigKey> = ConfigKeyDefC
   ProjectedKeyFields & {
     proxyProjected: true;
     proxyDefault?: undefined;
-    catalogFallback?: undefined;
+    catalogDefault?: undefined;
   };
+
+/** A model-id key at its default lands what the daemon's catalog resolves for its alias
+ *  (CatalogDefault), so it is written only by the post-launch pass; before launch, and when the
+ *  catalog cannot be read or resolves nothing, the path is cleared and the proxy's own default
+ *  stands. A stored value lands on every start: an id as stored, an alias as its target once the
+ *  catalog is read. */
+type CatalogProjectedConfigKeyDef<K extends ConfigKey = ConfigKey> =
+  ConfigValueTypes[K] extends string
+    ? ConfigKeyDefCore<K> &
+        ApplySpec &
+        ProjectedKeyFields & {
+          catalogDefault: CatalogDefault;
+
+          defaultValue?: undefined;
+
+          proxyDefault?: undefined;
+
+          proxyProjected?: undefined;
+        }
+    : never;
 
 /** Distributed over ConfigKey so each entry's schema, parse, and default must fit ITS key's value type.
  *  The registry's `as const satisfies` rejects at compile time:
  *    a key without `scope`, or a flat key that is not `profile`  -> ScopeFor
- *    proxyDefault + proxyProjected                                -> the two projection shapes are exclusive
+ *    two of proxyDefault, proxyProjected, catalogDefault          -> the three projection shapes are exclusive
  *    a projected key outside the `proxy` group                    -> only the proxy's knobs land in config.json
  *    an unprojected key inside the `proxy` group                  -> it would promise a projection that never happens
- *    force-projected + defaultValue                               -> proxyDefault is its source
+ *    force- or catalog-projected + defaultValue                   -> proxyDefault or the alias is its source
+ *    catalogDefault on a non-string key                           -> only a model id resolves over the catalog
  *    restartToApply + applyHint                                   -> one notice per key */
 export type ConfigKeyDef = {
   [K in ConfigKey]: K extends ProxyGroupKey
-    ? ForceProjectedConfigKeyDef<K> | OptInProjectedConfigKeyDef<K>
+    ?
+        | ForceProjectedConfigKeyDef<K>
+        | OptInProjectedConfigKeyDef<K>
+        | CatalogProjectedConfigKeyDef<K>
     : InternalConfigKeyDef<K>;
 }[ConfigKey];
 
-/** undefined when unset is itself the default. */
+/** undefined when unset is itself the default; a catalog default's alias, what `agent config` shows. */
 export function configDefaultValue(def: ConfigKeyDef): ConfigValue | undefined {
-  return def.defaultValue ?? def.proxyDefault;
+  return def.defaultValue ?? def.proxyDefault ?? def.catalogDefault?.alias;
 }
 
-type ProjectedConfigKeyDef = Extract<ConfigKeyDef, ProjectedKeyFields>;
+export type ProjectedConfigKeyDef = Extract<ConfigKeyDef, ProjectedKeyFields>;
 
 export function isProxyProjected(def: ConfigKeyDef): def is ProjectedConfigKeyDef {
-  return def.proxyDefault !== undefined || def.proxyProjected === true;
+  return (
+    def.proxyDefault !== undefined ||
+    def.proxyProjected === true ||
+    def.catalogDefault !== undefined
+  );
 }
 
 // Each key's domain is stated ONCE as the schema on its registry entry: CONFIG_SCHEMA folds those into
@@ -394,6 +427,13 @@ function nonEmptyDomain(type: string): ConfigDomain<string> {
 
 /** Any non-empty id: the catalog, not the registry, judges a model. */
 const MODEL_ID_DOMAIN = nonEmptyDomain("model id");
+
+/** Whether `def` holds a model id (MODEL_ID_DOMAIN). On a PROJECTED key a stored alias then lands
+ *  its catalog target at `agent start` (proxy/proxy_config.ts); the probe keys are not projected
+ *  and send their value as it is. */
+export function isModelIdKey(def: ConfigKeyDef): boolean {
+  return def.schema === MODEL_ID_DOMAIN.schema;
+}
 
 /** The ids a comma-separated model list names, trimmed and emptied of blanks. */
 export function modelListIds(value: string): string[] {
@@ -849,10 +889,9 @@ const CONFIG_REGISTRY_LITERAL = [
     scope: "profile-default",
     describe: "/alpha/search fallback model",
     ...MODEL_ID_DOMAIN,
-    proxyDefault: "gpt-5-mini",
+    // The proxy runs the search on its native Responses path, so the model landed must serve it.
+    catalogDefault: { alias: GPT_SMALL_ALIAS, wire: "responses" },
     proxyPath: ["alphaSearchModel"],
-    // The proxy runs the search on its native Responses path, so the stand-in must serve it.
-    catalogFallback: { wire: "responses" },
   },
   {
     key: "proxy.claude-auto-model",
@@ -876,12 +915,10 @@ const CONFIG_REGISTRY_LITERAL = [
     scope: "profile-default",
     describe: "Web-search model, Messages+MCP",
     ...MODEL_ID_DOMAIN,
-    // Must equal DEFAULT_WEB_SEARCH_MODEL in web_search.ts, which imports the store over this module and
-    // so cannot be referenced here; a registry test pins the two.
-    proxyDefault: "gpt-5-mini",
+    // Both surfaces run the search through POST /responses with the web_search tool; the MCP tool
+    // (copilot/web_search.ts) resolves the same alias over the credential's catalog.
+    catalogDefault: { alias: GPT_SMALL_ALIAS, wire: "responses" },
     proxyPath: ["messageApiWebSearchModel"],
-    // Both surfaces run the search through POST /responses with the web_search tool.
-    catalogFallback: { wire: "responses" },
     applyHint:
       "The MCP web_search tool reads it on every call; the proxy surface at its next start.",
   },
@@ -923,12 +960,11 @@ const CONFIG_REGISTRY_LITERAL = [
     scope: "profile-default",
     describe: "The proxy's small/fast model",
     ...MODEL_ID_DOMAIN,
-    proxyDefault: "gpt-5-mini",
-    // The proxy keys its small model per provider; `copilot` is the one every daemon of ours runs.
-    proxyPath: ["smallModels", "copilot"],
     // Claude Code's warmup request lands on it through the proxy's own translation, so any chat
     // model serves.
-    catalogFallback: { wire: "any" },
+    catalogDefault: { alias: GPT_SMALL_ALIAS, wire: "any" },
+    // The proxy keys its small model per provider; `copilot` is the one every daemon of ours runs.
+    proxyPath: ["smallModels", "copilot"],
   },
   {
     key: "shell.launchers",

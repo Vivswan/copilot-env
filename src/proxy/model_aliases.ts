@@ -1,13 +1,8 @@
-// The post-start alias sync: the daemon's catalog, fetched once, lands the model defaults it lacks
-// and the aliases the proxy's own normalizer cannot derive. String literals here are external
+// The post-start alias sync: the daemon's catalog, fetched once, lands the catalog defaults and
+// the aliases the proxy's own normalizer cannot derive. String literals here are external
 // contracts (copilot-api model ids, admin routes): never change them in a refactor.
 import { consola } from "consola";
-import { aliasesByTarget, generateAliases } from "../copilot/models/model_ids.ts";
-import {
-  type CatalogModel,
-  parseAvailableModels,
-  parseCatalogModels,
-} from "../copilot/models/models.ts";
+import { aliasesByTarget, catalogViewOf } from "../copilot/models/model_ids.ts";
 import { colorEnabled, paintFor } from "../lib/terminal/ansi.ts";
 import { caught } from "../lib/terminal/message.ts";
 import { formatTable } from "../lib/terminal/table.ts";
@@ -20,15 +15,17 @@ import {
   applyDefaultConfig,
   disableExtraPrompts,
   type ProxyConfig,
-  reportCatalogStandIns,
+  reportCatalogLandings,
 } from "./proxy_config.ts";
 
 /** Best-effort: on failure no aliases are set and the proxy still resolves plain dash-form ids via
  *  its own normalizer, and the daemon keeps the config it launched with (the POST is what reloads
  *  it) until the next start. */
-async function syncModelAliases(admin: CopilotAdminClient, catalog: CatalogModel[]): Promise<void> {
+async function syncModelAliases(
+  admin: CopilotAdminClient,
+  aliases: Readonly<Record<string, string>>,
+): Promise<void> {
   try {
-    const aliases = generateAliases(catalog);
     await admin.setModelMappings(aliases);
     consola.success(`Synced ${Object.keys(aliases).length} model aliases from catalog.`);
   } catch (e) {
@@ -78,13 +75,13 @@ export function renderModelAliases(
   return `${heading}\n${rows.join("\n")}`;
 }
 
-/** The extraPrompts blank must precede the alias sync: the setModelMappings POST triggers the daemon's
- *  reloadConfig(), which applies it. */
 /**
- * The daemon's catalog, fetched ONCE for the two landings derived from it: the model defaults it
- * lacks replaced in config.json (applyDefaultConfig with the catalog), then the aliases pushed
- * live, whose POST reloads the daemon's config and so applies the replacements. Best-effort: on a
- * failed fetch the pre-launch render (the built-in defaults) stands and the warning says so.
+ * The daemon's catalog, fetched ONCE for the two landings derived from it: the catalog defaults
+ * resolved in config.json (applyDefaultConfig with the catalog view), then the aliases pushed
+ * live, whose POST reloads the daemon's config and so applies the landings. Best-effort: on a
+ * failed fetch the pre-launch render (the catalog defaults cleared, the proxy's own standing)
+ * holds and the warning says so. The extraPrompts blank must precede the alias sync: the
+ * setModelMappings POST triggers the daemon's reloadConfig(), which applies it.
  */
 export async function syncCatalogAfterStart(
   ctx: {
@@ -109,19 +106,15 @@ export async function syncCatalogAfterStart(
       caught(
         e,
         (message) =>
-          `Could not read the daemon's catalog (${message}); no model aliases synced and the built-in model defaults stand; check \`agent health\`.`,
+          `Could not read the daemon's catalog (${message}); no model aliases synced and the proxy's own model defaults stand; check \`agent health\`.`,
       ),
     );
     await printModelAliases(admin);
     return;
   }
 
-  const landed = applyDefaultConfig(
-    ctx.profile,
-    ctx.paths,
-    ctx.envConfig,
-    parseAvailableModels(raw),
-  );
-  reportCatalogStandIns(landed);
-  await syncModelAliases(admin, parseCatalogModels(raw));
+  const view = catalogViewOf(raw);
+  const landed = applyDefaultConfig(ctx.profile, ctx.paths, ctx.envConfig, view);
+  reportCatalogLandings(landed, ctx.profile);
+  await syncModelAliases(admin, view.aliases);
 }

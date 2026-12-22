@@ -8,8 +8,11 @@ import {
   configTable,
   configTableOutput,
 } from "../../src/commands/settings/config_table.ts";
-import { type AvailableModel, RESPONSES_ENDPOINT } from "../../src/copilot/models/models.ts";
-import { DEFAULT_WEB_SEARCH_MODEL } from "../../src/copilot/web_search.ts";
+import {
+  type AvailableModel,
+  type CatalogView,
+  RESPONSES_ENDPOINT,
+} from "../../src/copilot/models/models.ts";
 import { colorEnabled } from "../../src/lib/terminal/ansi.ts";
 import { anyTrackedDaemonAlive, trackedDaemonAlive } from "../../src/proxy/daemon.ts";
 import { type ProjectedProxyEntry, projectedProxyConfig } from "../../src/proxy/proxy_config.ts";
@@ -417,7 +420,7 @@ test("resolve: flag > profile > global > default, each layer only where the key'
 
   // A profile-default key: the built-in default, then the global value, then the profile's own
   // override, then the flag; another profile's override never leaks into the default's answer.
-  expect(at("proxy.small-model", WORK)).toEqual({ value: "gpt-5-mini", source: "default" });
+  expect(at("proxy.small-model", WORK)).toEqual({ value: "gpt-small", source: "default" });
   cfg.set({ "proxy.small-model": "gpt-5" });
   expect(at("proxy.small-model", WORK)).toEqual({ value: "gpt-5", source: "global" });
   cfg.setProfile(WORK, { "proxy.small-model": "gpt-5-codex" });
@@ -626,7 +629,7 @@ test("get <key> prints the value alone on stdout (script-friendly) and where it 
   // The built-in default, then the shared default once `agent config set` lands it (the default
   // profile's own get reads the same), then work's own value once it overrides.
   expect(get("proxy.small-model", CONFIG)).toEqual({
-    stdout: "gpt-5-mini\n",
+    stdout: "gpt-small\n",
     stderr: "proxy.small-model: built-in default\n",
   });
   new CopilotEnvConfig().set({ "proxy.small-model": "gpt-5" });
@@ -1289,21 +1292,26 @@ test("configTable() narrows with the width: the header packs to it, the right co
   expect(long.slice(bannerAt, bannerAt + 4).filter((l) => l.length > 40)).toEqual([]);
 });
 
-test("projectedProxyConfig(): force keys always project (built-in default or stored), opt-in keys project a stored value and clear their path otherwise, per profile, along the registry's paths; internal keys never leak", () => {
+test("projectedProxyConfig(): force keys always project (built-in default or stored), opt-in keys and catalog defaults project a stored value and clear their path otherwise, per profile, along the registry's paths; internal keys never leak", () => {
   tmpHome();
   // Empty store: the force-projected keys resolve to their built-in defaults; every opt-in key is
   // an entry WITHOUT a value, the clear that lets the proxy's own default stand.
   const empty = projectedProxyConfig(null);
-  // The three model keys are force keys: the daemon gets a model id of OURS on every start (the
-  // catalog pass below can only replace a value it owns), under the proxy's per-provider small
-  // model key.
-  expect(projectedValue(empty, ["smallModels", "copilot"])).toBe("gpt-5-mini");
-  expect(projectedValue(empty, ["alphaSearchModel"])).toBe("gpt-5-mini");
-  expect(projectedValue(empty, ["messageApiWebSearchModel"])).toBe("gpt-5-mini");
+  // The three model keys are catalog defaults: before launch no catalog is known, so their paths
+  // are cleared too (the proxy's own defaults stand until the post-launch pass lands the alias's
+  // target), under the proxy's per-provider small model key.
+  const modelKeys: [ConfigKey, string[]][] = [
+    ["proxy.alpha-search.model", ["alphaSearchModel"]],
+    ["proxy.message-websearch-model", ["messageApiWebSearchModel"]],
+    ["proxy.small-model", ["smallModels", "copilot"]],
+  ];
+  for (const [key, path] of modelKeys) {
+    expect(projectedEntry(empty, path)).toEqual({ key, path, value: undefined });
+  }
   expect(projectedValue(empty, ["useResponsesApiWebSocket"])).toBe(true);
   expect(projectedValue(empty, ["useResponsesApiWebSearch"])).toBe(true);
   expect(projectedValue(empty, ["useMessagesApi"])).toBe(true);
-  expect(empty.filter((e) => e.value !== undefined)).toHaveLength(6);
+  expect(empty.filter((e) => e.value !== undefined)).toHaveLength(3);
   const optIn: [ConfigKey, string[]][] = [
     ["proxy.alpha-search.codex-priority", ["alphaSearchCodexPriority"]],
     ["proxy.claude-auto-model", ["claudeAutoModel"]],
@@ -1354,81 +1362,138 @@ test("projectedProxyConfig(): force keys always project (built-in default or sto
   expect(new Set(allProjectedPaths).size).toBe(allProjectedPaths.length);
 });
 
-// The post-launch pass renders the same projection with the daemon's own model list, so a model
-// default a credential cannot use (a catalog with no gpt-5-mini) never reaches the daemon.
-test("projectedProxyConfig() with a catalog: a missing model default becomes the cheapest pick for the key's wire, said in the entry; a stored value, a listed default, nothing usable, and no catalog keep the resolution", () => {
+/** The daemon's catalog at the post-launch pass: a lightweight Responses GPT, a powerful one, and a lightweight Claude model off the Responses wire. */
+const DAEMON_MODELS: AvailableModel[] = [
+  { id: "claude-haiku-5.5", category: "lightweight", endpoints: ["/v1/messages"] },
+  { id: "gpt-6-sol", category: "powerful", endpoints: [RESPONSES_ENDPOINT] },
+  { id: "gpt-6-luna", category: "lightweight", endpoints: [RESPONSES_ENDPOINT] },
+];
+
+/** That catalog as the landing reads it: the luna is gpt-small, the sol gpt-latest, the haiku claude-small. */
+const DAEMON_CATALOG: CatalogView = {
+  models: DAEMON_MODELS,
+  aliases: {
+    "gpt-small": "gpt-6-luna",
+    "gpt-latest": "gpt-6-sol",
+    "claude-small": "claude-haiku-5.5",
+  },
+};
+
+/** The proxy's config.json path for proxy.small-model. */
+const SMALL_PATH = ["smallModels", "copilot"];
+
+// The post-launch pass renders the same projection with the daemon's own catalog view, so a model
+// key lands what its alias resolves to and the alias itself never reaches the daemon.
+test("projectedProxyConfig() with a catalog: a model default lands its alias's target when that serves the key's wire, else the cheapest serving it, else clears the path, each said in the entry", () => {
   tmpHome();
-  const catalog: AvailableModel[] = [
-    { id: "claude-haiku-5.5", category: "lightweight", endpoints: ["/v1/messages"] },
-    { id: "gpt-6-sol", category: "powerful", endpoints: [RESPONSES_ENDPOINT] },
-    { id: "gpt-6-luna", category: "lightweight", endpoints: [RESPONSES_ENDPOINT] },
-  ];
-  const projected = projectedProxyConfig(null, new CopilotEnvConfig(), catalog);
-  // The two search keys need a Responses model: the lightweight luna over the powerful sol. The
-  // small model takes any chat model: the haiku, the first lightweight listed.
+  const projected = projectedProxyConfig(null, new CopilotEnvConfig(), DAEMON_CATALOG);
+  // The alias's target serves every wire here, so all three land it as an alias resolution.
+  const landed = { alias: "gpt-small", source: "alias" };
   expect(projectedEntry(projected, ["alphaSearchModel"])).toEqual({
     key: "proxy.alpha-search.model",
     path: ["alphaSearchModel"],
     value: "gpt-6-luna",
-    replaced: "gpt-5-mini",
+    landing: landed,
   });
   expect(projectedEntry(projected, ["messageApiWebSearchModel"])).toEqual({
     key: "proxy.message-websearch-model",
     path: ["messageApiWebSearchModel"],
     value: "gpt-6-luna",
-    replaced: "gpt-5-mini",
+    landing: landed,
   });
-  expect(projectedEntry(projected, ["smallModels", "copilot"])).toEqual({
+  expect(projectedEntry(projected, SMALL_PATH)).toEqual({
     key: "proxy.small-model",
-    path: ["smallModels", "copilot"],
-    value: "claude-haiku-5.5",
-    replaced: "gpt-5-mini",
+    path: SMALL_PATH,
+    value: "gpt-6-luna",
+    landing: landed,
   });
   // Nothing else moves against the catalog-free render.
-  const standIns = projected.filter((e) => e.replaced !== undefined).map((e) => e.key);
-  expect(standIns).toEqual([
+  const resolved = projected.filter((e) => e.landing !== undefined).map((e) => e.key);
+  expect(resolved).toEqual([
     "proxy.alpha-search.model",
     "proxy.message-websearch-model",
     "proxy.small-model",
   ]);
-  expect(projected.filter((e) => e.replaced === undefined)).toEqual(
-    projectedProxyConfig(null).filter((e) => !standIns.includes(e.key)),
+  expect(projected.filter((e) => e.landing === undefined)).toEqual(
+    projectedProxyConfig(null).filter((e) => !resolved.includes(e.key)),
   );
 
-  // A stored value is the user's, listed or not.
-  const cfg = new CopilotEnvConfig();
-  cfg.set({ "proxy.small-model": "gpt-5-mini" });
-  expect(
-    projectedEntry(projectedProxyConfig(null, cfg, catalog), ["smallModels", "copilot"]),
-  ).toEqual({ key: "proxy.small-model", path: ["smallModels", "copilot"], value: "gpt-5-mini" });
-  cfg.del("proxy.small-model");
-
-  // A listed default stands; before launch (no catalog) the defaults render as they are.
-  const listed = [
-    ...catalog,
-    { id: "gpt-5-mini", category: "lightweight", endpoints: [RESPONSES_ENDPOINT] },
-  ];
-  expect(projectedProxyConfig(null, cfg, listed)).toEqual(projectedProxyConfig(null, cfg));
-  expect(projectedProxyConfig(null, cfg, null)).toEqual(projectedProxyConfig(null, cfg));
-
-  // A catalog with nothing a key can use (Claude only: no Responses model) keeps that key's default.
-  const claudeOnly = projectedProxyConfig(null, cfg, catalog.slice(0, 1));
-  expect(projectedEntry(claudeOnly, ["alphaSearchModel"])).toEqual({
+  // No lightweight GPT listed: the two search keys fall to the cheapest Responses model (the
+  // powerful sol), the small model to the first lightweight listed (the haiku), each said so.
+  const noSmall: CatalogView = {
+    models: DAEMON_MODELS.filter((m) => m.id !== "gpt-6-luna"),
+    aliases: { "gpt-latest": "gpt-6-sol", "claude-small": "claude-haiku-5.5" },
+  };
+  const fallen = projectedProxyConfig(null, new CopilotEnvConfig(), noSmall);
+  expect(projectedEntry(fallen, ["alphaSearchModel"])).toEqual({
     key: "proxy.alpha-search.model",
     path: ["alphaSearchModel"],
-    value: "gpt-5-mini",
+    value: "gpt-6-sol",
+    landing: { alias: "gpt-small", source: "fallback" },
   });
-  expect(projectedEntry(claudeOnly, ["smallModels", "copilot"])?.value).toBe("claude-haiku-5.5");
+  expect(projectedEntry(fallen, SMALL_PATH)).toEqual({
+    key: "proxy.small-model",
+    path: SMALL_PATH,
+    value: "claude-haiku-5.5",
+    landing: { alias: "gpt-small", source: "fallback" },
+  });
+
+  // A catalog with nothing a key can use (Claude only: no Responses model) clears that key's path
+  // and says so; the small model, which takes any chat model, still lands the haiku.
+  const claudeOnly: CatalogView = {
+    models: DAEMON_MODELS.slice(0, 1),
+    aliases: { "claude-small": "claude-haiku-5.5" },
+  };
+  const cleared = projectedProxyConfig(null, new CopilotEnvConfig(), claudeOnly);
+  expect(projectedEntry(cleared, ["alphaSearchModel"])).toEqual({
+    key: "proxy.alpha-search.model",
+    path: ["alphaSearchModel"],
+    value: undefined,
+    landing: { alias: "gpt-small", source: "none" },
+  });
+  expect(projectedEntry(cleared, SMALL_PATH)?.value).toBe("claude-haiku-5.5");
 });
 
-test("one web-search default for both surfaces, and unset IS the default where the read sites layer their own", () => {
-  // The proxy's own default must match the MCP tool's DEFAULT_WEB_SEARCH_MODEL, owned by
-  // web_search.ts (which imports env_config, so the registry cannot reference it).
-  expect(configDefaultValue(registryEntry("proxy.message-websearch-model"))).toBe(
-    DEFAULT_WEB_SEARCH_MODEL,
-  );
-  // Unset IS the default: a disabled override, a floating pin, and the update cooldown (whose
-  // two read sites apply different defaults: none for `agent update`, 7 days for autoupdate).
+// The proxy maps `alphaSearchModel` and the Messages route's `claudeAutoModel` through its model
+// mappings and sends the other paths raw, so a stored alias on any projected model key must land
+// its target from here or the word reaches Copilot.
+test("projectedProxyConfig() with a catalog: a stored id lands as stored, a stored alias on a projected model key lands its target once the catalog is known and rides raw before launch", () => {
+  tmpHome();
+  const cfg = new CopilotEnvConfig();
+  cfg.set({ "proxy.small-model": "gpt-5-mini" });
+  expect(projectedEntry(projectedProxyConfig(null, cfg, DAEMON_CATALOG), SMALL_PATH)).toEqual({
+    key: "proxy.small-model",
+    path: SMALL_PATH,
+    value: "gpt-5-mini",
+  });
+
+  cfg.set({ "proxy.small-model": "gpt-latest", "proxy.claude-auto-model": "claude-small" });
+  const resolved = projectedProxyConfig(null, cfg, DAEMON_CATALOG);
+  expect(projectedEntry(resolved, SMALL_PATH)).toEqual({
+    key: "proxy.small-model",
+    path: SMALL_PATH,
+    value: "gpt-6-sol",
+    landing: { alias: "gpt-latest", source: "alias" },
+  });
+  expect(projectedEntry(resolved, ["claudeAutoModel"])).toEqual({
+    key: "proxy.claude-auto-model",
+    path: ["claudeAutoModel"],
+    value: "claude-haiku-5.5",
+    landing: { alias: "claude-small", source: "alias" },
+  });
+  const raw = projectedProxyConfig(null, cfg);
+  expect(projectedValue(raw, SMALL_PATH)).toBe("gpt-latest");
+  expect(projectedValue(raw, ["claudeAutoModel"])).toBe("claude-small");
+
+  // With nothing stored, no catalog renders the same as the pre-launch pass: cleared.
+  cfg.del("proxy.small-model");
+  cfg.del("proxy.claude-auto-model");
+  expect(projectedProxyConfig(null, cfg, null)).toEqual(projectedProxyConfig(null, cfg));
+});
+
+test("unset IS the default where the read sites layer their own", () => {
+  // A disabled override, a floating pin, and the update cooldown (whose two read sites apply
+  // different defaults: none for `agent update`, 7 days for autoupdate).
   for (const key of ["proxy.claude-auto-model", "daemon.version", "update.cooldown"] as const) {
     expect(configDefaultValue(registryEntry(key))).toBeUndefined();
   }

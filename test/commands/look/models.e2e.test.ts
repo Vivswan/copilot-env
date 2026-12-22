@@ -572,10 +572,11 @@ function heading(count: number, harness: HarnessId, identity: string, mode: stri
   ];
 }
 
-/** The rows of AGENT_CATALOG each agent can call, and VERIFIED_MODEL for the one whose rule reads
- *  the id alone. The family aliases (`alpha`, `beta`) sit in a column beside their rows. The
- *  verified unlisted row sits in the own catalog nowhere and names none, and the GPT ids here
- *  carry no version the grammar reads, so Codex's list has no column. */
+// The family aliases (`alpha`, `beta`) sit in a column beside their rows. The verified unlisted
+// row sits in the own catalog nowhere and names none, and the GPT ids here carry no version the
+// grammar reads, so Codex's list has no column.
+
+/** The rows of AGENT_CATALOG each agent can call, and VERIFIED_MODEL for the one whose rule reads the id alone. */
 const CALLABLE_LISTS: Record<HarnessId, string[]> = {
   claude: [
     "Anthropic",

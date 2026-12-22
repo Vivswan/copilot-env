@@ -40,7 +40,7 @@ function sweepCodexHomes(): McpRemoval {
   });
   if (!complete) {
     logger.warn(
-      "not every Codex home could be listed (a ~/.codex/hosts directory could not be read), so " +
+      "not every Codex home could be listed (a hosts directory under a Codex home could not be read), so " +
         "the copilot-env MCP table may stand in one: fix the directory, then run `agent mcp --remove` again.",
     );
     return { outcome: "failed", path: CODEX_MCP_FILE.path() };

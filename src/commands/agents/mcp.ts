@@ -139,10 +139,11 @@ function reportRemoval(removals: RemovalsByOutcome): void {
     logger.log(scannable({ headline: "Every agent is off.", evidence: [OPT_OUT_STORED] }));
     return;
   }
-  const stayed = foreign.length + failed.length;
   let headline = "No copilot-env MCP registration to remove.";
   if (removed.length > 0) headline = "Removed the copilot-env MCP registration.";
-  else if (stayed > 0) headline = "The copilot-env MCP registration stayed where it was.";
+  else if (failed.length > 0)
+    headline = "The copilot-env MCP registration was not fully taken back.";
+  else if (foreign.length > 0) headline = "The copilot-env MCP registration stayed where it was.";
   logger.log(
     scannable({
       headline,
@@ -170,9 +171,12 @@ function reportRemoval(removals: RemovalsByOutcome): void {
     logger.warn(
       scannable({
         headline: `${harness.label}: the copilot-env MCP registration was not taken back.`,
-        evidence: ["its warning above names the file and why", "`<agent>.wire-mcp false` stored"],
+        evidence: [
+          "its warning above says what stood in the way",
+          "`<agent>.wire-mcp false` stored",
+        ],
         lead: "Fix:",
-        actions: [["repair that file", "then run `agent mcp --remove` again"]],
+        actions: [["repair what it names", "then run `agent mcp --remove` again"]],
       }),
     );
   }

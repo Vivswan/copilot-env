@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { stableStringify } from "../../src/lib/text/json.ts";
 import { FIXTURES_DIR, treeSha256 } from "../../test/usage/generator/generator.ts";
@@ -56,18 +57,22 @@ function run(
   what: string,
   cmd: string,
   argv: string[],
-  opts: { cwd?: string; env?: Record<string, string> } = {},
+  opts: { cwd?: string; env?: Record<string, string>; input?: string } = {},
 ): string {
   const out = spawnSync(cmd, argv, {
     cwd: opts.cwd,
     env: opts.env,
-    stdio: ["ignore", "pipe", "pipe"],
+    input: opts.input,
+    stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     encoding: "utf8",
   });
   if (out.error !== undefined) throw new Error(`${what} did not run: ${out.error.message}`);
   if (out.status !== 0) throw new Error(`${what} exited ${out.status}:\n${out.stderr}`);
   return out.stdout;
 }
+
+/** The checkout: where `bun x biome` resolves the dependency, and what a fixture's name is relative to. */
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 const DENO = "deno";
 const denoEnv = { ...process.env, DENO_NO_UPDATE_CHECK: "1" };
@@ -153,6 +158,14 @@ async function recordEntry(
   return { entry, recording, payload: { ...payload, [NOTE_KEY]: note }, events };
 }
 
+/** `text` as Biome formats the fixture `file`, so a re-record commits lint-clean. Through stdin under
+ *  the fixture's in-repository name, since Biome refuses a path outside its root (an `--out` elsewhere). */
+function formatted(file: string, text: string): string {
+  const name = path.relative(ROOT, path.join(FIXTURES_DIR, path.basename(file)));
+  const argv = ["x", "biome", "format", `--stdin-file-path=${name}`];
+  return run("biome format", process.execPath, argv, { cwd: ROOT, input: text });
+}
+
 async function main(args: { out: string }): Promise<void> {
   if (!utcPinnable()) {
     throw new Error(
@@ -174,8 +187,11 @@ async function main(args: { out: string }): Promise<void> {
     mkdirSync(args.out, { recursive: true });
     for (const { entry, recording, payload, events } of recorded) {
       const files = goldenFilesFor(entry.name, args.out);
-      writeFileSync(files.goldenPath, `${stableStringify(payload)}\n`);
-      writeFileSync(files.recordingPath, `${stableStringify(recording)}\n`);
+      writeFileSync(files.goldenPath, formatted(files.goldenPath, `${stableStringify(payload)}\n`));
+      writeFileSync(
+        files.recordingPath,
+        formatted(files.recordingPath, `${stableStringify(recording)}\n`),
+      );
       console.log(
         JSON.stringify({
           name: entry.name,

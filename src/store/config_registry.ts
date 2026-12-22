@@ -625,7 +625,9 @@ const ENABLED_HINT =
   "`agent profile [<name>] sync`).";
 
 /** A re-render of a recorded mode never probes, so only the auto-detect landing reads the key. */
-const PROBE_HINT = "Read by the next Direct probe: `agent init` with neither --direct nor --proxy";
+const PROBE_HINT =
+  "Read by the next Direct probe: `agent init` with neither --direct nor --proxy, or " +
+  "`agent profile <name> add --auto` for that profile's override";
 
 /** The Desktop entries are outputs of the wiring passes: no key write touches them directly. */
 const DESKTOP_HINT =
@@ -1055,12 +1057,12 @@ export type ProfileConfigData = { [K in ProfileMapKey]?: ConfigValueTypes[K] };
 /** The groups that hold a profile-default key, as the registry's scopes say. */
 type ProfileDefaultGroup = GroupOf<ProfileDefaultKey>;
 
-/** What reads a profile-default group's value, said after "read by" in `get <key>`; the probes read the shared default alone, so theirs names no profile. Total over those groups: a new one names its reader or does not compile. */
+/** What reads a profile-default group's value, said after "read by" in `get <key>`. Total over those groups: a new one names its reader or does not compile. */
 const PROFILE_DEFAULT_CONSUMERS: Record<ProfileDefaultGroup, string> = {
   antigravity: "each profile's Antigravity rendering",
   grok: "each profile's Grok model tables",
   opencode: "each profile's OpenCode provider entry",
-  probe: "the Direct probe",
+  probe: "each profile's Direct probe",
   proxy: "each profile's daemon",
 };
 

@@ -32,6 +32,7 @@ import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
 import { OwnershipLedger } from "../../../src/store/ownership.ts";
 import { CopilotApiPaths } from "../../../src/store/paths.ts";
+import { parseProfileName } from "../../../src/store/profile.ts";
 import { codexConfigToml } from "../../helpers/agent_files.ts";
 import { linesNaming } from "../../helpers/dry_run.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
@@ -57,6 +58,8 @@ let dir = "";
 
 // The default credential shape: the config names a copilot-env command that prints the credential.
 const COMMAND = { kind: "command" } as const;
+
+const WORK = parseProfileName("work");
 
 afterEach(() => {
   restoreEnv();
@@ -488,16 +491,16 @@ test("detectCodexDirect: the CLI runs the catalog's codex-servable model and its
     const args = seenArgs as unknown as string[];
     return args[args.indexOf("--model") + 1];
   };
-  expect(await detectCodexDirect(DIRECT_NONE, "ghu_tok", COMMAND, ok)).toBe(true);
+  expect(await detectCodexDirect(DIRECT_NONE, "ghu_tok", COMMAND, null, ok)).toBe(true);
   expect([probeCalls, fetches, pinnedModel()]).toEqual([1, 1, "gpt-6-nano"]);
   // A set probe.codex-model is the model the smoke runs, as-is, with no catalog fetch.
   new CopilotEnvConfig().set({ "probe.codex-model": "gpt-6" });
-  expect(await detectCodexDirect(DIRECT_NONE, "ghu_tok", COMMAND, ok)).toBe(true);
+  expect(await detectCodexDirect(DIRECT_NONE, "ghu_tok", COMMAND, null, ok)).toBe(true);
   expect([probeCalls, fetches, pinnedModel()]).toEqual([2, 1, "gpt-6"]);
   new CopilotEnvConfig().del("probe.codex-model");
   // The live read-only prompt failed -> proxy.
   expect(
-    await detectCodexDirect(DIRECT_NONE, "ghu_tok", COMMAND, {
+    await detectCodexDirect(DIRECT_NONE, "ghu_tok", COMMAND, null, {
       ...ok,
       runProbe: () => ({ ok: false }),
     }),
@@ -505,9 +508,9 @@ test("detectCodexDirect: the CLI runs the catalog's codex-servable model and its
 
   // No credential returns false WITHOUT calling runProbe, with or without a CLI.
   probeCalls = 0;
-  expect(await detectCodexDirect(DIRECT_NONE, null, COMMAND, ok)).toBe(false);
+  expect(await detectCodexDirect(DIRECT_NONE, null, COMMAND, null, ok)).toBe(false);
   expect(
-    await detectCodexDirect(DIRECT_NONE, null, COMMAND, {
+    await detectCodexDirect(DIRECT_NONE, null, COMMAND, null, {
       ...ok,
       findCommand: (c: string): CommandLook =>
         c === "codex" ? { kind: "absent" } : { kind: "found", path: `/bin/${c}` },
@@ -517,13 +520,24 @@ test("detectCodexDirect: the CLI runs the catalog's codex-servable model and its
 
   // A pasted or device-flow token needs no gh on the machine: the probe still runs.
   expect(
-    await detectCodexDirect(DIRECT_NONE, "ghu_tok", COMMAND, {
+    await detectCodexDirect(DIRECT_NONE, "ghu_tok", COMMAND, null, {
       ...ok,
       findCommand: (c: string): CommandLook =>
         c === "gh" ? { kind: "absent" } : { kind: "found", path: `/bin/${c}` },
     }),
   ).toBe(true);
   expect(probeCalls).toBe(1);
+
+  // A named profile's own probe.codex-model is the model ITS probe runs, and the default's probe
+  // keeps the shared default: both probes once read the shared layer alone, so a named override
+  // was stored and never used.
+  new CopilotEnvConfig().set({ "probe.codex-model": "gpt-6" });
+  new CopilotEnvConfig().setProfile(WORK, { "probe.codex-model": "gpt-6-work" });
+  const asWork = { kind: "static", token: "ghu_work" } as const;
+  expect(await detectCodexDirect(DIRECT_NONE, "ghu_work", asWork, WORK, ok)).toBe(true);
+  expect(pinnedModel()).toBe("gpt-6-work");
+  expect(await detectCodexDirect(DIRECT_NONE, "ghu_tok", COMMAND, null, ok)).toBe(true);
+  expect(pinnedModel()).toBe("gpt-6");
 });
 
 test("detectCodexDirect: with no codex CLI the endpoint smoke pings the first codex-servable model on /responses", async () => {
@@ -570,7 +584,7 @@ test("detectCodexDirect: with no codex CLI the endpoint smoke pings the first co
       new Response(requests.length === 1 ? JSON.stringify(catalog) : "{}", { status: 200 }),
     );
   };
-  const verdict = await detectCodexDirect(DIRECT_NONE, "ghu_tok", COMMAND, {
+  const verdict = await detectCodexDirect(DIRECT_NONE, "ghu_tok", COMMAND, null, {
     findCommand: (c: string): CommandLook =>
       c === "codex" ? { kind: "absent" } : { kind: "found", path: `/bin/${c}` },
     runProbe: () => ({ ok: false }), // must never run: no CLI was found
@@ -612,6 +626,7 @@ test("detectCodexDirect: the probe home carries the Direct provider table alone,
     directWiring("copilot-developer-cli", DEFAULT_COPILOT_API_BASE),
     "ghu_tok",
     COMMAND,
+    null,
     {
       findCommand: (c: string): CommandLook => ({ kind: "found", path: `/bin/${c}` }),
       runProbe: (_cli: string, _args: string[], env: Record<string, string>, cwd: string) => {

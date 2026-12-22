@@ -13,6 +13,7 @@ import { bold } from "../lib/terminal/ansi.ts";
 import { createStderrLogger } from "../lib/terminal/logger.ts";
 import { caught, type Message, ScannableError } from "../lib/terminal/message.ts";
 import { CopilotEnvState, type ProfileMode } from "../store/env_state.ts";
+import type { Profile } from "../store/profile.ts";
 import {
   type AgentAdapter,
   type AgentProfileWriteOptions,
@@ -61,17 +62,20 @@ export async function writeDefaultAgent(
   await adapter.planWrite(null, chosen.mode, ghToken).run(chosen, options);
 }
 
-/** Whose Direct access the probe judges: how its pair is selected (the default's adapter selection,
- *  or a named slot's own), and what the throwaway config the agent CLI runs against authenticates
- *  with (the default's resolver command; a named profile's token baked, since a fresh name has no
- *  slot a command could read). */
+/** Whose Direct access the probe judges: the profile the probe runs AS (its own probe.* keys pick
+ *  the model), how its pair is selected (the default's adapter selection, or a named slot's own),
+ *  and what the throwaway config the agent CLI runs against authenticates with (the default's
+ *  resolver command; a named profile's token baked, since a fresh name has no slot a command could
+ *  read). */
 export interface ProbeSubject {
+  profile: Profile;
   resolveDirect: (adapter: DirectCapableAdapter) => Promise<DirectWiring>;
   credential: CredentialWiring;
 }
 
 function defaultProbeSubject(ghToken: string | null): ProbeSubject {
   return {
+    profile: null,
     resolveDirect: (adapter) => adapter.resolveDirectWiring(ghToken),
     credential: { kind: "command" },
   };
@@ -156,6 +160,7 @@ export async function resolveDefaultMode(
         harnessDirectWiring(direct, adapter.id),
         ghToken,
         subject.credential,
+        subject.profile,
       ))
         ? { mode: "direct", direct }
         : { mode: "proxy" };

@@ -136,7 +136,8 @@ test("the both-agents write moves a recorded default; a single-agent write onto 
 // --- `agent init` (auto): one probe pass decides one mode for both agents ------------------------
 
 /** One ordered trace of what the landing did: `probe:<id>:<credential>` events (the credential the
- *  throwaway config authenticates with: `command`, or `static:<token>`), then `write:<id>:<mode>`. */
+ *  throwaway config authenticates with: `command`, or `static:<token>`; a named subject's end
+ *  `:as:<name>`), then `write:<id>:<mode>`. */
 /** The arm's parts minus the write: what every probe adapter shares. */
 function probeParts(id: HarnessId, verdict: boolean, trace: string[]) {
   return {
@@ -148,9 +149,12 @@ function probeParts(id: HarnessId, verdict: boolean, trace: string[]) {
       _direct: DirectWiring,
       _ghToken: string | null,
       credential: CredentialWiring,
+      profile: Profile,
     ) => {
+      // The subject the landing hands the probe: a named profile's probe reads ITS keys.
+      const as = profile === null ? "" : `:as:${profile}`;
       trace.push(
-        `probe:${id}:${credential.kind === "static" ? `static:${credential.token}` : "command"}`,
+        `probe:${id}:${credential.kind === "static" ? `static:${credential.token}` : "command"}${as}`,
       );
       return Promise.resolve(verdict);
     },
@@ -503,10 +507,11 @@ async function initOn(
 /** The default's probe runs against the resolver command; a named profile's against its token. */
 const PROBED = ["probe:claude:command", "probe:codex:command"];
 
-/** A named profile's probe events, its baked token in each (adapter order: claude, then codex). */
-const PROBED_AS = (token: string) => [
-  `probe:claude:static:${token}`,
-  `probe:codex:static:${token}`,
+/** A named profile's probe events: its baked token and itself as the subject, in each (adapter
+ *  order: claude, then codex). */
+const PROBED_AS = (token: string, name: string) => [
+  `probe:claude:static:${token}:as:${name}`,
+  `probe:codex:static:${token}:as:${name}`,
 ];
 
 /** Both writes of one landing, in adapter order. */
@@ -614,7 +619,7 @@ test("`agent profile <name> add --auto` probes under the profile's own credentia
       addProfile(work, { mode: "auto" }, probePair(true, trace)),
     );
     expect([trace, state.readProfileSlot(work).mode]).toEqual([
-      [...PROBED_AS("ghu_work"), ...WROTE("proxy")],
+      [...PROBED_AS("ghu_work", "work"), ...WROTE("proxy")],
       "proxy",
     ]);
     expect(kept).toContain("The probe says direct; profile 'work' records proxy.");
@@ -623,7 +628,7 @@ test("`agent profile <name> add --auto` probes under the profile's own credentia
     const moved = await captureAllWrites(() =>
       addProfile(work, { mode: "auto", yes: true }, probePair(true, trace)),
     );
-    expect(trace).toEqual([...PROBED_AS("ghu_work"), ...WROTE("direct")]);
+    expect(trace).toEqual([...PROBED_AS("ghu_work", "work"), ...WROTE("direct")]);
     expect(state.readProfileSlot(work)).toEqual({ kind: "complete", credential, mode: "direct" });
     expect(moved).toContain("profile 'work' is ready.\n  switched from proxy");
     // No flag never probes a named profile: the recorded mode is re-wired as it is.
@@ -674,7 +679,7 @@ test("`add --auto` on a mode-only named profile records the sign-in before the p
     );
     expect([logins, trace, state.readProfileSlot(work).mode]).toEqual([
       1,
-      [...PROBED_AS("ghu_work"), ...WROTE("direct")],
+      [...PROBED_AS("ghu_work", "work"), ...WROTE("direct")],
       "direct",
     ]);
     // A fresh name has no slot to record into: the abort leaves no half profile behind.

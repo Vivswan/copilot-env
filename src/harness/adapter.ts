@@ -166,11 +166,14 @@ interface DirectCapableArm<P extends CredentialPolicy> {
    *  the identity is known. Built by withPlannedWrite over `configureProfile`, never by hand. */
   planWrite(profile: Profile, mode: ProfileMode, directToken?: string | null): PlannedWrite;
 
-  /** The live Direct probe (the block above); true means Direct, false the proxy. */
+  /** The live Direct probe (the block above); true means Direct, false the proxy. `profile` is
+   *  the subject: its own probe.* keys pick the model, and its own rendered identity, if any, is
+   *  kept when Copilot does not answer, as the write keeps it. */
   detectDirect(
     direct: DirectWiring,
     ghToken: string | null,
     credential: CredentialWiring,
+    profile: Profile,
   ): Promise<boolean>;
 
   /** The DEFAULT credential's Direct client identity (config pin, else probe) and host. */

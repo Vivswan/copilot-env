@@ -9,9 +9,13 @@ import { detectOpencodeDirect } from "../../../src/harness/opencode/direct_probe
 import { opencodeConfigPath } from "../../../src/harness/opencode/paths.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import type { CommandLook } from "../../../src/lib/os/command.ts";
+import { parseProfileName } from "../../../src/store/profile.ts";
 import { OPENCODE_PACKAGE_SPECIFIERS } from "../../helpers/agent_files.ts";
 import { captureChannels } from "../../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../../helpers/testing.ts";
+
+/** A named subject: its token baked, its own rendering kept if any. */
+const NAMED = parseProfileName("named");
 
 const HOST = "https://copilot.example";
 
@@ -78,6 +82,7 @@ test("detectOpencodeDirect runs opencode --standalone in a throwaway home holdin
     DIRECT,
     "gho_default",
     { kind: "static", token: "gho_named" },
+    NAMED,
     deps,
   );
   expect(verdict).toBe(true);
@@ -141,7 +146,7 @@ test("detectOpencodeDirect runs opencode --standalone in a throwaway home holdin
 
   // The default's command shape has no token of its own: the resolved credential stands in.
   runs.length = 0;
-  await detectOpencodeDirect(DIRECT, "gho_default", { kind: "command" }, deps);
+  await detectOpencodeDirect(DIRECT, "gho_default", { kind: "command" }, null, deps);
   expect(runs.map((r) => r.key)).toEqual(["gho_default\n"]);
 });
 
@@ -156,7 +161,7 @@ test("detectOpencodeDirect with nothing resolved runs nothing and asks nothing; 
     return serving();
   };
   expect(
-    await detectOpencodeDirect(DIRECT, null, { kind: "command" }, probeDeps(runs, counting)),
+    await detectOpencodeDirect(DIRECT, null, { kind: "command" }, null, probeDeps(runs, counting)),
   ).toBe(false);
   expect(runs).toEqual([]);
   expect(fetches).toBe(0);
@@ -168,6 +173,7 @@ test("detectOpencodeDirect with nothing resolved runs nothing and asks nothing; 
       DIRECT,
       "gho_default",
       { kind: "command" },
+      null,
       probeDeps(runs, refusing),
     );
     expect(verdict).toBe(false);
@@ -203,6 +209,7 @@ test.skipIf(process.platform === "win32")(
           DIRECT,
           "gho_default",
           { kind: "command" },
+          null,
           deps(fakeCli("silent", [stepFinish])),
         );
         expect(verdict).toBe(false);
@@ -213,6 +220,7 @@ test.skipIf(process.platform === "win32")(
           DIRECT,
           "gho_default",
           { kind: "command" },
+          null,
           deps(fakeCli("replying", [stepFinish, text])),
         );
         expect(verdict).toBe(true);

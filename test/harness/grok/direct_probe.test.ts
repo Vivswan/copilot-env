@@ -8,8 +8,12 @@ import { PROBE_PROMPT } from "../../../src/harness/live_probe.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import type { CommandLook } from "../../../src/lib/os/command.ts";
 import { parseToml } from "../../../src/lib/text/toml.ts";
+import { parseProfileName } from "../../../src/store/profile.ts";
 import { captureChannels } from "../../helpers/output.ts";
 import { expect, test } from "../../helpers/testing.ts";
+
+/** A named subject: its token baked, its own rendering kept if any. */
+const NAMED = parseProfileName("named");
 
 const HOST = "https://copilot.example";
 
@@ -68,6 +72,7 @@ test("detectGrokDirect runs grok in a throwaway home (HOME too) with the hop's t
     DIRECT,
     "gho_default",
     { kind: "static", token: "gho_named" },
+    NAMED,
     deps,
   );
   expect(verdict).toBe(true);
@@ -110,7 +115,7 @@ test("detectGrokDirect runs grok in a throwaway home (HOME too) with the hop's t
 
   // The default's command shape has no token of its own: the resolved credential stands in.
   runs.length = 0;
-  await detectGrokDirect(DIRECT, "gho_default", { kind: "command" }, deps);
+  await detectGrokDirect(DIRECT, "gho_default", { kind: "command" }, null, deps);
   expect(runs.map((r) => r.env.COPILOT_ENV_GROK_API_KEY)).toEqual(["gho_default"]);
 });
 
@@ -123,9 +128,9 @@ test("detectGrokDirect with nothing resolved runs nothing and asks nothing; with
     fetches++;
     return serving();
   };
-  expect(await detectGrokDirect(DIRECT, null, { kind: "command" }, probeDeps(runs, counting))).toBe(
-    false,
-  );
+  expect(
+    await detectGrokDirect(DIRECT, null, { kind: "command" }, null, probeDeps(runs, counting)),
+  ).toBe(false);
   expect(runs).toEqual([]);
   expect(fetches).toBe(0);
 
@@ -136,6 +141,7 @@ test("detectGrokDirect with nothing resolved runs nothing and asks nothing; with
       DIRECT,
       "gho_default",
       { kind: "command" },
+      null,
       probeDeps(runs, refusing),
     );
     expect(verdict).toBe(false);

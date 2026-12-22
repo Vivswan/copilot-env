@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { directSmoke, type EndpointSmoke } from "../../copilot/endpoint_smoke.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
+import type { Profile } from "../../store/profile.ts";
 import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "../live_probe.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
 import { type DirectWiring, resolveHarnessDirectWiring } from "../wiring/direct.ts";
@@ -107,19 +108,19 @@ function opencodeProbe(
  *  the machine the endpoint smoke judges the credential instead. False means the caller writes
  *  proxy. The probe's key file carries the credential VALUE: a named profile's token baked
  *  (`credential`), else the default's resolved credential (`ghToken`), since OpenCode runs no
- *  command of ours. The command shape is the default's subject (defaultProbeSubject), whose
- *  entry the resolution keeps; a named subject bakes its token and names no profile, so nothing is
- *  kept. */
+ *  command of ours. The subject's own entry, if any, is kept across the identity resolution, as the write
+ *  keeps it (directWriteIdentity). */
 export async function detectOpencodeDirect(
   direct: DirectWiring,
   ghToken: string | null,
   credential: CredentialWiring,
+  profile: Profile,
   deps?: DirectProbeDeps,
 ): Promise<boolean> {
   const token = credential.kind === "static" ? credential.token : ghToken;
   if (token === null) return false;
   const resolved = await resolveHarnessDirectWiring(direct, "opencode", token, {
-    keeps: credential.kind === "command" ? renderedOpencodeIntegrationId(null) : null,
+    keeps: renderedOpencodeIntegrationId(profile),
     fetchImpl: deps?.fetchImpl,
   });
   if (resolved.kind === "refused") {

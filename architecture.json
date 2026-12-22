@@ -26,7 +26,6 @@
     "cli": ["commands", "lib"],
     "commands": [
       "autoupdate",
-      "claude",
       "codex",
       "copilot",
       "harness",
@@ -46,8 +45,9 @@
       "codex",
       "copilot",
       "grok",
-      "opencode",
       "install",
+      "mcp",
+      "opencode",
       "proxy",
       "store",
       "lib"

@@ -4,7 +4,7 @@
 // the `static-key` preference says.
 import { consola } from "consola";
 import * as fs from "../../lib/fs/facade.ts";
-import { printKeyValue } from "../../lib/terminal/message.ts";
+import { printKeyValue, scannable } from "../../lib/terminal/message.ts";
 import { expectedProxyPort } from "../../proxy/port.ts";
 import { agentProfileVerbCommand, type Profile, type ProfileName } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, DirectCapableAdapterOf } from "../adapter.ts";
@@ -19,6 +19,7 @@ import type {
 import { providerModeDetail, providerModeExitCode } from "../provider_mode.ts";
 import { withPlannedWrite } from "../wiring/credential.ts";
 import { directWiringFor } from "../wiring/direct.ts";
+import { plannedMcpJsonRemoval } from "../wiring/mcp_json_file.ts";
 import { pickerCallable } from "../wiring/picker.ts";
 import {
   ANTIGRAVITY_SETTINGS_CLAIM,
@@ -44,6 +45,11 @@ import {
   inspectAntigravityWiring,
 } from "./inspect.ts";
 import { antigravityLaunch, antigravityLiveLaunch } from "./launch.ts";
+import {
+  ANTIGRAVITY_MCP_FILE,
+  antigravityMcpConfigPath,
+  antigravityMcpRegistrar,
+} from "./mcp_registration.ts";
 import { antigravityEnvPath, antigravityHome, antigravitySettingsPath } from "./paths.ts";
 
 /** The two files a profile's wiring is read from, three-way each; the settings file only when a
@@ -67,10 +73,42 @@ function inspectProfile(
 function antigravityUninstall(): UninstallPlan {
   const settingsPath = antigravitySettingsPath();
   const artifacts = antigravityProfileArtifacts(null);
+  const mcpRegistration = plannedMcpJsonRemoval(ANTIGRAVITY_MCP_FILE);
   return {
-    targets: { settingsPath, artifacts },
+    targets: { settingsPath, artifacts, mcpRegistration },
     apply(): UninstallNarration {
-      removeAntigravityDefaultWiring(settingsPath);
+      const { mcpRegistrationRemains } = removeAntigravityDefaultWiring(settingsPath);
+      // The plan saw the entry (a write failed) or could not (a file it could not read): the
+      // first names a leftover, the second a file to check.
+      if (mcpRegistrationRemains && mcpRegistration !== null) {
+        consola.warn(
+          scannable({
+            headline: "the copilot-env MCP server could not be removed from agy's MCP config.",
+            evidence: [
+              `the file could not be rewritten: ${mcpRegistration}`,
+              "agy would start a launcher that is gone",
+            ],
+            lead: "Then:",
+            actions: [["1.", `remove the copilot-env entry from ${mcpRegistration}`]],
+          }),
+        );
+      } else if (mcpRegistrationRemains) {
+        consola.warn(
+          scannable({
+            headline: "agy's MCP config could not be checked for the copilot-env MCP server.",
+            evidence: [
+              `the file, or its MCP server list, could not be read: ${antigravityMcpConfigPath()}`,
+            ],
+            lead: "Then:",
+            actions: [
+              [
+                "1.",
+                `if it holds a copilot-env entry, remove it from ${antigravityMcpConfigPath()}`,
+              ],
+            ],
+          }),
+        );
+      }
       return () => consola.info("Removed the copilot-env Antigravity wiring.");
     },
   };
@@ -177,6 +215,7 @@ export function antigravityHarness(): Harness {
       ANTIGRAVITY_SETTINGS_CLAIM,
       ...Object.keys(MANAGED_SETTINGS).map(antigravitySettingsClaim),
     ],
+    mcp: antigravityMcpRegistrar(),
     health: { home: () => antigravityHome(), liveStart: antigravityLiveStart },
     uninstall: antigravityUninstall,
     env: managedAntigravityEnv,

@@ -10,7 +10,7 @@ The skill in this folder teaches an agent when and how to use it, with a fallbac
 
 ## Setup
 
-The server ships with [copilot-env](https://github.com/Vivswan/copilot-env); `agent profile add` / `agent profile sync` wire it into Claude Code automatically on a Direct write. To register it anywhere else (in Claude Code specifically, pick a name other than `copilot-env` - copilot-env's own wiring writes reclaim that name when switching modes):
+The server ships with [copilot-env](https://github.com/Vivswan/copilot-env). A Direct default wiring (`agent init --direct`, `agent profile add` / `sync`) registers it in every managed agent's own config: Claude Code, Codex, Antigravity, Grok, and OpenCode, each behind its `<agent>.wire-mcp` key. The JSON below is for another MCP client, or a named profile's second server; in those five, pick a name other than `copilot-env`, which copilot-env's own passes reclaim:
 
 ```jsonc
 // see .mcp.json.example; in Claude Code use a name other than copilot-env
@@ -36,4 +36,4 @@ The server resolves the copilot-env credential (`agent profile auth`). Without o
 ## Configuration
 
 - `agent config set proxy.message-websearch-model <id>` picks the search model (read on every call; default `gpt-small`, the newest lightweight GPT in the catalog, the same default the proxy uses).
-- `agent profile mcp --remove` unregisters the server from Claude Code, restores the builtin WebSearch permission, and stores a durable opt-out (`claude.wire-mcp false`).
+- `agent mcp --remove` unregisters the server from every managed agent, restores Claude Code's builtin WebSearch permission, and stores a durable opt-out (`<agent>.wire-mcp false`).

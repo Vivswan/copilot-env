@@ -40,6 +40,7 @@ import {
 import { codexHostDrift, codexHostDriftLine, probeCodexFarm } from "./host_farm.ts";
 import { codexModeDetail, inspectCodexWiring } from "./inspect.ts";
 import { codexLaunch, codexLiveLaunch } from "./launch.ts";
+import { codexMcpRegistrar } from "./mcp_registration.ts";
 import { codexConfigPath, codexProfileConfigPath } from "./paths.ts";
 
 // The check's failure goes to stderr; its key-value report (printKeyValue) owns stdout.
@@ -180,6 +181,7 @@ export function codexHarness(): Harness {
     },
     providerEnvPrefixes: ["OPENAI_", "CODEX_"],
     claims: [CODEX_CATALOG_CLAIM],
+    mcp: codexMcpRegistrar(),
     health: {
       home: effectiveCodexHome,
       liveStart: (home, profile) => ({ kind: "launch", launch: codexLiveLaunch(home, profile) }),

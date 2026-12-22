@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { runClaudeMcp } from "../../src/commands/agents/claude.ts";
+import { runMcp } from "../../src/commands/agents/mcp.ts";
 import { authAction, runAuth } from "../../src/commands/auth/auth.ts";
 import { acquireCredential } from "../../src/commands/auth/sign_in.ts";
 import { runDryRun } from "../../src/commands/dry_run.ts";
@@ -888,7 +888,7 @@ test("a directory where a writer would remove a file takes the real decision in 
   }
 });
 
-test("`agent claude mcp --remove --dry-run` names the registration, the deny, and the opt-out key it would take back", async () => {
+test("`agent mcp --remove --dry-run` names the registration, the deny, and the opt-out keys it would take back", async () => {
   const { claudeHome } = scratch();
   storeCredential();
   // A Direct default wiring registers the MCP server and denies the builtin WebSearch.
@@ -898,13 +898,25 @@ test("`agent claude mcp --remove --dry-run` names the registration, the deny, an
     unknown
   >;
   expect(Object.keys(registration.mcpServers as Record<string, unknown>)).toEqual(["copilot-env"]);
+  // A user's env key on our entry, a credential inside: the preview prints the leaf redacted.
+  const entry = (registration.mcpServers as Record<string, Record<string, unknown>>)["copilot-env"];
+  if (entry === undefined) throw new Error("no entry of ours");
+  entry.env = {
+    ...(entry.env as Record<string, string> | undefined),
+    HTTPS_PROXY: "http://user:s3cretpw@proxy.example",
+  };
+  writeFileSync(claudeJsonPath(), `${JSON.stringify(registration, null, 2)}\n`);
 
-  const out = await dryRun(() => runClaudeMcp({ remove: true, dryRun: true }));
+  const out = await dryRun(() => runMcp({ remove: true, dryRun: true }));
   expect(out).toContain(`rewrite ${claudeJsonPath()}`);
   expect(out).toMatch(/mcpServers\.copilot-env\.command {2}"[^"]+" -> \(absent\)/);
   expect(out).toContain(`rewrite ${settingsPathFor(claudeHome)}`);
   expect(out).toContain('permissions.deny  ["WebSearch"] -> (absent)');
-  expect(out).toContain('global."claude.wire-mcp"  (absent) -> false');
+  expect(out).toContain("mcpServers.copilot-env.env.HTTPS_PROXY  <redacted> -> (absent)");
+  expect(out).not.toContain("s3cretpw");
+  for (const key of ["claude", "codex", "antigravity", "grok", "opencode"]) {
+    expect(out, key).toContain(`global."${key}.wire-mcp"  (absent) -> false`);
+  }
   expect(JSON.parse(readFileSync(claudeJsonPath(), "utf8"))).toEqual(registration);
 });
 

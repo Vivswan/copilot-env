@@ -19,6 +19,7 @@ import type {
 import { providerModeDetail, providerModeExitCode } from "../provider_mode.ts";
 import { withPlannedWrite } from "../wiring/credential.ts";
 import { directWiringFor } from "../wiring/direct.ts";
+import { tomlMcpRegistrar } from "../wiring/mcp_toml_file.ts";
 import { pickerCallable } from "../wiring/picker.ts";
 import {
   configureGrokConfig,
@@ -27,6 +28,7 @@ import {
   grokProfileArtifacts,
   removeGrokDefaultWiring,
   removeGrokProfile,
+  saveGrokToml,
 } from "./config.ts";
 import { detectGrokDirect } from "./direct_probe.ts";
 import { GROK_API_KEY_ENV } from "./env.ts";
@@ -39,6 +41,7 @@ import {
   grokLaunchable,
   grokLiveLaunch,
 } from "./launch.ts";
+import { GROK_MCP_FILE } from "./mcp_registration.ts";
 import { GROK_PICKER_WIRES, grokPickerReadiness } from "./models.ts";
 import {
   defaultGrokHome,
@@ -182,6 +185,7 @@ export function grokHarness(): Harness {
     // grok's own family and xAI's, either of which could steer the probe off the throwaway home.
     providerEnvPrefixes: ["XAI_", "GROK_"],
     claims: [GROK_TABLES_CLAIM, GROK_MODELS_CLAIM],
+    mcp: tomlMcpRegistrar(GROK_MCP_FILE, saveGrokToml),
     health: { home: defaultGrokHome, liveStart: grokLiveStart },
     uninstall: grokUninstall,
     env: managedGrokEnv,

@@ -20,6 +20,7 @@ import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { parseJsonRecord, stableStringify } from "../../lib/text/json.ts";
 import { copilotApiResolvePort } from "../../proxy/port.ts";
 import { modelListIds } from "../../store/config_registry.ts";
+import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { loadJsonForUpdate } from "../../store/json_store.ts";
 import { type OwnedArtifact, OwnershipLedger } from "../../store/ownership.ts";
 import { agentProfileVerbCommand, type Profile } from "../../store/profile.ts";
@@ -30,6 +31,7 @@ import {
   type DirectWriteIdentity,
   directWriteIdentity,
 } from "../wiring/direct.ts";
+import { registerMcpJsonServer, removeMcpJsonRegistration } from "../wiring/mcp_json_file.ts";
 import {
   type CatalogAccess,
   configuredPicker,
@@ -48,6 +50,7 @@ import {
   renderGatewayEnv,
   writeGatewayEnv,
 } from "./env.ts";
+import { ANTIGRAVITY_MCP_FILE } from "./mcp_registration.ts";
 import { antigravityEnvPath, antigravitySettingsPath } from "./paths.ts";
 
 // Narration goes to stderr; stdout is the `--check` report's.
@@ -363,6 +366,13 @@ export async function configureAntigravityConfig(
   if (refusal?.kind === "credential") return;
 
   reconcileAntigravitySettings();
+  // The web-search MCP server is the Direct default's alone: the proxy serves web search itself.
+  if (profile === null) {
+    const wire =
+      request.mode === "direct" && new CopilotEnvConfig().wireMcpEnabled("antigravity.wire-mcp");
+    if (wire) registerMcpJsonServer(ANTIGRAVITY_MCP_FILE);
+    else removeMcpJsonRegistration(ANTIGRAVITY_MCP_FILE);
+  }
   if (plannedPort !== null) reservePlannedPort(profile, plannedPort);
   writeGatewayEnv(profile, env);
   if (refresh) {
@@ -394,10 +404,12 @@ export function removeAntigravityProfile(
 
 /** The strip `agent uninstall` runs: the default's rendering, then every key WE set out of the
  *  settings file (the reconcile over an empty table: the file gone when nothing else is in it,
- *  the claims released after). A file we never wrote in is left alone. */
-export function removeAntigravityDefaultWiring(
-  settingsPath: string = antigravitySettingsPath(),
-): void {
+ *  the claims released after), then our MCP server out of agy's mcp_config.json, which stays
+ *  (reported) when that file refused the read or the write. A file we never wrote in is left alone. */
+export function removeAntigravityDefaultWiring(settingsPath: string = antigravitySettingsPath()): {
+  mcpRegistrationRemains: boolean;
+} {
   removeAntigravityProfile(null);
   reconcileAntigravitySettings(settingsPath, {});
+  return { mcpRegistrationRemains: removeMcpJsonRegistration(ANTIGRAVITY_MCP_FILE) === "failed" };
 }

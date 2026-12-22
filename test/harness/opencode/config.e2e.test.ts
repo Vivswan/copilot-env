@@ -24,6 +24,7 @@ import {
 } from "../../../src/harness/opencode/config.ts";
 import { readOpencodeKey } from "../../../src/harness/opencode/key.ts";
 import { opencodeLaunchable } from "../../../src/harness/opencode/launch.ts";
+import { OPENCODE_MCP_CLIENT } from "../../../src/harness/opencode/mcp_registration.ts";
 import {
   opencodeConfigDir,
   opencodeConfigPath,
@@ -31,6 +32,7 @@ import {
   opencodeProfileHome,
 } from "../../../src/harness/opencode/paths.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
+import { managedMcpEntry, resolveExecutablePath } from "../../../src/harness/wiring/mcp_entry.ts";
 import { withDryRun } from "../../../src/lib/fs/dry_run.ts";
 import { renderDryRun } from "../../../src/lib/fs/dry_run_report.ts";
 import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
@@ -538,7 +540,17 @@ test("an empty picker strips the managed fields through the uninstall strip's ow
     await captureChannels(() =>
       configureOpencodeConfig(WRITE, { quiet: false, fetchImpl: refusing }),
     );
-    expect(config()).toEqual(theirs);
+    // Theirs stands; the web-search server lands all the same, serving with the credential alone.
+    expect(config()).toEqual({
+      ...theirs,
+      mcp: {
+        servers: {
+          "copilot-env": OPENCODE_MCP_CLIENT.render(
+            managedMcpEntry(resolveExecutablePath("gh"), "{env:PATH}"),
+          ),
+        },
+      },
+    });
   } finally {
     cleanup();
   }
@@ -735,6 +747,59 @@ test("a dry run prints the key file's verdict alone and shows every removed cred
         },
       },
     });
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: the Direct default's web-search server missing from OpenCode's own
+// MCP list, or landing on a proxy default, under a named profile, or with the key off.
+test("a Direct default write registers the MCP server while opencode.wire-mcp is on; a proxy write, the key off, and a named write leave none of ours", async () => {
+  isolate();
+  try {
+    const servers = (profile: Profile = null): unknown =>
+      (config(profile).mcp as Record<string, unknown> | undefined)?.servers;
+    const ours = OPENCODE_MCP_CLIENT.render(
+      managedMcpEntry(resolveExecutablePath("gh"), "{env:PATH}"),
+    );
+    await configureOpencodeConfig(WRITE, LOUD);
+    expect(servers()).toEqual({ "copilot-env": ours });
+
+    await configureOpencodeConfig({ mode: "proxy", credential: STATIC }, LOUD);
+    expect(servers()).toBeUndefined();
+
+    await configureOpencodeConfig(WRITE, LOUD);
+    expect(servers()).toEqual({ "copilot-env": ours });
+
+    new CopilotEnvConfig().set({ "opencode.wire-mcp": false });
+    await configureOpencodeConfig(WRITE, LOUD);
+    expect(servers()).toBeUndefined();
+
+    new CopilotEnvConfig().set({ "opencode.wire-mcp": true });
+    await configureOpencodeConfig({ ...WRITE, profile: WORK }, LOUD);
+    expect(servers(WORK)).toBeUndefined();
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: the uninstall strip, saving for the MCP server alone, persisting the
+// deletion of a `providers` that was not an object (a hand-edit) or an empty one of the user's own.
+test("the uninstall strip taking the MCP server alone leaves a `providers` that is not an object, or an empty one, as it is", () => {
+  isolate();
+  try {
+    const server = {
+      "copilot-env": OPENCODE_MCP_CLIENT.render(
+        managedMcpEntry(resolveExecutablePath("gh"), "{env:PATH}"),
+      ),
+    };
+    writeConfig({ providers: [{ id: "mine" }], mcp: { servers: server } });
+    removeOpencodeDefaultWiring();
+    expect(config()).toEqual({ providers: [{ id: "mine" }] });
+
+    writeConfig({ providers: {}, mcp: { servers: server } });
+    removeOpencodeDefaultWiring();
+    expect(config()).toEqual({ providers: {} });
   } finally {
     cleanup();
   }

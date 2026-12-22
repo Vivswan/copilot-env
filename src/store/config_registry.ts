@@ -36,6 +36,7 @@ const DESKTOP_EFFORT_DEFAULT: DesktopEffortLevel = "high";
 export interface ConfigValueTypes {
   "antigravity.enabled": boolean;
   "antigravity.models": string;
+  "antigravity.wire-mcp": boolean;
   "claude.desktop": boolean;
   "claude.desktop-effort": DesktopEffortLevel;
   "claude.enabled": boolean;
@@ -44,6 +45,7 @@ export interface ConfigValueTypes {
   "codex.home": string;
   "codex.host": boolean;
   "codex.model-catalog": boolean;
+  "codex.wire-mcp": boolean;
   "cost.credits-target": number;
   "cost.github-pricing-url": string;
   "cost.pricing-url": string;
@@ -58,9 +60,11 @@ export interface ConfigValueTypes {
   "daemon.version": string;
   "grok.enabled": boolean;
   "grok.models": string;
+  "grok.wire-mcp": boolean;
   host: string;
   "opencode.enabled": boolean;
   "opencode.models": string;
+  "opencode.wire-mcp": boolean;
   identity: string;
   passthrough: PassthroughPref;
   "probe.claude-model": string;
@@ -87,6 +91,10 @@ export type ConfigKey = keyof ConfigValueTypes;
 /** The per-agent switches, `<harness id>.enabled`, one per harness: src/harness/registry.ts pins
  *  the pair, so a harness without its key does not compile there. */
 export type HarnessEnabledKey = Extract<ConfigKey, `${string}.enabled`>;
+
+/** The per-agent web-search switches, `<harness id>.wire-mcp`, one per harness: src/harness/harness.ts
+ *  pins the pair (wireMcpKey), so a harness without its key does not compile there. */
+export type HarnessWireMcpKey = Extract<ConfigKey, `${string}.wire-mcp`>;
 export type ConfigValue = boolean | number | string;
 
 /**
@@ -615,6 +623,9 @@ const ENABLED_HINT =
   "`agent profile env`, its files as they are; on, it joins the next wiring (`agent init`, " +
   "`agent profile [<name>] sync`).";
 
+/** The `<id>.wire-mcp` keys: read by the agent's Direct default write alone. */
+const WIRE_MCP_HINT = "Applies at the next `agent profile sync`/`agent init` direct wiring.";
+
 /** A re-render of a recorded mode never probes, so only the auto-detect landing reads the key. */
 const PROBE_HINT = "Read by the next Direct probe: `agent init` with neither --direct nor --proxy";
 
@@ -639,6 +650,14 @@ const CONFIG_REGISTRY_LITERAL = [
     ...MODEL_LIST_DOMAIN,
     defaultValue: MODEL_LIST_AUTO,
     applyHint: WIRING_HINT,
+  },
+  {
+    key: "antigravity.wire-mcp",
+    scope: "global",
+    describe: "Direct agy web search",
+    ...BOOL_DOMAIN,
+    defaultValue: true,
+    applyHint: WIRE_MCP_HINT,
   },
   {
     key: "claude.desktop",
@@ -670,7 +689,7 @@ const CONFIG_REGISTRY_LITERAL = [
     describe: "Direct Claude Code web search",
     ...BOOL_DOMAIN,
     defaultValue: true,
-    applyHint: "Applies at the next `agent profile sync`/`agent init` direct wiring.",
+    applyHint: WIRE_MCP_HINT,
   },
   {
     key: "codex.enabled",
@@ -709,6 +728,14 @@ const CONFIG_REGISTRY_LITERAL = [
     applyHint:
       "Applies at the next `agent profile sync`/`agent init` wiring or the next default-profile launch " +
       "(`cl`/`cx` on a proxy default, or a direct `cx`); `cx --profile <name>` never refreshes it.",
+  },
+  {
+    key: "codex.wire-mcp",
+    scope: "global",
+    describe: "Direct Codex web search",
+    ...BOOL_DOMAIN,
+    defaultValue: true,
+    applyHint: WIRE_MCP_HINT,
   },
   {
     key: "cost.credits-target",
@@ -818,6 +845,14 @@ const CONFIG_REGISTRY_LITERAL = [
     applyHint: WIRING_HINT,
   },
   {
+    key: "grok.wire-mcp",
+    scope: "global",
+    describe: "Direct grok web search",
+    ...BOOL_DOMAIN,
+    defaultValue: true,
+    applyHint: WIRE_MCP_HINT,
+  },
+  {
     key: "host",
     scope: "profile",
     describe: "Copilot API host; auto probes",
@@ -852,6 +887,14 @@ const CONFIG_REGISTRY_LITERAL = [
     ...MODEL_LIST_DOMAIN,
     defaultValue: MODEL_LIST_AUTO,
     applyHint: WIRING_HINT,
+  },
+  {
+    key: "opencode.wire-mcp",
+    scope: "global",
+    describe: "Direct OpenCode web search",
+    ...BOOL_DOMAIN,
+    defaultValue: true,
+    applyHint: WIRE_MCP_HINT,
   },
   {
     key: "passthrough",

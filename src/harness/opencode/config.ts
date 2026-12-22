@@ -21,6 +21,7 @@ import type { Fetch } from "../../lib/net/fetch.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { dottedKey, isRecord, parseJsonRecord } from "../../lib/text/json.ts";
 import { copilotApiResolvePort, openaiBaseUrl } from "../../proxy/port.ts";
+import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { type OwnedArtifact, OwnershipLedger } from "../../store/ownership.ts";
 import { agentProfileVerbCommand, type Profile, type ProfileName } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, ManagedWriteFor } from "../adapter.ts";
@@ -63,6 +64,12 @@ import {
   referencedFile,
   writeOpencodeKey,
 } from "./key.ts";
+import {
+  OPENCODE_MCP_SERVER_LABEL,
+  opencodeMcpEnvSecretLeaves,
+  opencodeMcpOwned,
+  settleOpencodeMcpServers,
+} from "./mcp_registration.ts";
 import { OPENCODE_PICKER_WIRES, opencodePickerReadiness } from "./models.ts";
 import {
   opencodeConfigDir,
@@ -191,8 +198,8 @@ const SECRET_SETTINGS_KEYS: readonly string[] = ["apiKey", "authToken"];
  *  header value under a provider's or a model's `headers` but the names copilot-env writes itself. */
 function opencodeSecretLeaves(doc: Record<string, unknown>): string[] {
   const providers = doc[PROVIDERS_KEY];
-  if (!isRecord(providers)) return [];
-  const leaves: string[] = [];
+  if (!isRecord(providers)) return opencodeMcpEnvSecretLeaves(doc);
+  const leaves: string[] = [...opencodeMcpEnvSecretLeaves(doc)];
   for (const [id, entry] of Object.entries(providers)) {
     if (!isRecord(entry)) continue;
     const path = [PROVIDERS_KEY, id];
@@ -370,7 +377,7 @@ function readConfigText(configPath: string): string | null {
  *  fresh home, an OpenCode never run). A present-but-UNPARSEABLE file throws rather than letting
  *  the write clobber a config it could not read: a JSONC comment or a hand-edit typo must never
  *  cost the user their opencode.json (their own providers, agents, permissions). */
-function loadConfig(configPath: string): Record<string, unknown> {
+export function loadOpencodeConfig(configPath: string): Record<string, unknown> {
   const text = readConfigText(configPath);
   if (text === null || text.trim() === "") return {};
   const doc = parseJsonRecord(text);
@@ -389,7 +396,11 @@ function configText(doc: Record<string, unknown>): string {
  *  A file already holding the bytes is not written: the ledger says `unchanged`. The secret and
  *  shown leaves of the file's current document ride too, so a provider a pass removes leaves its
  *  key as a row that goes. */
-function saveConfig(configPath: string, doc: Record<string, unknown>, detail: string): void {
+export function saveOpencodeConfig(
+  configPath: string,
+  doc: Record<string, unknown>,
+  detail: string,
+): void {
   const text = configText(doc);
   const currentText = readConfigText(configPath);
   if (currentText === text && !fs.dryRunActive()) {
@@ -670,7 +681,7 @@ async function directRoute(
 ): Promise<WriteRoute> {
   const token = request.credential.token;
   const apiBase = request.direct?.directBaseUrl ?? DEFAULT_COPILOT_API_BASE;
-  const doc = loadConfig(options.configPath);
+  const doc = loadOpencodeConfig(options.configPath);
   const identity = await directWriteIdentity("opencode", request.direct, token, {
     refresh: options.refresh,
     rendered: storedOpencodeIdentity(doc),
@@ -715,7 +726,7 @@ async function passModels(
   fetchImpl: Fetch | undefined,
 ): Promise<PickerModel[]> {
   if (picker === "none") return [];
-  const stored = storedPicker(loadConfig(configPath));
+  const stored = storedPicker(loadOpencodeConfig(configPath));
   if (picker === "stored") return stored;
   return await resolvePicker({
     configured: configuredPicker("opencode.models", profile),
@@ -780,11 +791,17 @@ export async function configureOpencodeConfig(
   });
   const models = await passModels(picker, profile, configPath, refresh, access, options.fetchImpl);
 
-  const doc = loadConfig(configPath);
+  const doc = loadOpencodeConfig(configPath);
   const ledger = new OwnershipLedger();
   const plan: LedgerPlan = { record: [], release: [] };
   const pass = settleEntry(doc, models, route, { configPath, keyPath, ledger, plan });
   const model = settleModel(doc, configPath, pass, ledger, plan);
+  // The web-search MCP server is the Direct default's alone: the proxy serves web search itself.
+  if (profile === null) {
+    const wire =
+      request.mode === "direct" && new CopilotEnvConfig().wireMcpEnabled("opencode.wire-mcp");
+    settleOpencodeMcpServers(doc, wire);
+  }
   const foreign = model.foreign;
   if (foreign !== null) {
     logger.warn(
@@ -810,7 +827,7 @@ export async function configureOpencodeConfig(
   // Reserved only now that the document is settled: a throw above leaves no reservation behind.
   if (plannedPort !== null) reservePlannedPort(profile, plannedPort);
   fs.mkdir(configDir);
-  saveConfig(configPath, doc, detail);
+  saveOpencodeConfig(configPath, doc, detail);
   applyLedger(ledger, plan);
   writeOpencodeKey(profile, token);
   if (refresh) {
@@ -865,23 +882,26 @@ function stripOpencodeWiring(configPath: string, keyPath: string): void {
     releaseClaims(ledger, configPath);
     return;
   }
-  const doc = loadConfig(configPath);
-  const providers = isRecord(doc[PROVIDERS_KEY]) ? { ...doc[PROVIDERS_KEY] } : {};
+  const doc = loadOpencodeConfig(configPath);
+  // A `providers` that is not an object (a hand-edit), or one the strip took nothing from, is
+  // nobody's to prune: a save for another key never persists a deletion of the user's.
+  const providersTable = isRecord(doc[PROVIDERS_KEY]) ? { ...doc[PROVIDERS_KEY] } : null;
   const went: string[] = [];
   const existing = ownedEntry(managedEntry(doc), ledger, configPath, keyPath);
-  if (existing !== null) {
-    const gone = stripManagedFields(providers, existing);
+  if (providersTable !== null && existing !== null) {
+    const gone = stripManagedFields(providersTable, existing);
     went.push(`${gone ? "" : "the managed fields of "}${PROVIDERS_KEY}.${PROVIDER_ID}`);
+    if (Object.keys(providersTable).length === 0) delete doc[PROVIDERS_KEY];
+    else doc[PROVIDERS_KEY] = providersTable;
   }
-  if (Object.keys(providers).length === 0) delete doc[PROVIDERS_KEY];
-  else doc[PROVIDERS_KEY] = providers;
   const selection = modelSelection(doc);
   if (selection.kind !== "absent" && isOurSelection(selection, writtenModel(ledger, configPath))) {
     delete doc[MODEL_KEY];
     went.push(MODEL_KEY);
   }
+  if (settleOpencodeMcpServers(doc, false).changed) went.push(OPENCODE_MCP_SERVER_LABEL);
   if (went.length > 0)
-    saveConfig(configPath, doc, `OpenCode config: removed ${went.join(" and ")}`);
+    saveOpencodeConfig(configPath, doc, `OpenCode config: removed ${went.join(" and ")}`);
   releaseClaims(ledger, configPath);
 }
 
@@ -914,13 +934,13 @@ function usersJsoncAlone(
   throw new Error(
     seen === null
       ? `${configPath} could not be parsed as JSON or JSONC: fix the file by hand, then run the uninstall again (copilot-env's claims on it are kept)`
-      : `${configPath} holds copilot-env's OpenCode entry or selection but is not strict JSON (a comment or a trailing comma): take the comment or copilot-env's fields out by hand, then run the uninstall again (its claims on the file are kept)`,
+      : `${configPath} holds copilot-env's OpenCode entry, selection, or MCP server but is not strict JSON (a comment or a trailing comma): take the comment or copilot-env's fields out by hand, then run the uninstall again (its claims on the file are kept)`,
   );
 }
 
 /** Whether a parsed JSONC document (one the writer would refuse to rewrite) holds nothing of ours
  *  by the strip's own evidence: no entry of ours (ownedEntry: no claim, no reference to our key
- *  file) and no `model` holding exactly the value we wrote. */
+ *  file), no `model` holding exactly the value we wrote, and no MCP server of ours. */
 function nothingOfOursIn(
   seen: Record<string, unknown>,
   ledger: OwnershipLedger,
@@ -930,7 +950,11 @@ function nothingOfOursIn(
   const selection = modelSelection(seen);
   const ourModel =
     selection.kind !== "absent" && isOurSelection(selection, writtenModel(ledger, configPath));
-  return ownedEntry(managedEntry(seen), ledger, configPath, keyPath) === null && !ourModel;
+  return (
+    ownedEntry(managedEntry(seen), ledger, configPath, keyPath) === null &&
+    !ourModel &&
+    !opencodeMcpOwned(seen)
+  );
 }
 
 /** The take-back of the default's wiring: the strip over `configPath`, then the key file at

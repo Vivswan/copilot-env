@@ -1,0 +1,100 @@
+// The copilot-env MCP server in Codex's config.toml. What would drift silently: the table landing
+// with a PATH env Codex would take literally, the take-back rewriting a user's other
+// `[mcp_servers.*]` tables or an unparseable file, or an emptied table left behind.
+import { join } from "node:path";
+import { CODEX_MCP_FILE, codexMcpRegistrar } from "../../../src/harness/codex/mcp_registration.ts";
+import { managedMcpEntry, resolveExecutablePath } from "../../../src/harness/wiring/mcp_entry.ts";
+import { settleTomlMcpServers } from "../../../src/harness/wiring/mcp_toml_file.ts";
+import { parseToml, stringifyToml } from "../../../src/lib/text/toml.ts";
+import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
+import { expect, removeDir, test } from "../../helpers/testing.ts";
+import {
+  expectRedactedRemovalPreview,
+  expectRemovalRows,
+  SECRET_ENV_VALUE,
+} from "../mcp_registrar.ts";
+
+const restoreEnv = envSnapshot();
+let dir = "";
+
+function fresh(): void {
+  restoreEnv();
+  dir = removeDir(dir);
+  dir = isolateAgentHomes("copilot-codex-mcp-").dir;
+}
+
+/** The table this checkout writes for Codex: the record alone, no PATH env. */
+function ours(): Record<string, unknown> {
+  return { ...managedMcpEntry(resolveExecutablePath("gh"), null) };
+}
+
+const OTHER = { command: "npx", args: ["-y", "other-server"] };
+
+test("settle lands the table without a PATH env over an absent slot, keeps a current one, takes only ours out with the table gone when emptied, and leaves a table that is not a table", () => {
+  fresh();
+  const doc: Record<string, unknown> = { model: "gpt-6", mcp_servers: { other: OTHER } };
+  expect(settleTomlMcpServers(doc, true, CODEX_MCP_FILE)).toEqual({
+    status: "absent",
+    changed: true,
+  });
+  expect(doc).toEqual({ model: "gpt-6", mcp_servers: { other: OTHER, "copilot-env": ours() } });
+  const table = (doc.mcp_servers as Record<string, Record<string, unknown>>)["copilot-env"] ?? {};
+  expect(table.env).toBeUndefined();
+  expect(settleTomlMcpServers(doc, true, CODEX_MCP_FILE)).toEqual({
+    status: "ours-current",
+    changed: false,
+  });
+  expect(settleTomlMcpServers(doc, false, CODEX_MCP_FILE)).toEqual({
+    status: "ours-current",
+    changed: true,
+  });
+  expect(doc).toEqual({ model: "gpt-6", mcp_servers: { other: OTHER } });
+
+  const alone: Record<string, unknown> = { mcp_servers: { "copilot-env": ours() } };
+  expect(settleTomlMcpServers(alone, false, CODEX_MCP_FILE).changed).toBe(true);
+  expect(alone).toEqual({});
+
+  // A hand-edit that made the table an array keeps every entry it holds: nothing is written over it.
+  const arrayed: Record<string, unknown> = { mcp_servers: [{ command: "other" }] };
+  expect(settleTomlMcpServers(arrayed, true, CODEX_MCP_FILE)).toEqual({
+    status: "unreadable",
+    changed: false,
+  });
+  expect(arrayed).toEqual({ mcp_servers: [{ command: "other" }] });
+});
+
+/** The rows every registrar passes alike, in Codex's spelling. */
+function fixture() {
+  return {
+    fresh,
+    registrar: () => {
+      const registrar = codexMcpRegistrar();
+      expect(registrar.path()).toBe(join(dir, ".codex", "config.toml"));
+      return registrar;
+    },
+    oursBesideTheirs: { model: "gpt-6", mcp_servers: { other: OTHER, "copilot-env": ours() } },
+    theirsAlone: { model: "gpt-6", mcp_servers: { other: OTHER } },
+    foreign: { mcp_servers: { "copilot-env": { command: "npx", args: ["someone-elses-server"] } } },
+    containerNotTable: { mcp_servers: [{ command: "other" }] },
+    broken: "[mcp_servers\nbroken",
+    oursWithSecretEnv: {
+      mcp_servers: {
+        other: OTHER,
+        "copilot-env": { ...ours(), env: { HTTPS_PROXY: SECRET_ENV_VALUE } },
+      },
+    },
+    secretLeaf: "mcp_servers.copilot-env.env.HTTPS_PROXY",
+    serialize: stringifyToml,
+    parse: parseToml,
+  };
+}
+
+test("the registrar over config.toml in the isolated Codex home: inspect and remove take only ours and leave a user's table, a foreign entry, and an unparseable file", () => {
+  expectRemovalRows(fixture());
+});
+
+// What would drift silently: the Codex saver dropping the MCP env leaves from its secrets, so a
+// dry run prints a user's proxy credential.
+test("a previewed take-back prints a user's env key on our Codex table redacted", async () => {
+  await expectRedactedRemovalPreview(fixture());
+});

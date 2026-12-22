@@ -3,6 +3,7 @@
 import { dottedKey, isRecord } from "../../lib/text/json.ts";
 import { isTomlTable, stringifyToml } from "../../lib/text/toml.ts";
 import { saveTomlConfig } from "../toml_config.ts";
+import { mcpTomlEnvSecretLeaves } from "../wiring/mcp_toml_file.ts";
 
 /** The leaf the static-key write bakes the bearer into. */
 export function codexBearerLeaf(providerId: string): string {
@@ -35,7 +36,12 @@ export function codexBearerLeaves(doc: Record<string, unknown>): string[] {
   return leaves;
 }
 
-/** The Codex save: the shared saver with the bearer leaves as its secrets. */
+/** The Codex save: the shared saver with the bearer leaves and a user's env keys on our MCP
+ *  server table as its secrets. */
 export function saveCodexToml(path: string, doc: Record<string, unknown>, detail?: string): void {
-  saveTomlConfig(path, doc, stringifyToml(doc), codexBearerLeaves, detail);
+  const secretLeaves = (d: Record<string, unknown>): string[] => [
+    ...codexBearerLeaves(d),
+    ...mcpTomlEnvSecretLeaves(d),
+  ];
+  saveTomlConfig(path, doc, stringifyToml(doc), secretLeaves, detail);
 }

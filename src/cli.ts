@@ -6,8 +6,8 @@
 import "./lib/self/dotenv.ts";
 import { Command, Help, type Option } from "commander";
 import { consola } from "consola";
-import { registerClaudeCommand, registerMcpVerb } from "./commands/agents/claude.ts";
 import { registerCodexCommand } from "./commands/agents/codex.ts";
+import { registerMcpCommand, registerMcpVerb } from "./commands/agents/mcp.ts";
 import {
   registerAuthCommand,
   registerAuthVerb,
@@ -155,7 +155,7 @@ registerCostCommand(program);
 registerConfigCommand(program);
 registerSettingsCommand(program);
 registerCodexCommand(program);
-registerClaudeCommand(program);
+registerMcpCommand(program);
 registerShellCommand(program);
 registerUpdateCommand(program);
 registerInstallCommand(program);

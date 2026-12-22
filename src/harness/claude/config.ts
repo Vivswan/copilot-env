@@ -33,6 +33,7 @@ import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../la
 import { type CredentialWiring, reservePlannedPort } from "../wiring/credential.ts";
 import { type DirectWiring, harnessDirectWiring, renderDirectWiring } from "../wiring/direct.ts";
 import { codexUserAgent } from "../wiring/direct_user_agent.ts";
+import type { McpRemovalOutcome } from "../wiring/mcp_entry.ts";
 import {
   AUTH_TOKEN_ENV,
   BASE_URL_ENV,
@@ -44,6 +45,7 @@ import {
 } from "./inspect.ts";
 import { resolveClaudeHome, settingsPathFor } from "./paths.ts";
 import {
+  hasWebSearchDeny,
   NO_PAIR,
   prepareWebSearchPair,
   stripManagedWebSearchDeny,
@@ -178,9 +180,16 @@ function credentialDetail(
   return `; ${staticKeyDetail(mode, profile, "cl")}`;
 }
 
-/** `agent claude mcp --remove` stores `claude.wire-mcp false` before running this, which makes it a
+/** What the sync did: whether the WebSearch rule left the file (a released stale claim is no
+ *  removal), and what the registration's take-back found (null when the pair applied instead). */
+export interface WebSearchSync {
+  denyRemoved: boolean;
+  registration: McpRemovalOutcome | null;
+}
+
+/** `agent mcp --remove` stores `claude.wire-mcp false` before running this, which makes it a
  *  strip. */
-export function syncDefaultWebSearch(claudeHome = resolveClaudeHome()): void {
+export function syncDefaultWebSearch(claudeHome = resolveClaudeHome()): WebSearchSync {
   const settingsPath = settingsPathFor(claudeHome);
   // The default slot's recorded mode decides whether the pair is APPLIED (direct); whether it is
   // STRIPPED is the ownership ledger's decision alone (stripManagedWebSearchDeny owns nothing,
@@ -189,11 +198,13 @@ export function syncDefaultWebSearch(claudeHome = resolveClaudeHome()): void {
   const mode = new CopilotEnvState().readProfileSlot(null).mode ?? "proxy";
   const doc = loadJsonForUpdate(settingsPath);
   const before = JSON.stringify(doc);
+  const denied = hasWebSearchDeny(doc);
   const pair = prepareWebSearchPair(doc, mode, settingsPath);
   pair.before();
   if (JSON.stringify(doc) !== before) saveOrRemoveSettings(settingsPath, doc);
-  pair.after();
+  const registration = pair.after();
   pair.commit();
+  return { denyRemoved: denied && !hasWebSearchDeny(doc), registration };
 }
 
 type ClaudeWriteRequest = ManagedWrite & {

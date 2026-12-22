@@ -22,6 +22,7 @@ import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { dottedKey, type NonEmpty, nonEmpty } from "../../lib/text/json.ts";
 import { isTomlTable, stringifyToml } from "../../lib/text/toml.ts";
 import { copilotApiResolvePort, openaiBaseUrl } from "../../proxy/port.ts";
+import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { type OwnedArtifact, OwnershipLedger } from "../../store/ownership.ts";
 import { agentProfileVerbCommand, type Profile, type ProfileName } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, ManagedWriteFor } from "../adapter.ts";
@@ -32,6 +33,11 @@ import {
   type DirectWriteIdentity,
   directWriteIdentity,
 } from "../wiring/direct.ts";
+import {
+  MCP_SERVER_TABLE,
+  mcpTomlEnvSecretLeaves,
+  settleTomlMcpServers,
+} from "../wiring/mcp_toml_file.ts";
 import {
   barePickerModel,
   type CatalogAccess,
@@ -54,6 +60,7 @@ import {
   storedGrokIdentity,
   wireOfBackend,
 } from "./inspect.ts";
+import { GROK_MCP_FILE } from "./mcp_registration.ts";
 import { GROK_PICKER_WIRES, grokPickerReadiness } from "./models.ts";
 import {
   defaultGrokHome,
@@ -184,11 +191,12 @@ const MANAGED_TABLE_KEYS: ReadonlySet<string> = new Set([
   ...Object.keys(managedGrokTable(barePickerModel("x"), { mode: "proxy", port: "1" })),
 ]);
 
-/** The dotted leaves of a config a dry run prints redacted: a table's inline `api_key`, and every
+/** The dotted leaves of a config a dry run prints redacted: a table's inline `api_key`, every
  *  value under `extra_headers` or `env_http_headers` but the header names copilot-env writes itself
  *  (a credential can sit under any name: `X-Tenant-Token`), per model table and under the global
- *  `[models] extra_headers`, ours or the user's; the saver takes the file's current leaves too, so
- *  a table a pass removes leaves its secret as a row that goes. */
+ *  `[models] extra_headers`, ours or the user's, and a user's env keys on our MCP server table;
+ *  the saver takes the file's current leaves too, so a table a pass removes leaves its secret as
+ *  a row that goes. */
 export function grokSecretLeaves(doc: Record<string, unknown>): string[] {
   const tables = doc[MODEL_TABLES_KEY];
   const perTable = isTomlTable(tables)
@@ -197,7 +205,11 @@ export function grokSecretLeaves(doc: Record<string, unknown>): string[] {
       )
     : [];
   const models = doc[MODELS_KEY];
-  return [...perTable, ...(isTomlTable(models) ? headerLeaves([MODELS_KEY], models) : [])];
+  return [
+    ...perTable,
+    ...(isTomlTable(models) ? headerLeaves([MODELS_KEY], models) : []),
+    ...mcpTomlEnvSecretLeaves(doc),
+  ];
 }
 
 /** One model table's secret leaves under `path` (grokSecretLeaves): `api_key` and the header values. */
@@ -219,6 +231,12 @@ export function grokShownLeaves(
       typeof value === "string" ? displayUrl(value) : JSON.stringify(value);
   }
   return shown;
+}
+
+/** The grok save: the shared saver with the tables' secret leaves and shown URLs; the writer
+ *  serializes before its port reservation and saves the text it computed, the take-backs save here. */
+export function saveGrokToml(path: string, doc: Record<string, unknown>, detail: string): void {
+  saveTomlConfig(path, doc, stringifyToml(doc), grokSecretLeaves, detail, grokShownLeaves);
 }
 
 /** The header values under `holder`'s `extra_headers` and `env_http_headers`, but the names we write. */
@@ -659,6 +677,12 @@ export async function configureGrokConfig(
   // the token included, and the line above names the credential landing.
   if (refusal?.kind === "credential") return;
 
+  // The web-search MCP server is the Direct default's alone: the proxy serves web search itself.
+  if (profile === null) {
+    const wire =
+      request.mode === "direct" && new CopilotEnvConfig().wireMcpEnabled("grok.wire-mcp");
+    settleTomlMcpServers(doc, wire, GROK_MCP_FILE, configPath);
+  }
   const text = stringifyToml(doc);
   const detail = writeDetail(request.mode, doc, pass, foreign);
   // Reserved only now that the text is computed: a throw above leaves no reservation behind.
@@ -694,6 +718,33 @@ function releaseClaims(ledger: OwnershipLedger, configPath: string): void {
   }
 }
 
+/** Each `[models]` role out of `doc` while it still holds the value WE wrote; a role the user
+ *  re-pointed stays, said when it names a table this strip takes. True when a role went. */
+function stripWrittenRoles(
+  doc: Record<string, unknown>,
+  configPath: string,
+  ledger: OwnershipLedger,
+  removed: readonly string[],
+): boolean {
+  const models = isTomlTable(doc[MODELS_KEY]) ? doc[MODELS_KEY] : null;
+  if (models === null) return false;
+  let changed = false;
+  for (const role of MODELS_ROLES) {
+    const current = modelsRole(doc, role);
+    if (current === null) continue;
+    if (current === writtenRole(ledger, configPath, role)) {
+      delete models[role];
+      changed = true;
+    } else if (removed.includes(current)) {
+      logger.warn(
+        `  [${MODELS_KEY}] ${role} = "${current}" in ${configPath} is yours and names a table that is gone; left alone`,
+      );
+    }
+  }
+  if (changed && Object.keys(models).length === 0) delete doc[MODELS_KEY];
+  return changed;
+}
+
 /**
  * The strip `agent uninstall` runs over the default's config.toml: every table of ours (the
  * ledger's claims and the marker alike), each `[models]` role while it still holds the value WE
@@ -714,35 +765,22 @@ export function stripGrokWiring(configPath: string): void {
   }
   const doc = read.doc;
   const ownedIds = ownedTableIds(ledger, configPath);
-  const tables = isTomlTable(doc[MODEL_TABLES_KEY]) ? doc[MODEL_TABLES_KEY] : {};
-  const removed = Object.keys(tables).filter((id) => isOurTable(tables[id], id, ownedIds));
-  for (const id of removed) delete tables[id];
-  if (Object.keys(tables).length === 0) delete doc[MODEL_TABLES_KEY];
-  const models = isTomlTable(doc[MODELS_KEY]) ? doc[MODELS_KEY] : {};
+  // A `model` or `models` that is not a table (a hand-edit), or one the strip took nothing from,
+  // is nobody's to prune: a save for another key never persists a deletion of the user's.
+  const tables = isTomlTable(doc[MODEL_TABLES_KEY]) ? doc[MODEL_TABLES_KEY] : null;
+  const removed =
+    tables === null ? [] : Object.keys(tables).filter((id) => isOurTable(tables[id], id, ownedIds));
+  for (const id of removed) delete tables?.[id];
+  if (tables !== null && removed.length > 0 && Object.keys(tables).length === 0) {
+    delete doc[MODEL_TABLES_KEY];
+  }
   let changed = removed.length > 0;
-  for (const role of MODELS_ROLES) {
-    const current = modelsRole(doc, role);
-    if (current === null) continue;
-    if (current === writtenRole(ledger, configPath, role)) {
-      delete models[role];
-      changed = true;
-    } else if (removed.includes(current)) {
-      logger.warn(
-        `  [${MODELS_KEY}] ${role} = "${current}" in ${configPath} is yours and names a table that is gone; left alone`,
-      );
-    }
+  if (stripWrittenRoles(doc, configPath, ledger, removed)) changed = true;
+  if (settleTomlMcpServers(doc, false, GROK_MCP_FILE, configPath).changed) {
+    removed.push(MCP_SERVER_TABLE);
+    changed = true;
   }
-  if (Object.keys(models).length === 0) delete doc[MODELS_KEY];
-  if (changed) {
-    saveTomlConfig(
-      configPath,
-      doc,
-      stringifyToml(doc),
-      grokSecretLeaves,
-      `Grok config: removed ${removed.join(", ")}`,
-      grokShownLeaves,
-    );
-  }
+  if (changed) saveGrokToml(configPath, doc, `Grok config: removed ${removed.join(", ")}`);
   releaseClaims(ledger, configPath);
 }
 

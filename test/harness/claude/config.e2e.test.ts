@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { runClaudeMcp } from "../../../src/commands/agents/claude.ts";
+import { runMcp } from "../../../src/commands/agents/mcp.ts";
 import {
   DEFAULT_COPILOT_API_BASE,
   setIntegrationProbeFetch,
@@ -38,6 +38,7 @@ import {
   WEB_SEARCH_DENY_CLAIM,
   WEBSEARCH_DENY_RULE,
 } from "../../../src/harness/claude/web_search.ts";
+import { HARNESS_IDS, wireMcpKey } from "../../../src/harness/harness.ts";
 import { runHarness } from "../../../src/harness/landing.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import { deferWriteReports, flushWriteReports } from "../../../src/lib/fs/report_write.ts";
@@ -1118,26 +1119,34 @@ test("syncDefaultWebSearch strips a claimed deny with no recorded mode; a foreig
   expect(denyOf(readSettings(home))).toEqual([WEBSEARCH_DENY_RULE]);
 });
 
-test("claude mcp --remove takes back the pair and stores a durable wire-mcp opt-out", async () => {
+test("agent mcp --remove takes back the pair, stores a durable wire-mcp opt-out for every agent, and names an entry it could not take", async () => {
   const home = tmpHome();
   configureClaudeConfig(home, { mode: "direct", direct: null, credential: COMMAND });
   directDefault();
   expect(denyOf(readSettings(home))).toEqual([WEBSEARCH_DENY_RULE]);
 
-  const removed = await captureChannels(() => runClaudeMcp({ remove: true }));
+  const removed = await captureChannels(() => runMcp({ remove: true }));
   expect(denyOf(readSettings(home))).toBeUndefined();
   expect(readClaudeJson().mcpServers).toBeUndefined();
-  expect(new CopilotEnvConfig().read().global["claude.wire-mcp"]).toBe(false);
-  // The report: the fact, then what went with it. consola keeps or strips the backticks by
-  // reporter, so the stored-key line allows both.
+  const global = new CopilotEnvConfig().read().global;
+  expect(HARNESS_IDS.map((id) => global[wireMcpKey(id)])).toEqual(HARNESS_IDS.map(() => false));
+  // The report: the fact, the agents it went from, then what went with it. consola keeps or
+  // strips the backticks by reporter, so the stored-key line allows both.
   expect(removed.all).toContain(
     [
       "Removed the copilot-env MCP registration.",
-      "  managed WebSearch deny removed with it from the copilot-env-managed settings.json",
+      "  from Claude",
+      "  nothing of ours in Codex, Antigravity, Grok, OpenCode",
       "",
     ].join("\n"),
   );
-  expect(removed.all).toMatch(/ {2}`?claude\.wire-mcp false`? stored, direct rewires opted out/);
+  expect(removed.all).toMatch(
+    / {2}`?<agent>\.wire-mcp false`? stored for every agent, direct rewires opted out/,
+  );
+  // Claude's take-back names the deny it took with the registration.
+  expect(removed.all).toContain(
+    `managed WebSearch deny removed from ${join(home, "settings.json")}`,
+  );
 
   // A later direct write respects the stored opt-out.
   configureClaudeConfig(home, { mode: "direct", direct: null, credential: COMMAND });
@@ -1150,14 +1159,18 @@ test("claude mcp --remove takes back the pair and stores a durable wire-mcp opt-
       mcpServers: { "copilot-env": { type: "stdio", command: "npx", args: ["other"] } },
     })}\n`,
   );
-  const kept = await captureChannels(() => runClaudeMcp({ remove: true }));
+  const kept = await captureChannels(() => runMcp({ remove: true }));
   expect(kept.all).toContain(`the 'copilot-env' entry in ${claudeJsonPath()} was not removed.\n`);
-  expect(kept.all).toMatch(/ {2}`?claude\.wire-mcp false`? stored\n/);
+  expect(kept.all).toContain("  not ours; left alone\n");
+  expect(kept.all).toMatch(/ {2}`?<agent>\.wire-mcp false`? stored\n/);
+  expect(kept.all).toContain(
+    ["Fix:", "  remove the entry by hand  if it is not wanted"].join("\n"),
+  );
+  // Nothing was taken anywhere, and the report says so instead of claiming a removal.
   expect(kept.all).toContain(
     [
-      "  not ours, or the file unwritable",
-      "Fix:",
-      "  remove the entry by hand  if it is not wanted",
+      "The copilot-env MCP registration stayed where it was.",
+      "  nothing of ours in Codex, Antigravity, Grok, OpenCode",
     ].join("\n"),
   );
 });

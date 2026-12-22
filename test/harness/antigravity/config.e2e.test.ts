@@ -13,6 +13,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { dirname } from "node:path";
 import {
   COPILOT_CLI_INTEGRATION_ID,
   DEFAULT_COPILOT_API_BASE,
@@ -37,7 +38,9 @@ import {
   GATEWAY_URL_ENV,
   readGatewayEnv,
 } from "../../../src/harness/antigravity/env.ts";
+import { antigravityHarness } from "../../../src/harness/antigravity/harness.ts";
 import { launchGatewayEnv } from "../../../src/harness/antigravity/launch.ts";
+import { antigravityMcpConfigPath } from "../../../src/harness/antigravity/mcp_registration.ts";
 import {
   antigravityEnvPath,
   antigravityHome,
@@ -45,6 +48,7 @@ import {
 } from "../../../src/harness/antigravity/paths.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import { ANTIGRAVITY_USER_AGENT } from "../../../src/harness/wiring/direct_user_agent.ts";
+import { managedMcpEntry, resolveExecutablePath } from "../../../src/harness/wiring/mcp_entry.ts";
 import * as fsFacade from "../../../src/lib/fs/facade.ts";
 import { CI_NO_LIVE_LOOKUPS_ENV } from "../../../src/lib/os/live_lookups.ts";
 import { copilotApiResolvePort } from "../../../src/proxy/port.ts";
@@ -614,6 +618,125 @@ test("the settings reconcile: an empty table with no claim never opens the file,
     );
     reconcileAntigravitySettings(settingsPath);
     expect(readFileSync(settingsPath, "utf8")).toBe("{broken");
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: the Direct default's web-search server missing from agy's own MCP
+// config, or landing on a proxy default, under a named profile, or with the key off, or the file
+// left behind as a lone `{}` once ours went.
+test("a Direct default write registers the MCP server in mcp_config.json while antigravity.wire-mcp is on; a proxy write, the key off, and a named write leave none of ours, the file gone with it", async () => {
+  isolate();
+  try {
+    const direct = directWiring(null, DEFAULT_COPILOT_API_BASE);
+    const write = { mode: "direct", direct, credential: STATIC } as const;
+    new CopilotEnvConfig().set({ "antigravity.models": "claude-haiku-5.5" });
+    const servers = (): unknown =>
+      existsSync(antigravityMcpConfigPath())
+        ? (JSON.parse(readFileSync(antigravityMcpConfigPath(), "utf8")) as Record<string, unknown>)
+            .mcpServers
+        : "no file";
+    const ours = managedMcpEntry(resolveExecutablePath("gh"), null);
+
+    await configureAntigravityConfig(write, QUIET);
+    expect(servers()).toEqual({ "copilot-env": ours });
+
+    await configureAntigravityConfig({ mode: "proxy", credential: STATIC }, QUIET);
+    expect(servers()).toBe("no file");
+
+    await configureAntigravityConfig(write, QUIET);
+    expect(servers()).toEqual({ "copilot-env": ours });
+
+    new CopilotEnvConfig().set({ "antigravity.wire-mcp": false });
+    await configureAntigravityConfig(write, QUIET);
+    expect(servers()).toBe("no file");
+
+    new CopilotEnvConfig().set({ "antigravity.wire-mcp": true });
+    await configureAntigravityConfig({ ...write, profile: WORK }, QUIET);
+    expect(servers()).toBe("no file");
+  } finally {
+    cleanup();
+  }
+});
+
+// What would drift silently: the uninstall announcing a clean Antigravity sweep while our server,
+// in a file it could not rewrite, still points agy at a launcher that is gone.
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "the uninstall strip reports an MCP registration it could not take out of a read-only mcp_config.json, and takes it once the file can be written",
+  () => {
+    isolate();
+    try {
+      const path = antigravityMcpConfigPath();
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(
+        path,
+        JSON.stringify({
+          mcpServers: {
+            other: { command: "x", args: [] },
+            "copilot-env": managedMcpEntry(resolveExecutablePath("gh"), null),
+          },
+        }),
+      );
+      chmodSync(path, 0o444);
+      try {
+        expect(removeAntigravityDefaultWiring().mcpRegistrationRemains).toBe(true);
+      } finally {
+        chmodSync(path, 0o644);
+      }
+      expect(removeAntigravityDefaultWiring().mcpRegistrationRemains).toBe(false);
+      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+        mcpServers: { other: { command: "x", args: [] } },
+      });
+    } finally {
+      cleanup();
+    }
+  },
+);
+
+// What would drift silently: the uninstall telling a user to remove an entry from a file it could
+// not read, when nothing of ours is known to be there; or, the other way, a file that refused the
+// rewrite with our entry in it reported as merely unchecked.
+test("the uninstall plan warns about a mcp_config.json it could not parse as a file to check, and about one it could not rewrite as a leftover, each left byte for byte", async () => {
+  isolate();
+  try {
+    const path = antigravityMcpConfigPath();
+    mkdirSync(dirname(path), { recursive: true });
+    const commented = '{\n  // mine\n  "mcpServers": { "other": { "command": "x" } }\n}\n';
+    writeFileSync(path, commented);
+    const unchecked = await captureChannels(() => {
+      antigravityHarness().uninstall([]).apply()();
+    });
+    expect(unchecked.all).toContain(
+      "agy's MCP config could not be checked for the copilot-env MCP server.",
+    );
+    expect(unchecked.all).toContain(`if it holds a copilot-env entry, remove it from ${path}`);
+    expect(unchecked.all).not.toContain("could not be removed from agy's MCP config");
+    expect(readFileSync(path, "utf8")).toBe(commented);
+
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      const sealed = `${JSON.stringify({
+        mcpServers: {
+          other: { command: "x", args: [] },
+          "copilot-env": managedMcpEntry(resolveExecutablePath("gh"), null),
+        },
+      })}\n`;
+      writeFileSync(path, sealed);
+      chmodSync(path, 0o444);
+      try {
+        const leftover = await captureChannels(() => {
+          antigravityHarness().uninstall([]).apply()();
+        });
+        expect(leftover.all).toContain(
+          "the copilot-env MCP server could not be removed from agy's MCP config.",
+        );
+        expect(leftover.all).toContain(`remove the copilot-env entry from ${path}`);
+        expect(leftover.all).not.toContain("could not be checked");
+        expect(readFileSync(path, "utf8")).toBe(sealed);
+      } finally {
+        chmodSync(path, 0o644);
+      }
+    }
   } finally {
     cleanup();
   }

@@ -158,10 +158,11 @@ The proxy's four model keys (`proxy.small-model`, `proxy.alpha-search.model`, `p
 | `codex.home`          | `global` | `auto`  | Codex home root; auto detects |
 | `codex.host`          | `global` | `false` | Codex home per host (POSIX)   |
 | `codex.model-catalog` | `global` | `false` | Patch the Codex model catalog |
+| `codex.wire-mcp`      | `global` | `true`  | Direct Codex web search       |
 
 `codex.home` at `auto` is `~/.codex`, or the shell's own `CODEX_HOME` while `codex.host` is off (never copilot-env's farm export); `codex.host` builds its farm under whichever `codex.home` resolves to.
 
-`codex.model-catalog` and `codex.host` are the [Codex page](../agents/codex.md): what the catalog holds, when it applies, and what the per-host farm builds.
+`codex.model-catalog` and `codex.host` are the [Codex page](../agents/codex.md): what the catalog holds, when it applies, and what the per-host farm builds. `codex.wire-mcp` is its [web search](../agents/codex.md#web-search) section.
 
 ## claude
 
@@ -172,34 +173,39 @@ The proxy's four model keys (`proxy.small-model`, `proxy.alpha-search.model`, `p
 | `claude.enabled`        | `global` | `true`  | Manage Claude Code            |
 | `claude.wire-mcp`       | `global` | `true`  | Direct Claude Code web search |
 
-`claude.wire-mcp` is the opt-out for [web search](../agents/claude.md#web-search-for-claude-code); `claude.desktop` and `claude.desktop-effort` are [Claude Desktop](../agents/claude.md#claude-desktop).
+`claude.wire-mcp` is the opt-out for [web search](../agents/claude.md#web-search-for-claude-code), one of the five `<agent>.wire-mcp` keys, each its agent's own; `claude.desktop` and `claude.desktop-effort` are [Claude Desktop](../agents/claude.md#claude-desktop).
 
 ## antigravity
 
-| Key                   | Scope             | Default | Effect                         |
-| --------------------- | ----------------- | ------- | ------------------------------ |
-| `antigravity.enabled` | `global`          | `true`  | Manage Antigravity (agy)       |
-| `antigravity.models`  | `profile-default` | `auto`  | agy's model list; auto=catalog |
+| Key                    | Scope             | Default | Effect                         |
+| ---------------------- | ----------------- | ------- | ------------------------------ |
+| `antigravity.enabled`  | `global`          | `true`  | Manage Antigravity (agy)       |
+| `antigravity.models`   | `profile-default` | `auto`  | agy's model list; auto=catalog |
+| `antigravity.wire-mcp` | `global`          | `true`  | Direct agy web search          |
 
-`antigravity.models` is the picker agy shows, the [Antigravity page](../agents/antigravity.md) says why it is rendered at all: `auto` lists Copilot's chat-completions models, a comma list replaces the whole picker.
+`antigravity.models` is the picker agy shows, the [Antigravity page](../agents/antigravity.md) says why it is rendered at all: `auto` lists Copilot's chat-completions models, a comma list replaces the whole picker. `antigravity.wire-mcp` is the web-search MCP server in agy's own MCP config ([how agy is wired](../agents/antigravity.md#how-agy-is-wired)).
 
 ## grok
 
-| Key            | Scope             | Default | Effect                        |
-| -------------- | ----------------- | ------- | ----------------------------- |
-| `grok.enabled` | `global`          | `true`  | Manage grok                   |
-| `grok.models`  | `profile-default` | `auto`  | grok model list; auto=catalog |
+| Key             | Scope             | Default | Effect                        |
+| --------------- | ----------------- | ------- | ----------------------------- |
+| `grok.enabled`  | `global`          | `true`  | Manage grok                   |
+| `grok.models`   | `profile-default` | `auto`  | grok model list; auto=catalog |
+| `grok.wire-mcp` | `global`          | `true`  | Direct grok web search        |
 
 `grok.models` is the set of Copilot tables grok's picker gains, the [Grok page](../agents/grok.md#the-model-picker) says why they are rendered at all: `auto` lists the catalog's chat models on a route grok posts, each table on the route the model lists (`chat_completions`, or `responses` for a model on `/responses` alone), a comma list names the tables (grok's built-ins stay in its picker).
 
+`grok.wire-mcp` is the web-search MCP server in grok's `config.toml` ([how grok is wired](../agents/grok.md#how-grok-is-wired)).
+
 ## opencode
 
-| Key                | Scope             | Default | Effect                        |
-| ------------------ | ----------------- | ------- | ----------------------------- |
-| `opencode.enabled` | `global`          | `true`  | Manage OpenCode               |
-| `opencode.models`  | `profile-default` | `auto`  | OpenCode models; auto=catalog |
+| Key                 | Scope             | Default | Effect                        |
+| ------------------- | ----------------- | ------- | ----------------------------- |
+| `opencode.enabled`  | `global`          | `true`  | Manage OpenCode               |
+| `opencode.models`   | `profile-default` | `auto`  | OpenCode models; auto=catalog |
+| `opencode.wire-mcp` | `global`          | `true`  | Direct OpenCode web search    |
 
-`opencode.models` is the set of Copilot models OpenCode's `copilot-env` provider lists, the [OpenCode page](../agents/opencode.md) says why they are rendered at all: `auto` lists the catalog's chat models on a route OpenCode posts, each on the route the model lists (`/v1/messages`, else `/responses`, else `/chat/completions`), a comma list names the models (OpenCode's own providers stay).
+`opencode.models` is the set of Copilot models OpenCode's `copilot-env` provider lists, the [OpenCode page](../agents/opencode.md) says why they are rendered at all: `auto` lists the catalog's chat models on a route OpenCode posts, each on the route the model lists (`/v1/messages`, else `/responses`, else `/chat/completions`), a comma list names the models (OpenCode's own providers stay). `opencode.wire-mcp` is the web-search MCP server in `opencode.json` ([how OpenCode is wired](../agents/opencode.md#how-opencode-is-wired)).
 
 ## probe
 

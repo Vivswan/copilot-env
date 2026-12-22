@@ -212,7 +212,7 @@ const ACCESSOR_CASES: AccessorCase[] = [
     raw: "false",
     stored: false,
     unset: true,
-    read: (c) => c.wireMcpEnabled(),
+    read: (c) => c.wireMcpEnabled("claude.wire-mcp"),
   },
   {
     key: "claude.desktop",
@@ -669,6 +669,10 @@ const ROUND_TRIP_RAW: Record<ConfigKey, string> = {
   "claude.desktop": "false",
   "claude.desktop-effort": "medium",
   "claude.wire-mcp": "false",
+  "antigravity.wire-mcp": "false",
+  "codex.wire-mcp": "false",
+  "grok.wire-mcp": "false",
+  "opencode.wire-mcp": "false",
   "codex.home": ABS_CODEX_HOME,
   "codex.host": "true",
   "codex.model-catalog": "true",
@@ -1519,7 +1523,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     try {
       expect(() => cfg.read()).toThrow("refusing to treat an unreadable store as empty");
       expect(() => cfg.defaultPort()).toThrow(file);
-      expect(() => cfg.wireMcpEnabled()).toThrow(file);
+      expect(() => cfg.wireMcpEnabled("claude.wire-mcp")).toThrow(file);
       // The watchdog-reachable gates and the preflight must NOT throw; they answer the defaults.
       expect(cfg.autoStartEnabled()).toBe(false);
       expect(cfg.idleTimeoutSeconds()).toBe(configDefaultNumber("daemon.idle-timeout"));

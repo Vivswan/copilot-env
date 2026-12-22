@@ -3,11 +3,13 @@
 // registry (registry.ts) instead of naming agents, so adding or removing one is its own folder
 // plus one line in HARNESS_IDS and one in the registry. The per-agent mechanics stay in src/harness/<id>/.
 import { parseJsonRecord } from "../lib/text/json.ts";
+import type { HarnessWireMcpKey } from "../store/config_registry.ts";
 import type { ProfileMode } from "../store/env_state.ts";
 import type { OwnedArtifact } from "../store/ownership.ts";
 import type { Profile, ProfileName } from "../store/profile.ts";
 import type { AgentAdapter } from "./adapter.ts";
 import type { CliCommand } from "./cli/clis.ts";
+import type { McpRegistrar } from "./wiring/mcp_entry.ts";
 
 // Narration order (Claude first: per-agent output and failure lists come out in this order).
 
@@ -15,6 +17,12 @@ import type { CliCommand } from "./cli/clis.ts";
 export const HARNESS_IDS = ["claude", "codex", "antigravity", "grok", "opencode"] as const;
 
 export type HarnessId = (typeof HARNESS_IDS)[number];
+
+/** The `<id>.wire-mcp` key of a harness. The key's template type is the pin: a harness without its
+ *  registry key does not compile here. */
+export function wireMcpKey(id: HarnessId): HarnessWireMcpKey {
+  return `${id}.wire-mcp`;
+}
 
 /** A directive `agent profile env` prints for one variable: set it, clear it, or (null) leave what
  *  the shell has. Read by both agents' managed-value readers and rendered by the env command. */
@@ -125,6 +133,9 @@ export interface Harness {
 
   /** The ledger kinds this harness's writers claim (OwnershipLedger); `agent config` refuses their keys. */
   readonly claims: readonly OwnedArtifact[];
+
+  /** The web-search MCP server's registration in this agent's own file (`agent mcp`, the uninstall). */
+  readonly mcp: McpRegistrar;
 
   /** The home and the live start `agent health` asks of this harness. */
   readonly health: HarnessHealthSeam;

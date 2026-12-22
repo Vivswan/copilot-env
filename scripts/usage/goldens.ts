@@ -74,7 +74,10 @@ function run(
 /** The checkout: where `bun x biome` resolves the dependency, and what a fixture's name is relative to. */
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
+/** The old cli's runtime, the deno on PATH. */
 const DENO = "deno";
+
+/** The base environment of every deno run: the caller's, with deno's update check off. */
 const denoEnv = { ...process.env, DENO_NO_UPDATE_CHECK: "1" };
 
 /** The PATH deno's cache directory, for the old cli to share: its runs get the tree's HOME,

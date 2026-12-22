@@ -26,7 +26,13 @@ import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { type OwnedArtifact, OwnershipLedger } from "../../store/ownership.ts";
 import { agentProfileVerbCommand, type Profile, type ProfileName } from "../../store/profile.ts";
 import type { AlwaysStaticPolicy, ManagedWriteFor } from "../adapter.ts";
-import { readTomlConfig, saveTomlConfig } from "../toml_config.ts";
+import {
+  readTomlConfig,
+  saveTomlConfig,
+  stripTomlTableKeys,
+  type TomlTableKeys,
+  writeTomlTableKeys,
+} from "../toml_config.ts";
 import { reservePlannedPort } from "../wiring/credential.ts";
 import {
   type DirectIdentityRefusal,
@@ -73,16 +79,26 @@ import {
 // Narration goes to stderr; stdout is the `--check` report's.
 const logger = createStderrLogger();
 
+/** From grok's shipped user guide (05-configuration.md); each dependent stream named too. */
+export const GROK_TELEMETRY_OFF: TomlTableKeys = {
+  features: { telemetry: false, feedback: false },
+  diagnostics: { error_reporting: false },
+  telemetry: { mixpanel_enabled: false, trace_upload: false },
+};
+
 /** The ledger kind of the managed tables (the ledger's JSON key: never rename); one path per table (tableClaimPath). */
 export const GROK_TABLES_CLAIM: OwnedArtifact = { key: "grokModelTables" };
 
 /** The ledger kind of the `[models]` roles WE set (never rename); one path per role, the value we wrote in it (roleClaimPath), so a role the user re-pointed reads as theirs. */
 export const GROK_MODELS_CLAIM: OwnedArtifact = { key: "grokModelsKeys" };
 
+/** The ledger kind of the switches a pass changed (never rename); one path per key. */
+export const GROK_SWITCHES_CLAIM: OwnedArtifact = { key: "grokTelemetrySwitches" };
+
 /** The ledger path of one table in one config file: the file as the filesystem reaches it
  *  (canonicalPath, so a relative, re-cased, or symlink-alias spelling of one home claims the same
- *  file), then the table's TOML header. Every claim path, recorded or looked up, is built here or
- *  in roleClaimPath. */
+ *  file), then the table's TOML header. Every claim path, recorded or looked up, is built here, in
+ *  roleClaimPath, or in switchClaimPath. */
 export function tableClaimPath(configPath: string, id: string): string {
   return `${canonicalPath(configPath)} [${MODEL_TABLES_KEY}.${id}]`;
 }
@@ -94,6 +110,16 @@ export function roleClaimPath(configPath: string, role: ModelsRole, id: string):
 
 function roleClaimPrefix(configPath: string, role: ModelsRole): string {
   return `${canonicalPath(configPath)} [${MODELS_KEY}].${role} = `;
+}
+
+/** The ledger path of one telemetry switch (`table.key`) in one config file. */
+export function switchClaimPath(configPath: string, key: string): string {
+  return `${canonicalPath(configPath)} ${key}`;
+}
+
+/** `telemetry = "off"` is grok's documented string spelling of off: the user's opt-out stands. */
+function grokHoldsOff(key: string, current: unknown, value: unknown): boolean {
+  return current === value || (key === "features.telemetry" && current === "off");
 }
 
 /** The ids the ledger says WE set in `configPath`, renamed or deleted by hand since or not. */
@@ -657,6 +683,9 @@ export async function configureGrokConfig(
   const plan: LedgerPlan = { record: [], release: [] };
   const pass = settleTables(doc, configPath, models, route, ledger, plan);
   const foreign = settleRoles(doc, configPath, pass, ledger, plan);
+  for (const key of writeTomlTableKeys(doc, GROK_TELEMETRY_OFF, grokHoldsOff)) {
+    plan.record.push({ kind: GROK_SWITCHES_CLAIM, path: switchClaimPath(configPath, key) });
+  }
   for (const id of pass.skipped) {
     logger.warn(
       `  [${MODEL_TABLES_KEY}.${id}] in ${configPath} is yours; left alone and out of the Copilot picker`,
@@ -716,6 +745,10 @@ function releaseClaims(ledger: OwnershipLedger, configPath: string): void {
     if (written !== null)
       ledger.release(GROK_MODELS_CLAIM, roleClaimPath(configPath, role, written));
   }
+  const prefix = `${canonicalPath(configPath)} `;
+  for (const path of ledger.ownedPaths(GROK_SWITCHES_CLAIM)) {
+    if (path.startsWith(prefix)) ledger.release(GROK_SWITCHES_CLAIM, path);
+  }
 }
 
 /** Each `[models]` role out of `doc` while it still holds the value WE wrote; a role the user
@@ -749,8 +782,9 @@ function stripWrittenRoles(
  * The strip `agent uninstall` runs over the default's config.toml: every table of ours (the
  * ledger's claims and the marker alike), each `[models]` role while it still holds the value WE
  * wrote (a role the user re-pointed stays, said when it names a table this strip takes; one
- * naming a built-in or a table already gone needs nothing of ours), the two tables gone when
- * emptied, the rest of the file as parsed (the serializer keeps values, not comments). A
+ * naming a built-in or a table already gone needs nothing of ours), each telemetry switch a pass
+ * of ours changed while it still holds our value, the tables gone when emptied, the rest of the
+ * file as parsed (the serializer keeps values, not comments). A
  * present-but-unparseable file throws: never blind-write over a config that could not be read.
  */
 export function stripGrokWiring(configPath: string): void {
@@ -776,6 +810,13 @@ export function stripGrokWiring(configPath: string): void {
   }
   let changed = removed.length > 0;
   if (stripWrittenRoles(doc, configPath, ledger, removed)) changed = true;
+  const switches = stripTomlTableKeys(doc, GROK_TELEMETRY_OFF, (key) =>
+    ledger.owns(GROK_SWITCHES_CLAIM, switchClaimPath(configPath, key)),
+  );
+  if (switches.length > 0) {
+    removed.push(...switches);
+    changed = true;
+  }
   if (settleTomlMcpServers(doc, false, GROK_MCP_FILE, configPath).changed) {
     removed.push(MCP_SERVER_TABLE);
     changed = true;

@@ -8,7 +8,7 @@ import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "..
 import type { CredentialWiring } from "../wiring/credential.ts";
 import type { DirectWiring } from "../wiring/direct.ts";
 import { parseCopilotModels } from "./catalog/file.ts";
-import { defaultConfig, managedDirectProvider } from "./config.ts";
+import { CODEX_TELEMETRY_OFF, managedDirectProvider } from "./config.ts";
 import { CODEX_PROVIDER_ID, codexConfigPath } from "./paths.ts";
 import { saveCodexToml } from "./toml_io.ts";
 
@@ -47,7 +47,8 @@ export const CODEX_ENDPOINT_SMOKE: EndpointSmoke = {
 /** The probe config's selector, NOT the managed id, so the reference sync passes it by (writeCodexProbeConfig). */
 const CODEX_PROBE_PROVIDER_ID = `${CODEX_PROVIDER_ID}-probe`;
 
-/** The detect probe's throwaway config: the Direct provider table and its selector, nothing else.
+/** The detect probe's throwaway config: the Direct provider table, its selector, and the telemetry
+ *  switches, nothing else.
  *  The real write's top-level extras (`web_search`, the generated `model_catalog_json`) belong to
  *  the user's wiring, not to Direct, and a catalog file produced under another credential would
  *  colour the verdict. Shares managedDirectProvider, so the table is byte-identical to the real one;
@@ -65,7 +66,7 @@ function writeCodexProbeConfig(
   saveCodexToml(
     codexConfigPath(tmpHome),
     {
-      ...defaultConfig(),
+      ...structuredClone(CODEX_TELEMETRY_OFF),
       model_provider: CODEX_PROBE_PROVIDER_ID,
       model_providers: {
         [CODEX_PROBE_PROVIDER_ID]: managedDirectProvider(

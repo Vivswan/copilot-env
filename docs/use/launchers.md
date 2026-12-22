@@ -33,7 +33,7 @@ cl  = agent profile launch claude    reads the configured Claude provider; a pro
                                       unconfigured setup starts the proxy first, re-syncing port and token
 cx  = agent profile launch codex     reads the configured Codex provider; a proxy-backed or
                                       unconfigured setup starts the proxy first, re-syncing port and token
-co  = agent profile launch copilot   runs Copilot
+co  = agent profile launch copilot   runs Copilot, its client telemetry off
 gk  = agent profile launch grok      pins grok's home and credential from the profile's wiring; a
                                       proxy-backed or unconfigured setup starts the proxy first
 oc  = agent profile launch opencode  runs opencode --standalone on the profile's entry and key file; a

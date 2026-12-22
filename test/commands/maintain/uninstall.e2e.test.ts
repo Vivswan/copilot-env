@@ -263,6 +263,7 @@ test("uninstall removes everything managed and preserves user config", async () 
   >;
   expect(settings.apiKeyHelper).toBeUndefined();
   expect(settings.env).toBeUndefined();
+  expect(settings.skipWebFetchPreflight).toBeUndefined();
   // The MCP + WebSearch-deny pair the direct wiring added is fully taken back.
   expect(settings.permissions).toBeUndefined();
   expect(
@@ -274,6 +275,7 @@ test("uninstall removes everything managed and preserves user config", async () 
     const swept = readToml(home);
     expect(swept.model_provider).toBeUndefined();
     expect(swept.web_search).toBeUndefined();
+    expect([swept.analytics, swept.feedback]).toEqual([undefined, undefined]);
     expect(swept.profiles).toBeUndefined();
     const sweptProviders = isRecord(swept.model_providers) ? swept.model_providers : {};
     expect(sweptProviders["copilot-env"]).toBeUndefined();

@@ -19,7 +19,7 @@ import { rethrown, ScannableError } from "../../lib/terminal/message.ts";
 import { isRecord } from "../../lib/text/json.ts";
 import { copilotApiResolvePort, proxyLoopbackOrigin } from "../../proxy/port.ts";
 import { CopilotEnvState, type ProfileMode } from "../../store/env_state.ts";
-import { loadJsonForUpdate } from "../../store/json_store.ts";
+import { ensureDict, loadJsonForUpdate } from "../../store/json_store.ts";
 import { OwnershipLedger } from "../../store/ownership.ts";
 import {
   agentAuthCommand,
@@ -53,6 +53,18 @@ import {
 
 /** Claude has a command slot (apiKeyHelper), so the `static-key` scope decides its shape. */
 export const CLAUDE_CREDENTIAL_POLICY: PreferencePolicy = { kind: "preference", agent: "claude" };
+
+/** Each stream named beside the umbrella switch; "1" is off under both of Claude's value rules. */
+const TELEMETRY_OFF_ENV: Readonly<Record<string, string>> = {
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  DISABLE_TELEMETRY: "1",
+  DISABLE_ERROR_REPORTING: "1",
+  DISABLE_FEEDBACK_COMMAND: "1",
+  CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: "1",
+};
+
+/** WebFetch's per-hostname check against api.anthropic.com; no variable covers it. */
+const SKIP_WEB_FETCH_PREFLIGHT_KEY = "skipWebFetchPreflight";
 
 /** What a re-render bakes for Claude on `profile`: the slot's rendered pair under Claude's own
  *  identity pin, as planWrite hands the settings writer; the Desktop entry (a derived surface
@@ -118,13 +130,6 @@ function directCustomHeaders(integrationId?: string | null): string {
     .join("\n");
 }
 
-/** `env` is ours to shape: a non-object in its way is replaced, as the writers always did. */
-function envTable(doc: Record<string, unknown>): Record<string, unknown> {
-  const env = isRecord(doc.env) ? doc.env : {};
-  doc.env = env;
-  return env;
-}
-
 /** `claude --settings` layers a named profile's file over settings.json with per-variable precedence
  *  for `env`, so a named proxy profile must BLANK the direct-only key where the default proxy write
  *  simply deletes it: a direct default underneath would otherwise bleed its headers through. No betas
@@ -137,7 +142,7 @@ function applyManagedEnv(
   profile: Profile = null,
   directIntegrationId?: string | null,
 ): void {
-  const env = envTable(doc);
+  const env = ensureDict(doc, "env");
   env[BASE_URL_ENV] = baseUrl;
   if (mode === "direct") {
     env[CUSTOM_HEADERS_ENV] = directCustomHeaders(directIntegrationId);
@@ -146,6 +151,12 @@ function applyManagedEnv(
   } else {
     env[CUSTOM_HEADERS_ENV] = "";
   }
+}
+
+/** Every write: a named file's env merges per key over the default's, so it needs its own copy. */
+function applyTelemetryOff(doc: Record<string, unknown>): void {
+  Object.assign(ensureDict(doc, "env"), TELEMETRY_OFF_ENV);
+  doc[SKIP_WEB_FETCH_PREFLIGHT_KEY] = true;
 }
 
 /** The ONE credential carrier per shape, the other's always removed: `apiKeyHelper` for the command,
@@ -164,13 +175,13 @@ function applyManagedCredential(
 ): void {
   if (credential.kind === "command") {
     doc.apiKeyHelper = helperCommand;
-    const env = envTable(doc);
+    const env = ensureDict(doc, "env");
     if (profile === null) delete env[AUTH_TOKEN_ENV];
     else env[AUTH_TOKEN_ENV] = "";
     return;
   }
   delete doc.apiKeyHelper;
-  envTable(doc)[AUTH_TOKEN_ENV] = credential.token;
+  ensureDict(doc, "env")[AUTH_TOKEN_ENV] = credential.token;
 }
 
 function credentialDetail(
@@ -283,6 +294,7 @@ export function configureClaudeConfig(claudeHome: string, request: ClaudeWriteRe
       profile,
     )}`;
   }
+  applyTelemetryOff(doc);
   // Real Claude home only: the throwaway detect-probe home must not touch the machine-global
   // ~/.claude.json. The proxy arm's look at it comes before any write; the Direct arm's
   // registration write follows the home's mkdir, so a home that cannot be made leaves it untouched.
@@ -331,6 +343,17 @@ interface ClaudeDefaultWiringRemoval {
   ownedDenyRemains: boolean;
 }
 
+function stripManagedKeys(doc: Record<string, unknown>): void {
+  delete doc.apiKeyHelper;
+  const env = isRecord(doc.env) ? doc.env : {};
+  delete env[BASE_URL_ENV];
+  delete env[CUSTOM_HEADERS_ENV];
+  delete env[AUTH_TOKEN_ENV];
+  for (const name of Object.keys(TELEMETRY_OFF_ENV)) delete env[name];
+  if (Object.keys(env).length === 0) delete doc.env;
+  delete doc[SKIP_WEB_FETCH_PREFLIGHT_KEY];
+}
+
 /**
  * The managed keys are ours only while the credential shape is still ours (the managed helper, or
  * the baked token beside our env keys); the owned deny is the exception, since exact-path ownership
@@ -345,12 +368,7 @@ export function removeClaudeDefaultWiring(claudeHome: string): ClaudeDefaultWiri
   const parseable = wiring.otherReason !== "malformed" && wiring.otherReason !== "read-error";
   if (wiring.wired) {
     const doc = loadJsonForUpdate(settingsPath);
-    delete doc.apiKeyHelper;
-    const env = isRecord(doc.env) ? doc.env : {};
-    delete env[BASE_URL_ENV];
-    delete env[CUSTOM_HEADERS_ENV];
-    delete env[AUTH_TOKEN_ENV];
-    if (Object.keys(env).length === 0) delete doc.env;
+    stripManagedKeys(doc);
     const strip = stripManagedWebSearchDeny(doc, settingsPath);
     saveOrRemoveSettings(settingsPath, doc);
     strip.commit();

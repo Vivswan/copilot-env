@@ -24,6 +24,7 @@ import { pickerCallable } from "../wiring/picker.ts";
 import {
   configureGrokConfig,
   GROK_MODELS_CLAIM,
+  GROK_SWITCHES_CLAIM,
   GROK_TABLES_CLAIM,
   grokProfileArtifacts,
   removeGrokDefaultWiring,
@@ -184,7 +185,7 @@ export function grokHarness(): Harness {
     },
     // grok's own family and xAI's, either of which could steer the probe off the throwaway home.
     providerEnvPrefixes: ["XAI_", "GROK_"],
-    claims: [GROK_TABLES_CLAIM, GROK_MODELS_CLAIM],
+    claims: [GROK_TABLES_CLAIM, GROK_MODELS_CLAIM, GROK_SWITCHES_CLAIM],
     mcp: tomlMcpRegistrar(GROK_MCP_FILE, saveGrokToml),
     health: { home: defaultGrokHome, liveStart: grokLiveStart },
     uninstall: grokUninstall,

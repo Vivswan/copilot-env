@@ -108,6 +108,10 @@ test("detectGrokDirect runs grok in a throwaway home (HOME too) with the hop's t
       },
     },
     models: { default: "claude-haiku-5.5", session_summary: "claude-haiku-5.5" },
+    // The switches ride in the hop's config too, so the probe run sends nothing else.
+    features: { telemetry: false, feedback: false },
+    diagnostics: { error_reporting: false },
+    telemetry: { mixpanel_enabled: false, trace_upload: false },
   });
   // The scratch home is gone once the probe answered.
   expect(existsSync(run.cwd)).toBe(false);

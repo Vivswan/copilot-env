@@ -32,6 +32,7 @@ agy's gateway mode reads five environment variables and no settings key (agy 1.5
 - **Every report names that id.** `AGY_LLM_GATEWAY_HEADERS`, the picker, `agent profile models --antigravity`, health, and `--check` all name it; a pin (`agent profile set identity <id> --antigravity`) stands as set. A plain `ag` start re-renders with the id the rendering already carries and asks Copilot nothing; a pass Copilot did not answer keeps it too, and health then shows it unverified.
 - **A seat that accepts none** renders no model and says so once; a later `ag` start renders none either and refuses with the sync. `agent init --proxy` carries agy through the daemon's identity, and health is red with that remedy until then.
 - **A credential Copilot refuses outright** (a 401 or 403 on the first probe) is reported as the credential, never as agy's identity: the pass writes nothing, so the rendering and its token stand, and the line names `agent auth --provider <provider>`, then the sync (bare `agent auth` keeps a token that still resolves). Health probing a refused token is red with the same remedy, never the proxy.
+- **Telemetry is agy's own setting.** agy keeps its telemetry choice with your Google account (`/config` in agy, Enable Telemetry), not in `settings.json` or any documented environment variable, so no wiring pass can turn it off: turn it off in agy once.
 - **`agy install`** is the vendor's; copilot-env runs it through `agent shell clis` ([installing the CLIs](../install/clis.md)).
 
 ## The fragment in the Direct URL

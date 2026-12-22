@@ -78,6 +78,15 @@ const COMMAND = { kind: "command" } as const;
 /** The static-key shape; its token must never appear in a printed line (the redaction rows). */
 const STATIC = { kind: "static", token: "ghu_baked_value" } as const;
 
+/** Claude Code's switches as its docs spell them (code.claude.com/docs/en/data-usage). */
+const TELEMETRY_OFF = {
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  DISABLE_TELEMETRY: "1",
+  DISABLE_ERROR_REPORTING: "1",
+  DISABLE_FEEDBACK_COMMAND: "1",
+  CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: "1",
+};
+
 /** Taken at load; afterEach restores it, so a case's env edits never leak into the next. */
 const restoreEnv = envSnapshot();
 
@@ -272,6 +281,41 @@ test("a static write bakes ANTHROPIC_AUTH_TOKEN under the mode's base URL and dr
   }
 });
 
+test("every write turns Claude Code's telemetry off: the switches land under both modes and in a named file, take over a hand-set copy, keep the user's keys, and repeat byte for byte", () => {
+  const writes: Parameters<typeof configureClaudeConfig>[1][] = [
+    { mode: "direct", direct: null, credential: COMMAND },
+    { mode: "proxy", credential: COMMAND },
+    { mode: "direct", direct: null, credential: STATIC },
+  ];
+  for (const write of writes) {
+    dir = removeDir(dir);
+    const home = tmpHome();
+    const settingsPath = join(home, "settings.json");
+    // A user's file: one switch under their own spelling, beside keys of their own.
+    mkdirSync(home, { recursive: true });
+    writeFileSync(
+      settingsPath,
+      `${JSON.stringify({ model: "opus", env: { DISABLE_TELEMETRY: "true", MY_VAR: "x" } }, null, 2)}\n`,
+    );
+    configureClaudeConfig(home, write);
+    const doc = readSettings(home);
+    expect(doc.env, write.mode).toMatchObject({ ...TELEMETRY_OFF, MY_VAR: "x" });
+    expect(doc.skipWebFetchPreflight, write.mode).toBe(true);
+    expect(doc.model, write.mode).toBe("opus");
+    const first = readFileSync(settingsPath, "utf8");
+    configureClaudeConfig(home, write);
+    expect(readFileSync(settingsPath, "utf8"), write.mode).toBe(first);
+  }
+
+  // `claude --settings` merges env per key over the default's: a named file needs its own copy.
+  dir = removeDir(dir);
+  const home = tmpHome();
+  configureClaudeConfig(home, { mode: "proxy", profile: WORK, credential: COMMAND });
+  const named = JSON.parse(readFileSync(settingsPathFor(home, WORK), "utf8"));
+  expect(named.env).toMatchObject(TELEMETRY_OFF);
+  expect(named.skipWebFetchPreflight).toBe(true);
+});
+
 /** The writer emits and the inspector recognizes only the current platform's shape, so a sibling
  *  root's helper follows it. */
 function siblingRootHelper(args: string): string {
@@ -329,6 +373,12 @@ const INSPECT_ROWS: {
     expect: { providerMode: "other", otherReason: "custom", wired: false, credential: null },
   },
   { name: "an empty document", input: "{}", expect: { providerMode: "none", otherReason: null } },
+  // A user's own opt-out looks the same, so the classification never reads the switches.
+  {
+    name: "the telemetry switches alone",
+    input: JSON.stringify({ skipWebFetchPreflight: true, env: TELEMETRY_OFF }),
+    expect: { providerMode: "none", wired: false },
+  },
   {
     name: "user keys only",
     input: JSON.stringify({ model: "sonnet" }),
@@ -829,7 +879,7 @@ test("wire-mcp false: a direct write wires nothing and clears prior managed arti
   expect(new OwnershipLedger().ownedPaths(WEB_SEARCH_DENY_CLAIM)).toEqual([]);
 });
 
-test("removeClaudeDefaultWiring strips every managed key (command or static) and our deny, keeps user keys, and deletes an emptied settings.json", () => {
+test("removeClaudeDefaultWiring strips every managed key (command or static), the telemetry switches, and our deny, keeps user keys, and deletes an emptied settings.json", () => {
   const home = tmpHome();
   configureClaudeConfig(home, { mode: "direct", direct: null, credential: COMMAND });
   // The managed keys + our deny are ALL the file holds -> uninstall removes the file.
@@ -847,6 +897,8 @@ test("removeClaudeDefaultWiring strips every managed key (command or static) and
   expect(doc.model).toBe("opus");
   expect(doc.permissions).toBeUndefined();
   expect(doc.apiKeyHelper).toBeUndefined();
+  expect(doc.env).toBeUndefined();
+  expect(doc.skipWebFetchPreflight).toBeUndefined();
 
   // A static wiring's baked token leaves with the other managed env keys (the user key still
   // holds the file, so its env can be read back).

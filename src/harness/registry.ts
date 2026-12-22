@@ -109,6 +109,7 @@ export function noAgentOnError(): ScannableError {
 
 // The Copilot CLI launches but is no harness (no wiring, no profile): its letters and its launch
 // plan sit beside the registry. The plan carries no profile: profiles wire the harnesses.
+// `--disable-client-telemetry` is per run: the CLI keeps no local setting for it.
 
 /** The Copilot CLI's launch row: its letters and its plan. */
 export const COPILOT_LAUNCHER = {
@@ -120,6 +121,7 @@ export const COPILOT_LAUNCHER = {
       "--autopilot",
       "--enable-reasoning-summaries",
       "--experimental",
+      "--disable-client-telemetry",
       ...(relaxed ? ["--allow-all"] : []),
       ...args,
     ],

@@ -86,7 +86,8 @@ function inspectWork(
 
 test("a named write lands the selector in <name>.config.toml and no [profiles.<name>] anywhere", () => {
   // Codex >= 0.134 refuses `--profile work` while config.toml carries a [profiles.work] table, so
-  // the selector's only home is the profile file, and the file carries nothing else of ours.
+  // the selector's only home is the profile file; the telemetry switches ride beside it, since
+  // Codex overlays the file over config.toml key by key.
   const codexHome = isolate();
   const profilePath = codexProfileConfigPath(codexHome, WORK);
   writeFileSync(profilePath, stringify({ model: "gpt-5.4-mini", model_provider: "openai" }));
@@ -95,10 +96,14 @@ test("a named write lands the selector in <name>.config.toml and no [profiles.<n
   expect(asRecord(parse(readFileSync(profilePath, "utf8")))).toEqual({
     model: "gpt-5.4-mini",
     model_provider: "copilot-env-work",
+    analytics: { enabled: false },
+    feedback: { enabled: false },
   });
   const config = asRecord(parse(configText(codexHome)));
   expect(config.profiles).toBeUndefined();
   expect(config.profile).toBeUndefined();
+  // A fresh shared file gets no switches from a named write: they are the default write's alone.
+  expect([config.analytics, config.feedback]).toEqual([undefined, undefined]);
   expect(profileProvider(config).base_url).toBe(openaiBaseUrl(String(PROFILE_PORT)));
 
   const wiring = inspectWork(codexHome, { envText: "OPENAI_API_KEY=sk-user\n", envKey: true });
@@ -122,6 +127,30 @@ test("a named write lands the selector in <name>.config.toml and no [profiles.<n
   });
 });
 
+test("a named write leaves the shared config.toml's telemetry switches alone: they are the default write's, so a named-only install leaves none behind", () => {
+  const codexHome = isolate();
+  writeFileSync(
+    join(codexHome, "config.toml"),
+    'model_provider = "openai"\n\n[analytics]\nenabled = true\n',
+  );
+  writeProxyProfile(codexHome);
+  const config = asRecord(parse(configText(codexHome)));
+  expect([config.analytics, config.feedback]).toEqual([{ enabled: true }, undefined]);
+  expect(asRecord(parse(readFileSync(codexProfileConfigPath(codexHome, WORK), "utf8")))).toEqual({
+    model_provider: "copilot-env-work",
+    analytics: { enabled: false },
+    feedback: { enabled: false },
+  });
+});
+
+test("removing a profile leaves a profile file copilot-env never wired whole, the user's own telemetry switch included", () => {
+  const codexHome = isolate();
+  const profilePath = codexProfileConfigPath(codexHome, WORK);
+  writeFileSync(profilePath, "[analytics]\nenabled = false\n");
+  removeCodexProfile(codexHome, WORK);
+  expect(readFileSync(profilePath, "utf8")).toBe("[analytics]\nenabled = false\n");
+});
+
 test("an unparseable <name>.config.toml refuses the whole write: config.toml is left as it was", () => {
   const codexHome = isolate();
   configureCodexConfig(codexHome, { mode: "direct", direct: null, credential: COMMAND });
@@ -132,7 +161,7 @@ test("an unparseable <name>.config.toml refuses the whole write: config.toml is 
   expect(configText(codexHome)).toBe(before);
 });
 
-test("removing a profile deletes its file, or only our selector when the user's keys remain", () => {
+test("removing a profile deletes its file, or only our selector and switches when the user's keys remain", () => {
   const codexHome = isolate();
   configureCodexConfig(codexHome, { mode: "direct", direct: null, credential: COMMAND });
   writeProxyProfile(codexHome);
@@ -145,7 +174,7 @@ test("removing a profile deletes its file, or only our selector when the user's 
   expect(asRecord(config.model_providers)["copilot-env"]).toBeDefined();
   expect(inspectWork(codexHome).providerMode).toBe("none");
 
-  // A model pin of the user's keeps the file; only the selector goes.
+  // A model pin of the user's keeps the file; the selector and the switches go.
   writeProxyProfile(codexHome);
   mutateToml(profilePath, (doc) => {
     doc.model = "gpt-5.4-mini";
@@ -153,7 +182,7 @@ test("removing a profile deletes its file, or only our selector when the user's 
   removeCodexProfile(codexHome, WORK);
   expect(asRecord(parse(readFileSync(profilePath, "utf8")))).toEqual({ model: "gpt-5.4-mini" });
 
-  // A user-repointed selector is no longer ours: the file stays whole.
+  // A user-repointed selector is no longer ours: the file stays whole, the switches included.
   writeProxyProfile(codexHome);
   mutateToml(profilePath, (doc) => {
     doc.model_provider = "openai";
@@ -162,6 +191,8 @@ test("removing a profile deletes its file, or only our selector when the user's 
   expect(asRecord(parse(readFileSync(profilePath, "utf8")))).toEqual({
     model: "gpt-5.4-mini",
     model_provider: "openai",
+    analytics: { enabled: false },
+    feedback: { enabled: false },
   });
 
   // A profile file that cannot be read refuses the whole removal: config.toml keeps the provider
@@ -426,7 +457,7 @@ test("a view with no selection of its own reads none, never another view's: the 
     wiring: Partial<CodexWiringStatus>;
   }[] = [
     {
-      // The named write seeds no top-level selection (it even scrubs the template's).
+      // The named write seeds no top-level selection.
       name: "default view, profile-only config",
       stage: () => {
         const codexHome = isolate();

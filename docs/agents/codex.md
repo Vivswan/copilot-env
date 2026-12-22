@@ -6,7 +6,7 @@ order: 1
 
 # Codex
 
-What Codex gets beyond the wiring: a model catalog with Copilot's real limits, and a per-host `CODEX_HOME`. The keys are the [`codex.*` group](../reference/configuration.md#codex); the files are on the [files page](../reference/files.md#codex).
+What Codex gets beyond the wiring: a model catalog with Copilot's real limits, a per-host `CODEX_HOME`, and telemetry off. The keys are the [`codex.*` group](../reference/configuration.md#codex); the files are on the [files page](../reference/files.md#codex).
 
 ## Codex model catalog
 
@@ -43,3 +43,9 @@ Codex's own web search (`web_search = "live"`) rides the Responses API it speaks
 
 - **A Direct default registers `[mcp_servers.copilot-env]` in `config.toml`** while `codex.wire-mcp` is on; a proxy default, or the key off, removes it at the next pass. Your other `[mcp_servers.*]` tables stay.
 - **No PATH is added for the server:** Codex starts a server with its own PATH, so a `gh-cli` credential needs `gh` on the PATH Codex runs with.
+
+## Telemetry
+
+Every Codex wiring pass turns Codex's usage analytics and its `/feedback` upload off: a default pass in `config.toml`, a named pass in that profile's `<name>.config.toml`, on a config that already exists as on a fresh one. `agent uninstall` and `agent profile <name> del` take the switches back with the wiring. The [files page](../reference/files.md#codex) names the keys.
+
+- **Not touched:** Codex's OpenTelemetry export, off unless you configure a collector yourself, and its update check on startup.

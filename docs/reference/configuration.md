@@ -37,23 +37,38 @@ the value of a key, for one run
 
 The two faces:
 
-- **One store.** With no name, `agent profile set|unset|get <proxy.*|probe.*>` is an alias of `agent config set|unset|get`: the same store bytes, the same output.
+- **One store.** With no name, `agent profile set|unset|get` of a shared default is an alias of `agent config set|unset|get`: the same store bytes, the same output.
 - **Refused:** a machine key under `agent profile set`, or a profile key under `agent config set`, names the other face's verb.
 - **Both** take `set <key> <value>` or `set <key>=<value>`, split at the first `=`, so a URL value keeps its `?a=b`.
 
-What a keyless `get` prints:
+What a keyless `get` prints, one line per key:
 
-| Keys                         | `agent config get`      | `agent profile [<name>] get`  |
-| ---------------------------- | ----------------------- | ----------------------------- |
-| the `profile` keys           | not printed             | under `PROFILE <name>`, first |
-| the `profile-default` groups | under `SHARED DEFAULTS` | under `PROFILE <name>`        |
-| the `global` keys            | under `GLOBAL`          | not printed                   |
+```text
+$ agent config
+1 of 42 keys set (*).  Verbs and rules: agent config --help
 
-- **`agent config --help`** prints the keys under the same headings as `agent config get`.
-- **The `profile-default` groups** print under `SHARED DEFAULTS` as every profile inherits them, and under `PROFILE <name>` as this profile resolves them.
-- **A starred row** is stored; an unstarred row is the built-in default.
-- **Under `PROFILE`,** a `profile-default` row names its origin: `(shared default)`, `(overrides the shared default <v>)`, or `(overrides the built-in default <v>)` when no shared default is set.
-- **`get <key>`** prints the value alone on stdout and its origin on stderr.
+Shared defaults
+    antigravity.models                  auto                              auto|model ids  agy's model list; auto=catalog
+    ...
+  * proxy.small-model                   gpt-5 (default gpt-small)         model id        The proxy's small/fast model
+
+Global
+    antigravity.enabled                 true                              bool            Manage Antigravity (agy)
+    ...
+```
+
+| Section           | `agent config get`           | `agent profile [<name>] get`            |
+| ----------------- | ---------------------------- | --------------------------------------- |
+| `Profile <name>`  | not printed                  | the `profile` keys, first               |
+| `Shared defaults` | the `profile-default` groups | the same, as this profile resolves them |
+| `Global`          | the `global` keys            | not printed                             |
+
+- **A starred row** is stored; `(default <x>)` beside its value is what it replaced.
+- **In a profile's view,** a shared key's row says `(shared)` when it follows the stored shared default; an override shows beside it the value the profile would inherit without it, when there is one.
+- **`agent config --help`** says the scoping rules once, then prints the same listing.
+- **`get <key>`** prints the value alone on stdout; stderr has its origin, type, default, scope, and when a change applies.
+- **A value wider than its column** (a URL) shows its ends around `...`; `get <key>` prints it whole.
+- **A narrow terminal** cuts a long line at its measured width; the listing itself never wraps a line.
 
 Where the keys live on disk, `~/.local/share/copilot-env/state.json`:
 
@@ -220,9 +235,9 @@ agent config set probe.claude-model claude-sonnet-5
 
 ## shell
 
-| Key               | Scope    | Default | Effect                                         |
-| ----------------- | -------- | ------- | ---------------------------------------------- |
-| `shell.launchers` | `global` | `false` | Shell launcher functions (`agent profile env`) |
+| Key               | Scope    | Default | Effect                   |
+| ----------------- | -------- | ------- | ------------------------ |
+| `shell.launchers` | `global` | `false` | Shell launcher functions |
 
 The functions are described under [launchers](../use/launchers.md#launchers). `agent shell clis` sets the key to `true` ([installing the CLIs](../install/clis.md)).
 

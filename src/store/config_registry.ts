@@ -104,7 +104,7 @@ type ScopeFor<K extends ConfigKey> = K extends `${string}.${string}`
   : "profile";
 
 /** The menu tree's first level; a dotted key's prefix must be one of these (pinned below). */
-export const CONFIG_GROUPS = [
+const CONFIG_GROUPS = [
   "profile",
   "daemon",
   "proxy",
@@ -119,14 +119,14 @@ export const CONFIG_GROUPS = [
   "cost",
 ] as const;
 
-export type ConfigGroup = (typeof CONFIG_GROUPS)[number];
+type ConfigGroup = (typeof CONFIG_GROUPS)[number];
 
 type GroupOf<K extends ConfigKey> = K extends `${infer G}.${string}` ? G : "profile";
 type AssertTrue<T extends true> = T;
 type _EveryGroupIsKnown = AssertTrue<GroupOf<ConfigKey> extends ConfigGroup ? true : false>;
 
 /** The group a key displays under. */
-export function configGroup(key: ConfigKey): ConfigGroup {
+function configGroup(key: ConfigKey): ConfigGroup {
   const dot = key.indexOf(".");
   // The pin above proves every prefix is a group; the find only restates it for the type.
   return CONFIG_GROUPS.find((g) => g === (dot < 0 ? "profile" : key.slice(0, dot))) ?? "profile";
@@ -175,11 +175,14 @@ interface ConfigKeyDefCore<K extends ConfigKey = ConfigKey> {
   /** Which maps may hold the key; ScopeFor fixes the type from the name, so a wrong scope does not compile. */
   scope: ScopeFor<K>;
 
-  /** The config table's description cell (src/commands/settings/config_table.ts). */
+  /** The listing's description cell (src/commands/settings/config_table.ts), at most 30 columns; `get <key>` has the long form. */
   describe: string;
 
-  /** The config table's `[type]` cell: `bool`, `1-65535`, `model id`, ... */
+  /** The listing's type cell, at most 14 columns: `bool`, `1-65535`, `model id`, a picklist's words or a label for them. */
   type: string;
+
+  /** A picklist's words, printed by `get <key>`; absent for an open domain. */
+  values?: readonly string[];
 
   /** The single source CONFIG_SCHEMA folds; `parse` is derived from it by the domain builders. */
   schema: v.GenericSchema<unknown, ConfigValueTypes[K]>;
@@ -330,6 +333,7 @@ interface ConfigDomain<T extends ConfigValue> {
   schema: v.GenericSchema<unknown, T>;
   parse: (raw: string) => T;
   type: string;
+  values?: readonly string[];
 }
 
 /** `coerce` only turns the CLI string into the value type; the domain checks and their messages live
@@ -396,9 +400,13 @@ function positiveDecimalDomain(max: number): ConfigDomain<number> {
 }
 
 /** A closed word list. Membership is checked in the coercion so the rejection echoes the ORIGINAL
- *  input, not the lowercased form the schema would see. */
-function picklistDomain<const T extends string>(values: readonly T[]): ConfigDomain<T> {
-  return domain(
+ *  input, not the lowercased form the schema would see. `label` stands in for the words in the
+ *  listing's type cell when they would not fit it. */
+function picklistDomain<const T extends string>(
+  values: readonly T[],
+  label = values.join("|"),
+): ConfigDomain<T> {
+  const picklist = domain(
     v.picklist(values),
     (raw) => {
       const t = raw.trim().toLowerCase();
@@ -407,15 +415,16 @@ function picklistDomain<const T extends string>(values: readonly T[]): ConfigDom
       }
       return t;
     },
-    values.join("|"),
+    label,
   );
+  return { ...picklist, values };
 }
 
 const PASSTHROUGH_DOMAIN = picklistDomain(PASSTHROUGH_VALUES);
 
-const STATIC_KEY_DOMAIN = picklistDomain(STATIC_KEY_SCOPES);
+const STATIC_KEY_DOMAIN = picklistDomain(STATIC_KEY_SCOPES, "agents");
 
-const DESKTOP_EFFORT_DOMAIN = picklistDomain(DESKTOP_EFFORT_LEVELS);
+const DESKTOP_EFFORT_DOMAIN = picklistDomain(DESKTOP_EFFORT_LEVELS, "effort");
 
 function nonEmptyDomain(type: string): ConfigDomain<string> {
   return domain(
@@ -739,6 +748,9 @@ const CONFIG_REGISTRY_LITERAL = [
     describe: "Auto-start and idle-stop proxy",
     ...BOOL_DOMAIN,
     defaultValue: false,
+    applyHint:
+      "The launchers read it on their next start. A daemon launched with it on follows a change " +
+      "at its next idle check; one launched with it off has no idle stop until restarted.",
   },
   {
     key: "daemon.idle-timeout",
@@ -800,6 +812,7 @@ const CONFIG_REGISTRY_LITERAL = [
     scope: "global",
     describe: "Pin the proxy version or tag",
     ...PROXY_VERSION_DOMAIN,
+    restartToApply: true,
   },
   {
     key: "grok.enabled",
@@ -833,9 +846,12 @@ const CONFIG_REGISTRY_LITERAL = [
     ...INTEGRATION_ID_DOMAIN,
     defaultValue: "auto",
     applyHint:
-      "Applies to Direct at the next re-render (`agent profile [<name>] sync`, `agent init`, " +
-      "`agent profile <name> add`) and to the profile's proxy at its next daemon launch (a " +
-      "running daemon keeps its identity until restarted).",
+      "`agent profile [<name>] set identity` re-renders the enabled agents' Direct files at once " +
+      "when the profile is wired for Direct, a credential is at hand, and its identity and host " +
+      "are both known; " +
+      "otherwise Direct takes it at the next re-render (`agent profile [<name>] sync`, " +
+      "`agent init`, `agent profile <name> add`), and the profile's proxy at its next daemon " +
+      "launch (a running daemon keeps its identity until restarted).",
   },
   {
     key: "opencode.enabled",
@@ -919,8 +935,7 @@ const CONFIG_REGISTRY_LITERAL = [
     // (copilot/web_search.ts) resolves the same alias over the credential's catalog.
     catalogDefault: { alias: GPT_SMALL_ALIAS, wire: "responses" },
     proxyPath: ["messageApiWebSearchModel"],
-    applyHint:
-      "The MCP web_search tool reads it on every call; the proxy surface at its next start.",
+    applyHint: "The MCP web_search tool reads it on every call.",
   },
   {
     key: "proxy.messages-api",
@@ -969,12 +984,12 @@ const CONFIG_REGISTRY_LITERAL = [
   {
     key: "shell.launchers",
     scope: "global",
-    describe: "Shell launcher functions (`agent profile env`)",
+    describe: "Shell launcher functions",
     ...BOOL_DOMAIN,
     defaultValue: false,
     applyHint:
-      "New shells pick a change up; the current one picks up an ENABLE on the next " +
-      "`agent` command (a disable applies to new shells only).",
+      "`agent profile env` defines them, so new shells pick a change up; the current one picks " +
+      "up an ENABLE on the next `agent` command (a disable applies to new shells only).",
   },
   {
     key: "static-key",
@@ -1038,22 +1053,34 @@ export type GlobalConfigData = { [K in GlobalMapKey]?: ConfigValueTypes[K] };
 export type ProfileConfigData = { [K in ProfileMapKey]?: ConfigValueTypes[K] };
 
 /** The groups that hold a profile-default key, as the registry's scopes say. */
-export type ProfileDefaultGroup = GroupOf<ProfileDefaultKey>;
+type ProfileDefaultGroup = GroupOf<ProfileDefaultKey>;
 
-/** What reads a profile-default group's value for a profile (the config table's PROFILE heading note); total over the groups holding such a key, so a new one names its reader or does not compile. */
-export const PROFILE_DEFAULT_CONSUMERS: Record<ProfileDefaultGroup, string> = {
-  antigravity: "this profile's Antigravity rendering",
-  grok: "this profile's Grok model tables",
-  opencode: "this profile's OpenCode provider entry",
-  probe: "this profile's Direct probe",
-  proxy: "this profile's daemon",
+/** What reads a profile-default group's value, said after "read by" in `get <key>`; the probes read the shared default alone, so theirs names no profile. Total over those groups: a new one names its reader or does not compile. */
+const PROFILE_DEFAULT_CONSUMERS: Record<ProfileDefaultGroup, string> = {
+  antigravity: "each profile's Antigravity rendering",
+  grok: "each profile's Grok model tables",
+  opencode: "each profile's OpenCode provider entry",
+  probe: "the Direct probe",
+  proxy: "each profile's daemon",
 };
 
-/** The profile-default groups in CONFIG_GROUPS order, the config table's iteration. */
-export function profileDefaultGroups(): ProfileDefaultGroup[] {
-  return CONFIG_GROUPS.filter(
-    (group): group is ProfileDefaultGroup => group in PROFILE_DEFAULT_CONSUMERS,
-  );
+function isProfileDefaultGroup(group: ConfigGroup): group is ProfileDefaultGroup {
+  return group in PROFILE_DEFAULT_CONSUMERS;
+}
+
+/** The shared defaults as `agent config --help` names them, alphabetical: a group whose every key
+ *  is shared as `<group>.*`, else each shared key by name (`grok.models` beside the global `grok.enabled`). */
+export function sharedDefaultNames(): string[] {
+  const names = new Set<string>();
+  for (const def of CONFIG_REGISTRY) {
+    if (def.scope !== "profile-default") continue;
+    const group = configGroup(def.key);
+    const wholeGroup = CONFIG_REGISTRY.every(
+      (other) => configGroup(other.key) !== group || other.scope === "profile-default",
+    );
+    names.add(wholeGroup ? `${group}.*` : def.key);
+  }
+  return [...names].sort();
 }
 
 // --- registry lookups --------------------------------------------------------------------
@@ -1092,6 +1119,20 @@ export function registryEntry(key: ConfigKey): ConfigKeyDef {
 
 export function configScope(key: ConfigKey): ConfigScope {
   return registryEntry(key).scope;
+}
+
+/** What reads a profile-default key's value for a profile; undefined for a key of another scope. */
+export function profileDefaultConsumer(key: ConfigKey): string | undefined {
+  if (registryEntry(key).scope !== "profile-default") return undefined;
+  const group = configGroup(key);
+  return isProfileDefaultGroup(group) ? PROFILE_DEFAULT_CONSUMERS[group] : undefined;
+}
+
+/** A key a daemon reads only when it launches (projected into its config.json, or read at start),
+ *  so a stored value reaches a running daemon at its next start: the restart hint of `set`, the
+ *  restart note of the listing, and the "applies" line of `get <key>`. */
+export function daemonReadsAtLaunch(def: ConfigKeyDef): boolean {
+  return isProxyProjected(def) || def.restartToApply === true;
 }
 
 export function isGlobalMapKey(key: ConfigKey): key is GlobalMapKey {

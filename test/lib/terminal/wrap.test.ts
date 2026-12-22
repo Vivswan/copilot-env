@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { PROJECT_ROOT } from "../../../src/lib/self/root.ts";
 import { statusPaint } from "../../../src/lib/terminal/ansi.ts";
 import { keyValueLine, terminalWidth, wrapLine } from "../../../src/lib/terminal/wrap.ts";
 import { withColumns } from "../../helpers/columns.ts";
@@ -65,4 +68,21 @@ test("keyValueLine paints the key cyan and the status word in its tone, case-ins
   expect(keyValueLine("Claude registration", "not registered", false)).toBe(
     "Claude registration: not registered",
   );
+});
+
+// Every column measurement in the process shares one string-width: the repository measures with
+// it, and wrap-ansi wraps and cli-truncate cuts and elides with the copy they resolve, the 9.0.0
+// line that package.json's override hands them. Two copies disagree on a grapheme here and there (a
+// Devanagari cluster measured 23 columns in 9.0.0 and 22 in 8.3.0), so a cut lands a column past
+// its budget. A dropped override or a bump of the direct dependency alone re-splits them silently;
+// the lockfile says whether it did.
+test("bun.lock resolves string-width once, so the width the repository measures is the width wrap-ansi wraps and cli-truncate cuts at", () => {
+  const lock = Bun.JSONC.parse(readFileSync(join(PROJECT_ROOT, "bun.lock"), "utf8")) as {
+    packages: Record<string, unknown>;
+  };
+  const names = Object.keys(lock.packages);
+  // The control: the direct dependency's own entry is among the packages read.
+  expect(names).toContain("string-width");
+  // A nested entry (`wrap-ansi/string-width`) is a second copy.
+  expect(names.filter((name) => name.endsWith("/string-width"))).toEqual([]);
 });

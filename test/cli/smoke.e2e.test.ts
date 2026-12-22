@@ -16,6 +16,7 @@ import {
   CI_RC_DIR_ENV,
   MARKER as SHELL_MARKER,
 } from "../../src/shell/integration.ts";
+import { CONFIG_REGISTRY } from "../../src/store/config_registry.ts";
 import { USAGE_INDEX_DIR_NAME } from "../../src/store/paths.ts";
 import { PROFILE_VERBS } from "../../src/store/profile.ts";
 import { loadPricing } from "../../src/usage/pricing.ts";
@@ -211,17 +212,29 @@ test("cli.ts routes each key to its face: a profile key is refused under `agent 
   expect(profilePort.stderr).toContain("agent config set daemon.port <value>");
 });
 
-test("cli.ts config --help renders the store's CURRENT values: the same table bare config and `config get` print", () => {
-  const env = isolatedEnv({ NO_COLOR: "1" });
+test("cli.ts config --help renders the store's CURRENT values: the rules once, then the same listing bare config and `config get` print", () => {
+  const env = isolatedEnv({ NO_COLOR: "1", COLUMNS: "200" });
   expect(runCli(["config", "set", "daemon.strict-port", "true"], { env }).exitCode).toBe(0);
   const table = runCli(["config"], { env });
   const get = runCli(["config", "get"], { env });
   const help = runCli(["config", "--help"], { env });
   expect(table.exitCode).toBe(0);
   expect(help.exitCode).toBe(0);
-  expect(table.stdout).toMatch(/^ {2}\* daemon.strict-port=true +\[bool\] default false$/m);
+  expect(table.stdout).toMatch(
+    /^ {2}\* daemon\.strict-port +true \(default false\) +bool +Busy port fails \(default only\)$/m,
+  );
   expect(get.stdout).toBe(table.stdout);
   expect(help.stdout.slice(-table.stdout.length)).toBe(table.stdout);
+  // The rules name a key as a shared default exactly when its scope says so: a whole group as
+  // `<group>.*`, a lone shared key by name beside its global siblings (`grok.models`, not `grok.*`).
+  const shared = /^ {2}Shared defaults {2}(.+?): every profile's default;/m.exec(help.stdout);
+  const names = (shared?.[1] ?? "").split(", ");
+  expect(names.length).toBeGreaterThan(1);
+  for (const def of CONFIG_REGISTRY) {
+    const named = names.includes(def.key) || names.includes(`${def.key.split(".")[0]}.*`);
+    expect(named, def.key).toBe(def.scope === "profile-default");
+  }
+  expect(help.stdout).toContain("  Profile keys     host, identity, passthrough, static-key: ");
 });
 
 test("cli.ts claude mcp (bare) prints the wiring status and exits 0", () => {

@@ -186,8 +186,8 @@ export function formatConfigValue(value: ConfigValue): string {
   return String(value);
 }
 
-/** A POSIX-only key's stored value (an imported bundle's) does nothing on Windows; the table and
- *  `--get <key>` name such a value instead of hiding it. */
+/** A POSIX-only key's stored value (an imported bundle's) does nothing on Windows; the listing and
+ *  `get <key>` name such a value instead of hiding it. */
 export function isStoredValueInert(
   def: ConfigKeyDef,
   resolved: ResolvedSetting<ConfigValue>,

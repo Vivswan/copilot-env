@@ -92,9 +92,11 @@ export function mcpServerLabel(prefix: readonly string[]): string {
   return [...prefix, MCP_SERVER_NAME].join(".");
 }
 
-/** The dotted leaves of our entry's env but PATH, for a dry run to print redacted: a user's value
- *  there (a proxy URL with a credential) is theirs to see, never the plan's to print. `tablePath`
- *  is the server table's place in the file, `envKey` the client's spelling of the env. */
+/** The dotted env leaves but PATH of EVERY server in the table, for a dry run to print redacted: a
+ *  user's value there (a proxy URL with a credential) is theirs to see, never the plan's to print,
+ *  and a sibling's rides along in a text diff of a file no doc parser takes (a link to an
+ *  extensionless target). `tablePath` is the server table's place in the file, `envKey` the
+ *  client's spelling of the env. */
 export function mcpEnvSecretLeaves(
   doc: Record<string, unknown>,
   tablePath: readonly string[],
@@ -102,12 +104,16 @@ export function mcpEnvSecretLeaves(
 ): string[] {
   let node: unknown = doc;
   for (const key of tablePath) node = isRecord(node) ? node[key] : undefined;
-  const entry = isRecord(node) ? node[MCP_SERVER_NAME] : undefined;
-  const env = isRecord(entry) ? entry[envKey] : undefined;
-  if (!isRecord(env)) return [];
-  return Object.keys(env)
-    .filter((key) => key !== "PATH")
-    .map((key) => dottedKey([...tablePath, MCP_SERVER_NAME, envKey, key]));
+  if (!isRecord(node)) return [];
+  const leaves: string[] = [];
+  for (const [name, entry] of Object.entries(node)) {
+    const env = isRecord(entry) ? entry[envKey] : undefined;
+    if (!isRecord(env)) continue;
+    for (const key of Object.keys(env)) {
+      if (key !== "PATH") leaves.push(dottedKey([...tablePath, name, envKey, key]));
+    }
+  }
+  return leaves;
 }
 
 /** The client whose entry IS the record (Codex, grok, Antigravity): no transport key around it. */

@@ -1,11 +1,14 @@
 // The copilot-env MCP server in Codex's config.toml. What would drift silently: the table landing
 // with a PATH env Codex would take literally, the take-back rewriting a user's other
 // `[mcp_servers.*]` tables or an unparseable file, or an emptied table left behind.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { getHostLocalCodexHome } from "../../../src/harness/codex/host_farm.ts";
 import { CODEX_MCP_FILE, codexMcpRegistrar } from "../../../src/harness/codex/mcp_registration.ts";
 import { managedMcpEntry, resolveExecutablePath } from "../../../src/harness/wiring/mcp_entry.ts";
 import { settleTomlMcpServers } from "../../../src/harness/wiring/mcp_toml_file.ts";
 import { parseToml, stringifyToml } from "../../../src/lib/text/toml.ts";
+import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { envSnapshot, isolateAgentHomes } from "../../helpers/env.ts";
 import { expect, removeDir, test } from "../../helpers/testing.ts";
 import {
@@ -61,6 +64,29 @@ test("settle lands the table without a PATH env over an absent slot, keeps a cur
     changed: false,
   });
   expect(arrayed).toEqual({ mcp_servers: [{ command: "other" }] });
+});
+
+// What would drift silently: `agent mcp --remove` cleaning the host-farm copy and leaving the plain
+// home's table behind, which a plain `codex` outside the launcher still spawns.
+test("remove sweeps every known Codex home: the plain home and a host-farm copy both lose the table", () => {
+  fresh();
+  new CopilotEnvConfig().set({ "codex.host": true });
+  const homes = [join(dir, ".codex"), getHostLocalCodexHome()];
+  const before = { model: "gpt-6", mcp_servers: { other: OTHER, "copilot-env": ours() } };
+  for (const home of homes) {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "config.toml"), stringifyToml(before));
+  }
+
+  expect(codexMcpRegistrar().remove()).toBe("removed");
+
+  for (const home of homes) {
+    expect(parseToml(readFileSync(join(home, "config.toml"), "utf8"))).toEqual({
+      model: "gpt-6",
+      mcp_servers: { other: OTHER },
+    });
+  }
+  expect(codexMcpRegistrar().remove()).toBe("absent");
 });
 
 /** The rows every registrar passes alike, in Codex's spelling. */

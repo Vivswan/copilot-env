@@ -314,8 +314,9 @@ test("settleMcpServers lands ours over an absent or stale slot, keeps a current 
   }
 });
 
-// What would drift silently: a dry run printing a user's credential-bearing env value on our entry.
-test("mcpEnvSecretLeaves names a user's env keys on our entry but PATH, in each client's table and env spelling", () => {
+// What would drift silently: a dry run printing a user's credential-bearing env value, on our entry
+// or on a sibling server the same changed line carries.
+test("mcpEnvSecretLeaves names every server's env keys but PATH, in each client's table and env spelling", () => {
   const env = { PATH: "/x", HTTPS_PROXY: "http://user:secret@proxy.example" };
   expect(
     mcpEnvSecretLeaves({ mcpServers: { "copilot-env": { env } } }, ["mcpServers"], "env"),
@@ -330,6 +331,12 @@ test("mcpEnvSecretLeaves names a user's env keys on our entry but PATH, in each 
       "environment",
     ),
   ).toEqual(["mcp.servers.copilot-env.environment.HTTPS_PROXY"]);
-  expect(mcpEnvSecretLeaves({ mcpServers: { other: { env } } }, ["mcpServers"], "env")).toEqual([]);
+  expect(
+    mcpEnvSecretLeaves(
+      { mcpServers: { other: { env }, "copilot-env": { env: { PATH: "/x" } } } },
+      ["mcpServers"],
+      "env",
+    ),
+  ).toEqual(["mcpServers.other.env.HTTPS_PROXY"]);
   expect(mcpEnvSecretLeaves({}, ["mcpServers"], "env")).toEqual([]);
 });

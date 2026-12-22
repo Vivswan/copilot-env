@@ -96,7 +96,7 @@ function inspectTomlMcpRegistration(file: McpTomlFile): McpRegistrationInspectio
 
 /** The take-back: ours out of the file, saved by the client's own saver. A file that refuses the
  *  read, the parse, or the write is named and left. */
-function removeTomlMcpRegistration(file: McpTomlFile, save: TomlSaver): McpRemovalOutcome {
+export function removeTomlMcpRegistration(file: McpTomlFile, save: TomlSaver): McpRemovalOutcome {
   const path = file.path();
   let read: ReturnType<typeof readTomlConfig>;
   try {

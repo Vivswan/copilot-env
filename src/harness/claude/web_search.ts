@@ -19,6 +19,12 @@ export const WEBSEARCH_DENY_RULE = "WebSearch";
 /** The settings.json files whose `permissions.deny` WE gave the WebSearch entry (the ledger's JSON key: never rename). */
 export const WEB_SEARCH_DENY_CLAIM: OwnedArtifact = { key: "webSearchDenyPaths" };
 
+/** A step of the pair, run for its effect alone. */
+type WebSearchPairStep = () => void;
+
+/** `after` answers what the registration's take-back found, null where the pair took nothing back. */
+type WebSearchAfterStep = () => McpRemovalOutcome | null;
+
 /**
  * The web-search pair around the settings save: `before` runs once the home exists and before the
  * save (the registration, whose answer the deny depends on), `after` a file write the save must
@@ -26,16 +32,19 @@ export const WEB_SEARCH_DENY_CLAIM: OwnedArtifact = { key: "webSearchDenyPaths" 
  * bookkeeping). `after` and `commit` run only after a successful save, so a failed write leaves
  * ledger and files consistent and a retry can still recover.
  */
-type WebSearchPairStep = () => void;
-const NO_STEP: WebSearchPairStep = () => {};
-/** `after` answers what the registration's take-back found, null where the pair took nothing back. */
-type WebSearchAfterStep = () => McpRemovalOutcome | null;
-const NO_AFTER: WebSearchAfterStep = () => null;
 export interface WebSearchPair {
   before: WebSearchPairStep;
   commit: WebSearchPairStep;
   after: WebSearchAfterStep;
 }
+
+/** A half with nothing to do. */
+const NO_STEP: WebSearchPairStep = () => {};
+
+/** An `after` that took nothing back. */
+const NO_AFTER: WebSearchAfterStep = () => null;
+
+/** The pair of a write with no web-search work. */
 export const NO_PAIR: WebSearchPair = { before: NO_STEP, commit: NO_STEP, after: NO_AFTER };
 
 /**

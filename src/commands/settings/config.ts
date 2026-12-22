@@ -12,12 +12,15 @@ import {
   type ScannableMessage,
   scannable,
 } from "../../lib/terminal/message.ts";
+import { formatTable, type TableRow } from "../../lib/terminal/table.ts";
 import {
   CONFIG_REGISTRY,
   type ConfigKeyDef,
   configDefaultValue,
   configKeyDef,
-  isProxyProjected,
+  daemonReadsAtLaunch,
+  profileDefaultConsumer,
+  sharedDefaultNames,
 } from "../../store/config_registry.ts";
 import {
   CopilotEnvConfig,
@@ -175,7 +178,7 @@ export function proxyRestartHintAll(): ScannableMessage {
  *  own applyHint covers its other surfaces; the restart line is the target's, never the hint's. */
 function noteHowItApplies(def: ConfigKeyDef, target: SettingTarget): void {
   if (def.applyHint !== undefined) consola.info(def.applyHint);
-  if (!isProxyProjected(def) && def.restartToApply !== true) return;
+  if (!daemonReadsAtLaunch(def)) return;
   consola.info(target.kind === "global" ? proxyRestartHintAll() : proxyRestartHint(target.profile));
 }
 
@@ -273,14 +276,58 @@ function originLabel(def: ConfigKeyDef, source: SettingSource, profile: Profile)
   }
 }
 
+/** A key's scope as `get <key>` names it; a shared default also names what reads it. */
+function scopeLabel(def: ConfigKeyDef): string {
+  const { scope } = def;
+  switch (scope) {
+    case "global":
+      return "global (this machine, every profile)";
+    case "profile":
+      return "profile (follows the credential)";
+    case "profile-default": {
+      const reader = profileDefaultConsumer(def.key);
+      return reader === undefined
+        ? "shared default (every profile's)"
+        : `shared default, read by ${reader}`;
+    }
+    default:
+      return assertNever(scope);
+  }
+}
+
+/** A key's long form, under its origin line: what it is, its domain and default, its scope, and
+ *  when a change applies. The listing shows the short form; this is where the rest lives. */
+function keyDetail(def: ConfigKeyDef, platform: NodeJS.Platform): string[] {
+  const fallback = configDefaultValue(def);
+  const words = def.values?.join("|");
+  const domain = [`type ${def.type}`];
+  if (words !== undefined && words !== def.type) domain.push(`values ${words}`);
+  domain.push(
+    `built-in default ${fallback === undefined ? "unset" : formatConfigValue(fallback)}`,
+    `scope ${scopeLabel(def)}`,
+  );
+
+  // A POSIX-only key never applies on Windows, whatever is stored: `set` refuses it there.
+  if (def.posixOnly && platform === "win32") {
+    return [def.describe, domain.join("  "), "Not supported on Windows: a stored value is inert."];
+  }
+
+  const applies: string[] = [];
+  if (def.applyHint !== undefined) applies.push(def.applyHint);
+  if (daemonReadsAtLaunch(def)) applies.push("Applies on the next proxy start.");
+  if (applies.length === 0) applies.push("Applies now.");
+
+  return [def.describe, domain.join("  "), ...applies];
+}
+
 function runGet(get: string | undefined, view: ConfigView, platform: NodeJS.Platform): void {
   const data = new CopilotEnvConfig().read();
   const profile = viewProfile(view);
 
   if (typeof get === "string") {
-    // Just the value on stdout, for scripts (a blank line when unset); the origin on stderr. A
-    // stored value inert on this platform answers with the built-in default, which is what every
-    // read site sees.
+    // Just the value on stdout, for scripts (a blank line when unset); the origin and the long
+    // form on stderr. A stored value inert on this platform answers with the built-in default,
+    // which is what every read site sees.
     const def = configKeyDef(get);
     if (def === undefined) throw unknownKeyError(get);
     const resolved = resolveSettingIn(data, def.key, { profile });
@@ -290,7 +337,9 @@ function runGet(get: string | undefined, view: ConfigView, platform: NodeJS.Plat
     const origin = inert
       ? `${originLabel(def, "default", profile)} (the stored value is inert on this platform)`
       : originLabel(def, resolved.source, profile);
-    process.stderr.write(`${paintFor(colorEnabled()).dim(`${def.key}: ${origin}`)}\n`);
+    const paint = paintFor(colorEnabled());
+    const lines = [`${def.key}: ${origin}`, ...keyDetail(def, platform).map((line) => `  ${line}`)];
+    process.stderr.write(`${lines.map((line) => paint.dim(line)).join("\n")}\n`);
     return;
   }
 
@@ -312,8 +361,8 @@ export function registerSetVerb({
     "set",
     "Set one of its preferences",
     "Set one of this profile's preferences: a profile key, or a named profile's override of a " +
-      "proxy.* / probe.* key. With no name a proxy.* / probe.* key sets the shared default, as " +
-      "`agent config set` does. `identity` takes a --<harness> flag: that harness's own.",
+      "shared default (`agent config --help` names them). With no name a shared default is set, " +
+      "as `agent config set` does. `identity` takes a --<harness> flag: that harness's own.",
   )
     .argument("<key>", "A key of `agent profile get`, or `<key>=<value>`.")
     .argument("[value]", "The value; omit it with `<key>=<value>`.")
@@ -351,7 +400,7 @@ export function registerUnsetVerb({
     "unset",
     "Drop one of its preferences",
     "Drop one of this profile's preferences, back to the shared or built-in default. " +
-      "With no name a proxy.* / probe.* key's shared default is dropped.",
+      "With no name a shared default is dropped.",
   )
     .argument("<key>", "A key of `agent profile get`.")
     .option("--dry-run", DRY_RUN_HELP)
@@ -372,8 +421,8 @@ export function registerGetVerb({ minted, verb, refuseStrayWords }: ProfileVerbC
     HELP_GROUPS.settings,
     "get",
     "Show a preference in effect, and its origin",
-    "Show a preference as it resolves: the value on stdout, its origin on stderr. " +
-      "No key: every key of the profile.",
+    "Show a preference as it resolves: the value on stdout; on stderr its origin, then its " +
+      "type, default, scope, and when a change applies. No key: every key of the profile.",
   )
     .argument("[key]", "A key of the profile.")
     .action((key: string | undefined, _opts: Opts, cmd: Command) => {
@@ -384,11 +433,34 @@ export function registerGetVerb({ minted, verb, refuseStrayWords }: ProfileVerbC
     });
 }
 
-/** `agent config <verb>`: the machine's preferences (daemon.*, codex.*, claude.*, shell.*, update.*,
- *  cost.*) and the shared default every profile follows for proxy.* / probe.*. A key that follows
- *  the credential (identity, host, passthrough, static-key) is a profile's own: `agent profile
- *  [<name>] set|get|unset`, which for a proxy.* / probe.* key with no name writes the same store
- *  bytes as this command (the default profile never carries its own override). */
+/** The scoping rules, said once under `agent config --help`: which keys are shared defaults (from
+ *  the registry's scopes), which the machine's, which a profile's own, and how a listing row
+ *  reads. The prose column wraps to the terminal, as Commander's own help does above it. */
+function configRulesHelp(): string {
+  const shared = sharedDefaultNames().join(", ");
+  const own = CONFIG_REGISTRY.filter((def) => def.scope === "profile")
+    .map((def) => def.key)
+    .join(", ");
+  const rules: TableRow[] = [
+    { heading: "Keys:" },
+    [
+      "Shared defaults",
+      `${shared}: every profile's default; agent profile <name> set <key> <value> overrides one for that profile`,
+    ],
+    ["Global", "every other key here: this machine, every profile"],
+    ["Profile keys", `${own}: agent profile [<name>] set|get|unset`],
+    { heading: "Rows:" },
+    ["* key", "stored; (default <x>) beside the value is what it replaced"],
+    ["(shared)", "under a profile: the row follows the stored shared default"],
+    ["get <key>", "the value, then its origin, type, default, scope, and when a change applies"],
+  ];
+  return formatTable(rules, { indent: "", wrap: [false, true], color: false }).join("\n");
+}
+
+/** `agent config <verb>`: the machine's preferences and the shared default every profile follows;
+ *  `--help` says once which keys are which. A key that follows the credential is a profile's own:
+ *  `agent profile [<name>] set|get|unset`, which for a shared default with no name writes the same
+ *  store bytes as this command (the default profile never carries its own override). */
 export function registerConfigCommand(program: Command): void {
   const config = program
     .command("config")
@@ -396,17 +468,20 @@ export function registerConfigCommand(program: Command): void {
     .usage("<verb> [options]")
     .summary("Set, get, or unset this machine's preferences")
     .description(
-      "Set, get, or unset this machine's preferences and the shared proxy.* / probe.* " +
-        "defaults; bare `agent config` lists every key. A profile's own keys: " +
+      "Set, get, or unset this machine's preferences and the shared defaults every profile " +
+        "follows; bare `agent config` lists every key. A profile's own keys: " +
         "`agent profile [<name>] set|get|unset`.",
     )
     // A function, not a string baked at startup, so the values are the store's at help-render time.
-    .addHelpText("after", () => `\n${configTableOutput(process.platform, CONFIG_VIEW)}`)
+    .addHelpText(
+      "after",
+      () => `\n${configRulesHelp()}\n\n${configTableOutput(process.platform, CONFIG_VIEW)}`,
+    )
     .action(() => runConfig({ kind: "get", view: CONFIG_VIEW }));
   config
     .command("set")
     .summary("Set a machine key or a shared default")
-    .description("Set a machine key, or the shared default of a proxy.* / probe.* key.")
+    .description("Set a machine key, or a shared default every profile follows.")
     .argument("<key>", "A key of `agent config`, or `<key>=<value>`.")
     .argument("[value]", "The value; omit it with `<key>=<value>`.")
     .option("--dry-run", DRY_RUN_HELP)
@@ -424,7 +499,10 @@ export function registerConfigCommand(program: Command): void {
   config
     .command("get")
     .summary("Show a key's value and where it comes from")
-    .description("Show a key's value (stdout) and its origin (stderr). No key: every key.")
+    .description(
+      "Show a key's value (stdout) and, on stderr, its origin, type, default, scope, and when " +
+        "a change applies. No key: every key.",
+    )
     .argument("[key]", "A key of `agent config`.")
     .action((key: string | undefined) => {
       if (key !== undefined) refuseKeyOfOtherFace(key, "config");

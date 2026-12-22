@@ -43,6 +43,7 @@
     "@std/dotenv": "npm:@jsr/std__dotenv@^0.225.8",
     "@std/semver": "npm:@jsr/std__semver@^1.0.8",
     "@std/yaml": "npm:@jsr/std__yaml@^1.3.0",
+    "cli-truncate": "^6.2.0",
     "commander": "^15.1.0",
     "consola": "^3.4.2",
     "diff": "9.0.0",
@@ -63,5 +64,8 @@
     "oxc-parser": "0.160.0",
     "tree-kill": "1.2.2",
     "typescript": "7.0.2"
+  },
+  "overrides": {
+    "string-width": "^9.0.0"
   }
 }

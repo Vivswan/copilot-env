@@ -1,6 +1,8 @@
 import { afterEach } from "bun:test";
 import { chmodSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripVTControlCharacters } from "node:util";
+import stringWidth from "string-width";
 import * as v from "valibot";
 import { refuseKeyOfOtherFace, runConfig } from "../../src/commands/settings/config.ts";
 import {
@@ -17,7 +19,6 @@ import { colorEnabled } from "../../src/lib/terminal/ansi.ts";
 import { anyTrackedDaemonAlive, trackedDaemonAlive } from "../../src/proxy/daemon.ts";
 import { type ProjectedProxyEntry, projectedProxyConfig } from "../../src/proxy/proxy_config.ts";
 import {
-  CONFIG_GROUPS,
   CONFIG_REGISTRY,
   type ConfigKey,
   type ConfigKeyDef,
@@ -26,13 +27,9 @@ import {
   codexHomePrefsFor,
   configDefaultNumber,
   configDefaultValue,
-  configGroup,
   configKeyDef,
   isProxyProjected,
   OPENROUTER_MODELS_URL,
-  PROFILE_DEFAULT_CONSUMERS,
-  type ProfileDefaultGroup,
-  profileDefaultGroups,
   registryEntry,
 } from "../../src/store/config_registry.ts";
 import {
@@ -619,38 +616,64 @@ test("set refuses a bad value naming the key and the reason (never echoing a cre
   expect(new CopilotEnvConfig().pinnedIntegrationId(null)).toBe("copilot-developer-cli");
 });
 
-test("get <key> prints the value alone on stdout (script-friendly) and where it came from on stderr", () => {
+test("get <key> prints the value alone on stdout (script-friendly); stderr opens with where it came from, then the key's long form", () => {
   tmpHome();
   createWorkProfile();
   const get = (key: string, view: ConfigView): { stdout: string; stderr: string } => {
     const { stdout, stderr } = captureChannelsSync(() => runConfig({ kind: "get", key, view }));
     return { stdout, stderr };
   };
-  // The built-in default, then the shared default once `agent config set` lands it (the default
-  // profile's own get reads the same), then work's own value once it overrides.
+  const origin = (key: string, view: ConfigView): string | undefined =>
+    get(key, view).stderr.split("\n")[0];
+  // The built-in default, with the long form under the origin: the description, the domain line
+  // (type, default, scope), and when a change applies.
   expect(get("proxy.small-model", CONFIG)).toEqual({
     stdout: "gpt-small\n",
-    stderr: "proxy.small-model: built-in default\n",
+    stderr: [
+      "proxy.small-model: built-in default",
+      "  The proxy's small/fast model",
+      "  type model id  built-in default gpt-small  scope shared default, read by each profile's daemon",
+      "  Applies on the next proxy start.",
+      "",
+    ].join("\n"),
   });
+  // Then the shared default once `agent config set` lands it (the default profile's own get
+  // reads the same), then work's own value once it overrides.
   new CopilotEnvConfig().set({ "proxy.small-model": "gpt-5" });
-  const shared = { stdout: "gpt-5\n", stderr: "proxy.small-model: the shared default\n" };
-  expect(get("proxy.small-model", CONFIG)).toEqual(shared);
-  expect(get("proxy.small-model", { kind: "profile", profile: null })).toEqual(shared);
-  expect(get("proxy.small-model", { kind: "profile", profile: WORK })).toEqual(shared);
+  expect(get("proxy.small-model", CONFIG).stdout).toBe("gpt-5\n");
+  for (const view of [
+    CONFIG,
+    { kind: "profile", profile: null },
+    { kind: "profile", profile: WORK },
+  ] as const) {
+    expect(origin("proxy.small-model", view)).toBe("proxy.small-model: the shared default");
+  }
   new CopilotEnvConfig().setProfile(WORK, { "proxy.small-model": "gpt-5-codex" });
-  expect(get("proxy.small-model", { kind: "profile", profile: WORK })).toEqual({
+  expect(get("proxy.small-model", { kind: "profile", profile: WORK })).toMatchObject({
     stdout: "gpt-5-codex\n",
-    stderr: "proxy.small-model: stored for profile 'work'\n",
   });
+  expect(origin("proxy.small-model", { kind: "profile", profile: WORK })).toBe(
+    "proxy.small-model: stored for profile 'work'",
+  );
   // A machine key is `stored`, never `shared`; a profile key of the default is stored for it.
   new CopilotEnvConfig().set({ "daemon.port": 4242 });
-  expect(get("daemon.port", CONFIG).stderr).toBe("daemon.port: stored\n");
+  expect(origin("daemon.port", CONFIG)).toBe("daemon.port: stored");
   new CopilotEnvConfig().setProfile(null, { identity: "copilot-developer-cli" });
-  expect(get("identity", { kind: "profile", profile: null }).stderr).toBe(
-    "identity: stored for default\n",
+  expect(origin("identity", { kind: "profile", profile: null })).toBe(
+    "identity: stored for default",
   );
-  // Unset with no built-in default: a blank line.
+  // A labeled picklist spells its words in the long form; a key's apply hint is its "applies"
+  // line, and a key read on its own is applied at once.
+  expect(get("claude.desktop-effort", CONFIG).stderr).toContain(
+    "  type effort  values low|medium|high|xhigh|max  built-in default high  scope global (this machine, every profile)\n" +
+      `  ${registryEntry("claude.desktop-effort").applyHint}\n`,
+  );
+  expect(get("daemon.release-cooldown", CONFIG).stderr).toContain("\n  Applies now.\n");
+  // Unset with no built-in default: a blank line, and `default unset` in the long form.
   expect(get("proxy.claude-auto-model", CONFIG).stdout).toBe("\n");
+  expect(get("proxy.claude-auto-model", CONFIG).stderr).toContain(
+    "  type model id  built-in default unset  ",
+  );
 });
 
 // Fully qualified on every platform: on Windows this carries the drive the domain requires.
@@ -865,6 +888,13 @@ test("codex.host: stored else default, POSIX-only set, and Windows always reads 
       runConfig({ kind: "get", key: "codex.host", view: face("codex.host") }, "win32"),
     ),
   ).toBe("false\n");
+  // Its long form says why, in place of when a change would apply.
+  const inert = captureChannelsSync(() =>
+    runConfig({ kind: "get", key: "codex.host", view: face("codex.host") }, "win32"),
+  ).stderr;
+  expect(inert).toContain("(the stored value is inert on this platform)");
+  expect(inert).toContain("\n  Not supported on Windows: a stored value is inert.\n");
+  expect(inert).not.toContain("Applies");
   // The table is stdout too, and the command hands the renderer the same platform.
   expect(stdoutOf(() => runConfig({ kind: "get", view: face(undefined) }, "win32"))).toBe(
     `${configTableOutput("win32")}\n`,
@@ -902,20 +932,20 @@ test("configTableOutput() takes the terminal's width from the one table seam: CO
   }
 });
 
-/** The base render: the config view at 80 columns on linux, no daemon up, no color. */
+/** The base render: the config view, unbounded, on linux, no daemon up, no color. */
 const PLAIN_TABLE = {
   platform: "linux",
-  width: 80,
+  width: Number.POSITIVE_INFINITY,
   view: CONFIG,
   daemonUp: false,
   profileDaemonUp: false,
   color: false,
 } as const;
 
-/** A key=value row of a rendered table: its star cell and key. */
-const ROW_RE = /^ *([* ]) (\S+)=/;
+/** A key's row of a rendered listing: its star cell and key, then the value column. */
+const ROW_RE = /^ {2}([* ]) (\S+) {2}/;
 
-/** The key a rendered row names; undefined for a heading, a blank, or a continuation line. */
+/** The key a rendered row names; undefined for a title, a blank, or the header. */
 function rowKey(line: string): string | undefined {
   return ROW_RE.exec(line)?.[2];
 }
@@ -927,158 +957,147 @@ function rowIndex(lines: readonly string[], key: string): number {
   return at;
 }
 
-/** Under GLOBAL the group headings come in CONFIG_GROUPS order, each over its keys in registry
- *  order; parsing the rows back pins the grouping, not just presence. */
-function expectGlobalGrouping(lines: readonly string[]): void {
-  const globalAt = lines.findIndex((l) => l.startsWith("GLOBAL"));
-  const groupRe = /^ {2}(\S+):/;
-  const headings = lines.slice(globalAt).flatMap((l) => groupRe.exec(l)?.[1] ?? []);
-  expect(headings).toEqual(
-    CONFIG_GROUPS.filter((g) =>
-      CONFIG_REGISTRY.some((d) => configGroup(d.key) === g && d.scope === "global"),
-    ),
-  );
-  const keysUnder = (group: string): string[] => {
-    const from = lines.findIndex((l, i) => i >= globalAt && groupRe.exec(l)?.[1] === group) + 1;
-    const to = lines.findIndex((l, i) => i >= from && groupRe.test(l));
-    return lines.slice(from, to < 0 ? undefined : to).flatMap((l) => rowKey(l) ?? []);
-  };
-  for (const group of headings) {
-    expect(keysUnder(group)).toEqual(
-      CONFIG_REGISTRY.filter((d) => configGroup(d.key) === group && d.scope === "global").map(
-        (d) => d.key,
-      ),
-    );
-  }
+/** `key`'s row: one line, whatever is stored. */
+function rowOf(lines: readonly string[], key: string): string {
+  return lines[rowIndex(lines, key)] ?? "";
 }
 
-/** The description cells under `key`'s row: the right-column lines starting exactly at `column`,
- *  the `[type]` line dropped. */
-function describeLinesUnder(lines: readonly string[], column: number, key: string): string[] {
-  const out: string[] = [];
-  for (const l of lines.slice(rowIndex(lines, key) + 1)) {
-    if (l.startsWith(" ".repeat(column)) && !l.startsWith(" ".repeat(column + 1))) {
-      out.push(l.slice(column));
-      continue;
-    }
-    if (out.length === 0 && /^ {6}\S/.test(l)) continue;
-    break;
-  }
-  // The right column's `[type]` line sits on the row line, or below it for an overflowing
-  // key=value; either way the description is what remains.
-  return out.filter((l) => !l.startsWith("["));
+/** The keys a listing's rows name, in order. */
+function keysIn(lines: readonly string[]): string[] {
+  return lines.flatMap((l) => rowKey(l) ?? []);
 }
 
-/** Whether the restart line sits under `key`'s row. The right column's cells may wrap before the
- *  restart line, so it is looked for anywhere under the row; a table without the wide stored value
- *  has a narrower column, so the indent is not pinned here. */
-function restartUnder(out: readonly string[], key: string): boolean {
-  const at = out.findIndex((l) => rowKey(l) === key);
-  const under = out.slice(at + 1).findIndex((l) => ROW_RE.test(l) || l === "");
-  return out.slice(at + 1, at + 1 + under).some((l) => l.trim() === "restart the proxy to apply");
+/** The keys of `scope` in registry order: a section's rows. */
+function keysOfScope(scope: ConfigScope): string[] {
+  return CONFIG_REGISTRY.filter((d) => d.scope === scope).map((d) => d.key);
+}
+
+/** A section's lines, from its title to the blank line that ends it. */
+function sectionOf(lines: readonly string[], title: string): string[] {
+  const at = lines.indexOf(title);
+  if (at < 0) throw new Error(`no section '${title}'`);
+  const end = lines.indexOf("", at);
+  return lines.slice(at, end < 0 ? undefined : end);
+}
+
+/** The restart note sits on `key`'s own row. */
+function restartOn(out: readonly string[], key: string): boolean {
+  return rowOf(out, key).endsWith("restart the proxy to apply");
 }
 
 // Stored: a plain flag, a key applied without the daemon, a POSIX-only key on Windows (inert
-// there), the key whose default is a URL too long to share a line with its type, and a model id
-// long enough to push the right column to its 30-column floor.
+// there), a key whose value and default are URLs wider than the value column, a path of wide
+// characters wider than it too, and a long model id.
 
 const WIDE_GLOBAL = {
   "daemon.strict-port": true,
   "shell.launchers": true,
   "codex.host": true,
+  "codex.home": `/${"\u5b57".repeat(16)}`,
   "cost.pricing-url": "https://prices.example/api/v1/models/latest",
   "proxy.alpha-search.model": "gpt-5.6-sol-preview",
 };
 
-test("configTable() renders the header, the groups, and key=value rows with type, default, and description in one 80-column layout", () => {
-  const rendered = configTable(stored(WIDE_GLOBAL), { ...PLAIN_TABLE, platform: "win32" });
-  const lines = rendered.split("\n");
-  // The header's halves pack to the width like words; at 80 the count and the set syntax share
-  // the first line, the rest the second.
-  expect(lines.slice(0, 4)).toEqual([
-    `5 of ${MACHINE_AND_SHARED_KEYS} keys set (*).  |  agent config set <key> <value> (or <key>=<value>)`,
-    "agent config unset <key> reverts",
-    "a profile's own keys: agent profile [<name>] set|unset|get",
+test("configTable() renders one line per key: the header, each section's title over its keys in registry order, and the type and description columns aligned across the whole listing", () => {
+  const lines = configTable(stored(WIDE_GLOBAL), { ...PLAIN_TABLE, platform: "win32" }).split("\n");
+  expect(lines.slice(0, 3)).toEqual([
+    `6 of ${MACHINE_AND_SHARED_KEYS} keys set (*).  Verbs and rules: agent config --help`,
     "",
+    "Shared defaults",
   ]);
-  expectGlobalGrouping(lines);
-  const row = (key: string): string => lines[rowIndex(lines, key)] ?? "";
-  // The right column starts where the stored row's `[type]` does, and every type cell in the
-  // table shares that column; nothing runs past the width.
-  const column = row("daemon.strict-port").indexOf("[");
-  expect(column).toBeGreaterThan(2);
-  for (const def of CONFIG_REGISTRY.filter((d) => d.scope !== "profile")) {
-    const typeLine =
-      lines.slice(rowIndex(lines, def.key)).find((l) => l.includes(`[${def.type}]`)) ?? "";
-    expect(typeLine.indexOf("[")).toBe(column);
+  expect(keysIn(sectionOf(lines, "Shared defaults"))).toEqual(keysOfScope("profile-default"));
+  expect(lines[lines.indexOf("Global") - 1]).toBe("");
+  expect(keysIn(sectionOf(lines, "Global"))).toEqual(keysOfScope("global"));
+  // The header, a blank, two titles, a blank between the sections, and one line per key.
+  expect(lines).toHaveLength(MACHINE_AND_SHARED_KEYS + 5);
+  // The type cell starts at one column in every row, and so does the description after it; the
+  // value column starts after the widest key. An index is in code units, so a column is the width
+  // of the text before it: the wide-character row measures as the terminal shows it.
+  const listed = CONFIG_REGISTRY.filter((d) => d.scope !== "profile");
+  const row = (def: ConfigKeyDef): string => rowOf(lines, def.key);
+  const columnAt = (line: string, index: number): number => stringWidth(line.slice(0, index));
+  const typeIndex = (def: ConfigKeyDef): number => row(def).indexOf(`  ${def.type}  `) + 2;
+  const describeIndex = (def: ConfigKeyDef): number =>
+    row(def).indexOf(def.describe, typeIndex(def));
+  const first = listed[0] ?? registryEntry("daemon.port");
+  const typeColumn = columnAt(row(first), typeIndex(first));
+  const describeColumn = columnAt(row(first), describeIndex(first));
+  const valueColumn = 4 + Math.max(...listed.map((d) => d.key.length)) + 2;
+  expect(typeColumn).toBeGreaterThan(valueColumn);
+  for (const def of listed) {
+    expect(columnAt(row(def), typeIndex(def)), def.key).toBe(typeColumn);
+    expect(columnAt(row(def), describeIndex(def)), def.key).toBe(describeColumn);
   }
-  // Right-column cells pack to the width like words; nothing runs past the cap.
-  expect(lines.filter((l) => l.length > PLAIN_TABLE.width)).toEqual([]);
-  // A stored key: the star, the stored value, its type, and its bare default.
-  expect(row("daemon.strict-port")).toBe(
-    `${"  * daemon.strict-port=true".padEnd(column)}[bool] default false`,
-  );
-  // An unset key shows its built-in default as the value, no star, no `default` cell.
-  expect(row("daemon.port")).toBe(`${"    daemon.port=4141".padEnd(column)}[1-65535]`);
+  const valueCell = (key: ConfigKey): string =>
+    rowOf(lines, key)
+      .slice(valueColumn, typeIndex(registryEntry(key)))
+      .trimEnd();
+  // A stored key: the star, the stored value, and the built-in default it replaced.
+  expect(rowOf(lines, "daemon.strict-port").startsWith("  * daemon.strict-port  ")).toBe(true);
+  expect(valueCell("daemon.strict-port")).toBe("true (default false)");
+  expect(valueCell("proxy.alpha-search.model")).toBe("gpt-5.6-sol-preview (default gpt-small)");
+  // An unset key shows its built-in default as the value, no star, no `default` note.
+  expect(rowOf(lines, "daemon.port").startsWith("    daemon.port  ")).toBe(true);
+  expect(valueCell("daemon.port")).toBe("4141");
   // No stored value and no built-in default: `<unset>`.
-  expect(row("proxy.claude-auto-model")).toBe(
-    `${"    proxy.claude-auto-model=<unset>".padEnd(column)}[model id]`,
+  expect(valueCell("proxy.claude-auto-model")).toBe("<unset>");
+  // A URL keeps its host and its file around an ellipsis (16 and 13 columns of the 32), the
+  // default it hides too; the budget is terminal columns, so a path of 16 wide characters keeps 7
+  // and 6, each edge dropping the character it would split, and never splits one.
+  expect(valueCell("cost.pricing-url")).toBe(
+    "https://prices.e...models/latest (default https://openrout...api/v1/models)",
   );
-  // A key=value too long for the column keeps its own line; its right column starts below,
-  // and a cell that will not fit beside the type moves down again, the URL split at the edge
-  // under its `default` label.
-  const url = rowIndex(lines, "cost.pricing-url");
-  expect(lines[url]).toBe(`  * cost.pricing-url=${WIDE_GLOBAL["cost.pricing-url"]}`);
-  expect(lines[url + 1]).toBe(`${" ".repeat(column)}[url]`);
-  expect(lines[url + 2]).toBe(`${" ".repeat(column)}default`);
-  const urlLines = lines.slice(url + 3, url + 5);
-  expect(urlLines.every((l) => l.startsWith(" ".repeat(column + 2)))).toBe(true);
-  expect(urlLines.map((l) => l.trim()).join("")).toBe(OPENROUTER_MODELS_URL);
-  // A stored POSIX-only value on Windows is still starred (it IS stored) and named inert, the
-  // note packed onto the next line where it does not fit beside the type and default.
-  expect(row("codex.host")).toBe(`${"  * codex.host=true".padEnd(column)}[bool] default false`);
-  expect(lines[rowIndex(lines, "codex.host") + 1]).toBe(
-    `${" ".repeat(column)}(inert on this platform)`,
+  expect(valueCell("codex.home")).toBe(
+    `/${"\u5b57".repeat(7)}...${"\u5b57".repeat(6)} (default auto)`,
   );
-  // The description follows the type line at the column. The stored model id above has pushed the
-  // right column down to its 30-column floor, and every registry describe still takes ONE line
-  // there, so `agent config` never wraps a description at 80 columns whatever value is stored.
-  expect(column).toBe(PLAIN_TABLE.width - 30);
-  // Among the UNSTORED keys, whose right column is the type line and the description only.
-  const unstored = CONFIG_REGISTRY.filter((d) => d.scope !== "profile" && !(d.key in WIDE_GLOBAL));
-  for (const def of unstored) {
-    expect(describeLinesUnder(lines, column, def.key), def.key).toEqual([def.describe]);
-  }
+  // A stored POSIX-only value on Windows is still starred (it IS stored) and named inert after
+  // its description, the one column that pads only when a note follows.
+  const describeWidth = Math.max(...listed.map((d) => d.describe.length));
+  expect(rowOf(lines, "codex.host").startsWith("  * codex.host  ")).toBe(true);
+  expect(valueCell("codex.host")).toBe("true (default false)");
+  expect(rowOf(lines, "codex.host").slice(describeColumn)).toBe(
+    `${"Codex home per host (POSIX)".padEnd(describeWidth)}  inert on this platform`,
+  );
+  expect(rowOf(lines, "daemon.strict-port").endsWith("Busy port fails (default only)")).toBe(true);
 });
 
-test("configTable() prints the restart line under a stored key only when a daemon that read it at launch is up", () => {
+test("the registry keeps the listing's budget: every describe fits 30 columns and every type 14, and the keys are alphabetical, which is each section's order", () => {
+  for (const def of CONFIG_REGISTRY) {
+    expect(stringWidth(def.describe), `${def.key}: ${def.describe}`).toBeLessThanOrEqual(30);
+    expect(stringWidth(def.type), `${def.key}: ${def.type}`).toBeLessThanOrEqual(14);
+  }
+  const keys = CONFIG_REGISTRY.map((d) => d.key);
+  expect(keys).toEqual([...keys].sort());
+});
+
+test("configTable() prints the restart note on a stored key's row only when a daemon that read it at launch is up", () => {
   const data = stored(WIDE_GLOBAL);
-  // With no daemon the restart line never prints; with one, only a stored key the daemon read
+  // With no daemon the restart note never prints; with one, only a stored key the daemon read
   // at launch (projected or restartToApply) gets it -- not a stored key applied another way.
   expect(configTable(data, { ...PLAIN_TABLE, platform: "win32" })).not.toContain(
     "restart the proxy to apply",
   );
   const live = configTable(data, { ...PLAIN_TABLE, platform: "win32", daemonUp: true }).split("\n");
-  expect(restartUnder(live, "daemon.strict-port")).toBe(true);
-  expect(restartUnder(live, "shell.launchers")).toBe(false);
+  expect(restartOn(live, "daemon.strict-port")).toBe(true);
+  expect(restartOn(live, "shell.launchers")).toBe(false);
   // A value from the selected profile's section is read by THAT daemon: another daemon being up
-  // earns it no restart line, its own does; a global-map value still follows any daemon.
+  // earns it no restart note, its own does; a global-map value still follows any daemon.
   const overridden = stored(
     { ...WIDE_GLOBAL, "proxy.alpha-search.model": "gpt-5" },
     { work: { "proxy.small-model": "gpt-5-codex" } },
   );
-  const lineFor = (profileDaemonUp: boolean, key: string): boolean => {
+  const noteFor = (profileDaemonUp: boolean, key: string): boolean => {
     const out = configTable(overridden, {
       ...PLAIN_TABLE,
       view: { kind: "profile", profile: WORK },
       daemonUp: true,
       profileDaemonUp,
     }).split("\n");
-    return restartUnder(out, key);
+    return restartOn(out, key);
   };
-  expect(lineFor(false, "proxy.small-model")).toBe(false);
-  expect(lineFor(true, "proxy.small-model")).toBe(true);
-  expect(lineFor(false, "proxy.alpha-search.model")).toBe(true);
+  expect(noteFor(false, "proxy.small-model")).toBe(false);
+  expect(noteFor(true, "proxy.small-model")).toBe(true);
+  expect(noteFor(false, "proxy.alpha-search.model")).toBe(true);
 });
 
 /** The first registry key of `scope`; a profile-default one must carry a built-in default. */
@@ -1091,100 +1110,58 @@ function firstKeyOf(scope: ConfigScope): ConfigKeyDef {
   return def;
 }
 
-/** The keys a listing's rows name, in order. */
-function keysIn(lines: readonly string[]): string[] {
-  return lines.flatMap((l) => rowKey(l) ?? []);
-}
-
-/** `key`'s row with the two lines under it, where its cells may have wrapped. */
-function rowOf(lines: readonly string[], key: string): string {
-  return lines
-    .slice(lines.findIndex((l) => rowKey(l) === key))
-    .slice(0, 3)
-    .join("\n");
-}
-
 /** The keyless get's stdout, by line. */
 function listing(view: ConfigView): string[] {
   return stdoutOf(() => runConfig({ kind: "get", view })).split("\n");
 }
 
-/** A profile's listing from its PROFILE banner on; it carries no GLOBAL or SHARED DEFAULTS section. */
+/** A profile's listing from its title on: its own keys, then the shared defaults; no Global section. */
 function profileView(profile: Profile): string[] {
   const lines = listing({ kind: "profile", profile });
-  const profileAt = lines.findIndex((l) => l.startsWith("PROFILE "));
-  expect(profileAt).toBeGreaterThan(0);
-  expect(lines.filter((l) => l.startsWith("GLOBAL") || l.startsWith("SHARED DEFAULTS"))).toEqual(
-    [],
-  );
-  return lines.slice(profileAt);
+  const title = `Profile ${profile ?? "default"}`;
+  expect(lines.indexOf(title)).toBeGreaterThan(0);
+  expect(lines).not.toContain("Global");
+  return lines.slice(lines.indexOf(title));
 }
 
-/** The config listing's SHARED DEFAULTS and GLOBAL sections; it carries no PROFILE banner. */
+/** The config listing's Shared defaults and Global sections; it carries no Profile section. */
 function configView(): { shared: string[]; global: string[] } {
   const lines = listing(CONFIG);
-  const sharedAt = lines.findIndex((l) => l.startsWith("SHARED DEFAULTS"));
-  const globalAt = lines.findIndex((l) => l.startsWith("GLOBAL"));
-  expect(sharedAt).toBeGreaterThan(0);
-  expect(globalAt).toBeGreaterThan(sharedAt);
-  expect(lines.filter((l) => l.startsWith("PROFILE "))).toEqual([]);
-  return { shared: lines.slice(sharedAt, globalAt), global: lines.slice(globalAt) };
+  expect(lines.filter((l) => l.startsWith("Profile "))).toEqual([]);
+  return { shared: sectionOf(lines, "Shared defaults"), global: sectionOf(lines, "Global") };
 }
 
-/** The registry's keys of `scope`, group by group in CONFIG_GROUPS order. */
-function keysByGroup(scope: ConfigScope): string[] {
-  return CONFIG_GROUPS.flatMap((g) =>
-    CONFIG_REGISTRY.filter((d) => configGroup(d.key) === g && d.scope === scope).map((d) => d.key),
-  );
-}
+// A profile's view lists its own keys, then the shared defaults as it resolves them; the config
+// view lists the shared defaults, then the global keys.
 
-// A profile's view lists its own keys, then each profile-default group under a heading; the
-// config view lists the profile-default groups, then the global keys group by group.
-
-/** The shared defaults, as the config view's SHARED DEFAULTS section lists them. */
-const SHARED_DEFAULT_KEYS = keysByGroup("profile-default");
+/** The shared defaults, as the config view's Shared defaults section lists them. */
+const SHARED_DEFAULT_KEYS = keysOfScope("profile-default");
 
 /** A profile's own keys, then the shared defaults. */
-const PROFILE_VIEW_KEYS = [
-  ...CONFIG_REGISTRY.filter((d) => d.scope === "profile").map((d) => d.key),
-  ...SHARED_DEFAULT_KEYS,
-];
+const PROFILE_VIEW_KEYS = [...keysOfScope("profile"), ...SHARED_DEFAULT_KEYS];
 
-/** The config view's GLOBAL section. */
-const GLOBAL_VIEW_KEYS = keysByGroup("global");
+/** The config view's Global section. */
+const GLOBAL_VIEW_KEYS = keysOfScope("global");
 
-/** Every group a profile-default key belongs to. */
-const PROFILE_DEFAULT_GROUPS = profileDefaultGroups();
-
-/** Each profile-default group's PROFILE heading names what reads the value for the profile: the
- *  registry's consumer note (PROFILE_DEFAULT_CONSUMERS), so the heading and the registry cannot
- *  drift apart. */
-function headingRe(group: ProfileDefaultGroup): RegExp {
-  return new RegExp(
-    `^  ${group}: +\\(${RegExp.escape(PROFILE_DEFAULT_CONSUMERS[group])}; the shared default is agent config's\\)$`,
-    "m",
-  );
-}
-
-test("the keyless get lists one view: PROFILE holds the profile keys and the profile-default groups as this profile resolves them; the config view holds SHARED DEFAULTS and GLOBAL", () => {
+test("the keyless get lists one view: Profile <name> holds the profile keys then the shared defaults as this profile resolves them; the config view holds Shared defaults and Global", () => {
   tmpHome();
   createWorkProfile();
   const own = firstKeyOf("profile");
   const machine = firstKeyOf("global");
   const shared = firstKeyOf("profile-default");
-  const sharedDefault = formatConfigValue(configDefaultValue(shared) ?? "");
-  // The command takes the terminal's width; a wide one keeps every heading on one line.
+  const builtIn = formatConfigValue(configDefaultValue(shared) ?? "");
+  // A second value of the key's domain, so an override and the layer it hides read apart.
+  const other = formatConfigValue(shared.parse(ROUND_TRIP_RAW[shared.key]));
+  expect(other).not.toBe(builtIn);
+  // The command takes the terminal's width; a wide one keeps every row whole.
   process.env.COLUMNS = "200";
 
-  // Nothing stored: each view lists its keys and none of the other's; the shared key sits under
-  // PROFILE unstarred, with no origin cell.
+  // Nothing stored: each view lists its keys and none of the other's; the shared key's row is
+  // unstarred, with no layer note.
   const empty = profileView(null);
   expect(keysIn(empty)).toEqual(PROFILE_VIEW_KEYS);
-  for (const group of PROFILE_DEFAULT_GROUPS) {
-    expect(empty.join("\n"), group).toMatch(headingRe(group));
-  }
-  expect(rowOf(empty, shared.key).startsWith(`    ${shared.key}=`)).toBe(true);
-  expect(rowOf(empty, shared.key)).not.toContain("(shared default)");
+  expect(rowOf(empty, shared.key).startsWith(`    ${shared.key}  `)).toBe(true);
+  expect(rowOf(empty, shared.key)).not.toContain("(shared)");
   expect(keysIn(empty)).toContain(own.key);
   const emptyConfig = configView();
   expect(keysIn(emptyConfig.shared)).toEqual(SHARED_DEFAULT_KEYS);
@@ -1192,18 +1169,19 @@ test("the keyless get lists one view: PROFILE holds the profile keys and the pro
   expect(keysIn(emptyConfig.global)).toContain(machine.key);
 
   // Set through `agent config` (the shared default): every profile inherits it, starred and
-  // marked (shared default); under SHARED DEFAULTS it is the starred row itself, no origin cell,
-  // and the key has no row under GLOBAL.
-  runConfig({ kind: "set", key: shared.key, value: sharedDefault, view: CONFIG, dryRun: false });
+  // marked (shared); under Shared defaults it is the starred row itself, naming the built-in
+  // default it replaced, and the key has no row under Global.
+  runConfig({ kind: "set", key: shared.key, value: other, view: CONFIG, dryRun: false });
   for (const profile of [null, WORK]) {
     const v = profileView(profile);
-    expect(v[0]?.startsWith(`PROFILE ${profile ?? "default"}`)).toBe(true);
-    expect(rowOf(v, shared.key)).toContain(`  * ${shared.key}=${sharedDefault}`);
-    expect(rowOf(v, shared.key)).toContain("(shared default)");
+    expect(v[0]).toBe(`Profile ${profile ?? "default"}`);
+    expect(rowOf(v, shared.key).startsWith(`  * ${shared.key}  `)).toBe(true);
+    expect(rowOf(v, shared.key)).toContain(`${other} (shared)`);
   }
   const sharedRow = rowOf(configView().shared, shared.key);
-  expect(sharedRow).toContain(`  * ${shared.key}=${sharedDefault}`);
-  expect(sharedRow).not.toContain("(shared default)");
+  expect(sharedRow.startsWith(`  * ${shared.key}  `)).toBe(true);
+  expect(sharedRow).toContain(`${other} (default ${builtIn})`);
+  expect(sharedRow).not.toContain("(shared)");
   expect(keysIn(configView().global)).not.toContain(shared.key);
   expect(listing(CONFIG)[0]).toMatch(new RegExp(`^1 of ${MACHINE_AND_SHARED_KEYS} keys set`));
 
@@ -1212,84 +1190,45 @@ test("the keyless get lists one view: PROFILE holds the profile keys and the pro
   runConfig({
     kind: "set",
     key: shared.key,
-    value: sharedDefault,
+    value: builtIn,
     view: { kind: "profile", profile: WORK },
     dryRun: false,
   });
   const work = profileView(WORK);
-  expect(rowOf(work, shared.key)).toContain(`  * ${shared.key}=${sharedDefault}`);
-  expect(rowOf(work, shared.key)).toContain(`(overrides the shared default ${sharedDefault})`);
-  expect(rowOf(work, shared.key)).not.toContain("(shared default)");
-  expect(rowOf(profileView(null), shared.key)).toContain("(shared default)");
+  expect(rowOf(work, shared.key).startsWith(`  * ${shared.key}  `)).toBe(true);
+  expect(rowOf(work, shared.key)).toContain(`${builtIn} (default ${other})`);
+  expect(rowOf(work, shared.key)).not.toContain("(shared)");
+  expect(rowOf(profileView(null), shared.key)).toContain(`${other} (shared)`);
   expect(listing({ kind: "profile", profile: WORK })[0]).toMatch(
     new RegExp(`^1 of ${PROFILE_VIEW_KEYS.length} keys set`),
   );
 
-  // With the shared default gone the override hides the built-in default, named once: no
-  // `default` cell beside it.
+  // With the shared default gone the override hides the built-in default, and names that one.
   runConfig({ kind: "unset", key: shared.key, view: CONFIG, dryRun: false });
-  const overrideRow = rowOf(profileView(WORK), shared.key);
-  expect(overrideRow).toContain(`  * ${shared.key}=${sharedDefault}`);
-  expect(overrideRow).toContain(`(overrides the built-in default ${sharedDefault})`);
-  expect(overrideRow).not.toContain(`default ${sharedDefault} `);
+  expect(rowOf(profileView(WORK), shared.key)).toContain(`${builtIn} (default ${builtIn})`);
 });
 
-test("configTable() narrows with the width: the header packs to it, the right column stacks under the key row at 40, and nothing runs past it: a lead wider than the terminal splits at the edge", () => {
-  const at = (width: number): string[] =>
-    configTable(stored({ "daemon.strict-port": true }), { ...PLAIN_TABLE, width }).split("\n");
-  const headers: [number, string[]][] = [
-    [
-      60,
-      [
-        `1 of ${MACHINE_AND_SHARED_KEYS} keys set (*).`,
-        "agent config set <key> <value> (or <key>=<value>)",
-        "agent config unset <key> reverts",
-        "a profile's own keys: agent profile [<name>] set|unset|get",
-        "",
-      ],
-    ],
-    [
-      40,
-      [
-        `1 of ${MACHINE_AND_SHARED_KEYS} keys set (*).`,
-        "agent config set <key> <value> (or",
-        "<key>=<value>)",
-        "agent config unset <key> reverts",
-        "a profile's own keys: agent profile",
-        "[<name>] set|unset|get",
-        "",
-      ],
-    ],
-  ];
-  for (const [width, header] of headers) {
-    expect(at(width).slice(0, header.length), String(width)).toEqual(header);
-  }
-  // Nothing runs past the width at either: a key=value lead wider than the terminal splits at
-  // the edge, with its remainder on the next line.
-  expect(at(60).filter((l) => l.length > 60)).toEqual([]);
-  const out = at(40);
-  expect(out.filter((l) => l.length > 40)).toEqual([]);
-  const urlLead = out.indexOf("    cost.pricing-url=https://openrouter.");
-  expect(urlLead).toBeGreaterThan(0);
-  expect(out[urlLead + 1]).toBe("      ai/api/v1/models");
-  // The right column stacks under each key row at a six-space indent.
-  const strict = out.indexOf("  * daemon.strict-port=true");
-  expect(strict).toBeGreaterThan(0);
-  expect(out[strict + 1]).toBe("      [bool] default false");
-  const strictDescribe = CONFIG_REGISTRY.find((d) => d.key === "daemon.strict-port")?.describe;
-  expect(out[strict + 2]).toBe(`      ${strictDescribe}`);
-  // A banner whose title leaves the note too little room stacks it under the title instead of
-  // running past the width: the longest profile name fills the width on its own.
-  const longName = parseProfileName("a".repeat(32));
-  const long = configTable(stored({}, { [longName]: {} }), {
-    ...PLAIN_TABLE,
-    width: 40,
-    view: { kind: "profile", profile: longName },
-  }).split("\n");
-  const bannerAt = long.findIndex((l) => l.startsWith("PROFILE "));
-  expect(long[bannerAt]).toBe(`PROFILE ${longName}`);
-  expect(long[bannerAt + 1]?.startsWith("      (this profile's keys;")).toBe(true);
-  expect(long.slice(bannerAt, bannerAt + 4).filter((l) => l.length > 40)).toEqual([]);
+test("configTable() never wraps: a width cuts every line at it, the header included, each cut line the unbounded line's prefix, a painted line cut at the same column, and a wide character astride the cut left out", () => {
+  // ASCII only, so a column is a character and the expected cut is a plain slice.
+  const ascii = stored({
+    "daemon.strict-port": true,
+    "cost.pricing-url": WIDE_GLOBAL["cost.pricing-url"],
+  });
+  const whole = configTable(ascii, PLAIN_TABLE).split("\n");
+  const cut = configTable(ascii, { ...PLAIN_TABLE, width: 40 }).split("\n");
+  expect(whole.some((l) => l.length > 40)).toBe(true);
+  expect(cut).toEqual(whole.map((line) => line.slice(0, 40).trimEnd()));
+  expect(cut[0]).not.toBe(whole[0]);
+  expect(cut).toContain("Shared defaults");
+  const painted = configTable(ascii, { ...PLAIN_TABLE, width: 40, color: true });
+  expect(painted.split("\n").map((line) => stripVTControlCharacters(line).trimEnd())).toEqual(cut);
+  // The wide-character path's first character spans the two columns after its slash, so a cut
+  // through it drops it and a cut right after it keeps it whole.
+  const wideRow = (width: number): string =>
+    rowOf(configTable(stored(WIDE_GLOBAL), { ...PLAIN_TABLE, width }).split("\n"), "codex.home");
+  const slash = wideRow(Number.POSITIVE_INFINITY).indexOf("/");
+  expect(wideRow(slash + 2).endsWith("  /")).toBe(true);
+  expect(wideRow(slash + 3).endsWith("  /\u5b57")).toBe(true);
 });
 
 test("projectedProxyConfig(): force keys always project (built-in default or stored), opt-in keys and catalog defaults project a stored value and clear their path otherwise, per profile, along the registry's paths; internal keys never leak", () => {

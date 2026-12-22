@@ -1,23 +1,22 @@
 // The listing a keyless `get` prints, in the view of the face that asked: the machine's keys and
-// the shared defaults (`agent config`, whose `--help` prints the same table), or one profile's keys
-// with their overrides. The verbs are config.ts's; the key registry is src/store/config_registry.ts.
-import stringWidth from "string-width";
-import { colorEnabled, paintFor, plainText } from "../../lib/terminal/ansi.ts";
-import { terminalWidth, wrapMessage } from "../../lib/terminal/wrap.ts";
+// the shared defaults (`agent config`, whose `--help` prints the same listing), or one profile's
+// keys with their overrides. One line per key in four aligned columns (key, value, type,
+// description) and a rare note after them, never wrapped: the scoping rules are `--help`'s
+// (config.ts) and a key's long form is `get <key>`'s. The verbs are config.ts's; the key registry
+// is src/store/config_registry.ts.
+import cliTruncate from "cli-truncate";
+import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
+import { formatTable, type TableRow } from "../../lib/terminal/table.ts";
+import { terminalWidth } from "../../lib/terminal/wrap.ts";
 import { anyTrackedDaemonAlive, trackedDaemonAlive } from "../../proxy/daemon.ts";
 import {
-  CONFIG_GROUPS,
   CONFIG_REGISTRY,
-  type ConfigGroup,
   type ConfigKeyDef,
   type ConfigScope,
   type ConfigValue,
   type ConfigValueTypes,
   configDefaultValue,
-  configGroup,
-  isProxyProjected,
-  PROFILE_DEFAULT_CONSUMERS,
-  profileDefaultGroups,
+  daemonReadsAtLaunch,
 } from "../../store/config_registry.ts";
 import {
   CopilotEnvConfig,
@@ -42,98 +41,72 @@ export function viewProfile(view: ConfigView): Profile {
   return view.kind === "config" ? null : view.profile;
 }
 
-/** A lead that leaves the right column fewer than this goes on its own line instead. */
-const MIN_RIGHT_COLUMNS = 30;
-
-/** Indent of a right column stacked under its key row on a narrow terminal. */
-const STACKED_INDENT = 6;
-
-/** A group heading and its rows sit one level under the GLOBAL banner; profile rows sit directly under theirs. */
-const GROUP_INDENT = 2;
-
 /** For a key that is unset AND has no built-in default. */
 const UNSET_VALUE = "<unset>";
 
-/** Beside a stored key a live daemon read at launch; the daemonUp flags say which daemon counts. */
-const RESTART_LINE = "restart the proxy to apply";
+/** A value wider than this (a URL, a path) shows its ends around the ellipsis; `get <key>` prints it whole. */
+const VALUE_COLUMNS = 32;
 
-/** Between the header's parts, on one line. */
-const HEADER_GAP = "  |  ";
+/** Between a wide value's ends. */
+const ELLIPSIS = "...";
 
-/** Never splits an item: one longer than `columns` stands on its own line. The one wrap rule for
- *  the header's parts, the description's words, and the right column's cells alike. */
-function packToWidth<T>(items: T[], length: (item: T) => number, columns: number, gap = 1): T[][] {
-  const lines: T[][] = [];
-  let current: T[] = [];
-  let used = 0;
-  for (const item of items) {
-    if (current.length > 0 && used + gap + length(item) > columns) {
-      lines.push(current);
-      current = [];
-      used = 0;
-    }
-    used += (current.length > 0 ? gap : 0) + length(item);
-    current.push(item);
-  }
-  lines.push(current);
-  return lines;
-}
+/** After the description of a stored key a live daemon read at launch; the daemonUp flags say which daemon counts. */
+const RESTART_NOTE = "restart the proxy to apply";
+
+/** After the description of a stored POSIX-only value on Windows. */
+const INERT_NOTE = "inert on this platform";
+
+/** Beside the value of a shared key's row under a profile, when it follows the stored shared default. */
+const SHARED_NOTE = "(shared)";
+
+/** The profile-default keys: the config view's first section, a profile's second, as it resolves them. */
+const SHARED_TITLE = "Shared defaults";
+
+/** The global keys: the config view's second section. */
+const GLOBAL_TITLE = "Global";
 
 type Paint = ReturnType<typeof paintFor>;
 
-interface Cell {
-  text: string;
-  paint: (text: string) => string;
-}
-
-/** A key as the listing reads it for the view: its resolution, whether it is stored, its
- *  built-in default, the value as shown, and the width of its `key=value` lead. */
+/** A key as the listing reads it for the view: its resolution, whether it is stored, and its
+ *  built-in default. */
 interface ConfigRow {
   def: ConfigKeyDef;
   resolved: ResolvedSetting<ConfigValue>;
   stored: boolean;
   fallback: ConfigValue | undefined;
-  value: string;
-  indent: number;
-  leadLength: number;
-}
-
-/** Where the right column starts, how wide it is, and its indent under a lead that did not fit. */
-interface TableColumns {
-  width: number;
-  column: number;
-  rightWidth: number;
-  indent: string;
 }
 
 interface ConfigTableOptions {
   /** The inert note's test seam: a POSIX-only key's stored value is inert on win32. */
   platform: NodeJS.Platform;
 
-  /** Columns to lay out in; infinite off a TTY, so nothing wraps. */
+  /** Columns to cut every line at; infinite off a TTY, so nothing is cut. */
   width: number;
 
   /** Which face is listing: the config view (the shared defaults, then the machine's keys) or one profile's. */
   view: ConfigView;
 
-  /** Any tracked daemon is alive: a stored value from the global map earns the restart line. */
+  /** Any tracked daemon is alive: a stored value from the global map earns the restart note. */
   daemonUp: boolean;
 
-  /** The viewed profile's own daemon is alive: a stored value from its section earns the restart line. */
+  /** The viewed profile's own daemon is alive: a stored value from its section earns the restart note. */
   profileDaemonUp: boolean;
 
   /** colorEnabled() at the command edge; plain off a TTY. */
   color: boolean;
 }
 
-/** What every row and banner shares: the view and the daemons (`opts`), the columns, the palette,
- *  and the shared layer a profile override hides (the global map's value, else the built-in
- *  default). */
+/** What every row shares: the view and the daemons (`opts`), the palette, and the shared layer a
+ *  profile override hides (the global map's value, else the built-in default). */
 interface TableContext {
   opts: ConfigTableOptions;
-  columns: TableColumns;
   paint: Paint;
   globalLayer: Partial<ConfigValueTypes>;
+}
+
+interface Section {
+  title: string;
+  rows: ConfigRow[];
 }
 
 function configRows(data: CopilotEnvConfigData, opts: ConfigTableOptions): ConfigRow[] {
@@ -141,253 +114,125 @@ function configRows(data: CopilotEnvConfigData, opts: ConfigTableOptions): Confi
   const excludedScope: ConfigScope = opts.view.kind === "config" ? "profile" : "global";
   return CONFIG_REGISTRY.filter((def) => def.scope !== excludedScope).map((def) => {
     const resolved = resolveSettingIn(data, def.key, { profile });
-    const stored = isStoredSource(resolved.source);
-    const fallback = configDefaultValue(def);
-    const value = resolved.value === undefined ? UNSET_VALUE : formatConfigValue(resolved.value);
-    const indent = def.scope === "profile" ? 0 : GROUP_INDENT;
     return {
       def,
       resolved,
-      stored,
-      fallback,
-      value,
-      indent,
-      leadLength: indent + 2 + stringWidth(`${def.key}=${value}`),
+      stored: isStoredSource(resolved.source),
+      fallback: configDefaultValue(def),
     };
   });
 }
 
-/** The key=value column is the longest lead that still leaves the right column
- *  MIN_RIGHT_COLUMNS; a longer one (a URL) gets its own line, split at the width when it is
- *  wider still, with its right column below. When none fits, every right column stacks at
- *  STACKED_INDENT and takes what is left of the width. */
-function tableColumns(rows: readonly ConfigRow[], width: number): TableColumns {
-  const fitting = rows
-    .map((row) => row.leadLength)
-    .filter((n) => n + 2 + MIN_RIGHT_COLUMNS <= width);
-  const column = fitting.length > 0 ? Math.max(...fitting) + 2 : STACKED_INDENT;
-  return { width, column, rightWidth: Math.max(width - column, 1), indent: " ".repeat(column) };
+/** `value` within VALUE_COLUMNS: its head and tail around the ellipsis, measured in terminal
+ *  columns, so a URL keeps its host and its file. A wide character astride an edge is left out,
+ *  so the result may be narrower than the budget, never wider. */
+function elided(value: string): string {
+  return cliTruncate(value, VALUE_COLUMNS, { position: "middle", truncationCharacter: ELLIPSIS });
 }
 
-function fit(text: string, width: number): string[] {
-  return wrapMessage(text, Number.isFinite(width) ? width : null).split("\n");
+/** `line` cut at `width` columns with its paint kept balanced; a null width cuts nothing. Here
+ *  and not in wrap.ts: that module is in the daemon's import closure, and the daemon ships
+ *  without this package. */
+function cut(line: string, width: number | null): string {
+  if (width === null) return line;
+  return cliTruncate(line, width, { truncationCharacter: "" });
 }
 
-/** A lead with its right column beside it when it fits, below it when not; a cell wider than
- *  the right column (a URL) splits at its edge. */
-function layoutRow(
-  lead: string,
-  leadLength: number,
-  right: readonly string[],
-  columns: TableColumns,
-): string[] {
-  const [first = "", ...rest] = right.flatMap((line) => fit(line, columns.rightWidth));
-  if (leadLength + 2 > columns.column) {
-    return [...fit(lead, columns.width), ...[first, ...rest].map((line) => columns.indent + line)];
-  }
-  return [
-    `${lead}${" ".repeat(columns.column - leadLength)}${first}`,
-    ...rest.map((line) => columns.indent + line),
-  ];
+/** The layer a stored row hides, named beside its value: the built-in default under `agent config`
+ *  and for a profile's own key. Under a profile a shared key's row says `(shared)` when it follows
+ *  the stored shared default; an override names the shared default when one is stored, else the
+ *  built-in default. Null when nothing is hidden. */
+function layerNote(row: ConfigRow, ctx: TableContext): string | null {
+  if (!row.stored) return null;
+  const inherits = row.def.scope === "profile-default" && ctx.opts.view.kind === "profile";
+  if (inherits && row.resolved.source === "global") return SHARED_NOTE;
+  const hidden = inherits ? (ctx.globalLayer[row.def.key] ?? row.fallback) : row.fallback;
+  return hidden === undefined ? null : `(default ${elided(formatConfigValue(hidden))})`;
 }
 
-function wrapNote(note: string, ctx: TableContext): string[] {
-  return packToWidth(note.split(" "), stringWidth, ctx.columns.rightWidth).map((words) =>
-    ctx.paint.dim(words.join(" ")),
-  );
-}
-
-/** What an override hides: the shared default's value, else the built-in default. */
-function overrideNote(shared: ConfigValue | undefined, fallback: ConfigValue | undefined): string {
-  if (shared === undefined) {
-    const builtIn = fallback === undefined ? UNSET_VALUE : formatConfigValue(fallback);
-    return `(overrides the built-in default ${builtIn})`;
-  }
-  return `(overrides the shared default ${formatConfigValue(shared)})`;
-}
-
-/** The row's cells before its description: the type, the default it hides, where its value came
- *  from, and whether it is inert here. In a profile's view a profile-default row names where its
- *  value came from: the shared default (`(shared default)`), or its own section, which then names
- *  the layer it hides once: the shared default's value, or the built-in default in place of the
- *  `default` cell. In the config view the row IS the shared default, and the star alone says it
- *  is stored. */
-function rowCells(row: ConfigRow, ctx: TableContext): Cell[] {
-  const { def } = row;
-  const { paint } = ctx;
-  const cells: Cell[] = [{ text: `[${def.type}]`, paint: plainText }];
-  const inherits = def.scope === "profile-default" && ctx.opts.view.kind === "profile";
-  const overrides = inherits && row.resolved.source === "profile";
-  const shared = inherits ? ctx.globalLayer[def.key] : undefined;
-  if (row.stored && row.fallback !== undefined && !(overrides && shared === undefined)) {
-    cells.push({
-      text: `default ${formatConfigValue(row.fallback)}`,
-      paint: (text) => paint.dim(paint.green(text)),
-    });
-  }
-  if (overrides) {
-    cells.push({ text: overrideNote(shared, row.fallback), paint: paint.dim });
-  } else if (inherits && row.resolved.source === "global") {
-    cells.push({ text: "(shared default)", paint: paint.dim });
-  }
-  if (isStoredValueInert(def, row.resolved, ctx.opts.platform)) {
-    cells.push({ text: "(inert on this platform)", paint: paint.dim });
-  }
-  return cells;
-}
-
-/** The value as the lead shows it: dim when unset, bold green when stored, green when a default. */
+/** The value as shown: dim when unset, bold green when stored, green when a default. */
 function shownValue(row: ConfigRow, paint: Paint): string {
-  if (row.value === UNSET_VALUE) return paint.dim(UNSET_VALUE);
-  if (row.stored) return paint.bold(paint.green(row.value));
-  return paint.green(row.value);
+  if (row.resolved.value === undefined) return paint.dim(UNSET_VALUE);
+  const value = elided(formatConfigValue(row.resolved.value));
+  return row.stored ? paint.bold(paint.green(value)) : paint.green(value);
 }
 
-function renderRow(row: ConfigRow, ctx: TableContext): string[] {
-  const { def } = row;
-  const { paint, columns, opts } = ctx;
-  const right = packToWidth(
-    rowCells(row, ctx),
-    (cell) => stringWidth(cell.text),
-    columns.rightWidth,
-  ).map((line) => line.map((cell) => cell.paint(cell.text)).join(" "));
-  const daemonReads = isProxyProjected(def) || def.restartToApply === true;
+/** The value cell: the value as shown, the layer note dim beside it. */
+function valueCell(row: ConfigRow, ctx: TableContext): string {
+  const shown = shownValue(row, ctx.paint);
+  const note = layerNote(row, ctx);
+  return note === null ? shown : `${shown} ${ctx.paint.dim(note)}`;
+}
+
+/** The rare notes after the description: inert here, or read by a live daemon at its launch. */
+function notesCell(row: ConfigRow, ctx: TableContext): string {
+  const { opts, paint } = ctx;
+  const notes: string[] = [];
+  if (isStoredValueInert(row.def, row.resolved, opts.platform)) notes.push(INERT_NOTE);
   const up = row.resolved.source === "profile" ? opts.profileDaemonUp : opts.daemonUp;
-  if (row.stored && up && daemonReads) right.push(paint.dim(paint.green(RESTART_LINE)));
-  right.push(...wrapNote(def.describe, ctx));
+  if (row.stored && up && daemonReadsAtLaunch(row.def)) notes.push(RESTART_NOTE);
+  return notes.length === 0 ? "" : paint.dim(notes.join("; "));
+}
+
+/** The five cells: the starred key, the value with its layer note, the type, the description, the notes. */
+function rowCells(row: ConfigRow, ctx: TableContext): string[] {
+  const { paint } = ctx;
   const star = row.stored ? paint.green("*") : " ";
-  const lead = `${" ".repeat(row.indent)}${star} ${paint.cyan(def.key)}=${shownValue(row, paint)}`;
-  return layoutRow(lead, row.leadLength, right, columns);
-}
-
-/** The header: the count of set keys, the face's own verbs, then where the keys it does not list
- *  live. A part wider than the terminal stands alone on its line; its words then wrap like prose. */
-function tableHeader(rows: readonly ConfigRow[], opts: ConfigTableOptions, paint: Paint): string {
-  const profile = viewProfile(opts.view);
-  const storedCount = rows.filter((row) => row.stored).length;
-  const face =
-    opts.view.kind === "config"
-      ? "agent config"
-      : `agent profile${profile === null ? "" : ` ${profile}`}`;
-  const headerParts = [
-    `${storedCount} of ${rows.length} keys set (*).`,
-    `${face} set <key> <value> (or <key>=<value>)`,
-    `${face} unset <key> reverts`,
-    opts.view.kind === "config"
-      ? "a profile's own keys: agent profile [<name>] set|unset|get"
-      : "this machine's keys: agent config get",
-  ];
-  return packToWidth(headerParts, stringWidth, opts.width, HEADER_GAP.length)
-    .flatMap((parts) => {
-      const [only = ""] = parts;
-      return parts.length === 1 && only.length > opts.width
-        ? packToWidth(only.split(" "), stringWidth, opts.width).map((words) => words.join(" "))
-        : [parts.join(HEADER_GAP)];
-    })
-    .map((line) => paint.dim(line))
-    .join("\n");
-}
-
-/** A bold title whose note is its right column: on the shared column, or under the title when
- *  the title runs past it. */
-function banner(title: string, note: string, ctx: TableContext): string {
-  const lead = ctx.paint.bold(title);
-  return layoutRow(lead, stringWidth(title), wrapNote(`(${note})`, ctx), ctx.columns).join("\n");
-}
-
-/** One block per group of `groups` with a row of `scope`: the group's heading, then its rows. */
-function groupBlocks<G extends ConfigGroup>(
-  rows: readonly ConfigRow[],
-  scope: ConfigScope,
-  groups: readonly G[],
-  heading: (group: G) => string,
-  ctx: TableContext,
-): string[] {
-  return groups.flatMap((group): string[] => {
-    const lines = rows
-      .filter((row) => row.def.scope === scope && configGroup(row.def.key) === group)
-      .flatMap((row) => renderRow(row, ctx));
-    return lines.length === 0 ? [] : [[heading(group), ...lines].join("\n")];
-  });
-}
-
-/** A profile's view: a PROFILE banner for every key its daemon and wiring consume (its own keys,
- *  then the profile-default groups resolved for it, each heading naming its consumer). */
-function profileView(rows: readonly ConfigRow[], ctx: TableContext): string {
-  const profile = viewProfile(ctx.opts.view);
-  const groupIndent = " ".repeat(GROUP_INDENT);
   return [
-    [
-      banner(
-        `PROFILE ${profileKey(profile)}`,
-        `this profile's keys; another profile: agent profile <name> get`,
-        ctx,
-      ),
-      ...rows.filter((row) => row.def.scope === "profile").flatMap((row) => renderRow(row, ctx)),
-    ].join("\n"),
-    ...groupBlocks(
-      rows,
-      "profile-default",
-      profileDefaultGroups(),
-      (group) =>
-        banner(
-          `${groupIndent}${group}:`,
-          `${PROFILE_DEFAULT_CONSUMERS[group]}; the shared default is agent config's`,
-          ctx,
-        ),
-      ctx,
-    ),
-  ].join("\n\n");
+    `${star} ${paint.cyan(row.def.key)}`,
+    valueCell(row, ctx),
+    paint.dim(row.def.type),
+    row.def.describe,
+    notesCell(row, ctx),
+  ];
 }
 
-/** The config view: a SHARED DEFAULTS banner for the profile-default groups as every profile
- *  inherits them, then a GLOBAL banner for the machine's keys, grouped by the key's group. */
-function configView(rows: readonly ConfigRow[], ctx: TableContext): string {
-  const groupIndent = " ".repeat(GROUP_INDENT);
-  const groupHeading = (group: ConfigGroup): string => ctx.paint.bold(`${groupIndent}${group}:`);
-  // The groups the banners name are the ones whose scope every profile inherits, so a new
-  // profile-default group reaches them on its own.
-  const inherited = [
-    ...new Set(
-      CONFIG_REGISTRY.filter((def) => def.scope === "profile-default").map(
-        (def) => `${configGroup(def.key)}.*`,
-      ),
-    ),
-  ].join(" / ");
-  const sharedBlock = [
-    banner(
-      "SHARED DEFAULTS",
-      `${inherited}: every profile's default; a named profile overrides its own with ` +
-        "agent profile <name> set",
-      ctx,
-    ),
-    ...groupBlocks(rows, "profile-default", CONFIG_GROUPS, groupHeading, ctx),
-  ].join("\n");
-  const globalBlock = [
-    banner("GLOBAL", "this machine, every profile", ctx),
-    groupBlocks(rows, "global", CONFIG_GROUPS, groupHeading, ctx).join("\n\n"),
-  ].join("\n");
-  return [sharedBlock, globalBlock].join("\n\n");
+/** The sections in listing order, each title over its keys in registry order. */
+function sections(rows: readonly ConfigRow[], view: ConfigView): Section[] {
+  const ofScope = (scope: ConfigScope): ConfigRow[] =>
+    rows.filter((row) => row.def.scope === scope);
+  if (view.kind === "config") {
+    return [
+      { title: SHARED_TITLE, rows: ofScope("profile-default") },
+      { title: GLOBAL_TITLE, rows: ofScope("global") },
+    ];
+  }
+  return [
+    { title: `Profile ${profileKey(view.profile)}`, rows: ofScope("profile") },
+    { title: SHARED_TITLE, rows: ofScope("profile-default") },
+  ];
 }
 
-/** The listing a keyless `get` prints, and `agent config --help` in the config view. The config
- *  view: a SHARED DEFAULTS banner for the profile-default groups as every profile inherits them,
- *  then a GLOBAL banner for the machine's keys, grouped by the key's group. A profile's view: a
- *  PROFILE banner for every key its daemon and wiring consume (its own keys, then the
- *  profile-default groups resolved for it). Prose breaks between words; a value wider than its
- *  column (a URL) splits at the edge. */
+/** The count of set keys, then where the verbs and the scoping rules are said. */
+function header(rows: readonly ConfigRow[], ctx: TableContext): string {
+  const storedCount = rows.filter((row) => row.stored).length;
+  const rules =
+    ctx.opts.view.kind === "config"
+      ? "Verbs and rules: agent config --help"
+      : "Rules: agent config --help";
+  return ctx.paint.dim(`${storedCount} of ${rows.length} keys set (*).  ${rules}`);
+}
+
+/** The listing a keyless `get` prints, and `agent config --help` in the config view: the header,
+ *  then each section's bold title over one line per key. The cells arrive painted, so the grid
+ *  lays them out plain; a line wider than `width` is cut, never wrapped. */
 export function configTable(data: CopilotEnvConfigData, opts: ConfigTableOptions): string {
   const rows = configRows(data, opts);
-  const paint = paintFor(opts.color);
-  const ctx: TableContext = {
-    opts,
-    columns: tableColumns(rows, opts.width),
-    paint,
-    globalLayer: data.global,
-  };
-  const header = tableHeader(rows, opts, paint);
-  const body = opts.view.kind === "profile" ? profileView(rows, ctx) : configView(rows, ctx);
-  return [header, body].join("\n\n");
+  const ctx: TableContext = { opts, paint: paintFor(opts.color), globalLayer: data.global };
+  const body: TableRow[] = sections(rows, opts.view).flatMap((section) => [
+    { heading: ctx.paint.bold(section.title) },
+    ...section.rows.map((row) => rowCells(row, ctx)),
+  ]);
+
+  // Unbounded, the grid is one line per body row, so a title's line is found by its index.
+  const lines: string[] = [header(rows, ctx), ""];
+  formatTable(body, { indent: "", width: null, color: false }).forEach((line, i) => {
+    if (i > 0 && !Array.isArray(body[i])) lines.push("");
+    lines.push(line);
+  });
+
+  const width = Number.isFinite(opts.width) ? opts.width : null;
+  return lines.map((line) => cut(line, width).trimEnd()).join("\n");
 }
 
 /** The one string a keyless `agent config get` and `agent config --help` both print, so their

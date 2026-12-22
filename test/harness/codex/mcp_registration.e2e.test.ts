@@ -91,10 +91,9 @@ test("remove sweeps every known Codex home: the plain home and a host-farm copy 
       mcp_servers: { other: OTHER },
     });
   }
-  expect(codexMcpRegistrar().remove()).toEqual({
-    outcome: "absent",
-    path: join(getHostLocalCodexHome(), "config.toml"),
-  });
+  // Absent is judged at the effective file: the farm's here, the plain home's on Windows, where
+  // `codex.host` is forced off.
+  expect(codexMcpRegistrar().remove()).toEqual({ outcome: "absent", path: CODEX_MCP_FILE.path() });
 
   // A foreign entry in the plain home alone: the outcome names THAT file, not the effective home's.
   const plain = join(dir, ".codex", "config.toml");

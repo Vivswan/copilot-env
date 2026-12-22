@@ -13,7 +13,6 @@ import {
   AUTH_TOKEN_ENV,
   BASE_URL_ENV,
   CUSTOM_HEADERS_ENV,
-  DISABLE_BETAS_ENV,
 } from "../../../src/harness/claude/inspect.ts";
 import { settingsPathFor } from "../../../src/harness/claude/paths.ts";
 import { resolveCommand } from "../../../src/lib/os/command.ts";
@@ -120,7 +119,6 @@ export function writeClaudeFakeSettings(
       [BASE_URL_ENV]: baseUrl,
       [AUTH_TOKEN_ENV]: FAKE_CLAUDE_TOKEN,
       [CUSTOM_HEADERS_ENV]: customHeaders,
-      [DISABLE_BETAS_ENV]: "1",
     },
   };
   writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);

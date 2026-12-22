@@ -1,5 +1,21 @@
 # Changelog
 
+## [5.0.12](https://github.com/Vivswan/copilot-env/compare/v5.0.11...v5.0.12) (2026-12-22)
+
+
+### Features
+
+* **config:** the listing is one line per key ([#673](https://github.com/Vivswan/copilot-env/issues/673)) ([431717e](https://github.com/Vivswan/copilot-env/commit/431717ed3a9e2190beece320e91b12407dc4cce0))
+* **config:** the small-model defaults follow the catalog's lightweight tier as gpt-small; claude-small joins the aliases ([#672](https://github.com/Vivswan/copilot-env/issues/672)) ([1e0a9dc](https://github.com/Vivswan/copilot-env/commit/1e0a9dcb2074ca7a88378f996e06879dd22f4682))
+* **mcp:** web-search MCP server in every agent; agent mcp replaces agent claude mcp ([#674](https://github.com/Vivswan/copilot-env/issues/674)) ([97ba9c5](https://github.com/Vivswan/copilot-env/commit/97ba9c55d1c25ac45343e752b861c8c0a53f892d))
+* **models:** the listings show each alias beside the model it resolves to, and --json carries the map ([#670](https://github.com/Vivswan/copilot-env/issues/670)) ([e3bb761](https://github.com/Vivswan/copilot-env/commit/e3bb761368352112d2710069261f1de28b8443ed))
+
+
+### Bug Fixes
+
+* **models:** claude-small picks only pickable models, as gpt-small does ([#675](https://github.com/Vivswan/copilot-env/issues/675)) ([82a5851](https://github.com/Vivswan/copilot-env/commit/82a5851dc7ccec46e0e3178e580136c51e62df94))
+* **probe:** a named profile's probe.* override reaches its Direct probe ([#677](https://github.com/Vivswan/copilot-env/issues/677)) ([0e7ccea](https://github.com/Vivswan/copilot-env/commit/0e7ccea4790cf3fbdcbe35ccdb1bed120ddc1a9a))
+
 ## [5.0.11](https://github.com/Vivswan/copilot-env/compare/v5.0.10...v5.0.11) (2026-12-15)
 
 

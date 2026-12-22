@@ -4,21 +4,24 @@
 // refactor.
 import { randomBytes } from "node:crypto";
 import { consola } from "consola";
-import { type AvailableModel, catalogModelPick } from "../copilot/models/models.ts";
+import { type CatalogView, catalogModelPick } from "../copilot/models/models.ts";
 import { isRecord } from "../lib/text/json.ts";
 import {
-  type CatalogFallback,
+  type CatalogDefault,
   CONFIG_REGISTRY,
   type ConfigKey,
   type ConfigValue,
+  isModelIdKey,
+  isProxyProjected,
+  type ProjectedConfigKeyDef,
   type ProxyConfigPath,
 } from "../store/config_registry.ts";
 import {
   CopilotEnvConfig,
+  type CopilotEnvConfigData,
   configSetCommand,
   isStoredSource,
   resolveSettingIn,
-  type SettingSource,
 } from "../store/env_config.ts";
 import { ensureDict, JsonStore } from "../store/json_store.ts";
 import { CopilotApiPaths } from "../store/paths.ts";
@@ -136,93 +139,113 @@ function deleteProxyConfigValue(doc: Record<string, unknown>, path: ProxyConfigP
   delete node[leaf];
 }
 
-/** One projected path, as it lands. A `value` of undefined is an opt-in key with nothing stored: the
- *  path is CLEARED so the proxy's own default stands, whatever a previous start wrote there. In the
- *  second arm `value` is the catalog's pick (CatalogFallback) over the built-in model default in
- *  `replaced`, which the catalog given lacked. */
+/** The alias a model key resolved once the daemon's catalog was read (the built-in default's, or
+ *  a stored one) and how: `alias` its own target, `fallback` the cheapest model serving the key's
+ *  wire, both with the model in the entry's `value`; `none` nothing usable listed, the path
+ *  cleared so the proxy's own default stands. `agent start` tells a fallback and a miss; the alias
+ *  table it prints shows the rest. */
+interface CatalogLanding<Source extends "alias" | "fallback" | "none"> {
+  alias: string;
+  source: Source;
+}
+
+/** One projected path, as it lands. A `value` of undefined CLEARS the path so the proxy's own
+ *  default stands: an opt-in key with nothing stored, a catalog default with no catalog yet, or a
+ *  model key whose catalog read resolved nothing usable. */
 export type ProjectedProxyEntry =
+  | { key: ConfigKey; path: ProxyConfigPath; value: ConfigValue | undefined; landing?: undefined }
   | {
       key: ConfigKey;
-
       path: ProxyConfigPath;
-
-      value: ConfigValue | undefined;
-
-      replaced?: undefined;
-    }
-  | {
-      key: ConfigKey;
-
-      path: ProxyConfigPath;
-
       value: string;
+      landing: CatalogLanding<"alias" | "fallback">;
+    }
+  | { key: ConfigKey; path: ProxyConfigPath; value: undefined; landing: CatalogLanding<"none"> };
 
-      replaced: string;
-    };
+/** A stored model id is the user's and lands as stored, listed or not. A stored ALIAS lands its
+ *  target once the catalog is known: the proxy maps `alphaSearchModel` and the Messages route's
+ *  `claudeAutoModel` itself and sends the other paths raw, so the word would otherwise reach
+ *  Copilot. Before launch, and when the catalog resolves it to nothing, it rides as stored. */
+function storedModelEntry(
+  key: ConfigKey,
+  path: ProxyConfigPath,
+  stored: string,
+  catalog: CatalogView | null,
+): ProjectedProxyEntry {
+  const target = catalog?.aliases[stored];
+  if (target === undefined) return { key, path, value: stored };
+  return { key, path, value: target, landing: { alias: stored, source: "alias" } };
+}
 
-/** The catalog's model for a force-projected key, or null to keep the resolution: no catalog
- *  known, a stored value (the user's), a key with no fallback, or a default the catalog lists.
- *  A fallback key's value type is string (CatalogFallback's conditional); the check restates it. */
-function catalogStandIn(
-  fallback: CatalogFallback | undefined,
-  source: SettingSource,
-  value: ConfigValue,
-  catalog: readonly AvailableModel[] | null,
-): { value: string; replaced: string } | null {
-  if (fallback === undefined || catalog === null || source !== "default") return null;
-  if (typeof value !== "string") return null;
+/** A catalog default's entry: cleared before launch (no catalog), else what the catalog resolves. */
+function catalogDefaultEntry(
+  key: ConfigKey,
+  path: ProxyConfigPath,
+  spec: CatalogDefault,
+  catalog: CatalogView | null,
+): ProjectedProxyEntry {
+  if (catalog === null) return { key, path, value: undefined };
 
-  const pick = catalogModelPick(catalog, value, fallback.wire);
-  return pick === value ? null : { value: pick, replaced: value };
+  const pick = catalogModelPick(catalog, spec.alias, spec.wire);
+  if (pick === null) {
+    return { key, path, value: undefined, landing: { alias: spec.alias, source: "none" } };
+  }
+  return { key, path, value: pick.model, landing: { alias: spec.alias, source: pick.source } };
+}
+
+/** One projected key's entry as it resolves for `profile`, by the registry's three projection
+ *  shapes: a forced key always has a value, an opt-in key only a stored one, and a catalog default
+ *  what the catalog resolves. A stored value on any model-id key goes through storedModelEntry. */
+function projectedEntryFor(
+  def: ProjectedConfigKeyDef,
+  data: CopilotEnvConfigData,
+  profile: Profile,
+  catalog: CatalogView | null,
+): ProjectedProxyEntry {
+  const { key, proxyPath: path } = def;
+  const resolved = resolveSettingIn(data, key, { profile });
+  const stored = isStoredSource(resolved.source) ? resolved.value : undefined;
+  if (isModelIdKey(def) && typeof stored === "string") {
+    return storedModelEntry(key, path, stored, catalog);
+  }
+
+  if (def.proxyDefault !== undefined) return { key, path, value: stored ?? def.proxyDefault };
+  if (def.proxyProjected === true) return { key, path, value: stored };
+  return catalogDefaultEntry(key, path, def.catalogDefault, catalog);
 }
 
 /** What `agent start` lands in `profile`'s daemon config.json (applyDefaultConfig below): one
  *  entry per projected key, each as it resolves FOR THAT PROFILE (resolveSettingIn's precedence).
  *  Before launch no catalog is known; once the daemon is up its own model list comes as
- *  `catalog`, and a model default it lacks is replaced (catalogStandIn). Lives here, not in the
- *  store: the store sits in the daemon shims' import closure and the catalog picks must not. */
+ *  `catalog`. Lives here, not in the store: the store sits in the daemon shims' import closure
+ *  and the catalog picks must not. */
 export function projectedProxyConfig(
   profile: Profile,
   config: CopilotEnvConfig = new CopilotEnvConfig(),
-  catalog: readonly AvailableModel[] | null = null,
+  catalog: CatalogView | null = null,
 ): ProjectedProxyEntry[] {
   const data = config.read();
-  const out: ProjectedProxyEntry[] = [];
-  for (const def of CONFIG_REGISTRY) {
-    if (def.proxyDefault !== undefined) {
-      // Force-projected: the built-in default IS proxyDefault, so the resolution always has a value.
-      const resolved = resolveSettingIn(data, def.key, { profile });
-      const value = resolved.value ?? def.proxyDefault;
-      const standIn = catalogStandIn(def.catalogFallback, resolved.source, value, catalog);
-      if (standIn === null) out.push({ key: def.key, path: def.proxyPath, value });
-      else out.push({ key: def.key, path: def.proxyPath, ...standIn });
-    } else if (def.proxyProjected === true) {
-      const resolved = resolveSettingIn(data, def.key, { profile });
-      out.push({
-        key: def.key,
-        path: def.proxyPath,
-        value: isStoredSource(resolved.source) ? resolved.value : undefined,
-      });
-    }
-  }
-  return out;
+  return CONFIG_REGISTRY.filter(isProxyProjected).map((def) =>
+    projectedEntryFor(def, data, profile, catalog),
+  );
 }
 
 /** `catalog` is the daemon's own model list once it is up: the post-launch pass renders the same
- *  projection with the model defaults the catalog lacks replaced (CatalogFallback), and the
- *  model-mappings POST that follows reloads the daemon's config. Returns what landed. */
+ *  projection with each catalog default resolved (CatalogLanding), and the model-mappings POST
+ *  that follows reloads the daemon's config. Returns what landed. */
 export function applyDefaultConfig(
   profile: Profile,
   paths: CopilotApiPaths,
   envConfig: CopilotEnvConfig = new CopilotEnvConfig(),
-  catalog: readonly AvailableModel[] | null = null,
+  catalog: CatalogView | null = null,
 ): ProjectedProxyEntry[] {
   // The projected preferences are static defaults the daemon reads at startup with no admin REST
   // endpoint, so they go into config.json before launch (model aliases are pushed live instead),
   // resolved for THIS daemon's profile. Every projected path lands on every start: set as it
-  // resolves, cleared while its opt-in key is unset, so `agent config unset` reverts the daemon to
-  // the proxy's own default. The daemon's config.json is an output: a value at one of our paths is
-  // re-rendered from the store whoever wrote it, and the daemon's own keys are never touched.
+  // resolves, cleared while its opt-in key is unset or its catalog default has nothing to land, so
+  // `agent config unset` reverts the daemon to the proxy's own default. The daemon's config.json
+  // is an output: a value at one of our paths is re-rendered from the store whoever wrote it, and
+  // the daemon's own keys are never touched.
   const config = new ProxyConfig(paths.configFile);
   const entries = projectedProxyConfig(profile, envConfig, catalog);
   config.update((d) => {
@@ -236,16 +259,21 @@ export function applyDefaultConfig(
   return entries;
 }
 
-/** Each model default the catalog's pick replaced, said once per start: the key itself stays at
- *  its default (so `agent config` still shows it), and this line is where the daemon's actual
- *  model is told. */
-export function reportCatalogStandIns(entries: readonly ProjectedProxyEntry[]): void {
+/** Each model key whose alias did not land its own target, said once per start: the key itself
+ *  stays as it is (so `agent config` still shows the alias), and this line is where the daemon's
+ *  actual model is told. A clean resolution is silent: the alias table that follows shows it. */
+export function reportCatalogLandings(entries: readonly ProjectedProxyEntry[]): void {
   for (const entry of entries) {
-    if (entry.replaced === undefined) continue;
-    consola.info(
-      `${entry.key}: ${entry.replaced} is not in this daemon's catalog; using ${entry.value} ` +
-        `(the cheapest it lists) until \`${configSetCommand(entry.key, "<model>")}\` names one.`,
-    );
+    if (entry.landing === undefined || entry.landing.source === "alias") continue;
+
+    const { key, landing } = entry;
+    const miss = `${key}: ${landing.alias} has no match this key can use in this daemon's catalog`;
+    const repair = `until \`${configSetCommand(key, "<model>")}\` names one.`;
+    if (landing.source === "fallback") {
+      consola.info(`${miss}; using ${entry.value} (the cheapest this key can use) ${repair}`);
+    } else {
+      consola.info(`${miss}, and nothing it lists fits; the proxy's own default stands ${repair}`);
+    }
   }
 }
 

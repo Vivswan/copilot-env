@@ -1016,14 +1016,14 @@ test("identityViewLines and identityViewJson: a family alias sits beside the mod
   await withColumns(160, () => {
     const lines = identityViewLines(page);
     expect(lines.slice(lines.indexOf("") + 1, lines.lastIndexOf(""))).toEqual([
-      "  model              name  1     2     alias  details",
-      "  -----------------  ----  ----  ----  -----  --------",
+      "  model              name  1     2     alias               details",
+      "  -----------------  ----  ----  ----  ------------------  --------",
       "Acme",
-      "  claude-zeta-5            .d.?  ..??  zeta",
-      "  claude-zeta-5[1m]        .d.?  ..??  zeta",
-      "  extra                    .d.?               unlisted",
-      "  extra[1m]                .d.?               unlisted",
-      "  hidden                   .d.?  ..??         unlisted",
+      "  claude-zeta-5            .d.?  ..??  zeta, claude-small",
+      "  claude-zeta-5[1m]        .d.?  ..??  zeta, claude-small",
+      "  extra                    .d.?                            unlisted",
+      "  extra[1m]                .d.?                            unlisted",
+      "  hidden                   .d.?  ..??                      unlisted",
       "  shared                   .d.?",
       "  alone                    ..s?",
       "  wide                     ...?  .d??",
@@ -1032,6 +1032,7 @@ test("identityViewLines and identityViewJson: a family alias sits beside the mod
   expect((identityViewJson(page) as { aliases: unknown }).aliases).toEqual({
     zeta: "claude-zeta-5",
     "zeta[1m]": "claude-zeta-5",
+    "claude-small": "claude-zeta-5",
   });
 });
 

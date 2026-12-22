@@ -3,12 +3,17 @@
 // Aliases are derived from the live catalog so they track new models without hand edits. The proxy's
 // own normalizer already maps `claude-opus-4-8` -> `claude-opus-4.8`, so aliases cover only what it
 // cannot parse: the `[1m]` suffix, reasoning-effort qualifiers, and the friendly shorthands.
+import { GPT_SMALL_ALIAS } from "../../store/config_registry.ts";
 import type { ModelListEntry } from "./model_list.ts";
 import {
+  type AvailableModel,
   bareId,
   type CatalogModel,
+  type CatalogView,
   catalogModelOf,
+  LIGHTWEIGHT_TIER,
   ONE_M_SUFFIX,
+  parseAvailableModels,
   parseCatalogModels,
 } from "./models.ts";
 
@@ -115,7 +120,9 @@ function claudeLatestAliases(parsed: ParsedModel[]): Record<string, string> {
  *   claude-latest                   -> newest of the most capable frontier family present (CLAUDE_FAMILY_RANK);
  *                                      reduced families (sonnet, haiku) never qualify, so with no frontier
  *                                      family there is no `claude-latest`
+ *   claude-small                    -> the cheapest family's newest (cheapestClaudeModel)
  *   gpt-latest                      -> newest non-reduced GPT; bare beats qualified on ties
+ * The `gpt-small` alias reads Copilot's tier field, which this list lacks: smallGptAlias adds it.
  */
 export function generateAliases(catalog: CatalogModel[]): Record<string, string> {
   const parsed = parseClaudeModels(catalog);
@@ -125,12 +132,69 @@ export function generateAliases(catalog: CatalogModel[]): Record<string, string>
     ...claudeLatestAliases(parsed),
   };
 
+  const claudeSmall = cheapestClaudeModel(catalog);
+  if (claudeSmall) {
+    aliases["claude-small"] = claudeSmall;
+  }
+
   const gptLatest = newestGpt(catalog);
   if (gptLatest) {
     aliases["gpt-latest"] = gptLatest;
   }
 
   return aliases;
+}
+
+interface GptCandidate {
+  id: string;
+  version: string;
+  qualifierTokens: number;
+}
+
+/** Newer wins; on a version tie fewer qualifier tokens win (`luna` over `luna-utility`); an equal
+ *  candidate loses, so the first listed stays. */
+function outranksSmall(candidate: GptCandidate, best: GptCandidate | undefined): boolean {
+  if (best === undefined) return true;
+
+  const byVersion = compareVersion(candidate.version, best.version);
+  if (byVersion !== 0) return byVersion > 0;
+
+  return candidate.qualifierTokens < best.qualifierTokens;
+}
+
+/**
+ * `gpt-small`: the newest GPT in Copilot's lightweight tier among the models the credential can
+ * pick. The tier comes from Copilot, not the id: the small tier's names rotate (`mini`, `nano`,
+ * then `luna`), and `terra` sits in the versatile tier though isReducedGpt counts it reduced.
+ * Empty when no lightweight GPT is listed.
+ */
+export function smallGptAlias(available: readonly AvailableModel[]): Record<string, string> {
+  let best: GptCandidate | undefined;
+  for (const model of available) {
+    const match = GPT_ID_PATTERN.exec(model.id);
+    const version = match?.[1];
+    if (version === undefined || model.category !== LIGHTWEIGHT_TIER) continue;
+
+    const qualifier = match?.[2];
+    const candidate = {
+      id: model.id,
+      version,
+      qualifierTokens: qualifier === undefined ? 0 : qualifier.split("-").length,
+    };
+    if (outranksSmall(candidate, best)) best = candidate;
+  }
+  return best === undefined ? {} : { [GPT_SMALL_ALIAS]: best.id };
+}
+
+/** One `/models` body as the two consumers of a catalog read it (the post-start landing in
+ *  proxy/model_aliases.ts, the MCP web search in copilot/web_search.ts): the pickable models and
+ *  the whole alias map, `gpt-small` included. */
+export function catalogViewOf(raw: unknown): CatalogView {
+  const models = parseAvailableModels(raw);
+  return {
+    models,
+    aliases: { ...generateAliases(parseCatalogModels(raw)), ...smallGptAlias(models) },
+  };
 }
 
 /** The Direct smoke's pick: the cheapest family present, newest version within it. A 1-token probe
@@ -234,34 +298,43 @@ export function isClaudeModelId(id: string): boolean {
   return parseClaudeModels([{ id: bareId(id), is1m: false }]).length > 0;
 }
 
-/** The aliases of a map (generateAliases) that name a pick: `gpt-latest`, `claude-latest`,
- *  `<family>`, their `[1m]` twins; the spelling aliases, which respell a catalog id, are left out.
- *  The listings show these beside the model each resolves to. */
+/** The aliases of a map that name a pick: `gpt-latest`, `gpt-small`, `claude-latest`,
+ *  `claude-small`, `<family>`, their `[1m]` twins; the spelling aliases, which respell a catalog
+ *  id, are left out. The listings show these beside the model each resolves to. */
 export function pickAliases(aliases: Readonly<Record<string, string>>): Record<string, string> {
   return Object.fromEntries(Object.entries(aliases).filter(([alias]) => !isClaudeModelId(alias)));
 }
 
 /** The picks over the catalog rows a listing shows, matched on the VERBATIM id, so a `[1m]` twin
  *  the listing leaves out casts no vote for its bare sibling; in catalog order, so a tie falls as
- *  the daemon's own map falls. A row no catalog entry carries (a verified unlisted one) names none. */
+ *  the daemon's own map falls. A row no catalog entry carries (a verified unlisted one) names none.
+ *  `gpt-small` reads the picker fields of the shown rows the same way (smallGptAlias). */
 export function pickAliasesOver(
   catalog: unknown,
   rows: readonly ModelListEntry[],
 ): Record<string, string> {
   const shown = new Set(rows.map((row) => row.id));
-  return pickAliases(generateAliases(parseCatalogModels(catalog, (id) => shown.has(id))));
+  const small = smallGptAlias(parseAvailableModels(catalog).filter((model) => shown.has(model.id)));
+  return pickAliases({
+    ...generateAliases(parseCatalogModels(catalog, (id) => shown.has(id))),
+    ...small,
+  });
 }
 
 /** The pick names copilot-env pushes for these rows, each at the target the daemon's LIVE map
  *  holds: what the daemon resolves today, whatever the last sync landed. A name the daemon never
  *  received, or whose target it does not list, is left out; the daemon's own default mappings
- *  (`codex-auto-review`) are no pick names, so they never show. */
+ *  (`codex-auto-review`) are no pick names, so they never show. `gpt-small` is a pick name the
+ *  rows cannot derive (no picker tier on them), so it is read off the live map alone. */
 export function listedAliases(
   live: Readonly<Record<string, string>>,
   rows: readonly ModelListEntry[],
 ): Record<string, string> {
   const listed = new Set(rows.map((row) => bareId(row.id)));
-  const names = Object.keys(pickAliases(generateAliases(rows.map(catalogModelOf))));
+  const names = [
+    ...Object.keys(pickAliases(generateAliases(rows.map(catalogModelOf)))),
+    GPT_SMALL_ALIAS,
+  ];
   const held: [string, string][] = [];
   for (const alias of names) {
     const target = live[alias];

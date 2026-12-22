@@ -572,7 +572,7 @@ function heading(count: number, harness: HarnessId, identity: string, mode: stri
   ];
 }
 
-// The family aliases (`alpha`, `beta`) sit in a column beside their rows. The verified unlisted
+// The family aliases (`alpha`, `beta`) and `claude-small` sit in a column beside their rows. The verified unlisted
 // row sits in the own catalog nowhere and names none, and the GPT ids here carry no version the
 // grammar reads, so Codex's list has no column.
 
@@ -580,9 +580,9 @@ function heading(count: number, harness: HarnessId, identity: string, mode: stri
 const CALLABLE_LISTS: Record<HarnessId, string[]> = {
   claude: [
     "Anthropic",
-    "  claude-alpha-5    alpha",
+    "  claude-alpha-5    alpha, claude-small",
     "  claude-beta-5     beta",
-    `  ${VERIFIED_MODEL}             400K context, unlisted`,
+    `  ${VERIFIED_MODEL}                           400K context, unlisted`,
   ],
   codex: [
     "OpenAI",
@@ -594,43 +594,43 @@ const CALLABLE_LISTS: Record<HarnessId, string[]> = {
   ],
   antigravity: [
     "Anthropic",
-    "  claude-alpha-5    alpha",
+    "  claude-alpha-5    alpha, claude-small",
     "Google",
     "  gemini-zeta-4",
     "OpenAI",
-    "  gpt-delta-6              400K context",
-    "  gpt-kappa-6              400K context",
-    "  gpt-theta-6              400K context",
+    "  gpt-delta-6                            400K context",
+    "  gpt-kappa-6                            400K context",
+    "  gpt-theta-6                            400K context",
   ],
   // grok posts on the chat-completions route and the responses route, so its callable rows are
   // agy's plus the responses-only ids, limits or not (its picker reads none).
   grok: [
     "Anthropic",
-    "  claude-alpha-5     alpha",
+    "  claude-alpha-5     alpha, claude-small",
     "Google",
     "  gemini-zeta-4",
     "OpenAI",
-    "  gpt-delta-6               400K context",
-    "  gpt-gamma-6               400K context",
+    "  gpt-delta-6                             400K context",
+    "  gpt-gamma-6                             400K context",
     "  gpt-iota-6",
-    "  gpt-kappa-6               400K context",
-    "  gpt-kappa-6[1m]           1M context",
-    "  gpt-theta-6               400K context",
+    "  gpt-kappa-6                             400K context",
+    "  gpt-kappa-6[1m]                         1M context",
+    "  gpt-theta-6                             400K context",
   ],
   // OpenCode posts on the messages route too, so its rows are grok's plus the messages-only id.
   opencode: [
     "Anthropic",
-    "  claude-alpha-5     alpha",
+    "  claude-alpha-5     alpha, claude-small",
     "  claude-beta-5      beta",
     "Google",
     "  gemini-zeta-4",
     "OpenAI",
-    "  gpt-delta-6               400K context",
-    "  gpt-gamma-6               400K context",
+    "  gpt-delta-6                             400K context",
+    "  gpt-gamma-6                             400K context",
     "  gpt-iota-6",
-    "  gpt-kappa-6               400K context",
-    "  gpt-kappa-6[1m]           1M context",
-    "  gpt-theta-6               400K context",
+    "  gpt-kappa-6                             400K context",
+    "  gpt-kappa-6[1m]                         1M context",
+    "  gpt-theta-6                             400K context",
   ],
 };
 
@@ -760,6 +760,7 @@ test("models --<agent> --json names the rows the text lists, the aliases over th
     "alpha[1m]": "claude-alpha-5",
     beta: "claude-beta-5",
     "beta[1m]": "claude-beta-5",
+    "claude-small": "claude-alpha-5",
   });
   // The second identity lists the first row's bare id too, through the 1M twin.
   expect({ ...lists.codex, models: lists.codex.models.slice(0, 1) }).toEqual({

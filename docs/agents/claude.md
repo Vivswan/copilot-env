@@ -28,7 +28,7 @@ agent config set claude.wire-mcp true    # opt back in (applies on the next dire
 ```
 
 - **The search model** follows the [`proxy.message-websearch-model`](../reference/configuration.md#proxy) key, shared with the proxy; when a change applies to each is on that page.
-- **With nothing stored,** the tool searches with `gpt-5-mini` while the credential's catalog lists it, else with the cheapest Responses model it does list, and says so on stderr.
+- **With nothing stored,** the tool searches with `gpt-small`: the newest lightweight GPT the credential's catalog lists, else the cheapest Responses model it does list, said on stderr. The [model aliases](../reference/configuration.md#model-aliases) it and the proxy accept are on the configuration page.
 
 ```bash
 agent config set proxy.message-websearch-model gpt-5.6-sol   # one override, both surfaces

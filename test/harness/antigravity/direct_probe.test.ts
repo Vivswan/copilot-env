@@ -11,8 +11,11 @@ import { PROBE_PROMPT } from "../../../src/harness/live_probe.ts";
 import { directWiring } from "../../../src/harness/wiring/direct.ts";
 import { CHAT_COMPLETIONS_SMOKE } from "../../../src/harness/wiring/picker.ts";
 import type { CommandLook } from "../../../src/lib/os/command.ts";
+import { parseProfileName } from "../../../src/store/profile.ts";
 import { captureChannels } from "../../helpers/output.ts";
 import { expect, test } from "../../helpers/testing.ts";
+
+const NAMED = parseProfileName("named");
 
 const DIRECT = directWiring("vscode-chat", DEFAULT_COPILOT_API_BASE);
 
@@ -55,6 +58,7 @@ test("detectAntigravityDirect runs agy inside an empty throwaway home with the r
     DIRECT,
     "gho_default",
     { kind: "static", token: "gho_named" },
+    NAMED,
     {
       findCommand: found,
       fetchImpl,
@@ -89,19 +93,14 @@ test("detectAntigravityDirect runs agy inside an empty throwaway home with the r
 
   // The default's command shape has no token of its own: the resolved credential stands in.
   runs.length = 0;
-  await detectAntigravityDirect(
-    DIRECT,
-    "gho_default",
-    { kind: "command" },
-    {
-      findCommand: found,
-      fetchImpl,
-      runProbe: (_c, args, env, cwd) => {
-        runs.push({ args, env, cwd });
-        return { ok: true };
-      },
+  await detectAntigravityDirect(DIRECT, "gho_default", { kind: "command" }, null, {
+    findCommand: found,
+    fetchImpl,
+    runProbe: (_c, args, env, cwd) => {
+      runs.push({ args, env, cwd });
+      return { ok: true };
     },
-  );
+  });
   expect(runs[0]?.env.AGY_LLM_GATEWAY_API_KEY).toBe("gho_default");
 });
 
@@ -123,9 +122,9 @@ test("detectAntigravityDirect with nothing resolved runs nothing and asks nothin
       return { ok: true };
     },
   });
-  expect(await detectAntigravityDirect(DIRECT, null, { kind: "command" }, deps(counting))).toBe(
-    false,
-  );
+  expect(
+    await detectAntigravityDirect(DIRECT, null, { kind: "command" }, null, deps(counting)),
+  ).toBe(false);
   expect(runs).toEqual([]);
   expect(fetches).toBe(0);
 
@@ -136,6 +135,7 @@ test("detectAntigravityDirect with nothing resolved runs nothing and asks nothin
       DIRECT,
       "gho_default",
       { kind: "command" },
+      null,
       deps(refusing),
     );
     expect(verdict).toBe(false);

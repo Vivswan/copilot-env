@@ -469,10 +469,10 @@ test("detectClaudeDirect: the CLI runs the catalog's claude model and its verdic
     const args = seenArgs as unknown as string[];
     return args[args.indexOf("--model") + 1];
   };
-  expect(await detectClaudeDirect(DIRECT_NONE, "ghu_tok", COMMAND, ok)).toBe(true);
+  expect(await detectClaudeDirect(DIRECT_NONE, "ghu_tok", COMMAND, null, ok)).toBe(true);
   expect([urls, pinnedModel()]).toEqual([[], CLAUDE_HAIKU_ALIAS]);
   expect(
-    await detectClaudeDirect(DIRECT_NONE, "ghu_tok", COMMAND, {
+    await detectClaudeDirect(DIRECT_NONE, "ghu_tok", COMMAND, null, {
       ...ok,
       runProbe: () => ({ ok: false }),
     }),
@@ -480,15 +480,15 @@ test("detectClaudeDirect: the CLI runs the catalog's claude model and its verdic
   // A set probe.claude-model is the model the smoke runs, as-is: no alias, no catalog fetch.
   new CopilotEnvConfig().set({ "probe.claude-model": "claude-sonnet-5" });
   urls.length = 0;
-  expect(await detectClaudeDirect(DIRECT_NONE, "ghu_tok", COMMAND, ok)).toBe(true);
+  expect(await detectClaudeDirect(DIRECT_NONE, "ghu_tok", COMMAND, null, ok)).toBe(true);
   expect([urls, pinnedModel()]).toEqual([[], "claude-sonnet-5"]);
   // No credential leaves nothing to smoke with: the proxy, before any call, CLI or not.
   urls.length = 0;
   let probeCalls = 0;
   const spy = { ...ok, runProbe: () => ({ ok: ++probeCalls > 0 }) };
-  expect(await detectClaudeDirect(DIRECT_NONE, null, COMMAND, spy)).toBe(false);
+  expect(await detectClaudeDirect(DIRECT_NONE, null, COMMAND, null, spy)).toBe(false);
   expect(
-    await detectClaudeDirect(DIRECT_NONE, null, COMMAND, {
+    await detectClaudeDirect(DIRECT_NONE, null, COMMAND, null, {
       ...spy,
       findCommand: (c: string): CommandLook =>
         c === "claude" ? { kind: "absent" } : { kind: "found", path: `/bin/${c}` },
@@ -497,12 +497,22 @@ test("detectClaudeDirect: the CLI runs the catalog's claude model and its verdic
   expect([probeCalls, urls]).toEqual([0, []]);
   // A pasted or device-flow token needs no gh on the machine.
   expect(
-    await detectClaudeDirect(DIRECT_NONE, "ghu_tok", COMMAND, {
+    await detectClaudeDirect(DIRECT_NONE, "ghu_tok", COMMAND, null, {
       ...ok,
       findCommand: (c: string): CommandLook =>
         c === "gh" ? { kind: "absent" } : { kind: "found", path: `/bin/${c}` },
     }),
   ).toBe(true);
+
+  // A named profile's own probe.claude-model is the model ITS probe runs, and the default's probe
+  // keeps the shared default: both probes once read the shared layer alone, so a named override
+  // was stored and never used.
+  new CopilotEnvConfig().setProfile(WORK, { "probe.claude-model": "claude-opus-5" });
+  const asWork = { kind: "static", token: "ghu_work" } as const;
+  expect(await detectClaudeDirect(DIRECT_NONE, "ghu_work", asWork, WORK, ok)).toBe(true);
+  expect(pinnedModel()).toBe("claude-opus-5");
+  expect(await detectClaudeDirect(DIRECT_NONE, "ghu_tok", COMMAND, null, ok)).toBe(true);
+  expect(pinnedModel()).toBe("claude-sonnet-5");
 });
 
 test("detectClaudeDirect: with no claude CLI the endpoint smoke judges the credential over the wiring's own headers", async () => {
@@ -524,6 +534,7 @@ test("detectClaudeDirect: with no claude CLI the endpoint smoke judges the crede
     directWiring("copilot-developer-cli", DEFAULT_COPILOT_API_BASE),
     "ghu_tok",
     COMMAND,
+    null,
     {
       findCommand: (c: string): CommandLook =>
         c === "claude" ? { kind: "absent" } : { kind: "found", path: `/bin/${c}` },

@@ -4,6 +4,7 @@
 import { directSmoke } from "../../copilot/endpoint_smoke.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
+import type { Profile } from "../../store/profile.ts";
 import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "../live_probe.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
 import { type DirectWiring, resolveHarnessDirectWiring } from "../wiring/direct.ts";
@@ -63,18 +64,19 @@ function writeAntigravityProbeConfig(tmpHome: string): void {
  *  endpoint smoke judges the credential instead. False means the caller writes proxy. The probe's
  *  env carries the credential VALUE: a named profile's token baked (`credential`), else the
  *  default's resolved credential (`ghToken`), since agy has no command slot to run the resolver
- *  through. The command shape is the default's subject (defaultProbeSubject), whose rendering the
- *  resolution keeps; a named subject bakes its token and names no profile, so nothing is kept. */
+ *  through. The subject's own rendering, if any, is kept across the identity resolution, as the write
+ *  keeps it (directWriteIdentity). */
 export async function detectAntigravityDirect(
   direct: DirectWiring,
   ghToken: string | null,
   credential: CredentialWiring,
+  profile: Profile,
   deps?: DirectProbeDeps,
 ): Promise<boolean> {
   const token = credential.kind === "static" ? credential.token : ghToken;
   if (token === null) return false;
   const resolved = await resolveHarnessDirectWiring(direct, "antigravity", token, {
-    keeps: credential.kind === "command" ? renderedAntigravityIntegrationId(null) : null,
+    keeps: renderedAntigravityIntegrationId(profile),
     fetchImpl: deps?.fetchImpl,
   });
   if (resolved.kind === "refused") {

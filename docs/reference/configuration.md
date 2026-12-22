@@ -224,7 +224,7 @@ The proxy's four model keys (`proxy.small-model`, `proxy.alpha-search.model`, `p
 | `probe.claude-model` | `profile-default` | unset: the rule below | Direct probe's claude model |
 | `probe.codex-model`  | `profile-default` | unset: the rule below | Direct probe's codex model  |
 
-The Direct probe behind `auto` runs each CLI's read-only smoke prompt against a throwaway Direct config. It runs on `agent profile add` with neither `--direct` nor `--proxy`; a re-render of a recorded mode never probes.
+The Direct probe behind `auto` runs each CLI's read-only smoke prompt against a throwaway Direct config. It runs on `agent profile add` with neither `--direct` nor `--proxy`, and on `agent profile <name> add --auto` with that profile's own value; a re-render of a recorded mode never probes.
 
 ```bash
 agent config set probe.claude-model claude-sonnet-5

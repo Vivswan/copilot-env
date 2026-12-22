@@ -3,6 +3,7 @@
 import { directSmoke, type EndpointSmoke } from "../../copilot/endpoint_smoke.ts";
 import { isReducedGpt } from "../../copilot/models/model_ids.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
+import type { Profile } from "../../store/profile.ts";
 import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "../live_probe.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
 import type { DirectWiring } from "../wiring/direct.ts";
@@ -81,11 +82,13 @@ function writeCodexProbeConfig(
 }
 
 /** With no codex CLI on the machine the endpoint smoke judges the credential instead. False means
- *  the caller writes proxy. */
+ *  the caller writes proxy. The pinned model is `profile`'s own `probe.codex-model`, so a named
+ *  profile's override reaches its probe. */
 export function detectCodexDirect(
   direct: DirectWiring,
   ghToken: string | null,
   credential: CredentialWiring,
+  profile: Profile,
   deps?: DirectProbeDeps,
 ): Promise<boolean> {
   return probeDirectWorks(
@@ -96,7 +99,7 @@ export function detectCodexDirect(
       : directSmoke(CODEX_ENDPOINT_SMOKE, ghToken, direct.directHeaders, direct.directBaseUrl, {
           fetchImpl: deps?.fetchImpl,
           pinnedModel:
-            new CopilotEnvConfig().resolve("probe.codex-model", { profile: null }).value ?? null,
+            new CopilotEnvConfig().resolve("probe.codex-model", { profile }).value ?? null,
         }),
     deps,
   );

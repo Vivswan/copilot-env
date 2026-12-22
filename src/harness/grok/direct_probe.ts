@@ -5,6 +5,7 @@ import { directSmoke } from "../../copilot/endpoint_smoke.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { stringifyToml } from "../../lib/text/toml.ts";
+import type { Profile } from "../../store/profile.ts";
 import { type DirectProbeDeps, type ProbeDescriptor, probeDirectWorks } from "../live_probe.ts";
 import { saveTomlConfig } from "../toml_config.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
@@ -79,19 +80,20 @@ function grokProbe(direct: DirectWiring, token: string): ProbeDescriptor {
  *  to probe with and the verdict is the proxy, the reason said. With no grok CLI on the machine the
  *  endpoint smoke judges the credential instead. False means the caller writes proxy. The probe's
  *  env carries the credential VALUE: a named profile's token baked (`credential`), else the
- *  default's resolved credential (`ghToken`), since grok runs no command of ours. The command shape
- *  is the default's subject (defaultProbeSubject), whose tables the resolution keeps; a named
- *  subject bakes its token and names no profile, so nothing is kept. */
+ *  default's resolved credential (`ghToken`), since grok runs no command of ours. The subject's
+ *  own tables, if any, are kept across the identity resolution, as the write keeps them
+ *  (directWriteIdentity). */
 export async function detectGrokDirect(
   direct: DirectWiring,
   ghToken: string | null,
   credential: CredentialWiring,
+  profile: Profile,
   deps?: DirectProbeDeps,
 ): Promise<boolean> {
   const token = credential.kind === "static" ? credential.token : ghToken;
   if (token === null) return false;
   const resolved = await resolveHarnessDirectWiring(direct, "grok", token, {
-    keeps: credential.kind === "command" ? renderedGrokIntegrationId(null) : null,
+    keeps: renderedGrokIntegrationId(profile),
     fetchImpl: deps?.fetchImpl,
   });
   if (resolved.kind === "refused") {

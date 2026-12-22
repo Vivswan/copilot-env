@@ -571,6 +571,7 @@ async function addNamedProbed(
     // command could read).
     let selection: Promise<DirectWiring> | null = null;
     const chosen = await decideDefaultMode(adapters, token, {
+      profile: name,
       resolveDirect: () => (selection ??= directWiringFor(name, token, "probe")),
       credential: { kind: "static", token },
     });

@@ -15,7 +15,12 @@ import type { CodexHomePrefs } from "../../store/config_registry.ts";
 import { CopilotEnvConfig } from "../../store/env_config.ts";
 import { resolveAgentCli } from "../cli/clis.ts";
 import { readTomlConfig } from "../toml_config.ts";
-import { CODEX_PROVIDER_ID, codexConfigPath, codexFarmHostsDir } from "./paths.ts";
+import {
+  CODEX_PROVIDER_ID,
+  CODEX_TELEMETRY_OFF,
+  codexConfigPath,
+  codexFarmHostsDir,
+} from "./paths.ts";
 
 const logger = createStderrLogger();
 
@@ -308,6 +313,13 @@ function promoteCodexDirToSharedIfSafe(localPath: string, sharedPath: string): P
   }
 }
 
+/** The prime runs before any config exists in the home, so its switches ride as `-c` overrides. */
+function telemetryOffArgs(): string[] {
+  return Object.entries(CODEX_TELEMETRY_OFF).flatMap(([table, keys]) =>
+    Object.entries(keys).flatMap(([key, value]) => ["-c", `${table}.${key}=${value}`]),
+  );
+}
+
 function primeSharedCodexHomeIfMissing(sharedRoot: string): void {
   // The prime is codex's own first run, outside the seam: a dry run must not spawn it, and lands
   // the shared root's mkdir through the facade instead.
@@ -330,7 +342,7 @@ function primeSharedCodexHomeIfMissing(sharedRoot: string): void {
   // timeout land there; none throw) is ignored on purpose.
   //   CODEX_HOME set explicitly -> an inherited value (our own farm export) would send codex's
   //                                writes elsewhere; the scan below covers exactly the home given
-  spawnSync(codex.path, ["exec"], {
+  spawnSync(codex.path, ["exec", ...telemetryOffArgs()], {
     input: "hi\n",
     stdio: ["pipe", "ignore", "ignore"],
     timeout: 10_000,

@@ -21,6 +21,12 @@ export function plainCodexHome(): string {
 /** The `model_provider` copilot-env writes, direct and proxy alike: the table's contents carry the mode. */
 export const CODEX_PROVIDER_ID = "copilot-env";
 
+/** [otel] needs nothing: log and trace export ship as none, metrics follows analytics.enabled. */
+export const CODEX_TELEMETRY_OFF = {
+  analytics: { enabled: false },
+  feedback: { enabled: false },
+} as const;
+
 /** A named profile is selected by its own `<name>.config.toml` (`codex --profile <name>` layers it
  *  over config.toml), whose top-level `model_provider` points here; config.toml's default selection
  *  is never touched. */

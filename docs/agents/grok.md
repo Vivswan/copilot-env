@@ -6,7 +6,9 @@ order: 4
 
 # Grok
 
-What Grok (`grok`) gets beyond the wiring every harness shares: model tables in its own `config.toml`, one per Copilot model, and a credential that reaches grok through its environment. The key is the [`grok.*` group](../reference/configuration.md#grok); the files are on the [files page](../reference/files.md#grok). Every grok behavior on this page was observed on grok 1.0.106 (2026-12-09 and 2026-12-10), as the Antigravity page's were on agy 1.5.25; none is a vendor guarantee.
+What Grok (`grok`) gets beyond the wiring every harness shares: model tables in its own `config.toml`, one per Copilot model, a credential reaching grok through its environment, and telemetry off. The key is the [`grok.*` group](../reference/configuration.md#grok); the files are on the [files page](../reference/files.md#grok).
+
+Every grok behavior on this page was observed on grok 1.0.106 (2026-12-09 and 2026-12-10), as the Antigravity page's were on agy 1.5.25; the telemetry switches come from the guide grok 1.0.116 ships. None is a vendor guarantee.
 
 ## How grok is wired
 
@@ -31,7 +33,7 @@ grok reads its config from `GROK_HOME` (default `~/.grok`). copilot-env writes m
 
 - **The credential is always the value.** grok 1.0.106 ran its `[auth_provider]` command in none of the probe's five starts (observed, not documented), and `api_key` would bake the value into your `config.toml`, so the `static-key` scope does not name grok: every table reads `COPILOT_ENV_GROK_API_KEY`, and the rendering carries the GitHub credential on Direct and the daemon's key on the proxy.
 - **The variable must reach grok.** `gk` sets it for the start, and the shell wrapper evals the default profile's `agent profile env` in every new shell (which also clears the `GROK_*` and `XAI_*` variables that would steer grok elsewhere), so a bare `grok` works there too. Without it grok sends no credential and logs `model's own key did not resolve`.
-- **Your keys survive.** copilot-env rewrites only the fields it manages inside the tables it owns (a `temperature` you add stays) and the two `[models]` roles while they still hold the value it wrote.
+- **Your keys survive.** copilot-env rewrites only the fields it manages inside the tables it owns (a `temperature` you add stays), the two `[models]` roles while they still hold the value it wrote, and the telemetry switches ([below](#telemetry)).
 - **Your tables stay yours.** A `[model.<id>]` of yours under a picker id is left alone and dropped from the picker.
 - **A `[models]` role (`default`, `session_summary`) goes three ways.** Still holding the value copilot-env wrote, it follows the picker. Changed by you to any table, yours or ours, it is yours and stays (a `default` outside the managed tables makes health and `gk` report the selection as yours). Naming no table at all, it is re-pinned by the next sync.
 - **`session_summary` is pinned** because grok 1.0.106 otherwise titled every session with its built-in `grok-4.6`, a request Copilot refused (two failing calls per session in the probe). The other `[models]` roles (`web_search`, `image_description`, `prompt_suggestion`) stay yours.
@@ -61,6 +63,16 @@ grok 1.0.106 sent no model-list request to a table's `base_url` in any probed st
 - **An empty picker reads the same everywhere:** `gk` / `gkx` refuse, naming the sync and the key; the health `--live` probe refuses; `agent profile env` exports none of grok's variables and says so on stderr; health is red. A fresh default with nothing of copilot-env's in it reads OK, with the setup guidance.
 - **`gk -m <id>` and a `GROK_DEFAULT_MODEL` you export pick the table for a run** (grok's order: the flag, the variable, then `[models] default`). `gk` and `agent profile env` judge the table that will get the request. An id outside the managed tables, or a managed table whose `base_url` left this profile's route, answers outside copilot-env's wiring, so the start is refused by name.
 - **The health `--live` probe runs the rendered `[models] default`,** pinned with `-m`, and drops the variable; its pass is either of grok's result shapes.
+
+## Telemetry
+
+Every grok wiring pass turns grok's own telemetry off in the profile's `config.toml`; `agent uninstall` takes the switches back with the tables. The [files page](../reference/files.md#grok) names the keys.
+
+- **Off:** product analytics and usage metrics, crash reports, session-trace uploads, and the feedback system (`/feedback`, with the `send_feedback` tool that follows it).
+- **A switch you set on** is turned off again at the next pass. One you had set off already in the default's `config.toml` (`telemetry = "off"` included) stays yours, `agent uninstall` included; a named profile's home goes whole with the profile.
+- **Yours:** `/privacy` (coding-data retention and training), a setting of your xAI account; and an OpenTelemetry stream to your own collector, an opt-in grok never turns on by itself.
+- **A `GROK_TELEMETRY_*`, `GROK_ERROR_REPORTING`, or `GROK_FEEDBACK_ENABLED` export in your shell** wins over the file; the launchers leave it alone.
+- **The keys are grok's own,** named in the user guide grok 1.0.116 ships (`~/.grok/docs/user-guide/05-configuration.md`, Telemetry); the live docs site did not list them (2026-12-22).
 
 ## Health
 

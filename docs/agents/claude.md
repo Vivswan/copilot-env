@@ -6,7 +6,7 @@ order: 2
 
 # Claude
 
-What Claude gets beyond the wiring: web search on Direct, and Claude Desktop wired beside Claude Code. The keys are the [`claude.*` group](../reference/configuration.md#claude); the files are on the [files page](../reference/files.md#claude-code).
+What Claude gets beyond the wiring: web search on Direct, telemetry off, and Claude Desktop wired beside Claude Code. The keys are the [`claude.*` group](../reference/configuration.md#claude); the files are on the [files page](../reference/files.md#claude-code).
 
 ## Web search for Claude Code
 
@@ -66,6 +66,16 @@ npx skills add Vivswan/copilot-env
 ```
 
 - **Windows:** the plugin's bundled registration runs `bin/agent`, a POSIX script. Wire through `agent profile add` or register `bin\agent.ps1` by hand instead.
+
+## Telemetry
+
+Every Claude Code wiring pass turns Claude Code's own telemetry off in the settings file it writes, `settings.json` for the default and `settings-<name>.json` for a profile. The model requests to Copilot are untouched. The [files page](../reference/files.md#claude-code) names the keys.
+
+- **Off:** usage metrics, error reports, `/feedback` (with `/bug` and `/share`), the session quality surveys, the rest of Claude Code's nonessential traffic, and the WebFetch hostname check against Anthropic.
+- **WebFetch then fetches without Anthropic's blocklist check.** A `WebFetch` permission rule in `settings.json` is yours to add if you want a domain list.
+- **Side effect:** Claude Code's own auto-updater and its feature-flag fetch stop with the nonessential traffic, so a feature behind a flag (Remote Control among them) is unavailable in a wired session. Update Claude Code yourself.
+- **A switch you set by hand** becomes copilot-env's at the next pass: it is rewritten to the off value, and `agent uninstall` removes it with the wiring.
+- **Claude Desktop:** the entry a wiring pass writes has all telemetry off too (below).
 
 ## Claude Desktop
 

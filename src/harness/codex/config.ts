@@ -12,7 +12,6 @@ import { colorEnabled, paintFor } from "../../lib/terminal/ansi.ts";
 import { createStderrLogger } from "../../lib/terminal/logger.ts";
 import { rethrown, scannable } from "../../lib/terminal/message.ts";
 import { type Doc, isRecord } from "../../lib/text/json.ts";
-import { isTomlTable } from "../../lib/text/toml.ts";
 import { copilotApiResolvePort, openaiBaseUrl } from "../../proxy/port.ts";
 import { CopilotEnvConfig, configSetCommand } from "../../store/env_config.ts";
 import { OwnershipLedger } from "../../store/ownership.ts";
@@ -21,7 +20,13 @@ import type { Profile, ProfileName } from "../../store/profile.ts";
 import type { ManagedWrite } from "../adapter.ts";
 import { staticKeyDetail } from "../credential_detail.ts";
 import { agentAuthGetArgs, agentLauncherCommand, proxyTokenCommand } from "../launcher.ts";
-import { readTomlConfig, type TomlConfigRead } from "../toml_config.ts";
+import {
+  readTomlConfig,
+  stripTomlTableKeys,
+  type TomlConfigRead,
+  tomlTableAt,
+  writeTomlTableKeys,
+} from "../toml_config.ts";
 import { type CredentialWiring, reservePlannedPort } from "../wiring/credential.ts";
 import { codexUserAgent } from "../wiring/direct_user_agent.ts";
 import { settleTomlMcpServers } from "../wiring/mcp_toml_file.ts";
@@ -41,6 +46,7 @@ import { AUTHORIZATION_HEADER } from "./inspect.ts";
 import { CODEX_MCP_FILE } from "./mcp_registration.ts";
 import {
   CODEX_PROVIDER_ID,
+  CODEX_TELEMETRY_OFF,
   codexConfigPath,
   codexProfileConfigPath,
   codexProviderId,
@@ -59,12 +65,6 @@ const DIRECT_AUTH_TIMEOUT_MS = 30000;
 type CodexModeRequest =
   | Extract<ManagedWrite, { mode: "direct" }>
   | (Extract<ManagedWrite, { mode: "proxy" }> & { baseUrl: string; plannedPort?: string });
-
-function tableAt(doc: Doc, key: string): Doc {
-  const table = isTomlTable(doc[key]) ? doc[key] : {};
-  doc[key] = table;
-  return table;
-}
 
 interface CodexWriteCommon {
   /** Wire a NAMED profile's tables instead of the default selection. */
@@ -189,17 +189,6 @@ const MANAGED_PROVIDER_KEYS: ReadonlySet<string> = new Set([
   "env_key",
 ]);
 
-// Provider tables and the managed top-level keys (web_search) are absent on purpose: the merge
-// injects the former and the writer force-writes the latter right after loading, so there is
-// nothing to drift.
-export function defaultConfig(): Record<string, unknown> {
-  return {
-    model_provider: CODEX_PROVIDER_ID,
-    analytics: { enabled: false },
-    feedback: { enabled: false },
-  };
-}
-
 function loadProfileConfig(codexHome: string, name: ProfileName): Record<string, unknown> {
   const profilePath = codexProfileConfigPath(codexHome, name);
   const read = readTomlConfig(profilePath);
@@ -244,21 +233,12 @@ function loadHostConfig(hostConfig: string): Doc | null {
   return read.kind === "ok" ? read.doc : null;
 }
 
-/** The top-level managed keys are the DEFAULT selection's alone; `fresh` says the config was
- *  seeded from the template for this write. */
-function writeTopLevelKeys(
-  doc: Doc,
-  request: CodexWriteRequest,
-  profile: Profile,
-  fresh: boolean,
-): void {
+/** The top-level managed keys are the DEFAULT selection's alone. */
+function writeTopLevelKeys(doc: Doc, request: CodexWriteRequest, profile: Profile): void {
   if (profile === null) {
     doc.model_provider = CODEX_PROVIDER_ID;
     doc.web_search = "live";
-  } else if (fresh) {
-    // The template's default `model_provider` would point at a `copilot-env` table this write never
-    // creates, and an unknown provider reference is a Codex startup error.
-    delete doc.model_provider;
+    writeTomlTableKeys(doc, CODEX_TELEMETRY_OFF);
   }
   if (request.mode === "proxy") {
     // Codex's offline sandbox blocks loopback for its sandboxed subprocesses, the auth.command
@@ -266,7 +246,7 @@ function writeTopLevelKeys(
     // workspace-write network access is the documented toggle (verified: it removes the
     // codex_sandbox_offline_block_loopback firewall rule), and codex has no finer exemption.
     //   global key, not provider-scoped -> the model's sandboxed shell reaches the network too
-    tableAt(doc, "sandbox_workspace_write").network_access = true;
+    tomlTableAt(doc, "sandbox_workspace_write").network_access = true;
   }
 }
 
@@ -309,7 +289,7 @@ function writeCatalogReference(doc: Doc): CatalogReferenceWrite {
  *  the user's own, which survive. `env_key` goes whoever put it there: Codex rejects `auth` +
  *  `env_key` on one provider, so a managed table must never carry one. */
 function writeProviderTable(doc: Doc, request: CodexWriteRequest, profile: Profile): void {
-  const table = tableAt(tableAt(doc, "model_providers"), codexProviderId(profile));
+  const table = tomlTableAt(tomlTableAt(doc, "model_providers"), codexProviderId(profile));
   for (const key of MANAGED_PROVIDER_KEYS) delete table[key];
   for (const [key, value] of Object.entries(managedProviderForMode(request, profile))) {
     table[key] = value;
@@ -345,8 +325,7 @@ export function configureCodexConfig(codexHome: string, request: CodexWriteReque
   const providerId = codexProviderId(profile);
 
   const hostConfig = codexConfigPath(codexHome);
-  const current = loadHostConfig(hostConfig);
-  const doc: Doc = current ?? defaultConfig();
+  const doc: Doc = loadHostConfig(hostConfig) ?? {};
   // Loaded BEFORE anything is saved, so a profile file this write refuses to clobber fails the
   // write whole rather than after config.toml already changed.
   const profileFile =
@@ -358,9 +337,9 @@ export function configureCodexConfig(codexHome: string, request: CodexWriteReque
         };
 
   // Every managed field is (re)written on every run, so a stale value or a missing managed key
-  // heals; other providers, [analytics]/[feedback], and unknown top-level keys are left untouched.
-  // Only the DEFAULT write owns the catalog reference.
-  writeTopLevelKeys(doc, request, profile, current === null);
+  // heals; other providers and unknown top-level keys are left untouched. Only the DEFAULT write
+  // owns the catalog reference.
+  writeTopLevelKeys(doc, request, profile);
   const catalog = profile === null ? writeCatalogReference(doc) : null;
   writeProviderTable(doc, request, profile);
   // The web-search MCP server is the Direct default's alone: the proxy serves web search itself.
@@ -369,9 +348,12 @@ export function configureCodexConfig(codexHome: string, request: CodexWriteReque
       request.mode === "direct" && new CopilotEnvConfig().wireMcpEnabled("codex.wire-mcp");
     settleTomlMcpServers(doc, wire, CODEX_MCP_FILE, hostConfig);
   }
-  // `codex --profile <name>` flips ONLY the provider; the user's own keys in the profile file
-  // (model pins etc.) survive.
-  if (profileFile !== null) profileFile.doc.model_provider = providerId;
+  // `codex --profile <name>` flips the provider and carries the switches, since the profile file
+  // overlays config.toml key by key; the user's own keys in it (model pins etc.) survive.
+  if (profileFile !== null) {
+    profileFile.doc.model_provider = providerId;
+    writeTomlTableKeys(profileFile.doc, CODEX_TELEMETRY_OFF);
+  }
 
   const knownHome = knownCodexHomes().homes.includes(codexHome);
   // The write's own line carries what the write means and lands before the fallible ledger
@@ -440,8 +422,9 @@ export async function applyCodexConfig(
 }
 
 /** The provider table goes by name; `<name>.config.toml`'s selector goes only while it still points
- *  at our provider id (a user-repointed one is no longer ours), and the file itself only when
- *  nothing of the user's remains in it. A present-but-unparseable file throws. */
+ *  at our provider id (a user-repointed one is no longer ours), its telemetry switches with it while
+ *  they hold our values, and the file itself only when nothing of the user's remains in it. A
+ *  present-but-unparseable file throws. */
 export function removeCodexProfile(codexHome: string, name: ProfileName): void {
   const providerId = codexProviderId(name);
   const configPath = codexConfigPath(codexHome);
@@ -458,11 +441,13 @@ export function removeCodexProfile(codexHome: string, name: ProfileName): void {
     if (Object.keys(providers).length === 0) delete doc.model_providers;
     saveCodexToml(configPath, doc);
   }
-  if (profileDoc !== null && profileDoc.model_provider === providerId) {
-    delete profileDoc.model_provider;
-    if (Object.keys(profileDoc).length === 0) fs.rm(profilePath, { force: true });
-    else saveCodexToml(profilePath, profileDoc);
-  }
+  // The switches go with the selector: a file whose selector is not ours (repointed, or never
+  // wired) is the user's whole, its own opt-out included.
+  if (profileDoc === null || profileDoc.model_provider !== providerId) return;
+  delete profileDoc.model_provider;
+  stripTomlTableKeys(profileDoc, CODEX_TELEMETRY_OFF);
+  if (Object.keys(profileDoc).length === 0) fs.rm(profilePath, { force: true });
+  else saveCodexToml(profilePath, profileDoc);
 }
 
 /**
@@ -472,6 +457,7 @@ export function removeCodexProfile(codexHome: string, name: ProfileName): void {
  *   model_catalog_json             -> only when it denotes the generated catalog the caller is
  *                                     about to delete (a dangling reference is a startup error)
  *   web_search                     -> only the managed "live", and only when the selector was ours
+ *   [analytics] / [feedback]       -> only `enabled = false`, and only when the selector was ours
  *   [mcp_servers.copilot-env]      -> ours by shape (the shared judge)
  */
 export function removeCodexDefaultWiring(codexHome: string): void {
@@ -509,6 +495,7 @@ export function removeCodexDefaultWiring(codexHome: string): void {
     delete doc.web_search;
     changed = true;
   }
+  if (selectorWasOurs && stripTomlTableKeys(doc, CODEX_TELEMETRY_OFF).length > 0) changed = true;
   if (settleTomlMcpServers(doc, false, CODEX_MCP_FILE, configPath).changed) changed = true;
   if (changed) saveCodexToml(configPath, doc);
   // Never claim-drop before the artifact write actually landed.

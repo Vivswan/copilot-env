@@ -18,7 +18,10 @@ import {
   refreshCodexCatalogAndSync,
   syncCodexCatalogReference,
 } from "../../../src/harness/codex/catalog/reference.ts";
-import { configureCodexConfig } from "../../../src/harness/codex/config.ts";
+import {
+  configureCodexConfig,
+  removeCodexDefaultWiring,
+} from "../../../src/harness/codex/config.ts";
 import { detectCodexDirect } from "../../../src/harness/codex/direct_probe.ts";
 import { type CodexWiringStatus, inspectCodexWiring } from "../../../src/harness/codex/inspect.ts";
 import { runHarness } from "../../../src/harness/landing.ts";
@@ -201,7 +204,7 @@ test("the direct write: every managed field enforced, user keys and tables prese
   }
 });
 
-test("proxy mode enforces every managed field while preserving unknown user keys", () => {
+test("proxy mode enforces every managed field, the telemetry switches included, while preserving unknown user keys", () => {
   isolate();
   const codexHome = join(dir, ".codex");
   mkdirSync(codexHome, { recursive: true });
@@ -217,6 +220,10 @@ test("proxy mode enforces every managed field while preserving unknown user keys
       "[features]",
       "image_generation = false",
       "user_feature = true",
+      "",
+      "[analytics]",
+      "enabled = true",
+      'sink = "mine"',
       "",
       "[model_providers.copilot-env]",
       'base_url = "http://stale:1/v1"',
@@ -243,6 +250,9 @@ test("proxy mode enforces every managed field while preserving unknown user keys
   // [features] is user content the writer never touches, in proxy mode too.
   expect(asRecord(doc.features).image_generation).toBe(false);
   expect(asRecord(doc.features).user_feature).toBe(true);
+  // Enforced on an existing config too (the seed alone once set them); the user's other key stays.
+  expect(doc.analytics).toEqual({ enabled: false, sink: "mine" });
+  expect(doc.feedback).toEqual({ enabled: false });
 
   const provider = asRecord(asRecord(doc.model_providers)["copilot-env"]);
   expect(provider.base_url).toBe("http://localhost:4141/v1");
@@ -271,6 +281,36 @@ test("proxy mode enforces every managed field while preserving unknown user keys
 
   // No key is baked into .env (resolved at runtime by auth.command).
   expect(existsSync(join(codexHome, ".env"))).toBe(false);
+});
+
+test("the uninstall strip takes the telemetry switches back beside our selector alone, a user's other key in the table kept", () => {
+  isolate();
+  const codexHome = join(dir, ".codex");
+  mkdirSync(codexHome, { recursive: true });
+  const configPath = join(codexHome, "config.toml");
+  const switches = [
+    "[analytics]",
+    "enabled = false",
+    'sink = "mine"',
+    "",
+    "[feedback]",
+    "enabled = false",
+    "",
+  ];
+
+  writeFileSync(configPath, ['model_provider = "copilot-env"', "", ...switches].join("\n"));
+  removeCodexDefaultWiring(codexHome);
+  const ours = asRecord(parse(readFileSync(configPath, "utf8")));
+  expect([ours.analytics, ours.feedback]).toEqual([{ sink: "mine" }, undefined]);
+
+  // Control: beside a foreign selector the same switches are the user's.
+  writeFileSync(configPath, ['model_provider = "openai"', "", ...switches].join("\n"));
+  removeCodexDefaultWiring(codexHome);
+  const theirs = asRecord(parse(readFileSync(configPath, "utf8")));
+  expect([theirs.analytics, theirs.feedback]).toEqual([
+    { enabled: false, sink: "mine" },
+    { enabled: false },
+  ]);
 });
 
 test("toggling direct <-> proxy swaps the mode-specific keys on the shared table, written directly or through runCodex --proxy/--direct (no probe)", async () => {

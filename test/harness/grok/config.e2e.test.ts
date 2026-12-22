@@ -25,6 +25,7 @@ import {
 import {
   configureGrokConfig,
   GROK_MODELS_CLAIM,
+  GROK_SWITCHES_CLAIM,
   GROK_TABLES_CLAIM,
   grokProfileArtifacts,
   grokSecretLeaves,
@@ -32,6 +33,7 @@ import {
   removeGrokProfile,
   roleClaimPath,
   stripGrokWiring,
+  switchClaimPath,
   tableClaimPath,
 } from "../../../src/harness/grok/config.ts";
 import { readGrokEnv } from "../../../src/harness/grok/env.ts";
@@ -89,6 +91,13 @@ function acceptVscodeChat(_input: string, init?: RequestInit): Promise<Response>
     accepted ? Response.json({ data: [] }) : new Response("refused", { status: 400 }),
   );
 }
+
+/** grok's switches as the user guide it ships names them (05-configuration.md, Telemetry). */
+const TELEMETRY_OFF = {
+  features: { telemetry: false, feedback: false },
+  diagnostics: { error_reporting: false },
+  telemetry: { mixpanel_enabled: false, trace_upload: false },
+};
 
 /** The Direct write most cases land: DIRECT under STATIC; the proxy cases spell theirs inline. */
 const WRITE = { mode: "direct", direct: DIRECT, credential: STATIC } as const;
@@ -226,7 +235,7 @@ function expectFetchedTables(fetched: Record<string, Record<string, unknown>>): 
   });
 }
 
-test("a proxy write renders one table per picker id on the daemon's /v1 base reading our env var, selects the first for the turn and the title, keeps the user's keys, and renders the daemon's key into an owner-only file it names", async () => {
+test("a proxy write renders one table per picker id on the daemon's /v1 base reading our env var, selects the first for the turn and title, turns telemetry off, keeps the user's keys, and renders the daemon's key to an owner-only file", async () => {
   isolate();
   try {
     const home = defaultGrokHome();
@@ -258,6 +267,7 @@ test("a proxy write renders one table per picker id on the daemon's /v1 base rea
         },
       },
       models: { default: "claude-haiku-5.5", session_summary: "claude-haiku-5.5" },
+      ...TELEMETRY_OFF,
     });
     expect(readFileSync(configPath, "utf8")).not.toContain("gho_baked");
     expect(token()).toBe("gho_baked");
@@ -608,13 +618,14 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
       () => configureGrokConfig(write, { quiet: false, fetchImpl: refusing }),
       { writeReports: true },
     );
-    // No table, yet the web-search server: it serves with the credential alone, no identity of grok's.
-    const serverAlone = {
+    // No table, yet the web-search server (it needs no identity of grok's) and the switches.
+    const withoutTables = {
       mcp_servers: {
         "copilot-env": managedMcpEntry(resolveExecutablePath("gh"), DOLLAR_BRACE_PATH),
       },
+      ...TELEMETRY_OFF,
     };
-    expect(config()).toEqual(serverAlone);
+    expect(config()).toEqual(withoutTables);
     expect(refused.all.split(reason).length - 1).toBe(1);
     expect(refused.all).not.toContain("the Grok picker is empty");
     expect(refused.all).toContain(
@@ -645,10 +656,10 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
 
     // The seat refusing again: the tables and the roles we wrote go, with a pinned list or without.
     await configureGrokConfig(write, { quiet: false, fetchImpl: refusing });
-    expect(config()).toEqual(serverAlone);
+    expect(config()).toEqual(withoutTables);
     setPicker("claude-haiku-5.5,gpt-4o-mini");
     await configureGrokConfig(write, { quiet: false, fetchImpl: refusing });
-    expect(config()).toEqual(serverAlone);
+    expect(config()).toEqual(withoutTables);
 
     // A launch's quiet re-render after that, the list still pinned: no request, no table (it never
     // creates what the explicit pass refused, which would launch into the 400), so the start meets
@@ -660,7 +671,7 @@ test("a Direct write resolves grok's identity under its own User-Agent: no id ac
     };
     await configureGrokConfig(write, { quiet: true, fetchImpl: counting });
     expect(fetches).toBe(0);
-    expect(config()).toEqual(serverAlone);
+    expect(config()).toEqual(withoutTables);
     const start = grokLaunchable(null);
     if (!("refused" in start)) throw new Error("expected the start refused");
     expect(start.refused).toContain("the default profile's Grok picker is empty");
@@ -896,7 +907,7 @@ test("a user's table under a picker id is left as parsed and out of our picker; 
   }
 });
 
-test("the take-back: the uninstall strip removes every table and role we wrote and the two tables when emptied, releases the claims, removes the rendering, and refuses a config it cannot parse without quoting a credential", async () => {
+test("the take-back: the uninstall strip removes every table, role, and switch we wrote and the tables when emptied, releases the claims, removes the rendering, and refuses a config it cannot parse without quoting a credential", async () => {
   isolate();
   try {
     const home = defaultGrokHome();
@@ -935,11 +946,12 @@ test("the take-back: the uninstall strip removes every table and role we wrote a
     expect(new OwnershipLedger().ownedPaths(GROK_MODELS_CLAIM)).toEqual([]);
 
     // A default of the user's naming a built-in, with nothing of ours in the file: the strip has
-    // nothing to say and nothing to write.
-    writeFileSync(configPath, '[models]\ndefault = "grok-4.5"\n');
+    // nothing to say and nothing to write; their own switch, spelled as ours, stays.
+    const usersOwn = '[models]\ndefault = "grok-4.5"\n\n[features]\ntelemetry = false\n';
+    writeFileSync(configPath, usersOwn);
     const builtIn = await captureChannels(() => stripGrokWiring(configPath));
     expect(builtIn.all).not.toContain("is yours and names");
-    expect(readFileSync(configPath, "utf8")).toBe('[models]\ndefault = "grok-4.5"\n');
+    expect(readFileSync(configPath, "utf8")).toBe(usersOwn);
 
     // A config that is not TOML refuses both the write and the strip, the file untouched and the
     // credential on the offending line never quoted back.
@@ -960,6 +972,43 @@ test("the take-back: the uninstall strip removes every table and role we wrote a
       '[model.x]\napi_key = "xai-SECRET-VALUE"\nbroken = ]\n',
     );
     rmSync(configPath);
+  } finally {
+    cleanup();
+  }
+});
+
+test("the switches' ownership: a pass that rendered no table still claims and strips them, and a switch the user had set already stays theirs", async () => {
+  isolate();
+  try {
+    const home = defaultGrokHome();
+    mkdirSync(home, { recursive: true });
+    const configPath = grokConfigPath(home);
+    // No picker key, nothing stored, and the suite's live-lookup seam off: no table lands, the
+    // switches do, claimed.
+    const cliOnly = '[cli]\ninstaller = "internal"\n';
+    writeFileSync(configPath, cliOnly);
+    new CopilotEnvConfig().del("grok.models");
+    await captureChannels(() => configureGrokConfig({ mode: "proxy", credential: STATIC }, LOUD));
+    expect(config()).toEqual({ cli: { installer: "internal" }, ...TELEMETRY_OFF });
+    removeGrokDefaultWiring();
+    expect(readFileSync(configPath, "utf8")).toBe(cliOnly);
+    setPicker("claude-haiku-5.5,gpt-4o-mini");
+
+    // A switch the user had set already is theirs, grok's string spelling of off included: the
+    // pass claims the four it changed, and the strip leaves the user's one.
+    const preset = `${cliOnly}\n[features]\ntelemetry = "off"\n`;
+    writeFileSync(configPath, preset);
+    await captureChannels(() => configureGrokConfig({ mode: "proxy", credential: STATIC }, LOUD));
+    const claims = new OwnershipLedger();
+    expect(
+      claims.owns(GROK_SWITCHES_CLAIM, switchClaimPath(configPath, "features.telemetry")),
+    ).toBe(false);
+    expect(claims.owns(GROK_SWITCHES_CLAIM, switchClaimPath(configPath, "features.feedback"))).toBe(
+      true,
+    );
+    removeGrokDefaultWiring();
+    expect(readFileSync(configPath, "utf8")).toBe(preset);
+    expect(new OwnershipLedger().ownedPaths(GROK_SWITCHES_CLAIM)).toEqual([]);
   } finally {
     cleanup();
   }

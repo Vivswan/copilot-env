@@ -35,7 +35,8 @@ Claude-3p/, Claude/
 What each holds:
 
 - **`config.toml`:** the `copilot-env` model provider for the default and each profile, the `model_catalog_json` reference, and the `[mcp_servers.copilot-env]` web-search server on a Direct default while `codex.wire-mcp` is on ([web search](../agents/codex.md#web-search)).
-- **`<name>.config.toml`:** the named profile's Codex selector, the top-level `model_provider` that `codex --profile <name>` layers over `config.toml` ([profiles](../use/profiles.md#named-profiles)).
+- **`config.toml` holds Codex's telemetry switches too:** `[analytics] enabled` and `[feedback] enabled`, both `false` ([telemetry](../agents/codex.md#telemetry)).
+- **`<name>.config.toml`:** the named profile's Codex selector, the top-level `model_provider` that `codex --profile <name>` layers over `config.toml` ([profiles](../use/profiles.md#named-profiles)), and the two telemetry switches, since the file layers over `config.toml` key by key.
 - **`config.toml.copilot-env-mobile.bak`:** a backup of the Codex config for the pairing. `agent codex mobile` removes it on a clean finish.
 - **`.env`:** rewritten without the `COPILOT_ENV_GH_TOKEN` line an older release baked in. The 4.0.0 migration does it through `agent update`, in every known Codex home.
 - **`hosts/<hostname>/`:** the per-host `CODEX_HOME` farm (Linux/macOS): `.tmp/`, `log/`, `tmp/`, `config.toml`, `.personality_migration` and `history.jsonl` (seeded from the shared root, or empty), symlinks into the shared root ([per-host CODEX_HOME](../agents/codex.md#per-host-codex_home)). Removed by the next default pass after `codex.host` is `false`, and by `agent uninstall`.
@@ -52,13 +53,13 @@ The `config.toml` writers:
 The `config.toml` removers:
 
 - **`agent profile <name> del`** strips that profile's provider.
-- **`agent uninstall`** strips the copilot-env wiring in every known Codex home, the MCP server table included; `agent mcp --remove` and a proxy or opted-out default pass take the table alone.
+- **`agent uninstall`** strips the copilot-env wiring in every known Codex home, the MCP server table and the telemetry switches included; `agent mcp --remove` and a proxy or opted-out default pass take the table alone.
 
 The `<name>.config.toml` writers and removers:
 
 - **Written by** `agent profile <name> add` / `sync`, `agent sync`, `cx --profile`, `agent settings import`, `agent profile <name> settings import`.
 - **The 4.0.9 migration,** through `agent update`, moves each `[profiles.<name>]` table copilot-env wrote into it. Your own keys in the file win, except `model_provider`, which becomes the selector either way.
-- **Removed:** `agent profile <name> del` and `agent uninstall` drop the selector, and the file when nothing else remains in it.
+- **Removed:** `agent profile <name> del` and `agent uninstall` drop the selector and the telemetry switches, and the file when nothing else remains in it.
 
 ## Claude Code
 
@@ -71,8 +72,9 @@ The `<name>.config.toml` writers and removers:
 
 What each holds:
 
-- **`settings.json`:** Claude Code's base URL, the credential helper or the [static key](configuration.md#profile), and the WebSearch deny on direct wiring.
-- **`settings-<name>.json`:** the named profile's Claude wiring. `agent profile <name> del` and `agent uninstall` remove it.
+- **`settings.json`:** Claude Code's base URL, the credential helper or the [static key](configuration.md#profile), the telemetry switches, and the WebSearch deny on direct wiring.
+- **The telemetry switches** ([telemetry](../agents/claude.md#telemetry)): `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_FEEDBACK_COMMAND`, and `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` in `env`, each `"1"`, and `skipWebFetchPreflight` at the top level, `true`.
+- **`settings-<name>.json`:** the named profile's Claude wiring, the telemetry switches included. `agent profile <name> del` and `agent uninstall` remove it.
 - **The token helper scripts:** `~/.claude/copilot-token[-<name>].sh` and `copilot-proxy-token[-<name>].sh` (`.cmd` on Windows), what 3.5.6 wrote. The 4.0.0 migration, through `agent update`, removes them after inlining the helper into the settings file.
 - **`~/.claude.json`:** the `copilot-env` MCP server registration ([web search](../agents/claude.md#web-search-for-claude-code)).
 
@@ -149,6 +151,7 @@ What each holds:
 
 - **`config.toml`:** the default profile's `[model.<id>]` tables, one per picker model, and the `[models]` roles that select the first ([Grok](../agents/grok.md#how-grok-is-wired)). Your own tables and keys stay; grok's own additions too. Two signals mark what copilot-env wrote: the entry in its own `state.json` (`ownership`) and the table's `env_key = "COPILOT_ENV_GROK_API_KEY"`; a later pass removes exactly those tables and roles.
 - **`config.toml` holds the `[mcp_servers.copilot-env]` web-search server too,** on a Direct default while `grok.wire-mcp` is on; the table is known by its shape, the launcher it runs.
+- **`config.toml` holds grok's telemetry switches too:** `[features] telemetry` and `feedback`, `[diagnostics] error_reporting`, and `[telemetry] mixpanel_enabled` and `trace_upload`, all `false` (a `telemetry = "off"` you had set stays) ([telemetry](../agents/grok.md#telemetry)).
 - **`<name>/`:** a named profile's whole `GROK_HOME`: its `config.toml` with that profile's tables, and what grok writes there (sessions, logs, `auth.json`). A shell `GROK_HOME` naming one of these never redirects the default profile's wiring: the default keeps `~/.grok`.
 - **`<name>.env.json`:** the rendering `agent profile env` exports and `gk` composes: the credential value the tables read; `default.env.json` for the default credential.
 - **Who reads them:** `gk` / `gk --profile <name>`, `agent profile [<name>] env`, `agent profile [<name>] check --grok`, and `agent health`.
@@ -156,7 +159,7 @@ What each holds:
 
 When each is written and removed:
 
-- **`config.toml`:** written by every default Grok wiring pass. `agent uninstall` removes the tables, roles, and MCP server table copilot-env set, nothing else (`agent mcp --remove` and a proxy or opted-out default pass take the MCP server table alone); the file is written back from its parsed values, so a comment in it does not survive the strip (nor a wiring pass).
+- **`config.toml`:** written by every default Grok wiring pass. `agent uninstall` removes the tables, roles, telemetry switches, and MCP server table copilot-env set, nothing else (`agent mcp --remove` and a proxy or opted-out default pass take the MCP server table alone); the file is written back from its parsed values, so a comment in it does not survive the strip (nor a wiring pass).
 - **`<name>/`:** written by every named Grok wiring pass. `agent profile <name> del` and `agent uninstall` remove it whole.
 - **`<name>.env.json`:** written by every Grok wiring pass, one rendering per profile. `agent profile <name> del` and `agent uninstall` remove it.
 

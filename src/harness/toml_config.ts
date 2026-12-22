@@ -8,12 +8,18 @@ import type { ShownValue } from "../lib/fs/disk.ts";
 import { isEnoent } from "../lib/fs/errno.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { reportWrite } from "../lib/fs/report_write.ts";
-import { parseToml } from "../lib/text/toml.ts";
+import { dottedKey } from "../lib/text/json.ts";
+import { isTomlTable, parseToml } from "../lib/text/toml.ts";
 
 export type TomlConfigRead =
   | { kind: "absent" }
   | { kind: "ok"; doc: Record<string, unknown> }
   | { kind: "unparseable"; error: string };
+
+/** Keys to hold in named top-level tables: `{ table: { key: value } }`, scalars compared by `===`. */
+export type TomlTableKeys = Readonly<
+  Record<string, Readonly<Record<string, boolean | number | string>>>
+>;
 
 // TOML's own insignificant whitespace (spaces, tabs, LF/CRLF) after the one leading BOM parseToml also drops.
 const BLANK_TOML = /^\ufeff?(?:[ \t\n]|\r\n)*$/;
@@ -83,4 +89,58 @@ export function saveTomlConfig(
   ]);
   const shownKeys = { ...(before === null ? {} : shownLeaves(before)), ...shownLeaves(doc) };
   fs.writeText(path, text, { atomic: false, detail, secretKeys, shownKeys });
+}
+
+/** The table at `key`, made when absent; a non-table in its way is replaced, as the writers do. */
+export function tomlTableAt(doc: Record<string, unknown>, key: string): Record<string, unknown> {
+  const table = isTomlTable(doc[key]) ? doc[key] : {};
+  doc[key] = table;
+  return table;
+}
+
+/** Whether a key's current value already means `value` (the default: equal). */
+export type TomlKeyHolds = (key: string, current: unknown, value: unknown) => boolean;
+
+const EQUAL: TomlKeyHolds = (_key, current, value) => current === value;
+
+/** `tables` written into `doc`, a user's other keys kept. Returns the keys that changed. */
+export function writeTomlTableKeys(
+  doc: Record<string, unknown>,
+  tables: TomlTableKeys,
+  holds: TomlKeyHolds = EQUAL,
+): string[] {
+  const changed: string[] = [];
+  for (const [name, keys] of Object.entries(tables)) {
+    const table = tomlTableAt(doc, name);
+    for (const [key, value] of Object.entries(keys)) {
+      const dotted = dottedKey([name, key]);
+      if (holds(dotted, table[key], value)) continue;
+      table[key] = value;
+      changed.push(dotted);
+    }
+  }
+  return changed;
+}
+
+/** Takes `tables` back: an `owned` key while it holds the value, a table this call emptied.
+ *  Returns the keys that went. */
+export function stripTomlTableKeys(
+  doc: Record<string, unknown>,
+  tables: TomlTableKeys,
+  owned: (key: string) => boolean = () => true,
+): string[] {
+  const removed: string[] = [];
+  for (const [name, keys] of Object.entries(tables)) {
+    const table = doc[name];
+    if (!isTomlTable(table)) continue;
+    const before = removed.length;
+    for (const [key, value] of Object.entries(keys)) {
+      const dotted = dottedKey([name, key]);
+      if (table[key] !== value || !owned(dotted)) continue;
+      delete table[key];
+      removed.push(dotted);
+    }
+    if (removed.length > before && Object.keys(table).length === 0) delete doc[name];
+  }
+  return removed;
 }

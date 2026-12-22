@@ -11,7 +11,12 @@ import { saveTomlConfig } from "../toml_config.ts";
 import type { CredentialWiring } from "../wiring/credential.ts";
 import { type DirectWiring, resolveHarnessDirectWiring } from "../wiring/direct.ts";
 import { barePickerModel, CHAT_COMPLETIONS_SMOKE } from "../wiring/picker.ts";
-import { grokSecretLeaves, grokShownLeaves, managedGrokTable } from "./config.ts";
+import {
+  GROK_TELEMETRY_OFF,
+  grokSecretLeaves,
+  grokShownLeaves,
+  managedGrokTable,
+} from "./config.ts";
 import { GROK_API_KEY_ENV } from "./env.ts";
 import {
   MODEL_TABLES_KEY,
@@ -26,8 +31,9 @@ import { GROK_HOME_ENV, grokConfigPath } from "./paths.ts";
 const logger = createStderrLogger();
 
 /** The throwaway home's config for one hop: the model under test as its one table, selected for
- *  every role, the fields a real Direct table carries (managedGrokTable); `-m` must name a table
- *  grok knows, so the table is written per hop, right before its spawn. */
+ *  every role, the fields a real Direct table carries (managedGrokTable), and the telemetry
+ *  switches; `-m` must name a table grok knows, so the table is written per hop, right before its
+ *  spawn. */
 function writeGrokProbeConfig(tmpHome: string, direct: DirectWiring, model: string): void {
   // The smoke's pick is a chat-completions model (CHAT_COMPLETIONS_SMOKE), so the hop's table is one.
   const table = managedGrokTable(barePickerModel(model), {
@@ -36,7 +42,11 @@ function writeGrokProbeConfig(tmpHome: string, direct: DirectWiring, model: stri
     integrationId: direct.directIntegrationId,
   });
   const roles = Object.fromEntries(MODELS_ROLES.map((role) => [role, model]));
-  const doc = { [MODEL_TABLES_KEY]: { [model]: table }, [MODELS_KEY]: roles };
+  const doc = {
+    ...structuredClone(GROK_TELEMETRY_OFF),
+    [MODEL_TABLES_KEY]: { [model]: table },
+    [MODELS_KEY]: roles,
+  };
   fs.mkdir(tmpHome);
   saveTomlConfig(
     grokConfigPath(tmpHome),

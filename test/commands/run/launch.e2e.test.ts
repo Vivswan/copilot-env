@@ -421,16 +421,28 @@ test("codex default direct: the catalog refresh runs to completion inside the pr
   expect(await rowsOf("claude")).toEqual([undefined, undefined]);
 });
 
-test("copilot: the managed flag set verbatim, --relaxed adds --allow-all", async () => {
+test("copilot: the managed flag set verbatim, client telemetry off among it, --relaxed adds --allow-all", async () => {
   expect(await prepareLaunch({ kind: "copilot", relaxed: false, args: ["hey"] })).toEqual({
     command: "copilot",
-    args: ["--autopilot", "--enable-reasoning-summaries", "--experimental", "hey"],
+    args: [
+      "--autopilot",
+      "--enable-reasoning-summaries",
+      "--experimental",
+      "--disable-client-telemetry",
+      "hey",
+    ],
     env: {},
     scrub: [],
   });
   expect(await prepareLaunch({ kind: "copilot", relaxed: true, args: [] })).toEqual({
     command: "copilot",
-    args: ["--autopilot", "--enable-reasoning-summaries", "--experimental", "--allow-all"],
+    args: [
+      "--autopilot",
+      "--enable-reasoning-summaries",
+      "--experimental",
+      "--disable-client-telemetry",
+      "--allow-all",
+    ],
     env: {},
     scrub: [],
   });

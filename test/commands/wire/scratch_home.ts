@@ -3,6 +3,8 @@
 // code, output, and files, each home's own path folded to one token.
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { canonicalPath } from "../../../src/lib/fs/canonical_path.ts";
+import { foldPath } from "../../../src/lib/fs/report_write.ts";
 import { agentHomeEnv } from "../../helpers/env.ts";
 import { runCli } from "../../helpers/run.ts";
 import { expect, tempDir } from "../../helpers/testing.ts";
@@ -67,7 +69,13 @@ export function seedProxyProfiles(scratch: ScratchHome): void {
  *  whole path component: `C:\\Users\\u` must not fold the head of `C:\\Users\\user`. */
 function foldHome(home: string, text: string): string {
   let out = text;
-  for (const spelling of [home, JSON.stringify(home).slice(1, -1)]) {
+  // As given, as the platform compares it, and as a ledger claim spells it (realpath'd, then
+  // folded: a short 8.3 segment expanded and lower-cased on Windows), each raw and JSON-escaped.
+  // Longest first: on macOS the given home is a suffix of its real path (`/var` under `/private`).
+  const spellings = [...new Set([home, foldPath(home), canonicalPath(home)])]
+    .sort((a, b) => b.length - a.length)
+    .flatMap((spelling) => [spelling, JSON.stringify(spelling).slice(1, -1)]);
+  for (const spelling of spellings) {
     out = out.replace(new RegExp(`${RegExp.escape(spelling)}(?=[\\\\/]|$|["'\\s])`, "g"), "<HOME>");
   }
   return out;

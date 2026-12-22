@@ -1,5 +1,18 @@
 # Changelog
 
+## [5.0.13](https://github.com/Vivswan/copilot-env/compare/v5.0.12...v5.0.13) (2026-12-22)
+
+
+### Features
+
+* **telemetry:** turn off each agent's telemetry where it has a switch ([#682](https://github.com/Vivswan/copilot-env/issues/682)) ([7016dc7](https://github.com/Vivswan/copilot-env/commit/7016dc7137837bbb38a71b24ab5f56ce91e2c180))
+
+
+### Bug Fixes
+
+* **claude:** direct mode leaves CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS unset, so MCP tool search stays on ([#679](https://github.com/Vivswan/copilot-env/issues/679)) ([a0d4006](https://github.com/Vivswan/copilot-env/commit/a0d40065d28ab88a12dac6cd29302e7e98028e8f))
+* **usage:** the generator budgets an archived Codex session by its inflated bytes ([#681](https://github.com/Vivswan/copilot-env/issues/681)) ([d49b60f](https://github.com/Vivswan/copilot-env/commit/d49b60f597f5fb6461d524b4c2eea83c803afad5))
+
 ## [5.0.12](https://github.com/Vivswan/copilot-env/compare/v5.0.11...v5.0.12) (2026-12-22)
 
 

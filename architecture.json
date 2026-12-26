@@ -56,7 +56,7 @@
     "codex": ["copilot", "harness", "proxy", "store", "lib"],
     "copilot": ["store", "lib"],
     "proxy": ["copilot", "store", "lib"],
-    "proxy_preload": ["proxy", "store"],
+    "proxy_preload": ["copilot", "proxy", "store"],
     "store": ["lib"],
     "health": [
       "antigravity",

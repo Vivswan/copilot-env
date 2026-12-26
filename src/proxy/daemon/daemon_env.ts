@@ -1,6 +1,7 @@
-// The env vars the spawn sets and the preload shims read. The shims stay import-free (a runtime
-// import would drag CLI modules into the daemon), so each re-declares its key as a literal;
-// test/proxy/daemon/daemon_env.test.ts pins the pairs.
+// The env vars the spawn sets and the preload shims read. The import-free shims (the four
+// biome.local.jsonc names) re-declare their keys as literals, since a runtime import would drag
+// CLI modules into the daemon, and test/proxy/daemon/daemon_env.test.ts pins the pairs; the other
+// shims import the constants from here.
 
 /** token_argv_preload.ts splices it onto process.argv as `--github-token`: the secret stays off the command line. */
 export const DAEMON_GH_TOKEN_ENV = "COPILOT_ENV_DAEMON_GH_TOKEN";

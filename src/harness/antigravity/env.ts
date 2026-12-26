@@ -42,6 +42,15 @@ export const GATEWAY_HEADERS_ENV = "AGY_LLM_GATEWAY_HEADERS";
 /** The whole picker, comma-separated; set, agy makes no model request (unset, it GETs /v1/models). */
 export const GATEWAY_MODELS_ENV = "AGY_LLM_GATEWAY_MODELS";
 
+/** agy's forward proxy for its gateway hop, used for a loopback gateway too (agy 1.6.4; unset,
+ *  the HTTP_PROXY family applies, which exempts loopback). The gateway `ag` and the live probe
+ *  give agy is a loopback hop in both modes, so every start takes it off agy; the Direct relay
+ *  applies it to the Copilot hop. */
+export const GATEWAY_PROXY_URL_ENV = "AGY_LLM_GATEWAY_PROXY_URL";
+
+/** The CA bundle agy trusts on its gateway hop, a PEM path; taken off agy and applied as the proxy URL is. */
+export const GATEWAY_CA_CERT_ENV = "AGY_LLM_GATEWAY_CA_CERT";
+
 /** Every variable the wiring manages, in the order the directives print. */
 export const GATEWAY_ENV_NAMES = [
   GATEWAY_URL_ENV,

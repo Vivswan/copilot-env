@@ -69,6 +69,7 @@ export const MATERIALIZED_ASSET_FILES = [
   "src/proxy/daemon/idle_watchdog.ts",
   "src/proxy/daemon/inference_activity.ts",
   "src/proxy/run_state.ts",
+  "src/copilot/chat_system_text.ts",
   "src/store/config_registry.ts",
   "src/store/env_config.ts",
   "src/store/json_store.ts",

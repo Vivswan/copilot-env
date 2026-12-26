@@ -1,6 +1,6 @@
 // A real listening loopback socket, so a port probe meets a real listener and a busy-port case
 // is a port something really holds.
-import { createServer, type Server } from "node:net";
+import { connect, createServer, type Server } from "node:net";
 import getPort from "get-port";
 
 /** The listener answers a probe's connect and nothing more. Each accepted socket is destroyed as
@@ -30,4 +30,23 @@ export function closeServer(server: Server): Promise<void> {
 /** A loopback port the OS just handed out and this process released again (get-port's probe). */
 export function freePort(): Promise<number> {
   return getPort({ host: "127.0.0.1" });
+}
+
+/** Whether anything listens on a loopback port, read at the socket and never from a pid: a refusal
+ *  is the one answer that means gone; a reset is what a listener closing mid-handshake looks like
+ *  on macOS (Linux refuses instead), so a poller asks again; any other failure throws, so it can
+ *  never pass as gone. */
+export function portState(port: number): Promise<"listening" | "reset" | "refused"> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host: "127.0.0.1", port });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve("listening");
+    });
+    socket.once("error", (e: NodeJS.ErrnoException) => {
+      if (e.code === "ECONNREFUSED") resolve("refused");
+      else if (e.code === "ECONNRESET") resolve("reset");
+      else reject(e);
+    });
+  });
 }

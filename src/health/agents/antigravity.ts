@@ -10,7 +10,6 @@ import {
   EMPTY_PICKER_EVIDENCE,
   GATEWAY_URL_ENV,
   pickerReadiness,
-  readGatewayEnv,
 } from "../../harness/antigravity/env.ts";
 import {
   type AntigravityWiringStatus,
@@ -25,7 +24,7 @@ import * as fs from "../../lib/fs/facade.ts";
 import type { AuthProvider, ProfileMode } from "../../store/env_state.ts";
 import { agentProfileVerbCommand, agentStartCommand, type Profile } from "../../store/profile.ts";
 import type { BakedCredentialFreshness, DirectAuthFacts, OwnIdentityFacts } from "../facts.ts";
-import { authShapeOf, type HealthFacts, type LiveProbeFacts } from "../facts.ts";
+import { authShapeOf, type HealthFacts } from "../facts.ts";
 import type { ProbeRun } from "../probe.ts";
 import { type CheckOutcome, type CheckResult, meta, profileAddFix } from "../types.ts";
 import type { AgentHealth } from "./registry.ts";
@@ -304,26 +303,6 @@ export function checkAntigravity(f: AntigravityFacts, profile: Profile): CheckRe
   return { ...base, ...antigravityUnconfiguredOutcome(f, profile) };
 }
 
-/** agy's own words for an HTTP failure (`request failed (code 404): ...`). */
-const AGY_404_RE = /request failed \(code 404\)/;
-
-/** A 404 through a Direct rendering is the `#` form's one failure: an agy that parses its URL POSTs
- *  /v1/chat/completions, which the Copilot host does not serve. Named, so the live row says so. */
-export function nameDirectQuirkFailure(
-  facts: LiveProbeFacts,
-  gatewayUrl: string | null,
-): LiveProbeFacts {
-  if (facts.kind !== "failed" || gatewayUrl === null) return facts;
-  if (directGatewayOrigin(gatewayUrl) === null || !AGY_404_RE.test(facts.detail)) return facts;
-  return {
-    ...facts,
-    detail:
-      `the Copilot host answered 404 through ${GATEWAY_URL_ENV}=${gatewayUrl}: this agy appears to parse the URL and POST ` +
-      `${directGatewayOrigin(gatewayUrl)}/v1/chat/completions, which the host does not serve (the \`#\` form relied on ` +
-      `agy string-appending its path into the fragment)\n${facts.detail}`,
-  };
-}
-
 /** The Antigravity rows in report order: the wiring, then its live probe. */
 function antigravityChecks(facts: HealthFacts, profile: Profile): CheckResult[] {
   const out: CheckResult[] = [];
@@ -337,9 +316,4 @@ function antigravityChecks(facts: HealthFacts, profile: Profile): CheckResult[] 
 export const antigravityHealth: AgentHealth = {
   gather: (run, _scope, facts) => gatherAntigravity(run, facts),
   checks: antigravityChecks,
-  // The rendering the live prompt ran through, re-read here: the URL decides whether a 404 is the quirk's.
-  judgeLive: (facts, profile) => {
-    const read = readGatewayEnv(profile);
-    return nameDirectQuirkFailure(facts, read.kind === "env" ? read.env[GATEWAY_URL_ENV] : null);
-  },
 };

@@ -2,6 +2,7 @@ import { afterEach } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
+import { poll } from "@std/async";
 import {
   type LaunchAction,
   type LaunchFlags,
@@ -13,6 +14,7 @@ import {
   resetIntegrationIdentityCache,
   setIntegrationProbeFetch,
 } from "../../../src/copilot/integration_identity.ts";
+import { renderGatewayEnv } from "../../../src/harness/antigravity/env.ts";
 import { directHelperCommand, proxyHelperCommand } from "../../../src/harness/claude/config.ts";
 import { settingsPathFor } from "../../../src/harness/claude/paths.ts";
 import { staleCodexHomeExportLine } from "../../../src/harness/codex/home.ts";
@@ -42,8 +44,9 @@ import {
   isolateAgentHomes,
 } from "../../helpers/env.ts";
 import { spawnDaemonShapedChild } from "../../helpers/fakes/daemon.ts";
+import { freePort, portState } from "../../helpers/net.ts";
 import { captureChannels } from "../../helpers/output.ts";
-import { runCli } from "../../helpers/run.ts";
+import { bunRunArgs, runCli, spawnChild } from "../../helpers/run.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
 
 const WORK = parseProfileName("work");
@@ -492,6 +495,14 @@ test("grok: a PATH without grok resolves the binary at its install dir, GROK_BIN
 function fakeCliBin(root: string, command: string, exitCode = 0): string {
   const bin = join(root, "bin");
   mkdirSync(bin, { recursive: true });
+  // The fake agy asks its gateway over HTTP: a relay the launcher hosts answers while the fake
+  // runs (any status is the relay's own answer, a 502 for the unreachable host the rendering names).
+  const relayProbe =
+    command === "agy"
+      ? [
+          `"$FAKE_BUN" -e 'try { const r = await fetch(process.env.AGY_LLM_GATEWAY_URL + "/v1/models"); console.log("RELAY_HTTP=" + r.status); } catch { console.log("RELAY_HTTP=none"); }'`,
+        ]
+      : [];
   // One indexed line per argv element, so word boundaries are pinned exactly
   // (a joined "$*" could not tell one "x y" argument from two).
   const script = [
@@ -503,7 +514,10 @@ function fakeCliBin(root: string, command: string, exitCode = 0): string {
     'echo "FLICKER=${CLAUDE_CODE_NO_FLICKER-unset}"',
     'echo "SANDBOX=${IS_SANDBOX-unset}"',
     'echo "CODEX_HOME=${CODEX_HOME-unset}"',
+    'echo "GATEWAY=${AGY_LLM_GATEWAY_URL-unset}"',
+    'echo "PROXY=${AGY_LLM_GATEWAY_PROXY_URL-unset}"',
     // biome-ignore-end lint/suspicious/noTemplateCurlyInString: POSIX shell parameter expansions in the fake agent's script
+    ...relayProbe,
     `exit ${exitCode}`,
     "",
   ].join("\n");
@@ -512,15 +526,30 @@ function fakeCliBin(root: string, command: string, exitCode = 0): string {
   return bin;
 }
 
-function launchEnv(root: string, bin: string): Record<string, string> {
+function launchEnv(
+  root: string,
+  bin: string,
+  extra: Record<string, string> = {},
+): Record<string, string> {
   // IS_SANDBOX is what the direct launch under test decides; a harness that set it
   // for THIS process (Claude Code's sandbox does) must not leak into the assertions.
   const { IS_SANDBOX: _sandbox, ...inherited } = process.env;
+  // A gateway the runner's shell exported for agy would reach the fake agy of a launch that does
+  // not scrub it, and a runner's proxy would carry the fake agy's loopback request or the relay's
+  // upstream one away; the launch under test sets its own.
+  for (const key of Object.keys(inherited)) {
+    if (/^(AGY_LLM_GATEWAY_|(HTTPS?|ALL|NO)_PROXY$)/i.test(key)) delete inherited[key];
+  }
   return {
     ...inherited,
     CONSOLA_LEVEL: "5",
     PATH: `${bin}:${process.env.PATH ?? ""}`,
+    // The fake agy's relay probe runs under the suite's own bun; both NO_PROXY spellings, since Bun reads the lowercase one first.
+    FAKE_BUN: process.execPath,
+    NO_PROXY: "127.0.0.1,localhost",
+    no_proxy: "127.0.0.1,localhost",
     ...agentHomeEnv(root, { proxyHome: join(root, "api-home") }),
+    ...extra,
   };
 }
 
@@ -583,6 +612,91 @@ skipWin("e2e: %VAR% / $VAR user args arrive literally (no shell between us and t
   expect(res.stdout).toContain("ARG6=[`whoami`]");
   expect(res.exitCode).toBe(0);
 });
+
+// agy on Direct speaks to Copilot itself, and Copilot drops its system message shape for the
+// Claude models, so the launcher puts a loopback relay between the two for exactly the child's
+// lifetime: the child's gateway variable names the relay while the rendering keeps the host's
+// URL, the relay answers the child's requests while it runs, and the port is closed once the
+// child is gone. agy's own gateway proxy leaves the child and rides on the relay's Copilot hop,
+// where a proxy stand-in that refuses every connection it counts makes that hop fail fast and the
+// relay's own 502 is the answer the fake sees. The rendering names a host under the reserved
+// `.invalid` TLD, so no real host is ever asked. The stand-in is a child of its own: runCli blocks
+// this process, so a listener here could never answer the relay.
+skipWin(
+  "e2e: a direct agy launch hands the child a loopback relay in place of the rendering's URL, serving while it runs and closed once it exits, takes agy's gateway proxy for its own hop, and names both in a dry run",
+  async () => {
+    const root = e2eRoot();
+    const bin = fakeCliBin(root, "agy", 5);
+    recordDefault(root, "direct");
+    const host = "https://copilot.invalid";
+    const proxyPort = await freePort();
+    const proxy = `http://127.0.0.1:${proxyPort}`;
+    const hitsFile = join(root, "proxy-hits.txt");
+    const standIn = join(root, "proxy_stand_in.ts");
+    writeFileSync(
+      standIn,
+      [
+        'import { appendFileSync } from "node:fs";',
+        'import { createServer } from "node:http";',
+        "const [port, hits] = process.argv.slice(2);",
+        "const server = createServer((_req, res) => { res.writeHead(502); res.end(); });",
+        // The relay's hop to an https host is a CONNECT naming it; a bare TCP connect (the readiness
+        // probe below) records nothing. A refusal the relay's fetch reads at once.
+        'server.on("connect", (req, socket) => {',
+        '  appendFileSync(hits, String(req.url) + "\\n");',
+        '  socket.end("HTTP/1.1 502 Bad Gateway\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n");',
+        "});",
+        'server.listen(Number(port), "127.0.0.1");',
+        "",
+      ].join("\n"),
+    );
+    const proxyChild = spawnChild(process.execPath, {
+      args: [...bunRunArgs(), standIn, String(proxyPort), hitsFile],
+    });
+    try {
+      await poll(
+        () => portState(proxyPort),
+        (state) => state === "listening",
+        { interval: 50 },
+      );
+      const envPath = join(root, "api-home", "antigravity", "default.env.json");
+      mkdirSync(dirname(envPath), { recursive: true });
+      writeFileSync(
+        envPath,
+        JSON.stringify(
+          renderGatewayEnv({
+            route: { mode: "direct", baseUrl: host, integrationId: null },
+            token: "gho_example",
+            models: ["claude-haiku-5.5"],
+          }),
+        ),
+      );
+      const env = launchEnv(root, bin, { AGY_LLM_GATEWAY_PROXY_URL: proxy });
+      const res = runCli(["profile", "launch", "agy", "--", "--version"], { env });
+      const gateway = /GATEWAY=(http:\/\/127\.0\.0\.1:\d+)$/m.exec(res.stdout)?.[1];
+      expect(gateway, res.stdout + res.stderr).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      expect(res.stdout).toContain("PROXY=unset");
+      expect(res.stdout).toMatch(/RELAY_HTTP=\d{3}$/m);
+      // The relay's Copilot hop went to agy's proxy: the CONNECT names the rendering's host.
+      expect(existsSync(hitsFile) ? readFileSync(hitsFile, "utf8") : "").toContain(
+        "copilot.invalid:443",
+      );
+      expect(res.stdout).toContain("ARGS=--version");
+      expect(res.exitCode).toBe(5); // the agent's own exit code passes through
+      expect(await portState(Number(new URL(gateway ?? "").port))).toBe("refused");
+
+      const dry = runCli(["profile", "launch", "agy", "--dry-run", "--", "--version"], { env });
+      expect(dry.stderr).toContain(
+        `AGY_LLM_GATEWAY_URL on a loopback relay to ${host} through ${proxy}/.`,
+      );
+      expect(dry.stdout).not.toContain("ARGS=");
+      expect(dry.exitCode).toBe(0);
+    } finally {
+      proxyChild.kill();
+      await proxyChild.exited;
+    }
+  },
+);
 
 // An npm-installed CLI on Windows is a `.cmd` shim only cmd.exe runs; a direct spawn is a bare
 // EINVAL.

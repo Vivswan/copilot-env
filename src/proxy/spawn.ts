@@ -83,6 +83,8 @@ export function renderDaemonPreload(spec: DaemonSpec): string {
   shims.push("copilot_host_preload.ts");
   // Every credential runs under its resolved client identity; only passthrough fakes the exchange.
   shims.push("client_headers_preload.ts");
+  // The system message's shape every chat-completions client sends is healed for Copilot.
+  shims.push("chat_system_text_preload.ts");
   if (spec.credential.kind === "pat") shims.push("pat_passthrough_preload.ts");
   if (spec.idleWatchdog) shims.push("idle_watchdog_preload.ts");
   if (spec.muteProxyLogs) shims.push("log_mute_preload.ts");

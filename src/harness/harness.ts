@@ -2,6 +2,7 @@
 // wiring, the launchers, the shell env, the profile verbs, health, usage, uninstall) iterates the
 // registry (registry.ts) instead of naming agents, so adding or removing one is its own folder
 // plus one line in HARNESS_IDS and one in the registry. The per-agent mechanics stay in src/harness/<id>/.
+import type { LaunchRelay } from "../copilot/direct_chat_relay.ts";
 import { parseJsonRecord } from "../lib/text/json.ts";
 import type { HarnessWireMcpKey } from "../store/config_registry.ts";
 import type { ProfileMode } from "../store/env_state.ts";
@@ -41,6 +42,9 @@ export interface LaunchPlan {
 
   /** Canonical UPPER-CASE names. */
   scrub: string[];
+
+  /** A relay the spawner hosts for the child's lifetime (withLaunchRelay), its origin laid over `env`. */
+  relay?: LaunchRelay;
 }
 
 /** What a launch knows once the wiring step ran: the profile, the mode the slot records (`none`
@@ -181,6 +185,9 @@ export interface LiveLaunch {
 
   /** Canonical UPPER-CASE names dropped from the child env. */
   omitEnv: readonly string[];
+
+  /** The relay the launcher would host for this start (LaunchPlan.relay), so `--live` runs the same route. */
+  relay?: LaunchRelay;
 
   /** Whether the captured stdout shows the model answered; exit 0 alone is not that. */
   answered: (stdout: string) => boolean;

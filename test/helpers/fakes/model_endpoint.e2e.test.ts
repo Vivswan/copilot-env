@@ -5,8 +5,8 @@
 
 import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
 import { join } from "node:path";
+import { portState } from "../net.ts";
 import {
   bunRunArgs,
   CHILD_VALUES,
@@ -104,24 +104,11 @@ test("a child that exits before listening fails the start at once, naming its ex
 /** aimock's time to notice its parent is gone: stdin EOF is immediate, the fallback pid poll runs once a second. */
 const ORPHAN_GRACE_MS = 5_000;
 
-/** Whether anything listens on aimock's port. Read at the socket, not the pid: an orphan that
- *  exited under a pid 1 that reaps nothing (the docker run's `bun run test`) stays a zombie,
- *  which a signal-0 probe reads as alive. A refusal is the one answer that means "gone". A reset
- *  is what a listener closing mid-handshake looks like on macOS (Linux refuses instead), so the
- *  poll asks again. Any other failure throws, so it can never pass as gone. */
+/** Whether anything listens on aimock's port, read at the socket (portState), never the pid: an
+ *  orphan that exited under a pid 1 that reaps nothing (the docker run's `bun run test`) stays a
+ *  zombie, which a signal-0 probe reads as alive. */
 function aimockPort(url: string): Promise<"listening" | "reset" | "refused"> {
-  return new Promise((resolve, reject) => {
-    const socket = connect({ host: "127.0.0.1", port: Number(new URL(url).port) });
-    socket.once("connect", () => {
-      socket.destroy();
-      resolve("listening");
-    });
-    socket.once("error", (e: NodeJS.ErrnoException) => {
-      if (e.code === "ECONNREFUSED") resolve("refused");
-      else if (e.code === "ECONNRESET") resolve("reset");
-      else reject(e);
-    });
-  });
+  return portState(Number(new URL(url).port));
 }
 
 test("aimock dies with the process that started it, even one killed outright", async () => {

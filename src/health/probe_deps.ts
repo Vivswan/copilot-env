@@ -11,11 +11,13 @@ import {
   ghAuthTokenLookAsync,
   runGhSpecAsync,
 } from "../copilot/auth/gh_look.ts";
+import { withLaunchRelay } from "../copilot/direct_chat_relay.ts";
 import { type CliCommand, type CommandFind, resolveAgentCli } from "../harness/cli/clis.ts";
 import { HARNESS_IDS, type Harness, type HarnessId, type LiveLaunch } from "../harness/harness.ts";
 import { jsonOutputReason, PROBE_TIMEOUT_MS, probeOutputLines } from "../harness/live_probe.ts";
 import { harnesses } from "../harness/registry.ts";
 import { assertNever } from "../lib/errors/assert.ts";
+import { errMessage } from "../lib/errors/error.ts";
 import { childEndReason, waitForChild } from "../lib/os/child_wait.ts";
 import { type CommandLook, childEnv, findCommand } from "../lib/os/command.ts";
 import { classifyOwnedDaemonPid } from "../proxy/process_scan.ts";
@@ -183,19 +185,18 @@ export function formatLiveFailure(
   return `exit ${code ?? "?"}`;
 }
 
-/** `--live` tests the real setup: the parent env inherited whole but for `launch.omitEnv`, the
- *  scrub a named profile needs so a shell export of the default wiring cannot answer for it.
- *  `resolved` is the CLI's path as the seam found it (agentProbeDeps); nothing is looked up here. */
-export async function runLiveCli(launch: LiveLaunch, resolved: string): Promise<LiveProbeFacts> {
+/** The live child under `extra`, the env the relay (or none) hands over. */
+async function runLiveChild(
+  launch: LiveLaunch,
+  resolved: string,
+  extra: Record<string, string>,
+): Promise<LiveProbeFacts> {
   // Output is captured so a failure reports the FULL reason.
   const child = spawn(resolved, launch.args, {
     stdio: ["ignore", "pipe", "pipe"],
     timeout: PROBE_TIMEOUT_MS,
     windowsHide: true,
-    env: childEnv({
-      extra: launch.env,
-      omit: (upper) => launch.omitEnv.includes(upper),
-    }),
+    env: childEnv({ extra, omit: (upper) => launch.omitEnv.includes(upper) }),
   });
   const { end, stdout, stderr } = await waitForChild(child, { timeoutMs: PROBE_TIMEOUT_MS });
   if (end.kind !== "exited") {
@@ -210,6 +211,21 @@ export async function runLiveCli(launch: LiveLaunch, resolved: string): Promise<
     cli: resolved,
     detail: end.code === 0 ? `exit 0 without a model answer\n${reason}` : reason,
   };
+}
+
+/** `--live` tests the real setup: the parent env inherited whole but for `launch.omitEnv`, the
+ *  scrub a named profile needs so a shell export of the default wiring cannot answer for it, under
+ *  the relay the launcher would host. A relay that cannot start (a CA file it cannot read) fails
+ *  this row alone. `resolved` is the CLI's path as the seam found it (agentProbeDeps); nothing is
+ *  looked up here. */
+export async function runLiveCli(launch: LiveLaunch, resolved: string): Promise<LiveProbeFacts> {
+  try {
+    return await withLaunchRelay(launch.relay, launch.env, (extra) =>
+      runLiveChild(launch, resolved, extra),
+    );
+  } catch (e) {
+    return { kind: "failed", cli: resolved, detail: errMessage(e) };
+  }
 }
 
 /** The census row's look (CliFacts): the one agent-CLI look (resolveAgentCli), in the row's

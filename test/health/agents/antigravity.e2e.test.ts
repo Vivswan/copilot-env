@@ -1,7 +1,7 @@
 // Antigravity's rows: the decision to start agy at all (the registry's health seam), the identity
-// the gatherer judges the rendering by, the wiring row's verdicts over hand-built facts, and the
-// one failure the Direct `#` form can produce. The incident behind the first: a live prompt with
-// no rendering answered through agy's own sign-in and passed for Copilot.
+// the gatherer judges the rendering by, and the wiring row's verdicts over hand-built facts. The
+// incident behind the first: a live prompt with no rendering answered through agy's own sign-in
+// and passed for Copilot.
 import {
   COPILOT_CLI_INTEGRATION_ID,
   DEFAULT_COPILOT_API_BASE,
@@ -12,12 +12,7 @@ import { GATEWAY_URL_ENV, renderGatewayEnv } from "../../../src/harness/antigrav
 import { antigravityHarness } from "../../../src/harness/antigravity/harness.ts";
 import { antigravityHome } from "../../../src/harness/antigravity/paths.ts";
 import { ANTIGRAVITY_USER_AGENT } from "../../../src/harness/wiring/direct_user_agent.ts";
-import {
-  type AntigravityFacts,
-  checkAntigravity,
-  nameDirectQuirkFailure,
-} from "../../../src/health/agents/antigravity.ts";
-import type { LiveProbeFacts } from "../../../src/health/facts.ts";
+import { type AntigravityFacts, checkAntigravity } from "../../../src/health/agents/antigravity.ts";
 import { gatherFacts } from "../../../src/health/probe.ts";
 import { agentProbeDepsFor } from "../../../src/health/probe_deps.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
@@ -311,27 +306,4 @@ test("the wiring row fails, never warns, on an empty picker, naming the profile'
     WORK,
   );
   expect(driftedFilled.status).toBe("warn");
-});
-
-// The one failure the `#` form can produce once agy parses its URL: a 404 through a Direct rendering.
-test("nameDirectQuirkFailure names a 404 through a Direct rendering as the quirk breaking, and leaves every other outcome alone", () => {
-  const failed: LiveProbeFacts = {
-    kind: "failed",
-    cli: "/bin/agy",
-    detail: 'request failed (code 404): {"error":"not found"}',
-  };
-  const named = nameDirectQuirkFailure(failed, DIRECT_URL);
-  expect(named.kind).toBe("failed");
-  if (named.kind !== "failed") throw new Error("unreachable");
-  expect(named.detail).toContain(
-    `this agy appears to parse the URL and POST ${DEFAULT_COPILOT_API_BASE}/v1/chat/completions`,
-  );
-  expect(named.detail.endsWith(failed.detail)).toBe(true);
-
-  expect(nameDirectQuirkFailure(failed, "http://127.0.0.1:4141")).toEqual(failed);
-  expect(nameDirectQuirkFailure(failed, null)).toEqual(failed);
-  const denied: LiveProbeFacts = { ...failed, detail: "request failed (code 401): unauthorized" };
-  expect(nameDirectQuirkFailure(denied, DIRECT_URL)).toEqual(denied);
-  const ok: LiveProbeFacts = { kind: "ok", cli: "/bin/agy" };
-  expect(nameDirectQuirkFailure(ok, DIRECT_URL)).toEqual(ok);
 });

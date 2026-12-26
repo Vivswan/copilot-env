@@ -122,6 +122,7 @@ const BASE_PRELOADS = [
   "daemon_runtime_preload.ts",
   "copilot_host_preload.ts",
   "client_headers_preload.ts",
+  "chat_system_text_preload.ts",
 ];
 
 /** copilot-api's own host override and app selector, as a shell may carry them. */

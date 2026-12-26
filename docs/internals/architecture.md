@@ -154,7 +154,7 @@ flowchart LR
   float["src/proxy/float/float.ts<br>floatProxy()<br>src/proxy/float/install.ts<br>ensureShimDependencies()<br>src/proxy/float/select.ts<br>selectProxyVersion()<br>src/proxy/float/home.ts<br>renderProxyManifest()<br>src/proxy/float/record.ts<br>writeResolvedVersionRecord() readResolvedVersionRecord()"]
   shims["src/proxy/float/shims.ts<br>DAEMON_SHIM_DEPENDENCIES shimPath()"]
   spawn["src/proxy/spawn.ts<br>DaemonSpec daemonArgv() daemonEnvironment() launchDaemon()<br>src/proxy/float/entry.ts<br>resolveCopilotApiEntry()"]
-  preloads["src/proxy/preload/daemon_lock_preload.ts<br>src/proxy/preload/token_argv_preload.ts<br>src/proxy/preload/daemon_runtime_preload.ts<br>src/proxy/preload/copilot_host_preload.ts<br>src/proxy/preload/client_headers_preload.ts<br>src/proxy/preload/pat_passthrough_preload.ts<br>src/proxy/preload/idle_watchdog_preload.ts<br>src/proxy/preload/log_mute_preload.ts"]
+  preloads["src/proxy/preload/daemon_lock_preload.ts<br>src/proxy/preload/token_argv_preload.ts<br>src/proxy/preload/daemon_runtime_preload.ts<br>src/proxy/preload/copilot_host_preload.ts<br>src/proxy/preload/client_headers_preload.ts<br>src/proxy/preload/chat_system_text_preload.ts<br>src/proxy/preload/pat_passthrough_preload.ts<br>src/proxy/preload/idle_watchdog_preload.ts<br>src/proxy/preload/log_mute_preload.ts"]
   cache[("~/.local/share/copilot-env/bun/cache<br>bun's download cache for the proxy home")]
   record[("~/.local/share/copilot-env/proxy/resolved-version.json")]
   pcfg[("copilot-env.config, bunfig.toml and package.json, embedded in the binary: PROXY_MIN_VERSION, PROXY_MAX_VERSION, the default cooldown, the shims' dependency ranges")]
@@ -182,6 +182,40 @@ flowchart LR
 - **The secret-carrying shims stay import-free** (`biome/no_shim_imports.grit`): a runtime import would drag CLI modules into the daemon process.
 
 Demonstrated by: [test/proxy/float/float.e2e.test.ts](../../test/proxy/float/float.e2e.test.ts), [test/proxy/spawn.e2e.test.ts](../../test/proxy/spawn.e2e.test.ts), [test/proxy/daemon/daemon_env.test.ts](../../test/proxy/daemon/daemon_env.test.ts).
+
+## The chat wire's system message reaches Copilot as text
+
+```mermaid
+flowchart LR
+  agy[["agy: POST {gateway}/v1/chat/completions, the system message as one text part"]]
+  rendering[("~/.local/share/copilot-env/antigravity/{name}.env.json<br>AGY_LLM_GATEWAY_URL")]
+  plan["src/harness/antigravity/launch.ts<br>antigravityLaunch antigravityLiveLaunch"]
+  spawners["src/commands/run/launch.ts<br>runLaunch()<br>src/health/probe_deps.ts<br>runLiveCli()"]
+  relay["src/copilot/direct_chat_relay.ts<br>LaunchRelay withLaunchRelay() startDirectChatRelay()"]
+  flatten["src/copilot/chat_system_text.ts<br>healedChatBody()"]
+  shim["src/proxy/preload/chat_system_text_preload.ts"]
+  daemon[["the daemon: POST https://{host}/chat/completions through globalThis.fetch"]]
+  copilot[["POST https://{host}/chat/completions"]]
+  rendering -->|"a Direct URL: LaunchPlan.relay to its host under AGY_LLM_GATEWAY_URL; a proxy URL: none"| plan
+  plan -->|"the plan, pure data"| spawners
+  spawners -->|"hosts it for the child's lifetime, its origin laid over the env"| relay
+  agy -->|"Direct: {gateway} = http://127.0.0.1:{port}, the relay's"| relay
+  relay --> flatten
+  relay -->|"the client's own headers, the /v1 stripped, the body healed, the answer streamed back"| copilot
+  agy -->|"proxy: {gateway} = the daemon's origin"| daemon
+  daemon --> shim
+  shim --> flatten
+  shim -->|"one fetch wrap: a POST to /chat/completions with a string body"| copilot
+```
+
+- **Copilot's own quirk, healed at both boundaries:** nothing sits between agy and Copilot on Direct, so the launcher hosts the relay; the daemon already sits there on the proxy route, so a shim heals it for every client of its chat route. One owner joins the parts (`healedChatBody`), and both call it.
+- **The relay is the launch's, never a daemon:** an ephemeral loopback port, no credential of its own (agy's headers ride through), no file, no config key. It ends with the child (`withLaunchRelay`), and a dry run names it instead of starting it.
+- **The plan stays pure data:** `LaunchPlan.relay` and `LiveLaunch.relay` describe the relay (`upstream`, `variable`); the spawner starts it. The rendering keeps the host's URL, so `agent profile env` and a bare `agy` are unchanged ([the user-facing page says so](../agents/antigravity.md#the-relay-on-direct)).
+- **The launcher waits on `Bun.spawn`'s `exited`,** so the relay can serve while the agent runs. Its signal policy is in place before the spawn. SIGINT is ignored: a Ctrl-C the child handles must not take the relay, and a launcher-only one looks the same. SIGTERM and SIGHUP go to the child, not on Windows, where a console close reaches it. The exit code or signal passes through.
+- **agy's gateway hop is loopback in both modes,** so its forward proxy and CA (`AGY_LLM_GATEWAY_PROXY_URL`, `AGY_LLM_GATEWAY_CA_CERT`) are taken off every start; on Direct they ride on the relay's Copilot hop (`LaunchRelay.proxy`, `LaunchRelay.caFile`), on the proxy route the daemon's own environment governs that hop.
+- **The heal is narrow:** the system role alone, every part `text`, joined in order, on the chat path alone; every other request's bytes pass as sent. User and tool messages pass untouched: agy's `/skill` preload travels there as an array and works.
+
+Demonstrated by: [test/copilot/chat_system_text.test.ts](../../test/copilot/chat_system_text.test.ts), [test/copilot/direct_chat_relay.e2e.test.ts](../../test/copilot/direct_chat_relay.e2e.test.ts), [test/proxy/preload/chat_system_text_preload.e2e.test.ts](../../test/proxy/preload/chat_system_text_preload.e2e.test.ts), [test/commands/run/launch.e2e.test.ts](../../test/commands/run/launch.e2e.test.ts).
 
 ## The config store: flag, then stored, then default
 
@@ -315,7 +349,7 @@ flowchart LR
   daemonproc[["agent start, a child, when the proxy is down"]]
   configs[("~/.codex/config.toml with ~/.codex/{name}.config.toml, and ~/.claude/settings-{name}.json<br>a default repair rewrites config.toml and settings.json through the agent commands instead")]
   catalog[("~/.local/share/copilot-env/codex-model-catalog.json")]
-  agentcli[["the agent CLI: claude, codex, or copilot, a child with inherited stdio"]]
+  agentcli[["the agent CLI: claude, codex, agy, grok, opencode, or copilot, a child with inherited stdio"]]
   rcfile -->|"the copilot-env block sources it"| rc
   prefs -->|"reads codex-home, codex-host, launchers, and the recorded mode: managedCodexHome() in src/harness/codex/home.ts, managedClaudeBaseUrl() in src/harness/claude/launch.ts"| env
   env -->|"the only output the agent function evals: each harness's env directives and launcher functions"| rc
@@ -327,7 +361,7 @@ flowchart LR
   token -->|"launchProxy(): spawns it"| daemonproc
   wire -->|"rewrites every managed agent's files"| configs
   launch -->|"refreshCodexCatalog: a due Codex refresh"| catalog
-  launch -->|"LaunchPlan: command, args, env, scrub"| agentcli
+  launch -->|"LaunchPlan: command, args, env, scrub, and agy's relay on Direct (the section above)"| agentcli
 ```
 
 - **The managed values are re-read after wiring, never taken from the shell:** the wiring step may have moved a port or built the Codex host farm, and nothing refreshes the shell's env between wiring and exec inside one process. The rest of the environment passes through.
@@ -432,6 +466,7 @@ graph TD
   proxy --> copilot
   proxy --> store
   proxy --> lib
+  proxy_preload --> copilot
   proxy_preload --> proxy
   proxy_preload --> store
   store --> lib

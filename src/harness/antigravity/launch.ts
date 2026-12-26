@@ -24,8 +24,7 @@ import {
 /** agy's own `--dangerously-skip-permissions` (agy 1.5.25), the `agx` start's addition. */
 const ANTIGRAVITY_RELAXED_FLAG = "--dangerously-skip-permissions";
 
-/** Taken off every start: the rendering's variables, and agy's forward proxy and CA for its
- *  gateway hop, which is loopback under copilot-env in both modes (the relay or the daemon). */
+/** Taken off every start: the rendering's variables, and agy's gateway proxy and CA (a loopback hop here). */
 const SCRUBBED_ENV_NAMES = [...GATEWAY_ENV_NAMES, GATEWAY_PROXY_URL_ENV, GATEWAY_CA_CERT_ENV];
 
 /** The rendering a start composes its child from, or the refusal naming the wiring that stores one:

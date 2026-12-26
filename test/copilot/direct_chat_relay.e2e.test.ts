@@ -19,6 +19,7 @@ import { expect, step, test } from "../helpers/testing.ts";
 
 // A runner's own proxy environment must not swallow the loopback requests, the relay's upstream included.
 const restoreEnv = envSnapshot(["NO_PROXY", "no_proxy"]);
+
 process.env.NO_PROXY = "127.0.0.1,localhost";
 process.env.no_proxy = "127.0.0.1,localhost";
 afterAll(() => restoreEnv());

@@ -16,12 +16,13 @@ import { errMessage } from "../lib/errors/error.ts";
 import * as fs from "../lib/fs/facade.ts";
 import { CHAT_COMPLETIONS_PATH, healedChatBody } from "./chat_system_text.ts";
 
-/** What a launch plan asks of its spawner (LaunchPlan.relay, LiveLaunch.relay): the relay to
- *  `upstream`, the Copilot host's origin, for the child's lifetime, its loopback origin handed to
- *  the child under `variable`. */
+/** What a launch plan asks of its spawner (LaunchPlan.relay, LiveLaunch.relay): a relay for the
+ *  child's lifetime, its loopback origin handed to the child. */
 export interface LaunchRelay {
+  /** The Copilot host's origin the relay forwards to. */
   upstream: string;
 
+  /** The child's variable that names the relay's loopback origin. */
   variable: string;
 
   /** The forward proxy for the Copilot hop, http or https; absent, the process's own HTTPS_PROXY applies. */
@@ -37,8 +38,7 @@ export interface ChatRelay {
   stop(): Promise<void>;
 }
 
-/** Never forwarded: the hop-by-hop set, the loopback host, a length the healed body outgrows, and
- *  the client's encoding choice (fetch negotiates and decodes its own). */
+/** Never forwarded: hop-by-hop headers, the loopback host, a stale length, the client's encoding choice. */
 const DROPPED_REQUEST_HEADERS = [
   "accept-encoding",
   "connection",

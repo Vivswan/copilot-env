@@ -43,8 +43,7 @@ export interface LaunchPlan {
   /** Canonical UPPER-CASE names. */
   scrub: string[];
 
-  /** A relay the spawner hosts for the child's lifetime, its origin laid over `env` under the
-   *  relay's variable (withLaunchRelay); absent, the child speaks to `env`'s own endpoint. */
+  /** A relay the spawner hosts for the child's lifetime (withLaunchRelay), its origin laid over `env`. */
   relay?: LaunchRelay;
 }
 

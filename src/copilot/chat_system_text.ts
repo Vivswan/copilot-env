@@ -6,8 +6,7 @@
 import * as v from "valibot";
 import { isRecord, parseJsonRecord } from "../lib/text/json.ts";
 
-/** Copilot's chat route, the one path the heal applies to (the smoke's WIRE_PATHS.chat spells the
- *  same route; this owner keeps the daemon's shim off that module's closure). */
+/** Copilot's chat route, the one path the heal applies to; WIRE_PATHS.chat spells it too, and importing that would drag endpoint_smoke into the daemon's shim. */
 export const CHAT_COMPLETIONS_PATH = "/chat/completions";
 
 /** The one content shape joined: text parts alone, in order. */

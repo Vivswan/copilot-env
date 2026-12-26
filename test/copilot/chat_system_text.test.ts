@@ -5,6 +5,7 @@
 import { healedChatBody } from "../../src/copilot/chat_system_text.ts";
 import { expect, test } from "../helpers/testing.ts";
 
+/** The one-part array agy sends. */
 const AGY_PROMPT = [{ type: "text", text: "You are Antigravity. Available skills: a, b" }];
 
 /** `after` null: nothing to join, so a caller forwards the body it was given. */

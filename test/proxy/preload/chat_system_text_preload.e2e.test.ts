@@ -11,10 +11,13 @@ import { expect, test } from "../../helpers/testing.ts";
 // (another path, a GET, a body that is not JSON, a user message's parts, or any body bound for the
 // other provider, whose text arrays carry cache markers copilot-api built).
 
+/** The shim under test, loaded by path as launchDaemon loads it. */
 const SHIM = join(ROOT, "src", "proxy", "preload", "chat_system_text_preload.ts");
 
+/** The daemon's host pin, as the spawn names it. */
 const HOST_ENV = "COPILOT_ENV_DAEMON_COPILOT_HOST";
 
+/** The one-part array agy sends. */
 const SYSTEM_PARTS = [{ type: "text", text: "You are Antigravity. Available skills: a" }];
 
 /** The requests the child sends: which server, method, path, and body as a string (null for none). */

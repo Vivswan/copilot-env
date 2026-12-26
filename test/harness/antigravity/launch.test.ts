@@ -25,14 +25,17 @@ import { expect, removeDir, test } from "../../helpers/testing.ts";
 const restoreEnv = envSnapshot([GATEWAY_PROXY_URL_ENV, GATEWAY_CA_CERT_ENV]);
 let dir = "";
 
+/** The named profile the cases render for. */
 const WORK = parseProfileName("work");
 
+/** A Direct rendering under the generic host. */
 const DIRECT = renderGatewayEnv({
   route: { mode: "direct", baseUrl: DEFAULT_COPILOT_API_BASE, integrationId: null },
   token: "gho_x",
   models: ["claude-haiku-5.5"],
 });
 
+/** A proxy rendering at the default port. */
 const PROXY = renderGatewayEnv({
   route: { mode: "proxy", port: "4141" },
   token: "proxy-key",
@@ -42,15 +45,14 @@ const PROXY = renderGatewayEnv({
 /** What a Direct rendering's start asks of the launcher: the gateway variable on a relay to its host. */
 const RELAY = { upstream: DEFAULT_COPILOT_API_BASE, variable: GATEWAY_URL_ENV };
 
-/** Every start takes these off agy: the rendering's variables (a shell's Direct headers must never
- *  reach a proxy child) and agy's gateway proxy and CA, whose hop is the relay's now. */
+/** Taken off every start: the rendering's variables (a shell's Direct headers never reach a proxy child), the proxy, the CA. */
 const TAKEN_OFF = expect.arrayContaining([
   ...GATEWAY_ENV_NAMES,
   GATEWAY_PROXY_URL_ENV,
   GATEWAY_CA_CERT_ENV,
 ]);
 
-test("the plan lays the profile's rendering over the child and scrubs every inherited spelling, a Direct rendering under the relay to its host and a proxy one as it is; `agx` adds agy's own skip-permissions flag; no rendering, or an empty picker, refuses with the re-render", () => {
+test("the plan lays the rendering over the child and scrubs every inherited spelling, a Direct one under the relay; `agx` adds agy's skip-permissions flag; no rendering or an empty picker refuses with the re-render", () => {
   dir = isolateProxyHome("copilot-agy-launch-");
   try {
     delete process.env[GATEWAY_PROXY_URL_ENV];

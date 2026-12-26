@@ -1,6 +1,7 @@
 import { afterEach } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
+import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
@@ -26,6 +27,7 @@ import { wireManagedAgents } from "../../../src/harness/wiring/named.ts";
 import type { FileChange } from "../../../src/lib/fs/dry_run.ts";
 import { forgetReported } from "../../../src/lib/fs/report_write.ts";
 import { getSanitizedHostname } from "../../../src/lib/os/hostname.ts";
+import { pidLiveness } from "../../../src/lib/os/pid.ts";
 import { renderModelAliases } from "../../../src/proxy/model_aliases.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { CopilotEnvState } from "../../../src/store/env_state.ts";
@@ -705,51 +707,63 @@ skipWin(
   },
 );
 
+/** The real launcher over a fake agy (`script`) in Direct mode, with its stdout as lines. Leaving
+ *  the loop early does not cancel the pipe. */
+function launchFakeAgy(
+  script: string,
+  extra: Record<string, string> = {},
+): { launcher: Bun.Subprocess<"ignore", "pipe", "inherit">; lines: AsyncIterable<string> } {
+  const root = e2eRoot();
+  const bin = join(root, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "agy"), script);
+  chmodSync(join(bin, "agy"), 0o755);
+  recordDefault(root, "direct");
+  writeDirectGateway(root, "https://copilot.invalid");
+  const launcher = spawnChild(process.execPath, {
+    args: [...bunRunArgs(), CLI_ENTRY, "profile", "launch", "agy", "--", "--version"],
+    env: launchEnv(root, bin, extra),
+    clearEnv: true,
+  });
+  // Bun types its pipe as the web stream alone; Node's `fromWeb` wants its own spelling of the same object.
+  const stdout = launcher.stdout as unknown as Parameters<typeof Readable.fromWeb>[0];
+  return { launcher, lines: createInterface({ input: Readable.fromWeb(stdout) }) };
+}
+
+/** The fake agy's pid, from its `AGY_PID=<pid>` line; a whole line, so the pid is complete. */
+function agyPidOf(line: string): number | undefined {
+  const pid = /^AGY_PID=(\d+)$/.exec(line)?.[1];
+  return pid === undefined ? undefined : Number(pid);
+}
+
 // A Ctrl-C in a foreground session reaches agy and the launcher alike. agy handles it as a turn
 // cancel and lives on, so the launcher must too: the relay goes with it. The fake traps SIGINT, and
 // both processes get the signal as a terminal would deliver it; the relay must still answer after.
 skipWin(
   "e2e: a SIGINT the child handles leaves the launcher and its relay serving until the child exits, whose exit code still passes through",
   async () => {
-    const root = e2eRoot();
-    const bin = join(root, "bin");
-    mkdirSync(bin, { recursive: true });
-    writeFileSync(
-      join(bin, "agy"),
-      [
-        "#!/bin/sh",
-        'trap "echo TRAPPED" INT',
-        'echo "AGY_PID=$$"',
-        // The trap runs between two sleeps and the loop carries on, as a TUI carries on after a cancel.
-        "i=0; while [ $i -lt 20 ]; do sleep 0.1; i=$((i+1)); done",
-        relayProbeLine("RELAY_HTTP_AFTER"),
-        "exit 7",
-        "",
-      ].join("\n"),
-    );
-    chmodSync(join(bin, "agy"), 0o755);
-    recordDefault(root, "direct");
-    writeDirectGateway(root, "https://copilot.invalid");
+    const script = [
+      "#!/bin/sh",
+      'trap "echo TRAPPED" INT',
+      'echo "AGY_PID=$$"',
+      // The trap runs between two sleeps and the loop carries on, as a TUI carries on after a cancel.
+      "i=0; while [ $i -lt 20 ]; do sleep 0.1; i=$((i+1)); done",
+      relayProbeLine("RELAY_HTTP_AFTER"),
+      "exit 7",
+      "",
+    ].join("\n");
     // A proxy port nothing listens on: the relay's Copilot hop is refused at once, no DNS asked.
-    const env = launchEnv(root, bin, {
+    const { launcher, lines } = launchFakeAgy(script, {
       AGY_LLM_GATEWAY_PROXY_URL: `http://127.0.0.1:${await freePort()}`,
     });
-    const launcher = spawnChild(process.execPath, {
-      args: [...bunRunArgs(), CLI_ENTRY, "profile", "launch", "agy", "--", "--version"],
-      env,
-      clearEnv: true,
-    });
-    // Whole lines, since a pid is complete only at its newline; one iteration to the end collects
-    // what the fake prints after the signal.
+    // One iteration to the end collects what the fake prints after the signal.
     const output: string[] = [];
-    // Bun types its pipe as the web stream alone; Node's `fromWeb` wants its own spelling of the same object.
-    const stdout = launcher.stdout as unknown as Parameters<typeof Readable.fromWeb>[0];
-    for await (const line of createInterface({ input: Readable.fromWeb(stdout) })) {
+    for await (const line of lines) {
       output.push(line);
-      const agyPid = /^AGY_PID=(\d+)$/.exec(line)?.[1];
+      const agyPid = agyPidOf(line);
       if (agyPid === undefined) continue;
       // The terminal's delivery: the foreground group, child and launcher both.
-      process.kill(Number(agyPid), "SIGINT");
+      process.kill(agyPid, "SIGINT");
       process.kill(launcher.pid, "SIGINT");
     }
     const code = await launcher.exited;
@@ -758,6 +772,26 @@ skipWin(
       expect.stringMatching(/^RELAY_HTTP_AFTER=\d{3}$/),
     );
     expect(code).toBe(7);
+  },
+);
+
+// A signal aimed at the launcher alone, as `timeout -f` or a supervisor sends it, must not leave
+// the agent running with its relay gone: the launcher hands it to the child and reports the child's
+// end. The probe runs the moment the launcher is gone, not once the agent's stdout has closed, so an
+// agent left behind is seen alive.
+skipWin(
+  "e2e: a SIGTERM aimed at the launcher alone reaches the child, and the launcher reports 128 + the signal",
+  async () => {
+    const { launcher, lines } = launchFakeAgy('#!/bin/sh\necho "AGY_PID=$$"\nexec sleep 20\n');
+    let agyPid: number | undefined;
+    for await (const line of lines) {
+      agyPid = agyPidOf(line);
+      if (agyPid !== undefined) break;
+    }
+    process.kill(launcher.pid, "SIGTERM");
+    expect(await launcher.exited).toBe(128 + constants.signals.SIGTERM);
+    // The `exec` made the sleep the child itself, reaped by the launcher before it exited.
+    expect(agyPid !== undefined && pidLiveness(agyPid)).toBe("dead");
   },
 );
 

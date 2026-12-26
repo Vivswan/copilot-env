@@ -58,6 +58,7 @@ ag, agent profile launch agy        AGY_LLM_GATEWAY_URL=http://127.0.0.1:<port> 
 the rendering, agent profile env    AGY_LLM_GATEWAY_URL=https://<copilot host>/chat/completions#  the host itself
 ```
 
+- **Ctrl-C is agy's to handle:** the relay stays up until agy exits, so a cancelled turn keeps its gateway.
 - **Nothing is written and nothing is configured:** the port is ephemeral, the relay holds no credential of its own (`AGY_LLM_GATEWAY_API_KEY` and `AGY_LLM_GATEWAY_HEADERS` ride through as agy sends them), and it ends with the launch.
 - **agy's gateway proxy and CA move to the relay:** `AGY_LLM_GATEWAY_PROXY_URL` (an http or https proxy) and `AGY_LLM_GATEWAY_CA_CERT` are taken off agy, whose gateway is now a loopback hop, and applied to the relay's Copilot hop (the CA joins the roots the relay already trusts). The proxy route takes them off agy too: there the daemon's own `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS` govern that hop.
 - **The rendering is unchanged,** so `agent profile env` still exports the host's URL: a bare `agy` under those exports reaches Copilot directly, and its Claude sessions run without the system prompt. `ag` is the start that carries it.

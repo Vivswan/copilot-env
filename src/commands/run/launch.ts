@@ -183,20 +183,43 @@ export async function prepareLaunch(action: LaunchAction): Promise<LaunchPlan | 
   return prepareHarnessLaunch(action);
 }
 
-/** The agent's own exit code, or 128 + its signal, once it hands the terminal back; the launcher
- *  sets no bound of its own. A relay the plan asks for lives exactly as long as the child. Bun's
- *  own spawn, awaited in the event loop so the relay can serve meanwhile. */
+/** Signals handed to the child while it runs; none on Windows, where no SIGTERM arrives and a console close reaches the child itself. */
+const FORWARDED_SIGNALS: NodeJS.Signals[] =
+  process.platform === "win32" ? [] : ["SIGTERM", "SIGHUP"];
+
+/** The child's exit code, or 128 + its signal. Ctrl-C in a foreground session reaches the child
+ *  and the launcher alike: the child decides (a TUI cancels its turn and lives on), and the
+ *  launcher must outlive it, since the relay goes with the launcher. A SIGTERM or SIGHUP aimed at
+ *  the launcher alone is handed to the child instead, and the launcher ends when the child does. */
+async function awaitAgentCli(child: Bun.Subprocess): Promise<number> {
+  const ignore = (): void => {};
+  const forward = (signal: NodeJS.Signals): void => {
+    child.kill(signal);
+  };
+  process.on("SIGINT", ignore);
+  for (const signal of FORWARDED_SIGNALS) process.on(signal, forward);
+  try {
+    const code = await child.exited;
+    const signal = child.signalCode;
+    if (signal === null) return code;
+    return 128 + (typeof signal === "number" ? signal : constants.signals[signal]);
+  } finally {
+    process.off("SIGINT", ignore);
+    for (const signal of FORWARDED_SIGNALS) process.off(signal, forward);
+  }
+}
+
+/** The agent's own exit code once it hands the terminal back; the launcher sets no bound of its
+ *  own. A relay the plan asks for lives exactly as long as the child. Bun's own spawn, awaited in
+ *  the event loop so the relay can serve meanwhile. */
 function spawnAgentCli(plan: LaunchPlan, file: string): Promise<number> {
-  return withLaunchRelay(plan.relay, plan.env, async (extra) => {
+  return withLaunchRelay(plan.relay, plan.env, (extra) => {
     // biome-ignore lint/plugin/no_unbounded_child_spawn: the agent CLI runs for the user with the terminal handed over
     const child = Bun.spawn([file, ...plan.args], {
       stdio: ["inherit", "inherit", "inherit"],
       env: childEnv({ extra, omit: (upper) => plan.scrub.includes(upper) }),
     });
-    const code = await child.exited;
-    const signal = child.signalCode;
-    if (signal === null) return code;
-    return 128 + (typeof signal === "number" ? signal : constants.signals[signal]);
+    return awaitAgentCli(child);
   });
 }
 
@@ -249,9 +272,7 @@ export async function runLaunch(action: LaunchAction, dryRun = false): Promise<v
     return;
   }
   // The wiring writes are named AFTER the agent hands the terminal back, not into a screen it is
-  // about to clear. A signal that kills this process while the agent runs loses them: a signal
-  // listener would keep the launcher alive past a signal aimed at it alone for as long as the agent
-  // ignores the same signal.
+  // about to clear; the launcher outlives a signal the agent handles (awaitAgentCli), so they land.
   deferWriteReports();
   try {
     const prepared = await prepare();

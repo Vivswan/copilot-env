@@ -2,6 +2,8 @@ import { afterEach } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+import { Readable } from "node:stream";
 import { poll } from "@std/async";
 import {
   type LaunchAction,
@@ -46,7 +48,7 @@ import {
 import { spawnDaemonShapedChild } from "../../helpers/fakes/daemon.ts";
 import { freePort, portState } from "../../helpers/net.ts";
 import { captureChannels } from "../../helpers/output.ts";
-import { bunRunArgs, runCli, spawnChild } from "../../helpers/run.ts";
+import { bunRunArgs, CLI_ENTRY, runCli, spawnChild } from "../../helpers/run.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
 
 const WORK = parseProfileName("work");
@@ -495,14 +497,7 @@ test("grok: a PATH without grok resolves the binary at its install dir, GROK_BIN
 function fakeCliBin(root: string, command: string, exitCode = 0): string {
   const bin = join(root, "bin");
   mkdirSync(bin, { recursive: true });
-  // The fake agy asks its gateway over HTTP: a relay the launcher hosts answers while the fake
-  // runs (any status is the relay's own answer, a 502 for the unreachable host the rendering names).
-  const relayProbe =
-    command === "agy"
-      ? [
-          `"$FAKE_BUN" -e 'try { const r = await fetch(process.env.AGY_LLM_GATEWAY_URL + "/v1/models"); console.log("RELAY_HTTP=" + r.status); } catch { console.log("RELAY_HTTP=none"); }'`,
-        ]
-      : [];
+  const relayProbe = command === "agy" ? [relayProbeLine("RELAY_HTTP")] : [];
   // One indexed line per argv element, so word boundaries are pinned exactly
   // (a joined "$*" could not tell one "x y" argument from two).
   const script = [
@@ -524,6 +519,29 @@ function fakeCliBin(root: string, command: string, exitCode = 0): string {
   writeFileSync(join(bin, command), script);
   chmodSync(join(bin, command), 0o755);
   return bin;
+}
+
+/** A fake agy asks its gateway over HTTP and prints `<marker>=<status>`: a relay the launcher hosts
+ *  answers while the fake runs (any status is the relay's own answer, a 502 for the unreachable host
+ *  the rendering names). */
+function relayProbeLine(marker: string): string {
+  return `"$FAKE_BUN" -e 'try { const r = await fetch(process.env.AGY_LLM_GATEWAY_URL + "/v1/models"); console.log("${marker}=" + r.status); } catch { console.log("${marker}=none"); }'`;
+}
+
+/** The default profile's Direct rendering for agy, naming `host` as Copilot. */
+function writeDirectGateway(root: string, host: string): void {
+  const envPath = join(root, "api-home", "antigravity", "default.env.json");
+  mkdirSync(dirname(envPath), { recursive: true });
+  writeFileSync(
+    envPath,
+    JSON.stringify(
+      renderGatewayEnv({
+        route: { mode: "direct", baseUrl: host, integrationId: null },
+        token: "gho_example",
+        models: ["claude-haiku-5.5"],
+      }),
+    ),
+  );
 }
 
 function launchEnv(
@@ -659,18 +677,7 @@ skipWin(
         (state) => state === "listening",
         { interval: 50 },
       );
-      const envPath = join(root, "api-home", "antigravity", "default.env.json");
-      mkdirSync(dirname(envPath), { recursive: true });
-      writeFileSync(
-        envPath,
-        JSON.stringify(
-          renderGatewayEnv({
-            route: { mode: "direct", baseUrl: host, integrationId: null },
-            token: "gho_example",
-            models: ["claude-haiku-5.5"],
-          }),
-        ),
-      );
+      writeDirectGateway(root, host);
       const env = launchEnv(root, bin, { AGY_LLM_GATEWAY_PROXY_URL: proxy });
       const res = runCli(["profile", "launch", "agy", "--", "--version"], { env });
       const gateway = /GATEWAY=(http:\/\/127\.0\.0\.1:\d+)$/m.exec(res.stdout)?.[1];
@@ -695,6 +702,62 @@ skipWin(
       proxyChild.kill();
       await proxyChild.exited;
     }
+  },
+);
+
+// A Ctrl-C in a foreground session reaches agy and the launcher alike. agy handles it as a turn
+// cancel and lives on, so the launcher must too: the relay goes with it. The fake traps SIGINT, and
+// both processes get the signal as a terminal would deliver it; the relay must still answer after.
+skipWin(
+  "e2e: a SIGINT the child handles leaves the launcher and its relay serving until the child exits, whose exit code still passes through",
+  async () => {
+    const root = e2eRoot();
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "agy"),
+      [
+        "#!/bin/sh",
+        'trap "echo TRAPPED" INT',
+        'echo "AGY_PID=$$"',
+        // The trap runs between two sleeps and the loop carries on, as a TUI carries on after a cancel.
+        "i=0; while [ $i -lt 20 ]; do sleep 0.1; i=$((i+1)); done",
+        relayProbeLine("RELAY_HTTP_AFTER"),
+        "exit 7",
+        "",
+      ].join("\n"),
+    );
+    chmodSync(join(bin, "agy"), 0o755);
+    recordDefault(root, "direct");
+    writeDirectGateway(root, "https://copilot.invalid");
+    // A proxy port nothing listens on: the relay's Copilot hop is refused at once, no DNS asked.
+    const env = launchEnv(root, bin, {
+      AGY_LLM_GATEWAY_PROXY_URL: `http://127.0.0.1:${await freePort()}`,
+    });
+    const launcher = spawnChild(process.execPath, {
+      args: [...bunRunArgs(), CLI_ENTRY, "profile", "launch", "agy", "--", "--version"],
+      env,
+      clearEnv: true,
+    });
+    // Whole lines, since a pid is complete only at its newline; one iteration to the end collects
+    // what the fake prints after the signal.
+    const output: string[] = [];
+    // Bun types its pipe as the web stream alone; Node's `fromWeb` wants its own spelling of the same object.
+    const stdout = launcher.stdout as unknown as Parameters<typeof Readable.fromWeb>[0];
+    for await (const line of createInterface({ input: Readable.fromWeb(stdout) })) {
+      output.push(line);
+      const agyPid = /^AGY_PID=(\d+)$/.exec(line)?.[1];
+      if (agyPid === undefined) continue;
+      // The terminal's delivery: the foreground group, child and launcher both.
+      process.kill(Number(agyPid), "SIGINT");
+      process.kill(launcher.pid, "SIGINT");
+    }
+    const code = await launcher.exited;
+    expect(output, `exit ${code}`).toContain("TRAPPED");
+    expect(output, `exit ${code}`).toContainEqual(
+      expect.stringMatching(/^RELAY_HTTP_AFTER=\d{3}$/),
+    );
+    expect(code).toBe(7);
   },
 );
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.0.14](https://github.com/Vivswan/copilot-env/compare/v5.0.13...v5.0.14) (2026-12-26)
+
+
+### Bug Fixes
+
+* **antigravity:** agy's system prompt reaches Claude models on both routes to Copilot ([#683](https://github.com/Vivswan/copilot-env/issues/683)) ([cb1ed25](https://github.com/Vivswan/copilot-env/commit/cb1ed2561819965c988e4d12642fb624d80cedf7))
+
 ## [5.0.13](https://github.com/Vivswan/copilot-env/compare/v5.0.12...v5.0.13) (2026-12-22)
 
 

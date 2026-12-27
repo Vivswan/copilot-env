@@ -5,8 +5,7 @@
     ".": {
       "release-type": "node",
       "draft": true,
-      "force-tag-creation": true,
-      "versioning": "always-bump-patch"
+      "force-tag-creation": true
     }
   }
 }

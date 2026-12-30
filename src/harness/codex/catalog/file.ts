@@ -396,8 +396,7 @@ function codexCliLook(): AgentCliLook {
 }
 
 type DebugModelsRun =
-  | { kind: "ran"; result: SpawnSyncReturns<string> }
-  | { kind: "skipped"; reason: string };
+  { kind: "ran"; result: SpawnSyncReturns<string> } | { kind: "skipped"; reason: string };
 
 /** The throwaway CODEX_HOME keeps a user's existing `model_catalog_json` (our own output) from
  *  feeding back into the run. */
@@ -576,9 +575,7 @@ function probeCatalog(catalogJson: string): boolean | null {
  *  its own: the selection would fetch the profile's catalog while Codex sends its pin, so the
  *  refresh is `deferred` until the wiring write lands the pair and seeds the catalog itself. */
 type CodexCatalogWiring =
-  | { kind: "wiring"; wiring: DirectWiring }
-  | { kind: "select" }
-  | { kind: "deferred" };
+  { kind: "wiring"; wiring: DirectWiring } | { kind: "select" } | { kind: "deferred" };
 
 function codexCatalogWiring(direct: DirectWiring | null | undefined): CodexCatalogWiring {
   if (direct) return { kind: "wiring", wiring: direct };

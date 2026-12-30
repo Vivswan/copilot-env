@@ -27,11 +27,7 @@ import {
  *    "env-malformed"   -> the rendered env file is not a rendering of ours
  *    "env-read-error"  -> the rendered env file exists but could not be read */
 type AntigravityOtherReason =
-  | "custom"
-  | "malformed"
-  | "read-error"
-  | "env-malformed"
-  | "env-read-error";
+  "custom" | "malformed" | "read-error" | "env-malformed" | "env-read-error";
 
 /** The settings file against the table.
  *    "unmanaged" -> the table names no key: the file is the user's and never judged

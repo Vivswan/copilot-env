@@ -228,9 +228,7 @@ async function runCheck(profile: Profile): Promise<void> {
 /** What the identity verb's read lists: every identity's catalog on every host (the view), the
  *  rows under one harness's identity, or the running proxy's own catalog. */
 type IdentityListing =
-  | { kind: "view" }
-  | { kind: "harness"; harness: HarnessId }
-  | { kind: "proxy" };
+  { kind: "view" } | { kind: "harness"; harness: HarnessId } | { kind: "proxy" };
 
 /** The one thing a credential command run does, built at the Commander boundary (authAction), so
  *  no arm carries another's flags past it. */

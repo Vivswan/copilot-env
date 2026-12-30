@@ -16,8 +16,7 @@ import type { DirectWiring } from "./wiring/direct.ts";
  * slot and wireManagedAgents for a named profile.
  */
 export type ManagedMode =
-  | { mode: "direct"; direct: DirectWiring | null }
-  | { mode: "proxy"; direct?: never };
+  { mode: "direct"; direct: DirectWiring | null } | { mode: "proxy"; direct?: never };
 
 /** How a Direct-capable agent's write obtains the credential (resolveCredentialWiring): the
  *  `static-key` scope decides for an agent with a command slot (the scope names it by id); an

@@ -285,12 +285,7 @@ const SPAWN_MESSAGE =
   "write the seam never sees; do it through src/lib/fs/facade.ts";
 
 type Node =
-  | Expression
-  | Argument
-  | ArrayExpressionElement
-  | PropertyKey
-  | BindingPattern
-  | ModuleExportName;
+  Expression | Argument | ArrayExpressionElement | PropertyKey | BindingPattern | ModuleExportName;
 
 /** The static text of a string literal or an expression-free template, else null. */
 function literalText(node: Node | null | undefined): string | null {

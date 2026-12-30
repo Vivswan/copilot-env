@@ -28,9 +28,7 @@ export interface RetryFetchOptions {
 /** What one read came to: the text, a refusal the server meant (a non-retryable status), or
  *  nothing (a thrown fetch: network, DNS, a reset connection; or the attempts ran out). */
 export type FetchedText =
-  | { kind: "text"; text: string }
-  | { kind: "refused"; status: number }
-  | { kind: "failed" };
+  { kind: "text"; text: string } | { kind: "refused"; status: number } | { kind: "failed" };
 
 /** GitHub's rate-limit refusal, by any signal its page names: `retry-after`,
  *  `x-ratelimit-remaining: 0`, or the message. GitHub names the wait (that reset, that delay, else

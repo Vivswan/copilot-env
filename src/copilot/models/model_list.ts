@@ -40,8 +40,7 @@ export interface ModelListEntry {
 /** One known identity's /models answer (discovery.ts): its raw body, or that it gave none (the
  *  fetch failure is narrated where it happened). */
 export type IdentityCatalog =
-  | { identity: string; kind: "catalog"; body: unknown }
-  | { identity: string; kind: "unanswered" };
+  { identity: string; kind: "catalog"; body: unknown } | { identity: string; kind: "unanswered" };
 
 /** What discovery.ts found around the own identity's catalog. */
 interface Discovered {

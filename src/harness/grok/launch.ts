@@ -122,8 +122,7 @@ function refusal(
 
 /** The wiring a start takes (launchable), or the refusal naming the wiring that stores one. */
 type Verdict =
-  | { kind: "launch"; launchable: GrokLaunchable }
-  | { kind: "refused"; error: ScannableError };
+  { kind: "launch"; launchable: GrokLaunchable } | { kind: "refused"; error: ScannableError };
 
 /** An "other" verdict: a file the readers refuse, or a selection that is not ours. */
 function refuseOther(

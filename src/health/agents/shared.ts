@@ -150,8 +150,7 @@ export function directAuthJson(a: DirectAuthFacts): DirectAuthJson {
 }
 
 type DirectAuthVerdict =
-  | { status: "ok"; authLine: string }
-  | { status: "warn"; authLine: string; fix: string };
+  { status: "ok"; authLine: string } | { status: "warn"; authLine: string; fix: string };
 
 /** How a static wiring's baked value stands against what a rewire would bake; the stale arm names
  *  the rewire because nothing else refreshes a baked value. */

@@ -19,10 +19,7 @@ const logger = createStderrLogger();
 
 /** The rendering file three-way, as the inspectors and the readers classify it. */
 export type RenderingRead<T> =
-  | { kind: "env"; env: T }
-  | { kind: "absent" }
-  | { kind: "malformed" }
-  | { kind: "unreadable" };
+  { kind: "env"; env: T } | { kind: "absent" } | { kind: "malformed" } | { kind: "unreadable" };
 
 /** A read that is not a rendering of `schema` is malformed, an unreadable file stays unreadable:
  *  the inspectors keep the two apart, and neither is ever "absent". */

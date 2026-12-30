@@ -72,12 +72,10 @@ type GhCliAccountChoice = { kind: "pinned"; login: string } | { kind: "auto" } |
  *  follows right now when the listing named one. The gh looks at write time settle the selection
  *  into the slot (settleGhCliAccount). */
 type GhAccountSelection =
-  | { kind: "auto"; activeLogin: string | null }
-  | { kind: "pinned"; login: string };
+  { kind: "auto"; activeLogin: string | null } | { kind: "pinned"; login: string };
 
 type GhCliSlot =
-  | { kind: "pinned"; ghUser: string }
-  | { kind: "auto"; ghUser: null; activeLogin: string | null };
+  { kind: "pinned"; ghUser: string } | { kind: "auto"; ghUser: null; activeLogin: string | null };
 
 /** gh-token's null token means "prompt for a paste"; the env read is gh-env's whole job. */
 type ResolvedAcquisition =

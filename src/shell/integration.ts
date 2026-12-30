@@ -36,8 +36,7 @@ function fencedBlock(body: string[]): string {
  * and vice versa.
  */
 type ShellIntegrationAction =
-  | { kind: "wire"; allHosts: boolean }
-  | { kind: "remove"; allHosts: boolean };
+  { kind: "wire"; allHosts: boolean } | { kind: "remove"; allHosts: boolean };
 
 /** A line equals the given marker ignoring a trailing CR (rc/profile files may be CRLF). */
 const lineIs = (line: string, marker: string): boolean => line.replace(/\r$/, "") === marker;
@@ -428,8 +427,7 @@ function profilePathsUnder(documentRoots: string[], names: string[]): string[] {
  *  it even by mistake. `paths` is ONE filename (current-host or all-hosts) under BOTH
  *  edition directories, present or not: wireBlocks creates the one that is missing. */
 type WindowsProfileTarget =
-  | { paths: string[]; source: "system" }
-  | { paths: string[]; source: "redirected" };
+  { paths: string[]; source: "system" } | { paths: string[]; source: "redirected" };
 
 export function windowsProfileTarget(allHosts: boolean): WindowsProfileTarget {
   const override = absolutePathEnv(CI_PS_DOCUMENTS_DIR_ENV);

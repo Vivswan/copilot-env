@@ -6,6 +6,7 @@
 // JSON.stringify would leave U+2028/U+2029 and `</script>` unescaped inside code (CodeQL
 // js/bad-code-sanitization).
 import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ISOLATE_ROOT, TEST_ROOT_ENV, testAbortSignal } from "./testing.ts";
@@ -202,4 +203,20 @@ export function runCli(args: string[], opts: RunOptions = {}): RunResult {
  *  install symlinks out of node_modules is found beside its real location. */
 export function resolvePackageDir(name: string, fromDir: string): string {
   return dirname(Bun.resolveSync(`${name}/package.json`, fromDir));
+}
+
+/** The one chunk under the installed proxy's `dist/` whose source holds `needle`. The bundler names
+ *  a chunk after whichever module shares it (`server-<hash>` in one release, `videos-<hash>` in the
+ *  next), so a drift alarm finds its chunk by content, never by name; none or several throws. */
+export function proxyDistChunk(needle: string): { path: string; source: string } {
+  const distDir = join(resolvePackageDir("@jeffreycao/copilot-api", ROOT), "dist");
+  const chunks = readdirSync(distDir)
+    .filter((name) => name.endsWith(".js"))
+    .map((name) => join(distDir, name))
+    .map((path) => ({ path, source: readFileSync(path, "utf8") }))
+    .filter((chunk) => chunk.source.includes(needle));
+  if (chunks.length !== 1) {
+    throw new Error(`${chunks.length} proxy dist chunks hold ${needle}; a drift alarm needs one`);
+  }
+  return chunks[0] as { path: string; source: string };
 }

@@ -70,13 +70,7 @@ function globMatches(pattern: string, value: string): boolean {
  *    "env-malformed"   -> the rendered env file is not a rendering of ours (an empty value included)
  *    "env-read-error"  -> the rendered env file exists but could not be read */
 type GrokOtherReason =
-  | "custom"
-  | "table"
-  | "disabled"
-  | "malformed"
-  | "read-error"
-  | "env-malformed"
-  | "env-read-error";
+  "custom" | "table" | "disabled" | "malformed" | "read-error" | "env-malformed" | "env-read-error";
 
 /** Discriminated on providerMode, like Antigravity's. `wired` is computed here, in the owner: the
  *  selected table is managed, reads our credential, posts on a backend of ours, and sends to a

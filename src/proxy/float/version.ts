@@ -14,8 +14,7 @@ type ProxyVersionFloorStatus =
   | { ok: false; reason: "belowFloor"; version: string; floor: string };
 
 export type ProxyVersionStatus =
-  | ProxyVersionFloorStatus
-  | { ok: false; reason: "aboveCeiling"; version: string; ceiling: string };
+  ProxyVersionFloorStatus | { ok: false; reason: "aboveCeiling"; version: string; ceiling: string };
 
 /** An installed copy of the proxy under `<root>/node_modules`, as its own manifest describes it. */
 export interface InstalledProxyPackage {

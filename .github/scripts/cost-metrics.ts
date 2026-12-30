@@ -878,8 +878,7 @@ function sideMetrics(runs: SideRuns): SideMetrics {
 }
 
 type BaseRuns =
-  | { kind: "ran"; checkout: Checkout; runs: SideRuns }
-  | { kind: "no-payload"; reason: string };
+  { kind: "ran"; checkout: Checkout; runs: SideRuns } | { kind: "no-payload"; reason: string };
 
 /** The base's priming and timed runs, with the head's priming between them so both sides are
  *  warm alike; a base that fails under the declared intent reads as producing no payload. */

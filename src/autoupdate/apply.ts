@@ -96,9 +96,7 @@ export function resolveProvenanceDecision(
  * back to the pre-lock target would defeat the downgrade guard the re-check exists for.
  */
 export type RecheckVerdict =
-  | { kind: "apply"; target: Release }
-  | { kind: "up-to-date" }
-  | { kind: "unproven" };
+  { kind: "apply"; target: Release } | { kind: "up-to-date" } | { kind: "unproven" };
 
 export function recheckVerdict(currentNow: string, targetNow: Release | null): RecheckVerdict {
   if (targetNow === null) return { kind: "unproven" };

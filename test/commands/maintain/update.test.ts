@@ -235,9 +235,7 @@ describe("resolveTarget retry (de-flakes the release lookup)", () => {
 
   /** One attempt's outcome: a thrown fetch, a bare status, or a status with its headers or body. */
   type Attempt =
-    | number
-    | "throw"
-    | { status: number; headers?: Record<string, string>; body?: string };
+    number | "throw" | { status: number; headers?: Record<string, string>; body?: string };
 
   // GitHub answers a spent or burst-flagged address with 403 or 429 alike: an anonymous read from
   // a shared egress address was refused with 403 while the same read carrying a token passed. A

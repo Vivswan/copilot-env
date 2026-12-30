@@ -121,11 +121,7 @@ export function bakedCodexIntegrationId(
  *    "profile-read-error"  -> `<name>.config.toml` exists but could not be read
  *    "custom"              -> a foreign `model_provider` is selected */
 export type CodexOtherReason =
-  | "malformed"
-  | "read-error"
-  | "profile-malformed"
-  | "profile-read-error"
-  | "custom";
+  "malformed" | "read-error" | "profile-malformed" | "profile-read-error" | "custom";
 
 /** What selects the inspected wiring: config.toml's top-level key for the default, and for a
  *  named profile the top-level key of its `<name>.config.toml`, read alongside config.toml. A

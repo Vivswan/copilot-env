@@ -1,5 +1,5 @@
 import { afterEach } from "bun:test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   clearPersistedInferenceActivity,
@@ -15,6 +15,7 @@ import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
 import {
   bunRunArgs,
   importSpecifier,
+  proxyDistChunk,
   ROOT,
   resolvePackageDir,
   runSync,
@@ -169,13 +170,9 @@ test("the preloaded observer marks inference POSTs through a real Bun.serve, not
 // "bun" export condition, not fixed paths.
 test("the installed proxy still serves through srvx's call-time Bun.serve lookup", () => {
   const proxyDir = resolvePackageDir("@jeffreycao/copilot-api", ROOT);
-  const startBundle = readdirSync(join(proxyDir, "dist")).find(
-    (name) => name.startsWith("start-") && name.endsWith(".js"),
-  );
-  expect(startBundle).toBeDefined();
-  expect(readFileSync(join(proxyDir, "dist", startBundle as string), "utf8")).toContain(
-    'from "srvx"',
-  );
+  // The bare specifier is what resolves to the bun adapter below; `srvx/node` would not.
+  const startup = proxyDistChunk("const listener = serve({");
+  expect(startup.source).toContain('from "srvx"');
   const srvxDir = resolvePackageDir("srvx", proxyDir);
   const srvxPkg = JSON.parse(readFileSync(join(srvxDir, "package.json"), "utf8")) as {
     exports?: Record<string, { bun?: unknown }>;

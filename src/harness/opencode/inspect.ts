@@ -138,13 +138,7 @@ export function storedOpencodeIdentity(doc: Record<string, unknown>): string | n
  *    "key-malformed"   -> the key file is present but holds no one-line value
  *    "key-read-error"  -> the key file exists but could not be read */
 type OpencodeOtherReason =
-  | "custom"
-  | "unlisted"
-  | "entry"
-  | "malformed"
-  | "read-error"
-  | "key-malformed"
-  | "key-read-error";
+  "custom" | "unlisted" | "entry" | "malformed" | "read-error" | "key-malformed" | "key-read-error";
 
 /** Discriminated on providerMode, like grok's. `wired` is computed here, in the owner: the selected
  *  model is one of the managed entry's, the entry reads our key file, posts through one of the

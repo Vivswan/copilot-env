@@ -449,8 +449,7 @@ export type AuthFacts = {
  *  none) and the one the accessor says it bakes (harnessDirectWiring). Unjudged off Direct, or
  *  while the slot holds no rendered pair (that gap has its own row). */
 export type BakedIdentity =
-  | { kind: "unjudged" }
-  | { kind: "judged"; baked: string | null; expected: string | null };
+  { kind: "unjudged" } | { kind: "judged"; baked: string | null; expected: string | null };
 
 /** One own-User-Agent harness's Direct file (agy's rendering, grok's selected table) against what
  *  a re-render resolves under that User-Agent (ProbeRun.ownIdentityFacts): judged when a

@@ -62,9 +62,7 @@ export function readBytes(path: string): Uint8Array {
 /** "absent" and "unreadable" stay apart: a caller that authorizes destructive action on "absent"
  *  must never see a permission error or a directory collapsed into it. */
 export type TextReadResult =
-  | { kind: "text"; text: string }
-  | { kind: "absent" }
-  | { kind: "unreadable"; error: string };
+  { kind: "text"; text: string } | { kind: "absent" } | { kind: "unreadable"; error: string };
 
 /** A dangling symlink reads ENOENT through the read but the entry itself exists (lstat), so it is
  *  unreadable, never absent. */

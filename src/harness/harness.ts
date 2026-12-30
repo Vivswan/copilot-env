@@ -86,9 +86,7 @@ export interface UninstallPlan {
  *  `direct` is GitHub Copilot, `exact` when the file carries exactly the managed Direct base URL
  *  (the float's stricter question); `other` is a wiring that is not ours, or none. */
 export type DefaultRoute =
-  | { kind: "proxy" }
-  | { kind: "direct"; exact: boolean }
-  | { kind: "other" };
+  { kind: "proxy" } | { kind: "direct"; exact: boolean } | { kind: "other" };
 
 /** The caller's already-resolved home (tests, health's seams) and the daemon port the files are
  *  judged against; absent, the effective ones. */
@@ -101,8 +99,7 @@ export interface DefaultRouteOptions {
  *  or the refusal that stands in for a spawn (a profile the harness cannot start through OUR wiring
  *  would answer through its own and pass for Copilot). */
 export type LiveStart =
-  | { kind: "launch"; launch: LiveLaunch }
-  | { kind: "refused"; detail: string };
+  { kind: "launch"; launch: LiveLaunch } | { kind: "refused"; detail: string };
 
 /** `agent health`'s per-harness seams (health/probe_deps.ts builds its record from these). */
 interface HarnessHealthSeam {

@@ -1,7 +1,6 @@
 import {
   existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -10,7 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { runWithPreload } from "../../helpers/fakes/daemon.ts";
-import { ROOT, resolvePackageDir } from "../../helpers/run.ts";
+import { proxyDistChunk, ROOT } from "../../helpers/run.ts";
 import { expect, tempDir, test } from "../../helpers/testing.ts";
 import { parseModule, visit } from "../../lint/syntax.ts";
 
@@ -77,15 +76,8 @@ test("writes under <home>/logs are discarded outright (no growth, no file creati
 // DEFAULT export under an APP_DIR-rooted "logs" dir. The proxy floats, so a release that reworks
 // its logger fails here instead of silently logging payloads again.
 test("the installed proxy's logger still matches the shim's assumptions", () => {
-  const pkgDir = resolvePackageDir("@jeffreycao/copilot-api", ROOT);
-  const distDir = join(pkgDir, "dist");
-  const serverBundle = readdirSync(distDir).find(
-    (name) => name.startsWith("server-") && name.endsWith(".js"),
-  );
-  expect(serverBundle).toBeDefined();
-  const bundlePath = join(distDir, serverBundle as string);
-  const parsed = parseModule(bundlePath);
-  expect(parsed.source).toContain('path.join(PATHS.APP_DIR, "logs")');
+  const logger = proxyDistChunk('path.join(PATHS.APP_DIR, "logs")');
+  const parsed = parseModule(logger.path, logger.source);
   // The patch mutates the node:fs DEFAULT export, which a namespace/named import would
   // bypass (ESM bindings are captured at init) -- so the import shape matters too. The
   // bundler names the default binding (`fs`, `fs$1`, ...), so it is read from the tree.

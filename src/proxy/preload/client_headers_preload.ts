@@ -94,9 +94,7 @@ function fetchHeaders(
 /** The second argument of `new WebSocket(url, init)`: the protocols alone, or bun's options object
  *  (`headers`, `protocols`, `proxy`, `tls` among them). */
 export type HandshakeInit =
-  | string
-  | string[]
-  | { headers?: HeadersInit; [option: string]: unknown };
+  string | string[] | { headers?: HeadersInit; [option: string]: unknown };
 
 /** The options form of a HandshakeInit: what the header set is applied over. */
 type HandshakeOptions = Exclude<HandshakeInit, string | string[]>;

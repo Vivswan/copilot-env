@@ -13,9 +13,7 @@ import { type ModelUsage, type ReadonlyUsageReport, undatedUsage } from "./usage
  *  differ, which is why the parser takes the string. `month` is the UTC calendar month GitHub
  *  meters, the period `agent credits` reports. */
 export type DaysWindow =
-  | { kind: "calendar"; days: number }
-  | { kind: "exact"; days: number }
-  | { kind: "month" };
+  { kind: "calendar"; days: number } | { kind: "exact"; days: number } | { kind: "month" };
 
 /** Number() also admits a sign, spaces, an exponent, or hex, each landing in an unchosen kind. */
 const WHOLE_DAYS = /^\d+$/;

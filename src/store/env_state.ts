@@ -52,8 +52,7 @@ export type ProvisionedCredential =
  * never consulted in its place. Its `provider` keeps the recorded choice so diagnostics can name it.
  */
 export type StoredCredential =
-  | { kind: "none"; provider: TokenProvider | null }
-  | ProvisionedCredential;
+  { kind: "none"; provider: TokenProvider | null } | ProvisionedCredential;
 
 /** For consumers that carry only token PRESENCE (health facts never hold the token): the read
  *  boundary's own classification, with a placeholder standing in for the token. */

@@ -86,8 +86,7 @@ export interface InstallerCommand {
 }
 
 export type InstallPlan =
-  | { kind: "run"; command: InstallerCommand }
-  | { kind: "refused"; message: ScannableMessage };
+  { kind: "run"; command: InstallerCommand } | { kind: "refused"; message: ScannableMessage };
 
 /** What a spawned installer left behind; `status` null with no error is a signal death. */
 export interface InstallerResult {
@@ -450,9 +449,7 @@ function proveInstalled(cli: AgentCli, deps: CliInstallDeps, searchPath: string)
 
 /** Under semver `v1.0.98` is `1.0.98`, and `1.0.9` is not. */
 export type PinJudgement =
-  | { kind: "pinned" }
-  | { kind: "other"; proved: string }
-  | { kind: "unverifiable" };
+  { kind: "pinned" } | { kind: "other"; proved: string } | { kind: "unverifiable" };
 
 export function judgePin(line: string, pin: string): PinJudgement {
   const proved = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?/.exec(line)?.[0];

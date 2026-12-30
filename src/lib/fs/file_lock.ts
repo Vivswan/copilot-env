@@ -103,9 +103,7 @@ const HELD_LOCKS = new Map<string, HeldFileLock>();
 
 /** `unreadable` is a marker we cannot judge: a probe answers unknown, a release deletes nothing. */
 type MarkerRead =
-  | { kind: "absent" }
-  | { kind: "unreadable"; cause: unknown }
-  | { kind: "present"; raw: string };
+  { kind: "absent" } | { kind: "unreadable"; cause: unknown } | { kind: "present"; raw: string };
 
 function readMarker(lockPath: string): MarkerRead {
   try {

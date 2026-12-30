@@ -88,7 +88,7 @@ jobs:
       # into a venv under the job's temp directory and puts it first on PATH.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"
           activate-environment: true
           venv-path: ${{ runner.temp }}/gate-python
           enable-cache: false
@@ -109,11 +109,14 @@ jobs:
       needs.all-green.result == 'success' &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main'
-    # The hook ceiling: contents write pushes a fast-forward branch (a packaged latest), id-token write mints the run's
-    # OIDC token for trusted publishing (npm, PyPI). A called job cannot exceed its caller, so both are granted here.
+    # The hook ceiling, granted here because a called job cannot exceed its caller:
+    #   contents: write      -> pushes a branch (a packaged latest, a refreshed generated file)
+    #   id-token: write      -> mints the run's OIDC token for trusted publishing (npm, PyPI)
+    #   pull-requests: write -> opens the pull request for a pushed branch with github.token
     permissions:
       contents: write
       id-token: write
+      pull-requests: write
     uses: ./.github/workflows/post-green.yml
     with:
       sha: ${{ github.sha }}

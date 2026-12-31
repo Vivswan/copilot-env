@@ -20,7 +20,12 @@ import { must } from "../../../src/lib/errors/assert.ts";
 import { stableStringify } from "../../../src/lib/text/json.ts";
 import { SHA256_HEX_SCHEMA } from "../../../src/store/config_registry.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
-import { buildSourceJson, type CostRuntime, runCost } from "../../../src/usage/cost.ts";
+import {
+  buildSourceJson,
+  type CostRuntime,
+  runCost,
+  type UsageIndexMode,
+} from "../../../src/usage/cost.ts";
 import { parseDaysWindow } from "../../../src/usage/day_metrics.ts";
 import { canonicalModelName, estimateCost, type PricingTier } from "../../../src/usage/pricing.ts";
 import { sessionsKey, TRANSCRIPT_SOURCE_IDS } from "../../../src/usage/transcripts/sources.ts";
@@ -449,8 +454,8 @@ interface CurrentCostRun {
 }
 
 interface CurrentCostOptions {
-  /** `--no-index`: parse every file, never open the index. */
-  noIndex?: boolean;
+  /** Unset reuses the index; `none` is `--no-index`: parse every file, never open it. */
+  index?: UsageIndexMode;
 
   /** The copilot-api home (where the index lives); default the tree's own `.copilot-env`. */
   copilotApiHome?: string;
@@ -482,7 +487,7 @@ export async function runCurrentCost(
       json: true,
       perDay: true,
       pricingUrl: UNREACHABLE_PRICING_URL,
-      noIndex: opts.noIndex,
+      index: opts.index,
       window: opts.days === undefined ? undefined : parseDaysWindow(opts.days),
     });
   } finally {

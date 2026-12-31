@@ -149,7 +149,7 @@ async function recordEntry(
   if (!Object.keys(events).some((s) => s.startsWith("codex:")) || silent.length > 0) {
     throw new Error(`${entry.name}: the old cli read nothing from ${silent.join(", ") || "codex"}`);
   }
-  const { payload: current } = await runCurrentCost(root, { noIndex: true });
+  const { payload: current } = await runCurrentCost(root, { index: "none" });
   const mismatch = describeMismatch(current, expectedCurrent(payload, generated));
   if (mismatch !== null) {
     throw new Error(

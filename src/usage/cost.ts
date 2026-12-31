@@ -176,6 +176,10 @@ export interface CostDeps {
   now?: () => number;
 }
 
+/** Reuse the usage index's rows, rebuild them all from the logs (`--reindex`), or never open it
+ *  (`--no-index`). */
+export type UsageIndexMode = "reuse" | "rebuild" | "none";
+
 export interface CostArgs {
   /** The period priced (`--days`, or `--month`: the period `agent credits` meters); unset counts everything read. */
   window?: DaysWindow;
@@ -192,8 +196,8 @@ export interface CostArgs {
   /** Each source reported whole, in place of the combined view and its overlap pass. */
   sources?: boolean;
 
-  /** The usage index is neither opened nor written. */
-  noIndex?: boolean;
+  /** Unset reuses the usage index. */
+  index?: UsageIndexMode;
 }
 
 /** How the run went, never what it found, so consumers comparing two runs' numbers drop it.
@@ -453,7 +457,7 @@ async function reportCost(
   const logs = await readSessionLogs(
     sessionRoots,
     sinceMs,
-    args.noIndex === true,
+    args.index ?? "reuse",
     now,
     // Only the combined table pairs proxy rows with client requests; the other views report each
     // source whole, so their runs collect nothing.
@@ -544,11 +548,11 @@ interface SessionLogs {
 async function readSessionLogs(
   roots: SessionRoots,
   sinceMs: number | undefined,
-  noIndex: boolean,
+  mode: UsageIndexMode,
   now: () => number,
   collectClients: boolean,
 ): Promise<SessionLogs> {
-  const index = noIndex ? null : openUsageIndex();
+  const index = mode === "none" ? null : openUsageIndex({ rebuild: mode === "rebuild" });
   try {
     const meter = new ReconcileMeter(index?.reconcile ?? parseEveryCandidate, now);
     const clients = collectClients ? new ClientRequests() : null;

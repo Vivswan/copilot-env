@@ -23,7 +23,7 @@ const warmHome = join(homes, "warm");
 await runCurrentCost(root, { copilotApiHome: warmHome });
 
 bench(`${MB} MiB tree: --no-index`, async () => {
-  await runCurrentCost(root, { noIndex: true });
+  await runCurrentCost(root, { index: "none" });
 });
 
 // A fresh home per call, inside the timed body: mitata's computed parameters promise no

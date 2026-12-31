@@ -55,7 +55,8 @@ Re-parsing every log on each run is slow, so the readers keep a usage index.
 - **Pre-index, not a cache:** every run folds the report fresh from the files that exist right now, so a deleted session drops out of the next report.
 - **Where:** `<copilot-api home>/usage-index/index.sqlite`, by default `~/.local/share/copilot-env/usage-index/index.sqlite`.
 - **Also there:** the fetched copies of the OpenRouter price list (`pricing-*.json`) and GitHub's rate card (`rate-card-*.json`). `agent uninstall` removes all of it.
-- **Verify it:** `agent cost --no-index` parses every file from scratch.
+- **Verify it:** `agent cost --no-index` parses every file from scratch and leaves the index alone.
+- **Rebuild it:** `agent cost --reindex` drops every row and parses every file from scratch, so it takes no `--days` or `--month`; the next run reuses the fresh rows.
 
 ## The window and the day columns
 

@@ -729,7 +729,7 @@ const PRICE_LIST_WARNINGS: {
   seed: (home: string) => Promise<void> | void;
 
   /** Runs with --no-index; `runtime.indexed` must report it. */
-  noIndex?: boolean;
+  index?: "none";
 
   /** The network for both sources. */
   fetchImpl: typeof fetch;
@@ -778,7 +778,7 @@ const PRICE_LIST_WARNINGS: {
     url: STORED_URL,
     stored: true,
     seed: () => {},
-    noIndex: true,
+    index: "none",
     fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
     lines: [PRICES_OFF_MESSAGE],
     layout: true,
@@ -791,7 +791,7 @@ for (const {
   url,
   stored,
   seed,
-  noIndex,
+  index,
   fetchImpl,
   lines,
   layout,
@@ -803,7 +803,7 @@ for (const {
       await seed(home);
       const run = () =>
         jsonRun(
-          { pricingUrl: stored ? undefined : url, noIndex },
+          { pricingUrl: stored ? undefined : url, index },
           { fetchImpl, ...rootsOf({ claude: [claudeRoot] }) },
         );
       const { payload, stderr } = layout ? await withColumns(80, run) : await run();
@@ -815,7 +815,7 @@ for (const {
         expect(printed, segment).not.toContain(segment);
       }
       expect(payload.claudeSessions.totalUsd).toBe(totalUsd);
-      expect(payload.runtime.indexed).toBe(noIndex !== true);
+      expect(payload.runtime.indexed).toBe(index !== "none");
     }));
 }
 
@@ -839,7 +839,7 @@ test("runCost warns when the fetched price list cannot be cached: the OS's reaso
     expect(reason).toContain(cacheDir);
     const { payload, stderr } = await withColumns(80, () =>
       jsonRun(
-        { pricingUrl: PRICE_URL, noIndex: true },
+        { pricingUrl: PRICE_URL, index: "none" },
         { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf({ claude: [claudeRoot] }) },
       ),
     );
@@ -866,7 +866,7 @@ test("runCost warns when the fetched price list cannot be cached: the OS's reaso
   }));
 
 async function runtimeOf(
-  args: { noIndex?: boolean },
+  args: Pick<CostArgs, "index">,
   roots: Partial<Record<UsageSource, string[]>>,
 ): Promise<CostRuntime> {
   const { payload } = await jsonRun(
@@ -907,14 +907,14 @@ test("a message's GitHub bill lands once in billedUsd and in one report line, ho
   const deps = { fetchImpl: jsonFetchStub(fable).fetch, ...rootsOf({ claude: [claudeRoot] }) };
 
   // 40 credits at $0.01, once. The proxy block carried no bill and has no key for it.
-  const { payload } = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps);
+  const { payload } = await jsonRun({ pricingUrl: PRICE_URL, index: "none" }, deps);
   expect(payload.claudeSessions.billedUsd).toBe(0.4);
   expect("billedUsd" in payload).toBe(false);
 
   // The like-for-like line: GitHub's bill against OUR price for that one request (4 input, 262
   // output, 912,223 cache reads, 6,399 cache writes at fable's card = $0.32).
   const { stdout } = await captureChannels(() =>
-    runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+    runCost({ pricingUrl: PRICE_URL, index: "none" }, deps),
   );
   expect(stdout).toContain(
     "GitHub billed $0.40 for the 1 request that carried a bill; our estimate for those same requests: $0.32",
@@ -924,7 +924,7 @@ test("a message's GitHub bill lands once in billedUsd and in one report line, ho
   // and the estimate is named unpriced, never $0.
   const tokensOnly = await captureChannels(() =>
     runCost(
-      { pricingUrl: "https://pricing.example/unreachable-models", noIndex: true },
+      { pricingUrl: "https://pricing.example/unreachable-models", index: "none" },
       {
         fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
         ...rootsOf({ claude: [claudeRoot] }),
@@ -975,7 +975,7 @@ test("runtime.timing.pricing is the wait for the price list alone, never the war
     try {
       const runtime = async (fetchImpl: typeof fetch): Promise<CostRuntime> => {
         const { payload } = await jsonRun(
-          { pricingUrl: PRICE_URL, noIndex: true },
+          { pricingUrl: PRICE_URL, index: "none" },
           {
             fetchImpl,
             ...rootsOf({ claude: [claudeRoot] }),
@@ -1018,7 +1018,7 @@ test("runCost reads GitHub's card from the stored URL, prices at it, names the c
     // The list prices opus-4.8 at $15/M in and $75/M out, the card at $5/M and $25/M: the card
     // wins (10 in + 20 out = $0.00055), and --json names today's fetch.
     const before = Date.now();
-    const fetched = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps(card));
+    const fetched = await jsonRun({ pricingUrl: PRICE_URL, index: "none" }, deps(card));
     expect(fetched.stderr).not.toContain("GitHub rate card");
     expect(fetched.payload.claudeSessions.totalUsd).toBe(0.0006);
     const provenance = fetched.payload.runtime.githubRates;
@@ -1029,7 +1029,7 @@ test("runCost reads GitHub's card from the stored URL, prices at it, names the c
     // Inside the day the cache answers, so the garbled card is never read: the footer names the
     // day the card was fetched and the row it has no id for; --json says cached, same stamp.
     const { stdout } = await captureChannels(() =>
-      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps("not a card")),
+      runCost({ pricingUrl: PRICE_URL, index: "none" }, deps("not a card")),
     );
     expect(stdout).toContain(
       `Priced at GitHub's rate card (fetched ${fetchedAt.slice(
@@ -1040,7 +1040,7 @@ test("runCost reads GitHub's card from the stored URL, prices at it, names the c
     expect(stdout).toContain(
       "GitHub's rate card also lists models with no id here (unmapped): GPT-7",
     );
-    const cached = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps("not a card"));
+    const cached = await jsonRun({ pricingUrl: PRICE_URL, index: "none" }, deps("not a card"));
     expect(cached.payload.runtime.githubRates).toEqual({ source: "cached", fetchedAt });
     expect(withoutRuntime(cached.payload)).toEqual(withoutRuntime(fetched.payload));
 
@@ -1049,7 +1049,7 @@ test("runCost reads GitHub's card from the stored URL, prices at it, names the c
     const garbledUrl = "https://rates.example/with-secret-token/garbled.yml";
     new CopilotEnvConfig().set({ "cost.github-pricing-url": garbledUrl });
     const fallback = await jsonRun(
-      { pricingUrl: PRICE_URL, noIndex: true },
+      { pricingUrl: PRICE_URL, index: "none" },
       deps("not a card", garbledUrl),
     );
     expect(fallback.stderr).toContain(
@@ -1090,7 +1090,7 @@ test("runCost prices from the cached copies when the fetches fail and names thei
       fetchImpl,
       ...rootsOf({ claude: [claudeRoot] }),
     });
-    const args: CostArgs = { pricingUrl: PRICE_URL, noIndex: true };
+    const args: CostArgs = { pricingUrl: PRICE_URL, index: "none" };
 
     // Offline with both copies: the card over the list (opus 4.8 at the card's $5/M in and $25/M
     // out: 10 in + 20 out = $0.00055), each stderr message names the copy's day, and --json says
@@ -1119,7 +1119,7 @@ test("runCost prices from the cached copies when the fetches fail and names thei
     // URLs with nothing cached and the network down: tokens only, under the one line.
     const bareCard = "https://rates.example/other-card.yml";
     new CopilotEnvConfig().set({ "cost.github-pricing-url": bareCard });
-    const bare: CostArgs = { pricingUrl: "https://pricing.example/other-models", noIndex: true };
+    const bare: CostArgs = { pricingUrl: "https://pricing.example/other-models", index: "none" };
     const offline = await jsonRun(bare, deps(down));
     expect(offline.stderr).toContain(PRICES_OFF_MESSAGE);
     expect(offline.payload.claudeSessions.totalUsd).toBe(0);
@@ -1237,7 +1237,7 @@ test("the combined view counts a request the proxy DB and a client log both reco
       { ...relayed, at: "2026-06-01T10:02:30.001Z" },
       unlogged,
     ]);
-    const apart = await report({ noIndex: true });
+    const apart = await report({ index: "none" });
     expect(apart.stdout).toContain("| 1 proxy db + 1 claude projects root | 3 requests | ");
     expect(apart.stdout).toMatch(/^\s+TOTAL\s+3\s+120 \|/m);
 
@@ -1249,7 +1249,7 @@ test("the combined view counts a request the proxy DB and a client log both reco
       { ...relayed, at: "2026-06-01T10:02:10.000Z" },
       unlogged,
     ]);
-    const plain = await report({ noIndex: true });
+    const plain = await report({ index: "none" });
     expect(plain.stdout).toContain(
       "| 1 proxy db + 1 claude projects root | 3 requests (1 seen in both a proxy row and a client log, counted once) | ",
     );
@@ -1258,7 +1258,7 @@ test("the combined view counts a request the proxy DB and a client log both reco
     const indexed = await report({});
     expect(indexed.stdout).toBe(plain.stdout);
     // --json and --sources report each source whole: the proxy keys still carry all three rows.
-    const { payload } = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps);
+    const { payload } = await jsonRun({ pricingUrl: PRICE_URL, index: "none" }, deps);
     expect(payload.usageByModel["claude-opus-4.8"]?.events).toBe(3);
   }));
 
@@ -1281,12 +1281,12 @@ test("agy's transcript step pairs the proxy row of the same request in the combi
       ...rootsOf({ antigravity: [brain] }),
     };
     const plain = await captureChannels(() =>
-      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+      runCost({ pricingUrl: PRICE_URL, index: "none" }, deps),
     );
     expect(plain.stdout).toContain(
       "| 1 proxy db + 1 antigravity brain root | 2 requests (1 seen in both a proxy row and a client log, counted once) | ",
     );
-    const { payload } = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps);
+    const { payload } = await jsonRun({ pricingUrl: PRICE_URL, index: "none" }, deps);
     // 10 in at $15/M + 20 out at $75/M.
     expect(payload.antigravitySessions.totalUsd).toBe(0.0017);
     expect(payload.usageByModel["claude-opus-4.8"]?.events).toBe(2);
@@ -1317,7 +1317,7 @@ test("runCost's human report ends with one index line only when the index was us
       "usage index: 1 files reused, 0 tail-parsed, 0 whole-parsed, 0 B read",
     );
     const plain = await captureAllWrites(() =>
-      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+      runCost({ pricingUrl: PRICE_URL, index: "none" }, deps),
     );
     expect(plain).not.toContain("usage index:");
   }));
@@ -1443,7 +1443,7 @@ test("agent cost folds grok's sessions: a spawned child adds nothing, a dated id
 
     // --json: opus at 20 in ($15/M) + 20 out ($75/M) = $0.0018, the snapshot's 1M in at the base's
     // $1/M; the child's 500 / 500 nowhere.
-    const { payload } = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps);
+    const { payload } = await jsonRun({ pricingUrl: PRICE_URL, index: "none" }, deps);
     const keys = Object.keys(payload);
     expect(keys.indexOf("grokSessions")).toBe(keys.indexOf("antigravitySessions") + 1);
     expect(payload.grokSessions.roots).toBe(1);
@@ -1461,7 +1461,7 @@ test("agent cost folds grok's sessions: a spawned child adds nothing, a dated id
 
     // --sources --per-day: grok's table after Claude's, its day block named by id.
     const perSource = await captureChannels(() =>
-      runCost({ pricingUrl: PRICE_URL, noIndex: true, sources: true, perDay: true }, deps),
+      runCost({ pricingUrl: PRICE_URL, index: "none", sources: true, perDay: true }, deps),
     );
     const claudeAt = perSource.stdout.indexOf("Claude sessions by model - all time | 1 root |");
     const grokAt = perSource.stdout.indexOf(
@@ -1473,7 +1473,7 @@ test("agent cost folds grok's sessions: a spawned child adds nothing, a dated id
 
     // The combined view: the root in the header, five requests in the total, the child's none.
     const combined = await captureChannels(() =>
-      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+      runCost({ pricingUrl: PRICE_URL, index: "none" }, deps),
     );
     expect(combined.stdout).toContain(
       "| 1 claude projects root + 1 grok sessions root | 5 requests | ",
@@ -1524,7 +1524,7 @@ test("agent cost folds OpenCode's database: the JSON key and table follow HARNES
     };
 
     // --json: opus at 20 in ($15/M) + 20 out ($75/M) = $0.0018, 1M in at $1/M.
-    const { payload } = await jsonRun({ pricingUrl: PRICE_URL, noIndex: true }, deps);
+    const { payload } = await jsonRun({ pricingUrl: PRICE_URL, index: "none" }, deps);
     const keys = Object.keys(payload);
     expect(keys.indexOf("opencodeSessions")).toBe(keys.indexOf("grokSessions") + 1);
     expect(payload.opencodeSessions.roots).toBe(1);
@@ -1536,7 +1536,7 @@ test("agent cost folds OpenCode's database: the JSON key and table follow HARNES
 
     // --sources --per-day: OpenCode's table after Claude's, its day block named by id.
     const perSource = await captureChannels(() =>
-      runCost({ pricingUrl: PRICE_URL, noIndex: true, sources: true, perDay: true }, deps),
+      runCost({ pricingUrl: PRICE_URL, index: "none", sources: true, perDay: true }, deps),
     );
     const claudeAt = perSource.stdout.indexOf("Claude sessions by model - all time | 1 root |");
     const opencodeAt = perSource.stdout.indexOf(
@@ -1548,7 +1548,7 @@ test("agent cost folds OpenCode's database: the JSON key and table follow HARNES
 
     // The combined view: the database in the header, three requests in the total.
     const combined = await captureChannels(() =>
-      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+      runCost({ pricingUrl: PRICE_URL, index: "none" }, deps),
     );
     expect(combined.stdout).toContain(
       "| 1 claude projects root + 1 opencode database | 3 requests | ",
@@ -1561,7 +1561,7 @@ test("agent cost folds OpenCode's database: the JSON key and table follow HARNES
     const early = opusProxyRow("2026-06-01T10:00:07.000Z", "codex_exec/0.152.0");
     const proxyDb = writeProxyDb(home, "work-bot", [early]);
     const unpaired = await captureChannels(() =>
-      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+      runCost({ pricingUrl: PRICE_URL, index: "none" }, deps),
     );
     expect(unpaired.stdout).toContain(
       "| 1 proxy db + 1 claude projects root + 1 opencode database | 4 requests | ",
@@ -1572,7 +1572,7 @@ test("agent cost folds OpenCode's database: the JSON key and table follow HARNES
       opusProxyRow("2026-06-01T10:01:15.000Z", "opencode/latest/2.5.1/cli"),
     ]);
     const merged = await captureChannels(() =>
-      runCost({ pricingUrl: PRICE_URL, noIndex: true }, deps),
+      runCost({ pricingUrl: PRICE_URL, index: "none" }, deps),
     );
     expect(merged.stdout).toContain(
       "| 1 proxy db + 1 claude projects root + 1 opencode database | 4 requests (1 seen in both a proxy row and a client log, counted once) | ",
@@ -1613,7 +1613,7 @@ test("the combined view counts a grok turn the proxy served once, from its log, 
     const report = (roots: Partial<Record<UsageSource, string[]>>, args: CostArgs = {}) =>
       captureChannels(() =>
         runCost(
-          { pricingUrl: PRICE_URL, noIndex: true, ...args },
+          { pricingUrl: PRICE_URL, index: "none", ...args },
           { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf(roots) },
         ),
       );
@@ -1630,7 +1630,7 @@ test("the combined view counts a grok turn the proxy served once, from its log, 
     expect(whole.stdout).toContain("Proxy usage by model - all time | 1 db | 3 requests | ");
     expect(whole.stdout).toContain("Grok sessions by model - all time | 1 root | 3 requests | ");
     const { payload } = await jsonRun(
-      { pricingUrl: PRICE_URL, noIndex: true },
+      { pricingUrl: PRICE_URL, index: "none" },
       { fetchImpl: jsonFetchStub(PRICED_BODY).fetch, ...rootsOf({ grok: [sessions] }) },
     );
     expect(payload.usageByModel["claude-opus-4.8"]?.events).toBe(3);
@@ -1665,7 +1665,7 @@ test("the report ends with the last table's Median/day row, its unpriced note, a
       fetchImpl: jsonFetchStub(null, { fail: true }).fetch,
       ...rootsOf({ claude: [claudeRoot] }),
     };
-    const args: CostArgs = { pricingUrl: PRICE_URL, noIndex: true };
+    const args: CostArgs = { pricingUrl: PRICE_URL, index: "none" };
     const tail = [
       "  Median/day              1  10 | $0.00  20 | $0.00   0 | $0.00    0 | $0.00     30     $0.00",
       "",

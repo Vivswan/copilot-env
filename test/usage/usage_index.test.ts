@@ -64,7 +64,11 @@ function setup(): void {
 }
 
 function open(
-  opts: { fingerprint?: string; lockPolicy?: { staleMs: number; waitMs: number } } = {},
+  opts: {
+    fingerprint?: string;
+    rebuild?: boolean;
+    lockPolicy?: { staleMs: number; waitMs: number };
+  } = {},
 ) {
   const index = openUsageIndex({ dir: indexDir, ...opts });
   if (index === null) throw new Error("index did not open");
@@ -484,12 +488,13 @@ test("a parse that throws is one failure: warned, row deleted, others untouched"
   );
 });
 
-/** A stored database and the opener's stamp: rows survive only in a sound database it stamped. */
+/** Rows survive only in a sound database this parser stamped and was not asked to rebuild. */
 const OPENERS: {
   name: string;
   seedFingerprint?: string;
   sabotage?: () => void;
   openFingerprint?: string;
+  openRebuild?: boolean;
   rebuilds: boolean;
   line?: string;
 }[] = [
@@ -498,6 +503,15 @@ const OPENERS: {
     seedFingerprint: "parsers-1",
     openFingerprint: "parsers-1",
     rebuilds: false,
+  },
+  {
+    // `agent cost --reindex`: the rows are sound and this parser's own, and go anyway.
+    name: "a rebuild asked for drops the rows this parser stamped",
+    seedFingerprint: "parsers-1",
+    openFingerprint: "parsers-1",
+    openRebuild: true,
+    rebuilds: true,
+    line: "rebuilding the usage index (requested).",
   },
   {
     name: "a file that is not a database is rebuilt",
@@ -546,7 +560,15 @@ const OPENERS: {
 ];
 
 // Anything but a sound database this parser stamped is rebuilt, with one info line.
-for (const { name, seedFingerprint, sabotage, openFingerprint, rebuilds, line } of OPENERS) {
+for (const {
+  name,
+  seedFingerprint,
+  sabotage,
+  openFingerprint,
+  openRebuild,
+  rebuilds,
+  line,
+} of OPENERS) {
   test(`opening a stored index: ${name}`, async () => {
     setup();
     const a = join(logs, "a.jsonl");
@@ -560,7 +582,7 @@ for (const { name, seedFingerprint, sabotage, openFingerprint, rebuilds, line } 
 
     let reopened: UsageIndex | undefined;
     const out = await captureAllWrites(() => {
-      reopened = open({ fingerprint: openFingerprint });
+      reopened = open({ fingerprint: openFingerprint, rebuild: openRebuild });
     });
     expect(out.split("rebuilding the usage index").length - 1).toBe(rebuilds ? 1 : 0);
     if (line !== undefined) expect(out).toContain(line);

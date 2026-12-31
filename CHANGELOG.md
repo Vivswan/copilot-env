@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.1.0](https://github.com/Vivswan/copilot-env/compare/v5.0.14...v5.1.0) (2026-12-31)
+
+
+### Features
+
+* **cost:** add --reindex to rebuild the usage index from every log ([#696](https://github.com/Vivswan/copilot-env/issues/696)) ([710a335](https://github.com/Vivswan/copilot-env/commit/710a3355633dda6d7a5729048293f9bb39f8e2a6))
+
 ## [5.0.14](https://github.com/Vivswan/copilot-env/compare/v5.0.13...v5.0.14) (2026-12-26)
 
 

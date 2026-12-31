@@ -19,6 +19,7 @@ import {
 import { CONFIG_REGISTRY } from "../../src/store/config_registry.ts";
 import { USAGE_INDEX_DIR_NAME } from "../../src/store/paths.ts";
 import { PROFILE_VERBS } from "../../src/store/profile.ts";
+import type { CostRuntime } from "../../src/usage/cost.ts";
 import { loadPricing } from "../../src/usage/pricing.ts";
 import { writeClaudeSettings, writeCodexConfigToml } from "../helpers/agent_files.ts";
 import { agentHomeEnv } from "../helpers/env.ts";
@@ -392,6 +393,15 @@ const BOUNDARY_REFUSALS: { argv: string[]; needle: string }[] = [
     needle: "too many arguments for 'import'",
   },
   { argv: ["settings", "export", "a.json", "b.json"], needle: "too many arguments for 'export'" },
+  {
+    argv: ["cost", "--no-index", "--reindex"],
+    needle: "option '--reindex' cannot be used with option '--no-index'",
+  },
+  {
+    argv: ["cost", "--reindex", "--days", "1"],
+    needle: "option '--reindex' cannot be used with option '--days <days>'",
+  },
+  { argv: ["cost", "--reindex", "--month"], needle: "cannot be used with option '--month'" },
 ];
 
 test("the flag pairs the tree forbids are refused at the boundary, before any action runs", () => {
@@ -400,7 +410,7 @@ test("the flag pairs the tree forbids are refused at the boundary, before any ac
     expect(refused.exitCode, argv.join(" ")).toBe(1);
     expect(refused.stderr, argv.join(" ")).toContain(needle);
   }
-  // Twenty-one cold CLI spawns; generous headroom for loaded Windows CI runners.
+  // Twenty-four cold CLI spawns; generous headroom for loaded Windows CI runners.
 }, 400_000);
 
 test("each command's --help exits 0 and surfaces its flags", () => {
@@ -1228,10 +1238,11 @@ test("update --auto-status reports the auto-update key honestly, on and off (off
   }
 });
 
-// `--no-index` is a Commander negated flag (stored as `index: false`); only a real
-// parse proves the mapping onto runCost's `noIndex`. Both price sources point at a closed
-// local port so the run prices nothing and never leaves the machine.
-test("cli.ts cost --no-index parses every log; without it the usage index is used", () => {
+// `--no-index` is a Commander negated flag (stored as `index: false`) and `--reindex` a plain
+// one; only a real parse proves their mapping onto runCost's index mode (the refused pairs are
+// BOUNDARY_REFUSALS rows). Both price sources point at a closed local port so the run prices
+// nothing and never leaves the machine.
+test("cli.ts cost: a bare run reuses the usage index, --reindex rewrites every row, --no-index never opens it", () => {
   const env = isolatedEnv();
   writeFileSync(
     join(env.COPILOT_API_HOME ?? "", "state.json"),
@@ -1260,13 +1271,20 @@ test("cli.ts cost --no-index parses every log; without it the usage index is use
       { env },
     );
     expect(proc.exitCode).toBe(0);
-    return JSON.parse(proc.stdout).runtime as { indexed: boolean };
+    const { indexed, index } = JSON.parse(proc.stdout).runtime as CostRuntime;
+    return [indexed, index.filesParsedWhole, index.filesReused];
   };
-  expect(runtimeOf().indexed).toBe(true);
-  expect(runtimeOf("--no-index").indexed).toBe(false);
+  expect(runtimeOf()).toEqual([true, 1, 0]);
+  expect(runtimeOf()).toEqual([true, 0, 1]);
+  // The row is there and current; only the flag makes the run drop it, parse the log again, and
+  // save the fresh row the next bare run reuses.
+  expect(runtimeOf("--reindex")).toEqual([true, 1, 0]);
+  expect(runtimeOf()).toEqual([true, 0, 1]);
+  expect(runtimeOf("--no-index")).toEqual([false, 1, 0]);
   // Commander wraps option text to the terminal width, so the clause is matched unwrapped.
   const help = helpScreen("cost", "--help").output.replace(/\s+/g, " ");
   expect(help).toContain("--no-index");
+  expect(help).toContain("--reindex");
 });
 
 // `--pricing-url` has no Commander default on purpose: an omitted flag must fall through

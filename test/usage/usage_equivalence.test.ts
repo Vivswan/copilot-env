@@ -16,7 +16,7 @@ import {
   TAIL_PROBE_BYTES,
   type UsageSource,
 } from "../../src/usage/contribution.ts";
-import { ReconcileMeter, runCost } from "../../src/usage/cost.ts";
+import { type CostArgs, ReconcileMeter, runCost } from "../../src/usage/cost.ts";
 import { openUsageIndex, USAGE_INDEX_DB_NAME } from "../../src/usage/index.ts";
 import { readAntigravitySessions } from "../../src/usage/transcripts/antigravity.ts";
 import { readClaudeSessions } from "../../src/usage/transcripts/claude.ts";
@@ -386,7 +386,7 @@ const pricedFetch = ((): Promise<Response> =>
   )) as Fetch;
 
 async function costJson(
-  args: { noIndex?: boolean },
+  args: Pick<CostArgs, "index">,
   roots: Partial<Record<UsageSource, string[]>>,
 ): Promise<Record<string, unknown>> {
   const out = await captureAllWrites(() =>
@@ -447,7 +447,7 @@ test("agent cost --json is identical without the index, cold, and warm, except r
       opencode: [opencodeDb],
     };
 
-    const plain = await costJson({ noIndex: true }, roots);
+    const plain = await costJson({ index: "none" }, roots);
     const cold = await costJson({}, roots);
     const warm = await costJson({}, roots);
 

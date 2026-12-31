@@ -51,7 +51,7 @@ test.skipIf(!utcPinnable())(
     // The three read paths agree: the plain parse, then the index cold and warm. The stats
     // prove both readers went through the index: the cold run saw every file of the tree and
     // parsed each whole, and the warm run reused exactly those rows.
-    const plain = await runCurrentCost(root, { noIndex: true });
+    const plain = await runCurrentCost(root, { index: "none" });
     log("plain", plain.runtime);
     expect(plain.runtime.indexed).toBe(false);
     const cold = await runCurrentCost(root, { copilotApiHome });
@@ -125,7 +125,7 @@ test.skipIf(!utcPinnable())(
     const remaining = storedPaths(copilotApiHome);
     for (const path of deleted) expect(remaining.has(path)).toBe(false);
     // The fold no longer carries them: the no-index parse of what is on disk agrees.
-    const remainingPlain = await runCurrentCost(root, { noIndex: true });
+    const remainingPlain = await runCurrentCost(root, { index: "none" });
     expect(afterDelete.payload).toEqual(remainingPlain.payload);
   },
   600_000,

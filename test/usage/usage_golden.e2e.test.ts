@@ -128,7 +128,7 @@ function ledgerBlocks(tree: GeneratedTree): Record<string, unknown> {
  * the rows the cold run parsed and reads no bytes (a reader that bypassed it would parse again).
  */
 async function checkReadPaths(tree: GeneratedTree, expected: Record<string, unknown>) {
-  const plain = await runCurrentCost(tree.root, { noIndex: true });
+  const plain = await runCurrentCost(tree.root, { index: "none" });
   expect(plain.runtime.indexed).toBe(false);
   expect(describeMismatch(plain.payload, expected)).toBeNull();
 

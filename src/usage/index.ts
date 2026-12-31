@@ -88,6 +88,9 @@ interface OpenUsageIndexOptions {
   /** A database stamped differently is rebuilt. */
   fingerprint?: string;
 
+  /** True drops every row first: each log parses whole this run and its fresh row is saved. */
+  rebuild?: boolean;
+
   /** Defaults to BOUNDED_LOCK_POLICY; a lock not taken in time means the run saves nothing. */
   lockPolicy?: LockPolicy;
 }
@@ -428,10 +431,18 @@ function isRebuildable(e: unknown): boolean {
   return (e as { code?: unknown }).code === SQLITE_NOTADB || LAYOUT_MISMATCH_RE.test(message);
 }
 
-/** Configures and stamps a fresh connection, or closes it and throws. Rows under another stamp, or
- *  under none, go with their table (a stamp change may carry a layout change) and the stamp is
- *  rewritten in the same connection, so the file itself never has to go. */
-function stamped(db: Database, fingerprint: string): Database {
+/** Why the rows go, as the info line names it. */
+function rebuildDetail(stamp: { value: string } | null, rebuild: boolean): string {
+  if (rebuild) return "requested";
+  if (stamp === null) return "unstamped rows";
+  return `${META_PARSER_FINGERPRINT} ${stamp.value}`;
+}
+
+/** Configures and stamps a fresh connection, or closes it and throws. Rows under another stamp,
+ *  under none, or when a rebuild is asked for, go with their table (a stamp change may carry a
+ *  layout change) and the stamp is rewritten in the same connection, so the file itself never has
+ *  to go. */
+function stamped(db: Database, fingerprint: string, rebuild: boolean): Database {
   try {
     db.run(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
     db.run("PRAGMA journal_mode = WAL");
@@ -440,12 +451,10 @@ function stamped(db: Database, fingerprint: string): Database {
     const stamp = db
       .prepare(`SELECT "value" FROM "meta" WHERE "key" = ?`)
       .get(META_PARSER_FINGERPRINT) as { value: string } | null;
-    if (stamp?.value === fingerprint) return db;
+    if (stamp?.value === fingerprint && !rebuild) return db;
     const hasRows = db.prepare(`SELECT 1 FROM "files" LIMIT 1`).get() !== null;
     if (stamp !== null || hasRows) {
-      const detail =
-        stamp === null ? "unstamped rows" : `${META_PARSER_FINGERPRINT} ${stamp.value}`;
-      logger.info(`rebuilding the usage index (${detail}).`);
+      logger.info(`rebuilding the usage index (${rebuildDetail(stamp, rebuild)}).`);
     }
     // A fresh database recreates an empty table, silently.
     db.run(`DROP TABLE "files"`);
@@ -473,6 +482,7 @@ function removeDbFiles(dbPath: string): void {
 export function openUsageIndex(opts: OpenUsageIndexOptions = {}): UsageIndex | null {
   const dir = opts.dir ?? usageIndexDir();
   const fingerprint = opts.fingerprint ?? DEFAULT_PARSER_FINGERPRINT;
+  const rebuild = opts.rebuild === true;
   const lockPolicy = opts.lockPolicy ?? BOUNDED_LOCK_POLICY;
   try {
     fs.mkdir(dir, { mode: 0o700 });
@@ -502,7 +512,7 @@ export function openUsageIndex(opts: OpenUsageIndexOptions = {}): UsageIndex | n
       return null;
     }
     try {
-      return new SqliteUsageIndex(stamped(db, fingerprint), lockPath, lockPolicy);
+      return new SqliteUsageIndex(stamped(db, fingerprint, rebuild), lockPath, lockPolicy);
     } catch (e) {
       if (!isRebuildable(e)) {
         logger.warn(
@@ -519,7 +529,12 @@ export function openUsageIndex(opts: OpenUsageIndexOptions = {}): UsageIndex | n
       return null;
     }
     try {
-      return new SqliteUsageIndex(stamped(new Database(dbPath), fingerprint), lockPath, lockPolicy);
+      // A file just created holds no rows, so there is nothing left to drop on request.
+      return new SqliteUsageIndex(
+        stamped(new Database(dbPath), fingerprint, false),
+        lockPath,
+        lockPolicy,
+      );
     } catch (e) {
       logger.warn(caught(e, (message) => `could not create the usage index (${message}).`));
       return null;

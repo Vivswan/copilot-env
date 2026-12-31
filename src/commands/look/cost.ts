@@ -1,8 +1,8 @@
 // `agent cost`: the flags parsed here, the report src/usage/cost.ts's. The report (and the --json
 // payload) owns stdout; every consola line from any module the readers reach is narration.
-import type { Command } from "commander";
+import { type Command, Option } from "commander";
 import { redirectConsolaToStderr } from "../../lib/terminal/logger.ts";
-import { runCost } from "../../usage/cost.ts";
+import { runCost, type UsageIndexMode } from "../../usage/cost.ts";
 import { type DaysWindow, parseDaysWindow } from "../../usage/day_metrics.ts";
 import { HELP_GROUPS, type Opts } from "../registration.ts";
 
@@ -13,6 +13,13 @@ export function parseWindowFlags(days: string | undefined, month: boolean): Days
   }
   if (month) return { kind: "month" };
   return days === undefined ? undefined : parseDaysWindow(days);
+}
+
+/** The index mode from its two flags; Commander refuses the pair. */
+function indexMode(opts: Opts): UsageIndexMode {
+  // Commander stores a `--no-<name>` flag as `<name>: false`.
+  if (opts.index === false) return "none";
+  return opts.reindex === true ? "rebuild" : "reuse";
 }
 
 export function registerCostCommand(program: Command): void {
@@ -32,6 +39,14 @@ export function registerCostCommand(program: Command): void {
     .option("--sources", "One table per source instead of the merged one.")
     .option("--pricing-url <url>", "OpenRouter price list URL for this run.")
     .option("--no-index", "Parse every log; never touch the usage index.")
+    .addOption(
+      // A windowed walk skips the files outside the window, so a rebuild under one would drop
+      // rows it never rewrites: the rebuild takes the whole tree or nothing.
+      new Option(
+        "--reindex",
+        "Drop the usage index's rows and rebuild them from every log; no window.",
+      ).conflicts(["index", "days", "month"]),
+    )
     .action((opts: Opts) => {
       redirectConsolaToStderr();
       return runCost({
@@ -40,8 +55,7 @@ export function registerCostCommand(program: Command): void {
         perDay: Boolean(opts.perDay),
         pricingUrl: opts.pricingUrl === undefined ? undefined : String(opts.pricingUrl),
         sources: Boolean(opts.sources),
-        // Commander stores a `--no-<name>` flag as `<name>: false`.
-        noIndex: opts.index === false,
+        index: indexMode(opts),
       });
     });
 }

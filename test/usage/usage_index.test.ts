@@ -488,8 +488,7 @@ test("a parse that throws is one failure: warned, row deleted, others untouched"
   );
 });
 
-/** A stored database and the opener's stamp: rows survive only in a sound database it stamped and
- *  was not asked to rebuild. */
+/** Rows survive only in a sound database this parser stamped and was not asked to rebuild. */
 const OPENERS: {
   name: string;
   seedFingerprint?: string;

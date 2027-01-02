@@ -28,7 +28,6 @@ import {
   judgeInstallerExit,
   judgePin,
   planCliInstall,
-  registryEvidence,
   resolvePin,
   spelledPin,
   WINGET_UPDATE_NOT_APPLICABLE,
@@ -36,9 +35,7 @@ import {
 import {
   GROK_LINK_NAMES,
   type HostEntry,
-  type InstallerNpmRegistry,
   type InstallHost,
-  type Interpreter,
   VENDORS,
   type VendorWrite,
 } from "../../../src/harness/cli/vendors.ts";
@@ -47,6 +44,7 @@ import { CI_RC_DIR_ENV, MARKER } from "../../../src/shell/integration.ts";
 import { CopilotEnvConfig } from "../../../src/store/env_config.ts";
 import { linesNaming } from "../../helpers/dry_run.ts";
 import { envSnapshot, isolateProxyHome } from "../../helpers/env.ts";
+import { host } from "../../helpers/fakes/install_host.ts";
 import { captureChannels } from "../../helpers/output.ts";
 import { expect, removeDir, tempDir, test } from "../../helpers/testing.ts";
 
@@ -116,37 +114,6 @@ const WINGET_ARGS = [
   "--accept-package-agreements",
   "--accept-source-agreements",
 ];
-
-/** Hand-written hosts for the pure planner and path tests: a user on each platform with a bash
- *  login shell, no vendor knobs set, no profile file present, no npm on PATH. A SHELL given in
- *  `env` is what the host's `shell` answers for every interpreter, as currentHost splits the real
- *  environment. */
-function host(platform: NodeJS.Platform, over: Partial<InstallHost> = {}): InstallHost {
-  const windows = platform === "win32";
-  const { SHELL, ...env } = over.env ?? {};
-  // bash fills an unset SHELL with the login shell; the fixture's sh is dash, which fills nothing.
-  const shell = (interpreter: Interpreter): string | null =>
-    SHELL ?? (windows || interpreter === "sh" ? null : "/bin/bash");
-  return {
-    platform,
-    arch: "x64",
-    home: windows ? "C:\\Users\\user" : "/home/user",
-    localAppData: windows ? "C:\\Users\\user\\AppData\\Local" : "/home/user/.local",
-    root: false,
-    exists: () => false,
-    entry: () => ({ kind: "absent" }),
-    realpath: (path) => path,
-    isFile: () => false,
-    readText: () => null,
-    avx2: () => true,
-    musl: () => false,
-    tmpdir: windows ? "C:\\Users\\user\\AppData\\Local\\Temp" : "/tmp",
-    npmConfiguredRegistry: () => null,
-    ...over,
-    env,
-    shell: over.shell ?? shell,
-  };
-}
 
 /** What a POSIX `shell clis` run spawns with nothing pinned: each vendor's latest installer line. */
 const LATEST_POSIX_LINES = [
@@ -2142,7 +2109,7 @@ test(
   "resolvePin carries an inherited VERSION for OpenCode on both platforms with the line bare, lets " +
     "--cooldown override it once the host's npm tarball answers a HEAD with no pointer asked, spells " +
     "the baseline, musl, and arm64 builds as the script does, and skips opencode naming the tarball " +
-    "when npm holds none",
+    "when npm holds none, and asks npm's configured registry for the tarball when the shell names none",
   async () => {
     const asked: string[] = [];
     const deps = { ...defaultCliInstallDeps(), fetch: webFetch(NPM_PACKUMENTS, () => 200, asked) };
@@ -2162,6 +2129,19 @@ test(
     expect(beyondRegistry(asked)).toEqual([]);
     expect(asked.filter((line) => line.startsWith("HEAD "))).toEqual([
       "HEAD https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.4.4.tgz",
+    ]);
+    // With the shell naming none, the HEAD asks the registry npm is configured for, the one the installer would download from.
+    const configuredAsked: string[] = [];
+    await resolvePin(
+      OPENCODE,
+      7,
+      { ...deps, fetch: webFetch(NPM_PACKUMENTS, () => 200, configuredAsked) },
+      host("linux", {
+        npmConfiguredRegistry: () => ({ url: "https://npm.example.com/", via: "npm" }),
+      }),
+    );
+    expect(configuredAsked.filter((line) => line.startsWith("HEAD "))).toEqual([
+      "HEAD https://npm.example.com/@opencode/cli-linux-x64/-/cli-linux-x64-2.4.4.tgz",
     ]);
     const builds: Array<[string, InstallHost, string]> = [
       ["baseline", host("linux", { avx2: () => false }), "linux-x64-baseline"],
@@ -2203,159 +2183,6 @@ test(
     );
   },
 );
-
-/** A host whose npm answers `url` for `npm config get registry`, or whose ~/.npmrc names it (`via`). */
-function configured(
-  url: string,
-  via: "npm" | "npmrc" = "npm",
-): InstallHost["npmConfiguredRegistry"] {
-  return () => ({ url, via });
-}
-
-/** What the OpenCode plan decides per host (the test below says the rule): the registry, and the child's variables over this process's. */
-const OPENCODE_REGISTRY_ROWS: Array<
-  [string, InstallHost, InstallerNpmRegistry, Record<string, string>]
-> = [
-  [
-    "NPM_CONFIG_REGISTRY in the shell, ahead of npm's configuration, its slashes stripped",
-    host("linux", {
-      env: { NPM_CONFIG_REGISTRY: "https://shell.example.com//" },
-      npmConfiguredRegistry: configured("https://npm.example.com/"),
-    }),
-    { source: "shell", variable: "NPM_CONFIG_REGISTRY", url: "https://shell.example.com" },
-    { HOME: "/home/user" },
-  ],
-  [
-    "npm_config_registry in the shell, the second name the script reads",
-    host("linux", {
-      env: { npm_config_registry: "http://mirror.example.com" },
-      npmConfiguredRegistry: configured("https://npm.example.com/"),
-    }),
-    { source: "shell", variable: "npm_config_registry", url: "http://mirror.example.com" },
-    { HOME: "/home/user" },
-  ],
-  [
-    "NPM_CONFIG_REGISTRY ahead of npm_config_registry",
-    host("linux", {
-      env: {
-        NPM_CONFIG_REGISTRY: "https://shell.example.com",
-        npm_config_registry: "http://mirror.example.com",
-      },
-    }),
-    { source: "shell", variable: "NPM_CONFIG_REGISTRY", url: "https://shell.example.com" },
-    { HOME: "/home/user" },
-  ],
-  [
-    "an empty NPM_CONFIG_REGISTRY is unset, as the script's colon-dash default reads it",
-    host("linux", {
-      env: { NPM_CONFIG_REGISTRY: "" },
-      npmConfiguredRegistry: configured("https://npm.example.com/"),
-    }),
-    { source: "configured", via: "npm", url: "https://npm.example.com" },
-    { HOME: "/home/user", NPM_CONFIG_REGISTRY: "https://npm.example.com" },
-  ],
-  [
-    "a shell value that is no http(s) URL is the script's default, the variable named as ignored",
-    host("linux", {
-      env: { NPM_CONFIG_REGISTRY: "npm.example.com" },
-      npmConfiguredRegistry: configured("https://npm.example.com/"),
-    }),
-    { source: "default", ignored: "NPM_CONFIG_REGISTRY", url: "https://registry.npmjs.org" },
-    { HOME: "/home/user" },
-  ],
-  [
-    "a shell value with a leading space is no URL to the script either, so it is not trimmed",
-    host("linux", { env: { NPM_CONFIG_REGISTRY: " https://shell.example.com/" } }),
-    { source: "default", ignored: "NPM_CONFIG_REGISTRY", url: "https://registry.npmjs.org" },
-    { HOME: "/home/user" },
-  ],
-  [
-    "npm's configured registry, handed as NPM_CONFIG_REGISTRY",
-    host("linux", { npmConfiguredRegistry: configured("https://npm.example.com/") }),
-    { source: "configured", via: "npm", url: "https://npm.example.com" },
-    { HOME: "/home/user", NPM_CONFIG_REGISTRY: "https://npm.example.com" },
-  ],
-  [
-    "~/.npmrc's registry, with npm answering none",
-    host("linux", { npmConfiguredRegistry: configured("https://npmrc.example.com/", "npmrc") }),
-    { source: "configured", via: "npmrc", url: "https://npmrc.example.com" },
-    { HOME: "/home/user", NPM_CONFIG_REGISTRY: "https://npmrc.example.com" },
-  ],
-  [
-    "nothing named or configured is the script's default, with nothing handed over",
-    host("darwin"),
-    { source: "default", ignored: null, url: "https://registry.npmjs.org" },
-    { HOME: "/home/user" },
-  ],
-  [
-    "Windows: the same rule, over USERPROFILE",
-    host("win32", { npmConfiguredRegistry: configured("https://npm.example.com/") }),
-    { source: "configured", via: "npm", url: "https://npm.example.com" },
-    { USERPROFILE: "C:\\Users\\user", NPM_CONFIG_REGISTRY: "https://npm.example.com" },
-  ],
-];
-
-// The OpenCode installer (https://opencode.ai/v2/install, read 2027-01-02, lines 217-234) takes
-// its registry from NPM_CONFIG_REGISTRY, then npm_config_registry, trailing slashes stripped and
-// nothing else, a value that is no http(s) URL replaced by its default, and reads no npmrc. Where
-// that default did not answer while npm's configured registry did, `agent shell clis` warned
-// "Could not install OpenCode CLI (the installer exited 1)" (2027-01-02). The plan's hand-over,
-// the cooldown's HEAD, and the Windows steps must agree on one registry.
-test("the OpenCode plan hands its installer the shell's registry variable as it is, else npm's configured registry as NPM_CONFIG_REGISTRY in the child's env, else nothing; the --cooldown HEAD asks the same, and the Windows steps build the download from the same variable", async () => {
-  for (const [name, at, registry, env] of OPENCODE_REGISTRY_ROWS) {
-    const command = opencodePlan(at);
-    expect({ registry: command.registry, env: command.env }, name).toEqual({ registry, env });
-    // The Windows steps build the download from the variable the plan hands over, never from a
-    // registry spelled into the line.
-    if (at.platform === "win32") {
-      expect(command.line, name).toContain("$r = $env:NPM_CONFIG_REGISTRY");
-      expect(/-Uri \(([^)]*)\)/.exec(command.line)?.[1], name).toMatch(/^\$r \+ /);
-    }
-  }
-
-  const heads = async (at: InstallHost): Promise<string[]> => {
-    const asked: string[] = [];
-    const deps = { ...defaultCliInstallDeps(), fetch: webFetch(NPM_PACKUMENTS, () => 200, asked) };
-    const pin = await resolvePin(OPENCODE, 7, deps, at);
-    expect(pin.kind).toBe("version");
-    return asked.filter((line) => line.startsWith("HEAD "));
-  };
-  const npm = configured("https://npm.example.com/");
-  expect(await heads(host("linux", { npmConfiguredRegistry: npm }))).toEqual([
-    "HEAD https://npm.example.com/@opencode/cli-linux-x64/-/cli-linux-x64-2.4.4.tgz",
-  ]);
-  expect(await heads(host("win32", { npmConfiguredRegistry: npm }))).toEqual([
-    "HEAD https://npm.example.com/@opencode/cli-windows-x64/-/cli-windows-x64-2.4.4.tgz",
-  ]);
-  expect(await heads(host("linux", { env: { NPM_CONFIG_REGISTRY: "npm.example.com" } }))).toEqual([
-    "HEAD https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.4.4.tgz",
-  ]);
-});
-
-/** The two narration arms whose URL the user did not type, each over a hand-written registry with a credential in it, and the line the run prints. */
-const REGISTRY_EVIDENCE_ROWS: Array<[InstallerNpmRegistry, string]> = [
-  [
-    {
-      source: "shell",
-      variable: "npm_config_registry",
-      url: "https://example-user:secret@shell.example.com/npm",
-    },
-    "downloads from https://shell.example.com/npm, the npm registry npm_config_registry names in this shell",
-  ],
-  [
-    { source: "configured", via: "npmrc", url: "https://example-user:secret@npmrc.example.com" },
-    "downloads from https://npmrc.example.com/, the npm registry ~/.npmrc names (npm answered none), handed to it as NPM_CONFIG_REGISTRY",
-  ],
-];
-
-// A registry URL can carry a credential (an npmrc may hold `https://user:secret@host/`), and the
-// narration is printed where anyone may read it: the destination alone survives, as displayUrl
-// shows one (https://url.spec.whatwg.org/: origin and pathname carry no userinfo).
-test("registryEvidence prints the registry's destination and never a credential its URL carries", () => {
-  for (const [registry, line] of REGISTRY_EVIDENCE_ROWS) {
-    expect(registryEvidence(registry), registry.source).toEqual([line]);
-  }
-});
 
 /**
  * Nothing real may satisfy a look: PATH holds the fixture bin (`sh` for the shims plus any

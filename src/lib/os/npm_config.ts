@@ -34,6 +34,7 @@ export function npmrcRegistry(text: string): string | null {
  *  npm.cmd, which only cmd.exe runs, so the line goes through the shell there, one literal of ours. */
 function spawnNpmConfig(env: Record<string, string>): SpawnSyncReturns<string> {
   if (process.platform === "win32") {
+    // nosemgrep: javascript.lang.security.audit.spawn-shell-true.spawn-shell-true -- the command is this literal, nothing of the user's or the machine's spliced in; npm is npm.cmd on Windows, which only cmd.exe runs
     return spawnSync("npm config get registry", {
       shell: true,
       encoding: "utf8",

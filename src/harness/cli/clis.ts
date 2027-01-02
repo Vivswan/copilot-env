@@ -15,6 +15,7 @@ import {
   LOOK_KILL_SIGNAL,
 } from "../../lib/os/command.ts";
 import { userHomeDir } from "../../lib/os/home.ts";
+import { configuredNpmRegistry } from "../../lib/os/npm_config.ts";
 import {
   POWERSHELL_COMMAND_TIMEOUT_MS,
   scratchPowershellProfile,
@@ -68,8 +69,8 @@ export function npmUninstallLine(command: CliCommand): string | null {
 /** The classification over a raw PATH look (the install fixtures inject one). Pure. */
 export function classifyAgentCli(command: CliCommand, look: CommandLook): AgentCliLook {
   if (look.kind === "absent") return look;
-  // A .cmd or .bat command script (npm's shim, or any other) needs cmd.exe, which nothing of ours
-  // routes through (a direct spawn is EINVAL).
+  // A .cmd or .bat command script (npm's shim, or any other) needs cmd.exe, which no launch or look
+  // of ours routes through (a direct spawn is EINVAL).
   if (!/\.(?:cmd|bat)$/i.test(look.path)) return { kind: "found", path: look.path };
   const uninstall = npmUninstallLine(command);
   const note =
@@ -197,6 +198,7 @@ export function currentHost(): InstallHost {
     avx2: hostAvx2,
     musl: hostMusl,
     tmpdir: tmpdir(),
+    npmConfiguredRegistry: () => configuredNpmRegistry(home),
   };
 }
 

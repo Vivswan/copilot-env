@@ -3,6 +3,7 @@
 import { posix, win32 } from "node:path";
 import type { ReleaseRepo } from "../../install/resolve-release.ts";
 import { underRealAncestor } from "../../lib/fs/real_ancestor.ts";
+import type { ConfiguredNpmRegistry } from "../../lib/os/npm_config.ts";
 import { type ScannableMessage, scannable } from "../../lib/terminal/message.ts";
 import { quotePowerShell } from "../../lib/text/shell_quote.ts";
 import type { CliCommand } from "./clis.ts";
@@ -126,8 +127,11 @@ const OPENCODE_NPM_PACKAGE = "@opencode/cli";
 /** Where the OpenCode installer reads its version and package scope when its line names none (install line 180); a pinned install never reads it. */
 const OPENCODE_VERSION_POINTER = "https://opencode.ai/update/api/latest/cli/npm";
 
-/** The registry the OpenCode installer downloads one `@opencode/cli-<target>` tarball from (install line 5). */
+/** The registry the OpenCode installer downloads one `@opencode/cli-<target>` tarball from when nothing names another (install line 5). */
 const NPM_REGISTRY = "https://registry.npmjs.org";
+
+/** The variables the OpenCode installer reads its registry from, in its order (install line 218); one variable on Windows, whose environment is case-insensitive. */
+const NPM_REGISTRY_VARIABLES = ["NPM_CONFIG_REGISTRY", "npm_config_registry"] as const;
 
 /** The OpenCode installer's `os` word per platform (install lines 83-87); anything else is `linux`. */
 const OPENCODE_OS: Partial<Record<NodeJS.Platform, string>> = {
@@ -173,8 +177,9 @@ export type Interpreter = "bash" | "sh";
  *  CODEX_HOME (Codex), PREFIX, ZDOTDIR, and XDG_CONFIG_HOME (the Copilot CLI), XDG_DATA_HOME,
  *  XDG_STATE_HOME, XDG_CACHE_HOME, and CLAUDE_CONFIG_DIR (Claude Code), GROK_BIN_DIR,
  *  GROK_HOME, GROK_VERSION, GROK_CHANNEL, GROK_DEPLOYMENT_KEY, and TMPDIR (the Grok CLI),
- *  VERSION, OPENCODE_CONFIG_DIR, GITHUB_ACTIONS, and GITHUB_PATH (the OpenCode CLI). SHELL sits
- *  apart, in `shell`: installerShell reads it, the planners never do. */
+ *  VERSION, NPM_CONFIG_REGISTRY, npm_config_registry, OPENCODE_CONFIG_DIR, GITHUB_ACTIONS, and
+ *  GITHUB_PATH (the OpenCode CLI). SHELL sits apart, in `shell`: installerShell reads it, the
+ *  planners never do. */
 export interface InstallHost {
   /** Picks the path flavour and each vendor's Windows arm, so any OS's plan is computable here. */
   platform: NodeJS.Platform;
@@ -221,6 +226,9 @@ export interface InstallHost {
 
   /** The OS temp dir this runtime computes (node's os.tmpdir): where OpenCode's first run and copilot-env's Windows steps write. */
   tmpdir: string;
+
+  /** The registry npm is configured for on this host, null with none (configuredNpmRegistry); what the OpenCode installer is handed when the shell names no registry. */
+  npmConfiguredRegistry(): ConfiguredNpmRegistry | null;
 
   /** A dry run only: the canonical paths (physicalPath) of the files the installers planned before this one may create (a real run plans each after the last ran, so the disk answers). */
   planned?: ReadonlySet<string>;
@@ -274,6 +282,16 @@ interface InheritedPin {
   value: string;
 }
 
+/** The npm registry an installer downloads from, and how it was decided; `url` carries no trailing
+ *  slash, as the script strips it. */
+export type InstallerNpmRegistry =
+  /** Named in this shell by `variable`, which the script reads itself; the plan leaves it as it is. */
+  | { source: "shell"; variable: string; url: string }
+  /** The registry npm is configured for, handed to the script as NPM_CONFIG_REGISTRY: what `npm config get registry` prints, or the `registry` key of ~/.npmrc when npm answers nothing. */
+  | { source: "configured"; via: "npm" | "npmrc"; url: string }
+  /** The script's own default: nothing names or configures one, or the shell's variable (`ignored`, its name) holds a value that is no http(s) URL, which the script warns about and skips. */
+  | { source: "default"; ignored: string | null; url: string };
+
 /** How one vendor installs its CLI. `pin` is what `--cooldown` resolved: the channel, a release
  *  version, or null for the vendor's latest. */
 export interface Vendor {
@@ -304,6 +322,12 @@ export interface Vendor {
    *  plan narrates it instead of announcing latest, and leaves the variable in the child's
    *  environment as it is; absent for a script that reads none. */
   inheritedPin?(host: InstallHost): InheritedPin | null;
+
+  /** The npm registry the installer downloads from on `host`, as its script decides it from the
+   *  shell, else as copilot-env reads npm's configuration for it: the plan hands a configured one
+   *  to the child and narrates whichever it is; absent for an installer that downloads from no
+   *  npm registry. */
+  npmRegistry?(host: InstallHost): InstallerNpmRegistry;
 
   /** Why the plan must not run this installer on `host` (a file of someone else's it would
    *  replace), or null; absent for an installer that replaces nothing it did not make. */
@@ -824,12 +848,43 @@ function opencodeTarget(host: InstallHost): string {
   return `${os}-${arch}${baseline ? "-baseline" : ""}${musl ? "-musl" : ""}`;
 }
 
+/** `value` as the OpenCode installer takes a registry (install lines 219-233): trailing slashes
+ *  stripped and nothing else, an http(s) URL kept, anything else null. */
+function npmRegistryUrl(value: string): string | null {
+  const url = value.replace(/\/+$/, "");
+  return /^https?:\/\//.test(url) ? url : null;
+}
+
+/** The registry the OpenCode installer downloads from on `host`, by its script's own rule first
+ *  (install lines 217-234: the two variables in order, an empty one unset, a value that is no
+ *  http(s) URL ignored for the default). The script reads no npmrc, so with neither variable set
+ *  copilot-env reads npm's configuration for it and hands that over. */
+function opencodeNpmRegistry(host: InstallHost): InstallerNpmRegistry {
+  for (const variable of NPM_REGISTRY_VARIABLES) {
+    const named = knob(host, variable);
+    if (named === undefined) continue;
+
+    const url = npmRegistryUrl(named);
+    if (url === null) return { source: "default", ignored: variable, url: NPM_REGISTRY };
+    return { source: "shell", variable, url };
+  }
+
+  const configured = host.npmConfiguredRegistry();
+  const url = configured === null ? null : npmRegistryUrl(configured.url);
+  if (configured !== null && url !== null) {
+    return { source: "configured", via: configured.via, url };
+  }
+  return { source: "default", ignored: null, url: NPM_REGISTRY };
+}
+
 /** The OpenCode installer's download of `version` on `host`: the one npm tarball of the host's
- *  build (install lines 215-234); a pinned install reads no pointer (line 179). */
+ *  build, from the registry the installer would take (install lines 217-264, opencodeNpmRegistry);
+ *  a pinned install reads no version pointer (lines 200-216). */
 function opencodeArtifacts(version: string, host: InstallHost): Artifact {
   const target = opencodeTarget(host);
   const name = `cli-${target}-${version}.tgz`;
-  return { name, urls: [`${NPM_REGISTRY}/${OPENCODE_NPM_PACKAGE}-${target}/-/${name}`] };
+  const registry = opencodeNpmRegistry(host).url;
+  return { name, urls: [`${registry}/${OPENCODE_NPM_PACKAGE}-${target}/-/${name}`] };
 }
 
 /** The OS temp dir the OpenCode installer stages in, `${TMPDIR:-/tmp}` (install line 355); on
@@ -997,7 +1052,11 @@ function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
     pin === null
       ? `$v = $env:VERSION; if ([string]::IsNullOrWhiteSpace($v)) { $v = (Invoke-RestMethod -UseBasicParsing -Uri '${OPENCODE_VERSION_POINTER}').version }`
       : `$v = ${quotePowerShell(pin)}`;
-  const tarball = `'${NPM_REGISTRY}/${OPENCODE_NPM_PACKAGE}-' + $t + '/-/cli-' + $t + '-' + $v + '.tgz'`;
+  // The registry as the POSIX script resolves it (install lines 217-234: trailing slashes off,
+  // then the http(s) test, case-sensitive as bash's `case` is), read from the variable the plan
+  // hands over or the shell holds, so the narrated line never carries the value.
+  const registry = `$r = $env:NPM_CONFIG_REGISTRY; if ($r) { $r = $r -replace '/+$', '' }; if ([string]::IsNullOrWhiteSpace($r) -or $r -cnotmatch '^https?://') { $r = '${NPM_REGISTRY}' }`;
+  const tarball = `$r + '/${OPENCODE_NPM_PACKAGE}-' + $t + '/-/cli-' + $t + '-' + $v + '.tgz'`;
   const staged = [
     "$tgz = Join-Path $tmp ('cli-' + $t + '-' + $v + '.tgz')",
     `Invoke-WebRequest -UseBasicParsing -Uri (${tarball}) -OutFile $tgz`,
@@ -1014,6 +1073,7 @@ function opencodeWindowsLine(pin: string | null, host: InstallHost): string {
     "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12",
     version,
     "$v = $v -replace '^v', ''",
+    registry,
     "$t = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_IDENTIFIER -like 'ARM*') { 'windows-arm64' } else { 'windows-x64' }",
     "$bin = Join-Path $env:USERPROFILE '.opencode\\bin'",
     `$tmp = Join-Path ${quotePowerShell(host.tmpdir)} ('opencode_install_' + $PID)`,
@@ -1524,6 +1584,7 @@ export const VENDORS = {
       const value = knob(host, "VERSION");
       return value === undefined ? null : { variable: "VERSION", value };
     },
+    npmRegistry: opencodeNpmRegistry,
     writes: opencodeWrites,
     firstRun: opencodeFirstRunWrites,
   },

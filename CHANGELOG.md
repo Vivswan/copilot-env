@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.1.1](https://github.com/Vivswan/copilot-env/compare/v5.1.0...v5.1.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **clis:** hand the OpenCode installer the npm registry this machine is configured for ([#700](https://github.com/Vivswan/copilot-env/issues/700)) ([952e3c7](https://github.com/Vivswan/copilot-env/commit/952e3c78a93d42acbce709535ff7e7306dfec148))
+
 ## [5.1.0](https://github.com/Vivswan/copilot-env/compare/v5.0.14...v5.1.0) (2026-12-31)
 
 

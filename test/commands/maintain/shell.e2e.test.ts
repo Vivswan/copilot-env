@@ -87,20 +87,44 @@ test("runShell reports the launchers key on a plain wire and never writes it", a
 
 // --- the installer commands ------------------------------------------------------
 
+/** Claude Code's POSIX installer. */
 const CLAUDE_SH = "https://claude.ai/install.sh";
+
+/** Claude Code's Windows installer. */
 const CLAUDE_PS1 = "https://claude.ai/install.ps1";
+
+/** The Copilot CLI's POSIX installer, GitHub's short link. */
 const COPILOT_SH = "https://gh.io/copilot-install";
+
+/** The Codex CLI's POSIX installer. */
 const CODEX_SH = "https://chatgpt.com/codex/install.sh";
+
+/** The Codex CLI's Windows installer. */
 const CODEX_PS1 = "https://chatgpt.com/codex/install.ps1";
+
+/** The Antigravity CLI's POSIX installer. */
 const AGY_SH = "https://antigravity.google/cli/install.sh";
+
+/** The Antigravity CLI's Windows installer. */
 const AGY_PS1 = "https://antigravity.google/cli/install.ps1";
+
+/** The Grok CLI's POSIX installer. */
 const GROK_SH = "https://x.ai/cli/install.sh";
+
+/** The Grok CLI's Windows installer. */
 const GROK_PS1 = "https://x.ai/cli/install.ps1";
+
+/** The OpenCode installer, POSIX only: on Windows copilot-env's own steps stand in. */
 const OPENCODE_SH = "https://opencode.ai/v2/install";
+
+/** The argv every PowerShell installer line runs under. */
 const POWERSHELL_ARGS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"];
+
+/** winget's package directory for the Copilot CLI under the fixture's profile. */
 const COPILOT_PACKAGE_DIR =
   "C:\\Users\\user\\AppData\\Local\\Microsoft\\WinGet\\Packages\\GitHub.Copilot_Microsoft.Winget.Source_8wekyb3d8bbwe";
 
+/** The Copilot CLI's winget line with no version; a pin appends `--version`. */
 const WINGET_ARGS = [
   "install",
   "--id",

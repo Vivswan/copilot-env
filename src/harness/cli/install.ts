@@ -15,6 +15,7 @@ import { errMessage } from "../../lib/errors/error.ts";
 import { discloseToDryRun } from "../../lib/fs/dry_run.ts";
 import * as fs from "../../lib/fs/facade.ts";
 import { reportDisclosedWrite, reportValueWrite } from "../../lib/fs/report_write.ts";
+import { displayUrl } from "../../lib/net/display_url.ts";
 import type { Fetch } from "../../lib/net/fetch.ts";
 import { type CommandLook, childEnv, currentPath, findCommand } from "../../lib/os/command.ts";
 import { withPowershellChildEnv } from "../../lib/os/powershell.ts";
@@ -38,6 +39,7 @@ import { resolveAgedNpm } from "./npm_releases.ts";
 import {
   type Artifact,
   COPILOT_RELEASES_URL,
+  type InstallerNpmRegistry,
   type InstallHost,
   pathOf,
   physicalPath,
@@ -71,9 +73,11 @@ type CliInstall = {
 };
 
 /** One vendor installer run; `line` is the vendor's documented spelling, for the narration,
- *  `leadPath` the directories the child's PATH leads with (Vendor.leadPath), and `env` the
- *  variables the child gets over this process's: the home the plan read, so the script's `$HOME`
- *  (`$env:USERPROFILE`) and the disclosure name one tree by construction. */
+ *  `leadPath` the directories the child's PATH leads with (Vendor.leadPath), `env` the variables
+ *  the child gets over this process's: the home the plan read, so the script's `$HOME`
+ *  (`$env:USERPROFILE`) and the disclosure name one tree by construction, and the npm registry
+ *  copilot-env hands an installer that downloads from one (`registry`, Vendor.npmRegistry; null
+ *  for one that downloads from none). */
 export interface InstallerCommand {
   cli: CliCommand;
   kind: "posix" | "powershell" | "winget";
@@ -82,6 +86,7 @@ export interface InstallerCommand {
   line: string;
   leadPath: readonly string[];
   env: Record<string, string>;
+  registry: InstallerNpmRegistry | null;
   writes: VendorWrite[];
 }
 
@@ -182,8 +187,11 @@ export function planCliInstall(
   const binary = installedBinaryPath(cli, host);
   const writes = canonicalWrites(host, [...vendor.writes(host, binary), ...vendor.firstRun(host)]);
   const leadPath = vendor.leadPath?.(host) ?? [];
+  const registry = vendor.npmRegistry?.(host) ?? null;
   const env: Record<string, string> =
     host.platform === "win32" ? { USERPROFILE: host.home } : { HOME: host.home };
+  // A registry the shell names stays the shell's variable; one copilot-env read is handed over.
+  if (registry?.source === "configured") env.NPM_CONFIG_REGISTRY = registry.url;
   if (host.platform !== "win32") {
     const line = vendor.posixLine(pin);
     return {
@@ -196,6 +204,7 @@ export function planCliInstall(
         line,
         leadPath,
         env,
+        registry,
         writes,
       },
     };
@@ -214,6 +223,7 @@ export function planCliInstall(
         line,
         leadPath,
         env,
+        registry,
         writes,
       },
     };
@@ -256,6 +266,7 @@ export function planCliInstall(
       line: `winget ${args.map(spelled).join(" ")}`,
       leadPath,
       env,
+      registry,
       writes,
     },
   };
@@ -771,6 +782,35 @@ function hostAfterPlans(host: InstallHost, planned: ReadonlySet<string>): Instal
   return fs.dryRunActive() ? { ...host, planned } : host;
 }
 
+/** The narration's line naming the npm registry an installer downloads from and how it was
+ *  decided (InstallerNpmRegistry), the URL shown as displayUrl shows one, never with a credential
+ *  in it; none for an installer that downloads from no npm registry. Exported for the tests. */
+export function registryEvidence(registry: InstallerNpmRegistry | null): string[] {
+  if (registry === null) return [];
+
+  const from = `downloads from ${displayUrl(registry.url)}`;
+  switch (registry.source) {
+    case "shell":
+      return [`${from}, the npm registry ${registry.variable} names in this shell`];
+    case "configured": {
+      const read =
+        registry.via === "npm"
+          ? "the npm registry npm is configured for (npm config get registry)"
+          : "the npm registry ~/.npmrc names (npm answered none)";
+      return [`${from}, ${read}, handed to it as NPM_CONFIG_REGISTRY`];
+    }
+    case "default": {
+      const why =
+        registry.ignored === null
+          ? "this shell names no npm registry, and neither npm nor ~/.npmrc gave a usable one"
+          : `${registry.ignored} in this shell is no http(s) URL, which it ignores`;
+      return [`${from}, its default: ${why}`];
+    }
+    default:
+      return assertNever(registry);
+  }
+}
+
 async function installCli(
   cli: AgentCli,
   setup: CliInstall,
@@ -809,7 +849,7 @@ async function installCli(
   consola.info(
     scannable({
       headline: `${dry ? "Would install" : "Installing"} ${cli.name} (${pin.label}) through ${through}${dry ? "." : " ..."}`,
-      evidence: [`runs: ${command.line}`, ...lead],
+      evidence: [`runs: ${command.line}`, ...lead, ...registryEvidence(command.registry)],
     }),
   );
   // Disclosed before this installer's own paths join `planned`: what it creates itself is no

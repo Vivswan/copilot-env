@@ -31,7 +31,9 @@ export function resolveCommand(command: string): string | null {
  *  PATH replaced by `path` (the registry-refreshed one after a Windows install) or led by
  *  `leadPath`. `omit` sees each key upper-cased, since Windows env names are case-insensitive and a
  *  scrub of `CODEX_HOME` must catch an inherited `Codex_Home` too; for the same reason a PATH
- *  override drops every inherited casing first, or the child would get both `Path` and `PATH`. */
+ *  override and every `extra` key drop every inherited casing first: a Windows child keeps one
+ *  casing of a key, and the runtime's pick could be the inherited one (an inherited
+ *  `NPM_CONFIG_CACHE` over the `npm_config_cache` set here). */
 export function childEnv(
   opts: {
     path?: string;
@@ -42,11 +44,13 @@ export function childEnv(
 ): Record<string, string> {
   const { path, leadPath = [], extra, omit } = opts;
   const overridesPath = path !== undefined || leadPath.length > 0;
+  const replaced = new Set(Object.keys(extra ?? {}).map((key) => key.toUpperCase()));
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue;
     const upper = key.toUpperCase();
     if (overridesPath && upper === "PATH") continue;
+    if (replaced.has(upper)) continue;
     if (omit?.(upper)) continue;
     out[key] = value;
   }

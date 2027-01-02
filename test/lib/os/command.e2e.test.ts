@@ -80,6 +80,14 @@ const CHILD_ENV_ROWS: {
     opts: { extra: { HOME_OVERRIDE: "/tmp/h" }, omit: (upper) => upper === "COPILOT_MIXED_VAR" },
     keys: { HOME_OVERRIDE: "/tmp/h", Copilot_Mixed_Var: null },
   },
+  {
+    // An inherited casing of an extra key is dropped as PATH's are: a Windows child keeps one
+    // casing of a key, and the runtime's pick could be the inherited one.
+    name: "extra replaces every inherited casing of its key",
+    parent: { Copilot_Mixed_Var: "stale" },
+    opts: { extra: { COPILOT_MIXED_VAR: "fresh" } },
+    keys: { COPILOT_MIXED_VAR: "fresh", Copilot_Mixed_Var: null },
+  },
 ];
 
 test("childEnv copies the parent env, leads or replaces PATH when asked, applies extra, and honors omit case-insensitively", () => {
